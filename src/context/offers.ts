@@ -31,7 +31,7 @@ function offerFor(spec: BriefSpec, snapshot: ContextSnapshot): Offer | undefined
     case "prompted":
       // Prompted briefs ask for a resource ref or a ref plus namespace, neither
       // of which is an editor path. Pre-filling the branch was planned and did
-      // not ship — see docs/ROADMAP.md, Phase 3, "Context panel actions".
+      // not ship — see docs/ROADMAP.md, Phase 1, "Context-panel rows that act".
       return base;
     default: {
       // A new BriefContext member fails the build here rather than silently

@@ -322,7 +322,7 @@ The **connector** surface is no longer blocked, and is now built — see
 cannot do is onboard a *built-in* connector (no RPC registers one;
 `connectorAddMcp` only registers an MCP source) or show a registered MCP
 connector's command line (`commandLine` is input-only in the current client —
-Phase 4 in the roadmap). The **workflow** family, by contrast, is built for
+a client ask in the roadmap, under *Later (Part 2)*). The **workflow** family, by contrast, is built for
 monitor + run + cancel (`src/workflows/`, above); only authoring
 (`workflowSave` / `workflowDelete`) is outstanding, deferred on purpose
 because `steps_json` is opaque at save time, so a malformed DAG saves cleanly
