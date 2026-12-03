@@ -121,6 +121,34 @@ When adding code:
   call itself in a `real-*.ts` adapter.
 - Include tests for behavior changes; keep PRs focused.
 
+## Real-editor checks still open
+
+Shipped surfaces whose real-editor pass left something unchecked. Unit tests
+cover the logic; these are the cases only a running editor can answer. Moved
+here from the roadmap, which now holds only work that is not built.
+
+- **Ambient context panel.** The passes of 2026-08-17 and 2026-08-18 against
+  Gateway 2.2.0 confirmed the panel's fixes. Not checked in a real editor:
+  - multi-root windows;
+  - a second repository opened mid-session;
+  - focus surviving a re-render;
+  - screen-reader announcements;
+  - an unindexed repository;
+  - commit invalidation;
+  - Ctrl+A over a large file;
+  - the selected text checked against the egress ledger;
+  - Related refreshing on save.
+
+  A profile carrying a layout stored by an earlier version can still show the
+  view short. No manifest default can rewrite a stored layout, so the fix there
+  is the user's: collapse the other views, or drag the sash. A fresh profile
+  opens the view with room for every row, because that is VS Code's own default
+  for a webview view placed first in its container.
+- **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0
+  confirmed three entries on an error (never three per diagnostic), none from
+  Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics
+  share a line.
+
 ## Conventions
 
 TypeScript **strict**, **no `any`** (use `unknown` for external data). Log via

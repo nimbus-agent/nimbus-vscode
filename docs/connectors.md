@@ -380,6 +380,6 @@ context panel's git row on a clean working tree.
 - **Showing an MCP connector's command line at all.** `commandLine` is an
   input to `connectorAddMcp` and appears in no status, result, or
   notification type the pinned client returns — there is nothing to render
-  until a client release sends it back. See `docs/ROADMAP.md`, Phase 4.
+  until a client release sends it back. See `docs/ROADMAP.md`, *Later (Part 2)*.
 - Health sparklines or charts, and any automatic mutation. Nothing in this
   surface syncs, re-indexes, or pauses without the user asking.
