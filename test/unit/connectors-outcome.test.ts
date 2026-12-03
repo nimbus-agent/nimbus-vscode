@@ -1,5 +1,5 @@
+import { GatewayProofError } from "@nimbus-dev/client";
 import { describe, expect, test } from "vitest";
-
 import {
   type ConnectorOutcome,
   describeOutcome,
@@ -199,5 +199,14 @@ describe("fromThrownGated", () => {
     expect(fromThrown(new Error("IPC request timed out after 30000ms: connector.sync")).kind).toBe(
       "failed",
     );
+  });
+});
+
+describe("a gateway proof failure (@nimbus-dev/client 0.20: connectorAuth proves the gateway first)", () => {
+  test("is a failure carrying the client's message, never read as a consent denial", () => {
+    for (const kind of ["refused", "impostor", "outdated", "key-missing", "no-answer"] as const) {
+      const e = new GatewayProofError(kind);
+      expect(fromThrown(e)).toEqual({ kind: "failed", message: e.message });
+    }
   });
 });
