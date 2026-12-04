@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.1](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.24.0...v0.24.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* take @nimbus-dev/client 0.20 so connectorAuth proves the gateway first ([#139](https://github.com/nimbus-agent/nimbus-vscode/issues/139)) ([297a82c](https://github.com/nimbus-agent/nimbus-vscode/commit/297a82ceb080c1535476f29786ed39b75b9ca01d))
+
 ## [0.24.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.23.0...v0.24.0) (2026-11-16)
 
 
