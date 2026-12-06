@@ -4,15 +4,14 @@
 > built yet**. What shipped is in the [changelog](../CHANGELOG.md); how it is
 > built, and why, is in [`architecture.md`](./architecture.md).
 >
-> **Checked against** the Nimbus gateway's `main` at `9dfd2524f` (2026-12-02) —
+> **Checked against** the Nimbus gateway's `main` at `28ddc7cef` (2026-12-06) —
 > its IPC handlers (`packages/gateway/src/ipc/*-rpc.ts`), the connection kinds it
-> serves owner-only reads to (`ipc/server/client-kind.ts`,
-> `mcp-sink/capture-client-policy.ts`) and its phase order (`docs/roadmap.md`
-> § Build order, with Phase 8's close in
-> [Nimbus#2289](https://github.com/nimbus-agent/Nimbus/pull/2289) and the
-> proposed Phase 8.5 in [Nimbus#2290](https://github.com/nimbus-agent/Nimbus/pull/2290))
-> — and against `@nimbus-dev/client` **0.19.0**, the latest release and this
-> extension's pin. Re-check those before trusting a cell below.
+> serves owner-only reads to (`ipc/_lib/owner-kinds.ts`,
+> `ipc/server/client-kind.ts`) and its phase order (`docs/roadmap.md`
+> § Build order; Phase 8.5, Contextual Surfaces, has shipped every row) — and
+> against `@nimbus-dev/client` **0.24.0**, the latest release and this
+> extension's pin, which types all of Phase 8.5's reads. Re-check those before
+> trusting a cell below.
 
 ## Vision
 
@@ -56,8 +55,8 @@ in three parts, by what each item waits on:
    release and no gateway code: the gateway already serves the method, the client
    does not type it. Ordered by priority too.
 3. **[Part 3](#part-3--needs-gateway-work)** needs gateway work. Its phases follow
-   the gateway's build order and carry **its** phase numbers (`N8.5` waits on
-   Nimbus Phase 8.5). The gateway is the core product; its order is the priority
+   the gateway's build order and carry **its** phase numbers (`N12` waits on
+   Nimbus Phase 12). The gateway is the core product; its order is the priority
    every satellite follows.
 
 Occasional items that earn a place but should not hold up the rest sit in a
@@ -96,10 +95,10 @@ otherwise switch to.
 
 | Capability | CLI | Editor |
 | --- | --- | --- |
-| The current branch's pull request and latest build | — | [Phase 1](#phase-1--your-branch-and-your-code) best-effort; [N8.5](#phase-n85--contextual-surfaces) exact |
+| The current branch's pull request and latest build | — | [Phase 1](#phase-1--your-branch-and-your-code) |
 | Why a build or test failed, and the change behind it | — | [Phase 1](#phase-1--your-branch-and-your-code) |
-| Reviews and comments you received | — | [N8.5](#phase-n85--contextual-surfaces) |
-| Pre-review brief before you open a PR | `nimbus pre-review` | [N8.5](#phase-n85--contextual-surfaces) (CLI and desktop only today) |
+| Reviews and comments you received | — | [Phase 1](#phase-1--your-branch-and-your-code) |
+| Pre-review brief before you open a PR | `nimbus pre-review` | [Phase 6](#phase-6--before-you-merge) |
 | Commit message, change review, tests, docstrings | — | ✅ SCM trio |
 | Open the PR, reply, merge | — | [N19](#phase-n19--the-platform-layer) |
 
@@ -122,9 +121,9 @@ otherwise switch to.
 | Egress ledger, verify, prove a window | `nimbus egress`, `nimbus prove` | ✅ ledger view, status-bar badge |
 | Audit chain summary and verify | `nimbus audit` | [Phase 4](#phase-4--trust-you-can-see) |
 | What Nimbus sent about this file or session | — | [Phase 4](#phase-4--trust-you-can-see) |
-| A live egress feed; request history | — | [N8.5](#phase-n85--contextual-surfaces) |
+| A live egress feed; the history of approval requests | — | [Phase 4](#phase-4--trust-you-can-see) |
 | Answer a consent prompt raised by the editor's own call | — | ✅ |
-| Approve an outside agent's proposal | `nimbus approvals` | Shown here, done at the terminal ([N8.5](#phase-n85--contextual-surfaces) shows it) |
+| Approve an outside agent's proposal | `nimbus approvals` | Shown here, done at the terminal ([Later](#later-part-2) shows it) |
 
 ### Connectors, workflows and the index
 
@@ -160,15 +159,26 @@ review and its build, and reading code you did not write.
   open incidents, failing CI, merge conflicts). A status-bar item shows the build
   state and opens the section. It checks when the branch changes, when you press
   refresh (`connectorSync` for that connector), and on a slow timer — never
-  faster, because the data is only as new as the last sync. Finding the branch's
-  pull request is best-effort until [N8.5](#phase-n85--contextual-surfaces): a
-  bounded `queryItems` for pull-request items, matched on the branch the item
-  carries. `querySql` stays out (`no-raw-sql-guard.test.ts`). The deploy check
+  faster, because the data is only as new as the last sync. The branch's pull
+  request and latest build are found exactly by `itemsResolveRef` (branch, or
+  pull-request number). On a miss, `itemsFetch` can index the item from its
+  service at once — but that is an outbound request to the forge, recorded in the
+  egress ledger, so it runs only when you ask for it, never on the timer. Which
+  surface asks, and whether it goes behind the pre-flight gate (it reaches no
+  model), is this item's open design question. The deploy check
   needs a service: asked for, or read from a setting, until
   [Phase 5](#phase-5--know-the-code-youre-reading) maps file to service.
   Done when: on an indexed GitHub, GitLab or Bitbucket repository, the section
   shows the right pull request and build for a branch with an open pull request,
   and says plainly when it found none.
+- **Reviews you received** · *reachable* — in the *Your branch* section, the
+  reviewers' verdicts and the review and conversation comments on your pull
+  request (`itemsReviews`, by the item id the lookup returned), each comment
+  opening its file and line. Say what the gateway's bounds mean in practice: only
+  its 20 most recently updated open pull requests per forge are refreshed, a new
+  comment can take a sync interval or more to appear, at most the newest 100
+  reviews and 500 comments come back (`reviewsTruncated` / `truncated` say when
+  there are more), and whether a thread was resolved is not recorded.
 - **Failure context** · *reachable* — from a failing test or a stack frame to the
   indexed CI run and the change that touched those files (`searchRanked`,
   `queryItems`, `agentsImpact`).
@@ -177,8 +187,8 @@ review and its build, and reading code you did not write.
   (`agentsWhy`, `agentsWhyPeek`). The gateway's roadmap names this as the
   editor's open item.
 - **Drafts you post yourself** · *reachable* — a pull-request description or a
-  reply to a review, drafted from the branch's diff and its indexed context, into
-  a buffer you copy. Behind the pre-flight gate, like every model-bound call.
+  reply to a review (one from *Reviews you received*), drafted from the branch's
+  diff and its indexed context, into a buffer you copy. Behind the pre-flight gate, like every model-bound call.
 - **Context-panel rows that act** · *reachable* — a problem row opens the
   diagnostic actions, the git row the SCM trio, the Sources row the Connectors
   view; *Safe to deploy?* gets the current branch pre-filled. Today `SignalRow`
@@ -200,18 +210,29 @@ review and its build, and reading code you did not write.
 ### Phase 3 — Find things faster
 
 - **Search preview and filters** · *reachable* — peek a hit without leaving the
-  picker; filter by service and type (`searchRanked` takes both). A time filter
-  can only trim the returned hits until the gateway adds a window
-  ([N8.5](#phase-n85--contextual-surfaces)).
-- **Index browsing filters** · *reachable* — by service, type and time
-  (`queryItems`). Paging waits on a cursor ([N8.5](#phase-n85--contextual-surfaces)).
-- **Sessions** · *reachable* — search inside a session (`sessionRecall`, one
-  session at a time), export a transcript, and clear one (`sessionClear`). Titles
-  and pins wait on the gateway ([N8.5](#phase-n85--contextual-surfaces)).
+  picker; filter by service, type and time (`searchRanked` takes all three: the
+  time window is `sinceMs` / `untilMs`, on the item's modification time).
+- **Index browsing filters and paging** · *reachable* — by service, type and time
+  (`queryItems`), and a *Load more* row instead of a fixed page, on `queryItems`'
+  `cursor`. An older gateway returns no cursor, and the view then says it shows
+  only the first page.
+- **Sessions** · *reachable* — name and pin a session (`sessionSetTitle`,
+  `sessionSetPinned`; the gateway lets the editor do this only on sessions its own
+  connection created, so a session from the CLI or the desktop stays read-only
+  here, and the view should say so rather than fail), search inside a session
+  (`sessionRecall`, one session at a time), export a transcript, and clear one
+  (`sessionClear`). A pinned session survives clear-all and the gateway's TTL.
 - **Saved searches and history** · *editor only*.
 
 ### Phase 4 — Trust you can see
 
+- **A live egress ledger** · *reachable* — the status-bar badge and the Egress
+  view follow `subscribeEgressAppended` (the new head and row count) instead of
+  waiting for a refresh, and read the new rows with `egressList { since }`.
+- **Approval history** · *reachable* — the decisions you made on consent
+  prompts, newest first and paged (`auditConsentHistory`): what was asked, the
+  decision, and where it was answered. Metadata only; the gateway returns no
+  action payload.
 - **What Nimbus sent about this file or session** · *reachable* —
   `auditToolCalls` filters by session, tool, status and time, with a cursor.
 - **Audit chain from the editor** · *reachable* — the summary and a verify
@@ -233,16 +254,16 @@ review and its build, and reading code you did not write.
   drifted, point to `nimbus agent install vscode --scope project`. A local file
   read; nothing written.
 - **Reference pivot** — a PR, issue or build reference in a commit trailer or a
-  comment opens the indexed item. Best-effort by search today; worth building
-  once [N8.5](#phase-n85--contextual-surfaces)'s lookup makes it exact.
+  comment opens the indexed item, found exactly by `itemsResolveUrl` /
+  `itemsResolveRef`.
 - **Streaming, cancellable Quick Ask** — Quick Ask waits for the whole reply.
   `agentInvoke` already takes a `stream` option and the client has
   `cancelStream`; confirm they cover a Quick Ask before calling it a gateway ask.
 
 ## Part 2 — Needs a client release
 
-The gateway serves every method below over IPC to any connection; only the typed
-client lacks them. Each phase is one client release's worth of
+The gateway serves every method below over IPC to this extension's `editor`
+connection; only the typed client lacks them. Each phase is one client release's worth of
 [Client asks](#client-asks).
 
 ### Phase 5 — Know the code you're reading
@@ -259,6 +280,9 @@ client lacks them. Each phase is one client release's worth of
 
 ### Phase 6 — Before you merge
 
+- **Pre-review brief** — `prreview.run` on the current branch before you open
+  its pull request: what your past reviews would flag. The gateway serves it to an
+  `editor` connection; the client does not type it.
 - **Pre-mortem** — the `premortem` agent on the current branch's change.
 - **Deploy-risk block** — the advisory `risk` field of `deploy.preflight` (level,
   one-line why, four factors) in the fast deploy check; it never changes the
@@ -274,8 +298,8 @@ client lacks them. Each phase is one client release's worth of
   in a tab, and the `oncall` agent's brief.
 - **Incidents, read-only** — the list and an incident's timeline and findings;
   a remediation proposal shows the `nimbus incident remediate …` command to copy.
-  The owner-only parts of a record wait on the `editor` connection kind
-  ([N8.5](#phase-n85--contextual-surfaces)).
+  The gateway already serves the owner-only parts of a record to an `editor`
+  connection, which this extension declares.
 
 ### Phase 8 — Your team and your day
 
@@ -288,6 +312,10 @@ client lacks them. Each phase is one client release's worth of
 
 ### Later (Part 2)
 
+- **The approvals queue, read-only** — `approvals.list` / `approvals.get`: an
+  outside agent's proposed writes, each with the `nimbus approvals …` command to
+  copy. The gateway serves the queue to an `editor` connection and refuses it
+  approve and decline, so approving stays at the terminal.
 - **Marketplace, browse-only** — `registry.list` / `search` / `info`; install is
   a copied `nimbus extension install` command.
 - **Schedules and standing rules, read-only** — `standing.list` / `show` /
@@ -312,22 +340,6 @@ gateway side ships.
 - **Cost beside the change** — when the gateway's *cost-to-change join* binds a
   cost series to a service, show a spike beside that service's deploys and pull
   requests in the panel. Read-only. Waits on Nimbus Phase 7's row.
-
-### Phase N8.5 — Contextual Surfaces
-
-Proposed in [Nimbus#2290](https://github.com/nimbus-agent/Nimbus/pull/2290);
-every row there is one of this extension's [Gateway asks](#gateway-asks).
-
-- **Your branch, exact** — the item lookup over IPC (HTTP-only today) turns
-  Phase 1's best-effort match into an exact one, and single-item fetch indexes a
-  pull request or build the moment the lookup misses.
-- **Reviews you received** — once the gateway indexes them, the branch section
-  shows the reviews and comments on your pull request, and Phase 1's reply
-  drafts answer them.
-- **Pre-review brief and the approvals queue, read-only** — once an `editor`
-  connection kind may read them. Approving stays at the terminal.
-- **The smaller reads** — a live egress feed, the history of approval requests,
-  paging the Index view, a time window on search, session titles and pins.
 
 ### Phase N12 — Security Engineering
 
@@ -357,24 +369,19 @@ already serves over IPC.
 | --- | --- |
 | `services.list`, `services.show`; `agents.ownership` | [Phase 5](#phase-5--know-the-code-youre-reading) |
 | `agents.decisions`, `agents.glossary`, `agents.changelog`; `flags.list`, `flags.show` | [Phase 5](#phase-5--know-the-code-youre-reading) |
-| `agents.premortem`; the `risk` field of `deploy.preflight`; `security.scan`; `iac.driftLatest` | [Phase 6](#phase-6--before-you-merge) |
+| `prreview.run`; `agents.premortem`; the `risk` field of `deploy.preflight`; `security.scan`; `iac.driftLatest` | [Phase 6](#phase-6--before-you-merge) |
 | `oncall.now`, `oncall.handoff`, `agents.oncall`; `incident.list`, `incident.get`, `incident.timeline`, `incident.findings`, `incident.proposals` | [Phase 7](#phase-7--on-call-from-the-editor) |
 | `agents.standup`, `agents.negotiate`, `agents.excellence`; `people.get`; `briefing.*` reads; `tour.plan` | [Phase 8](#phase-8--your-team-and-your-day) |
-| `registry.*` reads, `standing.*` reads, `memory.list`, `tribal.list`, `cost.why`, `share.*`; `commandLine` returned from a connector status | [Later](#later-part-2) |
+| `approvals.list`, `approvals.get`; `registry.*` reads, `standing.*` reads, `memory.list`, `tribal.list`, `cost.why`, `share.*`; `commandLine` returned from a connector status | [Later](#later-part-2) |
 
 ## Gateway asks
 
-All proposed as Nimbus [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290):
-
-- **Item lookup and single-item fetch over IPC** — `GET /v1/items/resolve` and
-  `POST /v1/items/fetch` exist only over HTTP.
-- **Index the reviews you receive** — GitHub indexes only reviews the owner
-  wrote; GitLab and Bitbucket index none.
-- **An `editor` connection kind** — reads the pre-review brief, the approvals
-  queue and owner-only incident records; approves nothing.
-- **Smaller reads** — an egress subscription, a consent-request history, a cursor
-  on `index.queryItems`, a time window on `index.searchRanked`, session titles
-  and pins.
+None open. Every ask this extension made — Nimbus
+[Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual
+Surfaces — shipped by 2026-12-06 and is typed by `@nimbus-dev/client` 0.24.0, so
+its items now sit in [Part 1](#part-1--no-new-gateway-and-no-new-client). What
+[Part 3](#part-3--needs-gateway-work) still waits on is the gateway's own phases
+(N7, N12, N19), not an ask from here.
 
 ## How items move
 
