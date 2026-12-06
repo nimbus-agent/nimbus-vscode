@@ -1,0 +1,502 @@
+import type {
+  IndexedItem,
+  ItemsResolveRefParams,
+  ItemsResolveRefResult,
+  ItemsReviewsResult,
+  RefCandidate,
+} from "@nimbus-dev/client";
+import { describe, expect, it } from "vitest";
+import type { BranchState } from "../../src/branch/state.js";
+import {
+  type BranchClientLike,
+  type BranchWatcherDeps,
+  createBranchWatcher,
+  IDLE_POLL_MS,
+  RUNNING_POLL_MS,
+} from "../../src/branch/watcher.js";
+import type { GitRepositoryLike, RemoteLike } from "../../src/scm/git-types.js";
+
+// ---- fakes -----------------------------------------------------------------
+
+interface FakeRepo extends GitRepositoryLike {
+  branchName: string | undefined;
+  remoteList: RemoteLike[];
+}
+
+function repo(rootPath: string, branchName: string | undefined = "feat/x"): FakeRepo {
+  const r: FakeRepo = {
+    rootPath,
+    branchName,
+    remoteList: [{ name: "origin", fetchUrl: "git@github.com:acme/widgets.git" }],
+    changedFiles: async () => [],
+    changedPathsNow: () => [],
+    stagedPathsNow: () => [],
+    fileDiff: async () => "",
+    untrackedPaths: () => [],
+    log: async () => [],
+    inputBox: { value: "" },
+    branch: () => r.branchName,
+    remotes: () => r.remoteList,
+    upstreamRemote: () => undefined,
+    onDidChange: () => ({ dispose: () => undefined }),
+  };
+  return r;
+}
+
+function pr(over: Partial<RefCandidate> = {}): RefCandidate {
+  return {
+    id: "github:pr-1",
+    service: "github",
+    type: "pr",
+    title: "Add widgets",
+    url: "https://github.com/acme/widgets/pull/1",
+    modified_at: 1000,
+    number: 1,
+    state: "open",
+    ...over,
+  };
+}
+
+function run(over: Partial<RefCandidate> = {}): RefCandidate {
+  return {
+    id: "github:run-1",
+    service: "github",
+    type: "ci_run",
+    title: "CI",
+    url: "https://github.com/acme/widgets/actions/runs/1",
+    modified_at: 2000,
+    ...over,
+  };
+}
+
+const NO_REVIEWS: ItemsReviewsResult = {
+  found: true,
+  pr: { id: "github:pr-1", service: "github", title: "Add widgets", url: null },
+  reviews: [],
+  reviewsTruncated: false,
+  comments: [],
+  truncated: false,
+};
+
+interface FakeClient extends BranchClientLike {
+  resolveCalls: ItemsResolveRefParams[];
+  reviewCalls: string[];
+  resolve: (p: ItemsResolveRefParams) => Promise<ItemsResolveRefResult>;
+  reviews: (id: string) => Promise<ItemsReviewsResult>;
+  conclusion: string;
+}
+
+function found(match: RefCandidate): ItemsResolveRefResult {
+  return { found: true, match, candidates: [match] };
+}
+
+function client(): FakeClient {
+  const c: FakeClient = {
+    resolveCalls: [],
+    reviewCalls: [],
+    conclusion: "success",
+    resolve: async (p) => found("type" in p && p.type === "ci_run" ? run() : pr()),
+    reviews: async () => NO_REVIEWS,
+    itemsResolveRef: (p) => {
+      c.resolveCalls.push(p);
+      return c.resolve(p);
+    },
+    itemsReviews: (id) => {
+      c.reviewCalls.push(id);
+      return c.reviews(id);
+    },
+    queryItems: async () => ({
+      items: [
+        {
+          id: "run-1",
+          indexPrimaryKey: "github:run-1",
+          rawMeta: { conclusion: c.conclusion },
+        } as unknown as IndexedItem,
+      ],
+    }),
+  };
+  return c;
+}
+
+interface Harness {
+  deps: BranchWatcherDeps;
+  timers: { ms: number; fn: () => void; disposed: boolean }[];
+  warns: string[];
+  debugs: string[];
+  repos: FakeRepo[];
+  setClient(c: FakeClient | undefined): void;
+  setFile(f: string | undefined): void;
+  setForgeHosts(h: Record<string, unknown>): void;
+}
+
+function harness(c: FakeClient | undefined, repos: FakeRepo[] = [repo("/w/a")]): Harness {
+  let current: FakeClient | undefined = c;
+  let file: string | undefined = repos[0] ? `${repos[0].rootPath}/src/x.ts` : undefined;
+  let hosts: Record<string, unknown> = {};
+  let clock = 0;
+  const h: Harness = {
+    timers: [],
+    warns: [],
+    debugs: [],
+    repos,
+    setClient: (n) => {
+      current = n;
+    },
+    setFile: (f) => {
+      file = f;
+    },
+    setForgeHosts: (n) => {
+      hosts = n;
+    },
+    deps: {
+      client: () => current,
+      repositories: () => h.repos,
+      activeFileName: () => file,
+      forgeHosts: () => hosts,
+      now: () => ++clock,
+      setTimer: (fn, ms) => {
+        const t = { ms, fn, disposed: false };
+        h.timers.push(t);
+        return {
+          dispose: () => {
+            t.disposed = true;
+          },
+        };
+      },
+      log: {
+        debug: (m) => h.debugs.push(m),
+        warn: (m) => h.warns.push(m),
+      },
+    },
+  };
+  return h;
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve(v: T): void } {
+  let resolve: (v: T) => void = () => undefined;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+function ready(s: BranchState): Extract<BranchState, { kind: "ready" }> {
+  if (s.kind !== "ready") throw new Error(`expected ready, got ${JSON.stringify(s)}`);
+  return s;
+}
+
+function liveTimers(h: Harness): number[] {
+  return h.timers.filter((t) => !t.disposed).map((t) => t.ms);
+}
+
+// ---- tests -----------------------------------------------------------------
+
+describe("createBranchWatcher", () => {
+  it("resolves the PR by branch, repo and service, and the run with no service", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(c.resolveCalls).toEqual([
+      { branch: "feat/x", repo: "acme/widgets", service: "github", type: "pr" },
+      { branch: "feat/x", repo: "acme/widgets", type: "ci_run" },
+    ]);
+    const s = ready(w.current());
+    expect(s.repoRoot).toBe("/w/a");
+    expect(s.branch).toBe("feat/x");
+    expect(s.forge).toEqual({ service: "github", repo: "acme/widgets", host: "github.com" });
+    expect(s.pr?.id).toBe("github:pr-1");
+    expect(s.run).toEqual({ candidate: run(), conclusion: "success" });
+    expect(s.reviews).toEqual({
+      reviews: [],
+      reviewsTruncated: false,
+      threads: [],
+      truncated: false,
+    });
+    expect(s.error).toBeUndefined();
+  });
+
+  it("reports no PR and no run when the index has neither", async () => {
+    const c = client();
+    c.resolve = async () => ({ found: false });
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    const s = ready(w.current());
+    expect(s.pr).toBeUndefined();
+    expect(s.run).toBeUndefined();
+    expect(s.reviews).toBeUndefined();
+    expect(c.reviewCalls).toEqual([]);
+  });
+
+  it("loads reviews only when the PR's modified_at changed", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    await w.tick();
+    expect(c.reviewCalls).toEqual(["github:pr-1"]);
+    c.resolve = async (p) =>
+      found("type" in p && p.type === "ci_run" ? run() : pr({ modified_at: 5000 }));
+    await w.tick();
+    expect(c.reviewCalls).toEqual(["github:pr-1", "github:pr-1"]);
+  });
+
+  it("reloads reviews when the PR id changes", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    c.resolve = async (p) =>
+      found("type" in p && p.type === "ci_run" ? run() : pr({ id: "github:pr-2" }));
+    await w.tick();
+    expect(c.reviewCalls).toEqual(["github:pr-1", "github:pr-2"]);
+  });
+
+  it("keeps the last resolved repository when the active file is untitled", async () => {
+    const c = client();
+    const a = repo("/w/a", "on-a");
+    const b = repo("/w/b", "on-b");
+    const h = harness(c, [a, b]);
+    h.setFile("/w/b/src/y.ts");
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(ready(w.current()).repoRoot).toBe("/w/b");
+    h.setFile(undefined);
+    await w.tick();
+    const s = ready(w.current());
+    expect(s.repoRoot).toBe("/w/b");
+    expect(s.branch).toBe("on-b");
+  });
+
+  it("falls back to the first repository at startup with no editor", async () => {
+    const c = client();
+    const h = harness(c, [repo("/w/a", "on-a"), repo("/w/b", "on-b")]);
+    h.setFile(undefined);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(ready(w.current()).repoRoot).toBe("/w/a");
+  });
+
+  describe("idle reasons", () => {
+    it("no repository", async () => {
+      const h = harness(client(), []);
+      const w = createBranchWatcher(h.deps);
+      await w.tick();
+      expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "no-repo" } });
+    });
+
+    it("detached HEAD", async () => {
+      const r = repo("/w/a");
+      r.branchName = undefined;
+      const h = harness(client(), [r]);
+      const w = createBranchWatcher(h.deps);
+      await w.tick();
+      expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "detached" } });
+    });
+
+    it("no remotes", async () => {
+      const r = repo("/w/a");
+      r.remoteList = [];
+      const h = harness(client(), [r]);
+      const w = createBranchWatcher(h.deps);
+      await w.tick();
+      expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "no-remote" } });
+    });
+
+    it("unknown host, scp form", async () => {
+      const r = repo("/w/a");
+      r.remoteList = [{ name: "origin", fetchUrl: "git@git.corp.example:team/app.git" }];
+      const h = harness(client(), [r]);
+      const w = createBranchWatcher(h.deps);
+      await w.tick();
+      expect(w.current()).toMatchObject({
+        kind: "idle",
+        reason: { kind: "unknown-host", host: "git.corp.example" },
+      });
+    });
+
+    it("unknown host, https form with a port", async () => {
+      const r = repo("/w/a");
+      r.remoteList = [{ name: "origin", fetchUrl: "https://me@git.corp.example:8443/team/app" }];
+      const h = harness(client(), [r]);
+      const w = createBranchWatcher(h.deps);
+      await w.tick();
+      expect(w.current()).toMatchObject({
+        kind: "idle",
+        reason: { kind: "unknown-host", host: "git.corp.example" },
+      });
+    });
+
+    it("a configured forge host is not unknown", async () => {
+      const r = repo("/w/a");
+      r.remoteList = [{ name: "origin", fetchUrl: "git@git.corp.example:team/app.git" }];
+      const h = harness(client(), [r]);
+      h.setForgeHosts({ "git.corp.example": "gitlab" });
+      const w = createBranchWatcher(h.deps);
+      await w.tick();
+      expect(ready(w.current()).forge).toEqual({
+        service: "gitlab",
+        repo: "team/app",
+        host: "git.corp.example",
+      });
+    });
+
+    it("no client", async () => {
+      const h = harness(undefined);
+      const w = createBranchWatcher(h.deps);
+      await w.tick();
+      expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "disconnected" } });
+    });
+  });
+
+  it("drops a result for a branch the user has left", async () => {
+    const c = client();
+    const r = repo("/w/a", "a");
+    const h = harness(c, [r]);
+    const slow = deferred<ItemsResolveRefResult>();
+    c.resolve = (p) =>
+      "branch" in p && p.branch === "a" ? slow.promise : Promise.resolve(found(pr({ title: "B" })));
+    const w = createBranchWatcher(h.deps);
+    const t1 = w.tick();
+    r.branchName = "b";
+    await w.tick();
+    expect(ready(w.current()).branch).toBe("b");
+    slow.resolve(found(pr({ title: "A" })));
+    await t1;
+    const s = ready(w.current());
+    expect(s.branch).toBe("b");
+    expect(s.pr?.title).toBe("B");
+  });
+
+  it("coalesces ticks for the same repository and branch", async () => {
+    const c = client();
+    const h = harness(c);
+    const slow = deferred<ItemsResolveRefResult>();
+    let first = true;
+    c.resolve = (p) => {
+      if (first) {
+        first = false;
+        return slow.promise;
+      }
+      return Promise.resolve(found("type" in p && p.type === "ci_run" ? run() : pr()));
+    };
+    const w = createBranchWatcher(h.deps);
+    const t1 = w.tick();
+    const t2 = w.tick();
+    slow.resolve(found(pr()));
+    await Promise.all([t1, t2]);
+    expect(c.resolveCalls).toHaveLength(2);
+  });
+
+  it("stops polling on method-not-found until reconnect", async () => {
+    const c = client();
+    c.resolve = async () => Promise.reject({ code: -32601, message: "Method not found" });
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "gateway-too-old" } });
+    expect(liveTimers(h)).toEqual([]);
+    expect(h.warns).toHaveLength(1);
+    const callsWhenLatched = c.resolveCalls.length;
+    await w.tick();
+    expect(c.resolveCalls).toHaveLength(callsWhenLatched);
+    expect(h.warns).toHaveLength(1);
+
+    c.resolve = async (p) => found("type" in p && p.type === "ci_run" ? run() : pr());
+    w.reset();
+    await w.tick();
+    expect(c.resolveCalls.length).toBeGreaterThan(callsWhenLatched);
+    expect(w.current().kind).toBe("ready");
+  });
+
+  it("treats a 'Method not found' message without a code as too old", async () => {
+    const c = client();
+    c.resolve = async () => Promise.reject(new Error("RPC error: Method not found"));
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "gateway-too-old" } });
+  });
+
+  it("reviews forbidden", async () => {
+    const c = client();
+    c.reviews = async () =>
+      Promise.reject(new Error("ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT: declare editor"));
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "reviews-forbidden" } });
+    expect(h.warns).toHaveLength(1);
+    expect(liveTimers(h)).toEqual([]);
+  });
+
+  it("a transient error keeps the last good PR and run and sets error", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    const good = ready(w.current());
+    c.resolve = async () => Promise.reject(new Error("socket hiccup"));
+    await w.tick();
+    const s = ready(w.current());
+    expect(s.pr).toEqual(good.pr);
+    expect(s.run).toEqual(good.run);
+    expect(s.reviews).toEqual(good.reviews);
+    expect(s.error).toContain("socket hiccup");
+    expect(liveTimers(h)).toEqual([IDLE_POLL_MS]);
+  });
+
+  it("re-arms 60 s while running, 5 min otherwise", async () => {
+    const c = client();
+    c.conclusion = "running";
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(liveTimers(h)).toEqual([RUNNING_POLL_MS]);
+    c.conclusion = "success";
+    const timer = h.timers.at(-1);
+    timer?.fn();
+    await w.tick(); // coalesces with the timer's tick
+    expect(liveTimers(h)).toEqual([IDLE_POLL_MS]);
+    expect(RUNNING_POLL_MS).toBe(60_000);
+    expect(IDLE_POLL_MS).toBe(300_000);
+  });
+
+  it("onChange fires only when the state changed", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    const seen: BranchState[] = [];
+    w.onChange((s) => seen.push(s));
+    await w.tick();
+    await w.tick();
+    expect(seen).toHaveLength(1);
+    c.conclusion = "failure";
+    await w.tick();
+    expect(seen).toHaveLength(2);
+    expect(ready(seen[1] as BranchState).run?.conclusion).toBe("failure");
+  });
+
+  it("dispose cancels the timer and stops notifying", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    const seen: BranchState[] = [];
+    w.onChange((s) => seen.push(s));
+    await w.tick();
+    w.dispose();
+    expect(liveTimers(h)).toEqual([]);
+    c.conclusion = "failure";
+    await w.tick();
+    expect(seen).toHaveLength(1);
+  });
+
+  it("logs one debug line per tick", async () => {
+    const h = harness(client());
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    await w.tick();
+    expect(h.debugs).toHaveLength(2);
+  });
+});
