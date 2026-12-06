@@ -33,6 +33,11 @@ function comparisonPath(p: string): string {
   return isWindowsStyle ? p.toLowerCase() : p;
 }
 
+/** Whether two paths name the same file, by the same casing rule `rootFor` uses. */
+export function sameFile(a: string, b: string): boolean {
+  return comparisonPath(normalise(a)) === comparisonPath(normalise(b));
+}
+
 /**
  * The workspace root containing `fileName`, returned in the ORIGINAL casing the
  * caller passed in, or undefined when none matches. Longest root first: with
