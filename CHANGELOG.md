@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.25.0...v0.26.0) (2026-12-06)
+
+
+### Features
+
+* Your branch view — the branch's PR, review comments and CI state ([#144](https://github.com/nimbus-agent/nimbus-vscode/issues/144)) ([5538e72](https://github.com/nimbus-agent/nimbus-vscode/commit/5538e72f905c00c971a0bd57c000c49a221d3de5))
+
 ## [0.25.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.24.1...v0.25.0) (2026-12-06)
 
 
