@@ -61,6 +61,25 @@ export const window = {
       }
     | undefined,
   onDidChangeActiveTextEditor: (_h: (e: unknown) => void) => ({ dispose: () => undefined }),
+  // Captured, so a test can fire it the way VS Code does when an editor closes
+  // or is hidden — the step decoration is dropped with its editor.
+  visibleEditorListeners: [] as Array<(editors: readonly unknown[]) => void>,
+  onDidChangeVisibleTextEditors: (h: (editors: readonly unknown[]) => void) => {
+    window.visibleEditorListeners.push(h);
+    return {
+      dispose: () => {
+        const at = window.visibleEditorListeners.indexOf(h);
+        if (at >= 0) window.visibleEditorListeners.splice(at, 1);
+      },
+    };
+  },
+  createTextEditorDecorationType: (options: unknown) => ({
+    options,
+    disposed: false,
+    dispose(this: { disposed: boolean }) {
+      this.disposed = true;
+    },
+  }),
   onDidChangeTextEditorSelection: (_h: (e: unknown) => void) => ({ dispose: () => undefined }),
   showTextDocument: async (doc: unknown, _opts?: unknown) => ({
     document: doc,
@@ -162,9 +181,28 @@ export class ThemeIcon {
 
 // Hover support. `isTrusted` is a plain field here, but it is load-bearing in
 // the real API: without it the `command:` link in a peek hover is inert.
+//
+// `appendText` escapes as the real one does (markdown syntax characters
+// backslash-escaped, a newline made a paragraph break), so a test can see that
+// reviewer text carrying `[x](command:…)` cannot become a link.
 export class MarkdownString {
-  isTrusted = false;
+  isTrusted: boolean | { readonly enabledCommands: readonly string[] } = false;
+  supportHtml = false;
   constructor(public value: string = "") {}
+  appendText(value: string): this {
+    // VS Code's escapeMarkdownSyntaxTokens set, then `>` and newlines as its
+    // appendText does. (Its spaces-to-&nbsp; step is left out: it changes no
+    // markup, only how much space renders.)
+    this.value += value
+      .replace(/[\\`*_{}[\]()#+\-!~]/g, "\\$&")
+      .replace(/>/g, "\\>")
+      .replace(/\n/g, "\n\n");
+    return this;
+  }
+  appendMarkdown(value: string): this {
+    this.value += value;
+    return this;
+  }
 }
 
 export class Hover {
@@ -216,9 +254,14 @@ export const languages = {
   // and nothing could observe that while the provider went straight in the bin.
   lastHoverProvider: undefined as HoverProviderLike | undefined,
   lastHoverSelector: undefined as unknown,
+  // Every registration, in order: activation registers two hover providers
+  // (the review card and the blame peek), and `lastHoverProvider` names only
+  // the latest.
+  hoverProviders: [] as Array<{ selector: unknown; provider: HoverProviderLike }>,
   registerHoverProvider: (selector: unknown, provider: unknown) => {
     languages.lastHoverSelector = selector;
     languages.lastHoverProvider = provider as HoverProviderLike;
+    languages.hoverProviders.push({ selector, provider: provider as HoverProviderLike });
     return { dispose: () => undefined };
   },
   // Captured, not discarded, so a test can DRIVE the registered provider.

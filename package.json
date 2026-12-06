@@ -383,9 +383,50 @@
         "category": "Nimbus"
       },
       {
-        "command": "nimbus.branch.openComment",
-        "title": "Open Review Comment",
+        "command": "nimbus.branch.nextComment",
+        "title": "Next Review Comment",
+        "category": "Nimbus",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "nimbus.branch.previousComment",
+        "title": "Previous Review Comment",
+        "category": "Nimbus",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "nimbus.branch.goToComment",
+        "title": "Go to Review Comment",
         "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.branch.markHandled",
+        "title": "Mark Review Thread Handled",
+        "category": "Nimbus",
+        "icon": "$(check)"
+      },
+      {
+        "command": "nimbus.branch.markUnhandled",
+        "title": "Mark Review Thread Unhandled",
+        "category": "Nimbus",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "nimbus.branch.openOnForge",
+        "title": "Open Review Comment on Forge",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.branch.showHandled",
+        "title": "Show Handled Threads",
+        "category": "Nimbus",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "nimbus.branch.hideHandled",
+        "title": "Hide Handled Threads",
+        "category": "Nimbus",
+        "icon": "$(eye-closed)"
       }
     ],
     "chatParticipants": [
@@ -654,8 +695,20 @@
           "when": "false"
         },
         {
-          "command": "nimbus.branch.openComment",
+          "command": "nimbus.branch.goToComment",
           "when": "false"
+        },
+        {
+          "command": "nimbus.branch.openOnForge",
+          "when": "false"
+        },
+        {
+          "command": "nimbus.branch.showHandled",
+          "when": "!nimbus.branch.showingHandled"
+        },
+        {
+          "command": "nimbus.branch.hideHandled",
+          "when": "nimbus.branch.showingHandled"
         }
       ],
       "view/title": [
@@ -695,6 +748,11 @@
           "group": "navigation"
         },
         {
+          "command": "nimbus.branch.nextComment",
+          "when": "view == nimbus.branchView",
+          "group": "navigation@0"
+        },
+        {
           "command": "nimbus.branch.syncNow",
           "when": "view == nimbus.branchView",
           "group": "navigation"
@@ -703,6 +761,16 @@
           "command": "nimbus.refreshBranch",
           "when": "view == nimbus.branchView",
           "group": "navigation"
+        },
+        {
+          "command": "nimbus.branch.showHandled",
+          "when": "view == nimbus.branchView && !nimbus.branch.showingHandled",
+          "group": "navigation@3"
+        },
+        {
+          "command": "nimbus.branch.hideHandled",
+          "when": "view == nimbus.branchView && nimbus.branch.showingHandled",
+          "group": "navigation@3"
         },
         {
           "command": "nimbus.verifyEgress",
@@ -716,6 +784,26 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "nimbus.branch.nextComment",
+          "when": "view == nimbus.branchView && viewItem == nimbus.branch.comments",
+          "group": "inline"
+        },
+        {
+          "command": "nimbus.branch.markHandled",
+          "when": "view == nimbus.branchView && viewItem == nimbus.branch.thread",
+          "group": "inline"
+        },
+        {
+          "command": "nimbus.branch.markUnhandled",
+          "when": "view == nimbus.branchView && viewItem == nimbus.branch.thread.handled",
+          "group": "inline"
+        },
+        {
+          "command": "nimbus.branch.openOnForge",
+          "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread/",
+          "group": "navigation"
+        },
         {
           "command": "nimbus.askAboutIndexItem",
           "when": "view == nimbus.indexView && viewItem == nimbusIndexItem",

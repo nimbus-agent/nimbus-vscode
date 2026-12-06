@@ -68,6 +68,35 @@ describe("createPeekHover", () => {
     expect(h.calls).toEqual([]);
   });
 
+  // The review walkthrough's card owns the active step's line; the blame hover
+  // yields there. Checked on the RAW editor target, before relativising, so the
+  // comparison is against the same absolute path the walkthrough anchored.
+  test("returns undefined and never calls the Gateway on a suppressed line", async () => {
+    const seen: unknown[] = [];
+    const relativised: string[] = [];
+    const h = harness({
+      suppressed: (t) => {
+        seen.push(t);
+        return t.line === 3;
+      },
+      relativise: (ref) => {
+        relativised.push(ref);
+        return ref;
+      },
+    });
+    const hover = createPeekHover(h.deps);
+    const raw = { ref: "/abs/src/a.ts", line: 3 };
+    expect(await hover.provide({ target: raw, docKey: "d1", token: live() })).toBeUndefined();
+    expect(h.calls).toEqual([]);
+    expect(seen).toEqual([raw]);
+    expect(relativised).toEqual([]);
+    // The next line is not the walkthrough's: blame answers as usual.
+    expect(
+      await hover.provide({ target: { ...raw, line: 4 }, docKey: "d1", token: live() }),
+    ).toBeDefined();
+    expect(h.calls).toHaveLength(1);
+  });
+
   test("settles before calling, so a sweeping cursor costs nothing", async () => {
     const h = harness();
     const hover = createPeekHover(h.deps);

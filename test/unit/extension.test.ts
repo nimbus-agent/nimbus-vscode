@@ -1,8 +1,9 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
+import type { ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, test, vi } from "vitest";
 import { commands, env, Uri, window as vscodeWindow, workspace as vscodeWorkspace } from "vscode";
+import type { StepPresenter } from "../../src/branch/walk-controller.js";
 import type { ChatPanel } from "../../src/chat/chat-panel.js";
 import type { ParticipantDeps } from "../../src/chat-participant/participant-types.js";
 import type { AutoStarter, AutoStartResult } from "../../src/connection/auto-start.js";
@@ -10,7 +11,6 @@ import { DIAGNOSTIC_COMMANDS } from "../../src/diagnostics/actions.js";
 import {
   activateWithDeps,
   createDiffOpener,
-  createLineOpener,
   createReadonlyJsonOpener,
   createSourceOpener,
 } from "../../src/extension.js";
@@ -38,7 +38,6 @@ import {
   languages as stubLanguages,
   window as stubWindow,
   workspace as stubWorkspace,
-  TextEditorRevealType,
 } from "./vscode-stub.js";
 
 class FakeMemento implements MementoLike {
@@ -5366,14 +5365,16 @@ describe("Your branch wiring", () => {
   function branchRepo(rootPath: string = ROOT): GitRepositoryLike & {
     fire(): void;
     setBranch(b: string | undefined): void;
+    setStaged(paths: string[]): void;
   } {
     let branch: string | undefined = "feat/x";
+    let staged: string[] = [];
     const listeners: Array<() => void> = [];
     return {
       rootPath,
       changedFiles: async () => [],
       changedPathsNow: () => [],
-      stagedPathsNow: () => [],
+      stagedPathsNow: () => staged,
       fileDiff: async () => "",
       untrackedPaths: () => [],
       log: async () => [],
@@ -5390,6 +5391,9 @@ describe("Your branch wiring", () => {
       },
       setBranch: (b) => {
         branch = b;
+      },
+      setStaged: (paths) => {
+        staged = paths;
       },
     };
   }
@@ -5437,6 +5441,8 @@ describe("Your branch wiring", () => {
       client?: () => Promise<ClientLike>;
       secondRepo?: boolean;
       activeFile?: string;
+      /** Seeded into workspaceState before activation. */
+      showHandled?: boolean;
     } = {},
   ) {
     const state: {
@@ -5480,10 +5486,28 @@ describe("Your branch wiring", () => {
       items.set(priority, item);
       return item;
     };
-    const openAtLine = vi.fn(async (_abs: string, _line: number | null) => undefined);
-    f.deps.openAtLine = openAtLine;
+    // The walkthrough's editor side, recorded: reveal lands on the line asked for.
+    const presenter = {
+      reveal: vi.fn(async (_abs: string, line: number) => ({
+        line0: line - 1,
+        clamped: false,
+        dirty: false,
+      })),
+      showHover: vi.fn(async () => undefined),
+      showDocument: vi.fn(async (_title: string, _content: string) => undefined),
+      clear: vi.fn(),
+    } satisfies StepPresenter;
+    f.deps.stepPresenter = presenter;
+    const hover: { card?: (absPath: string, line0: number) => unknown } = {};
+    f.deps.registerBranchHover = (card) => {
+      hover.card = card;
+      return { dispose: () => undefined };
+    };
+    if (opts.showHandled !== undefined) {
+      void f.ctx.workspaceState.update("nimbus.branch.showHandled", opts.showHandled);
+    }
     activateWithDeps(f.ctx, f.deps);
-    return { f, state, repo, items, openAtLine };
+    return { f, state, repo, items, presenter, hover };
   }
 
   const affects =
@@ -5641,29 +5665,6 @@ describe("Your branch wiring", () => {
     }
   });
 
-  test("openComment hands the path and 1-based line to the line opener", async () => {
-    const { f, openAtLine } = setup();
-    const abs = join(ROOT, "src", "a.ts");
-    await cmd(f, "nimbus.branch.openComment")(abs, 42);
-    await cmd(f, "nimbus.branch.openComment")(abs, null);
-    await cmd(f, "nimbus.branch.openComment")(42, 1);
-    expect(openAtLine.mock.calls).toEqual([
-      [abs, 42],
-      [abs, null],
-    ]);
-  });
-
-  test("openComment refuses a path outside every repository", async () => {
-    const { f, openAtLine } = setup();
-    await settle();
-    await cmd(f, "nimbus.branch.openComment")(join(tmpdir(), "elsewhere", "id_rsa"), 1);
-    await cmd(f, "nimbus.branch.openComment")(join(ROOT, "..", "nimbus-branch-sibling", "x"), 1);
-    expect(openAtLine).not.toHaveBeenCalled();
-    expect(
-      f.warnMessages.filter((m) => m === "Nimbus: refused to open a file outside this repository."),
-    ).toHaveLength(2);
-  });
-
   test("Sync Branch Now syncs the PR's and the run's connectors and reports a failure in the Connectors wording", async () => {
     const state = { conclusion: "running", resolveCalls: 0 };
     const base = branchClient(state);
@@ -5716,38 +5717,270 @@ describe("Your branch wiring", () => {
     expect(f.infoMessages).toContain("Nimbus: not connected to the Gateway — nothing to sync.");
     expect(f.infoMessages.some((m) => m.startsWith("Nimbus: nothing to sync"))).toBe(false);
   });
-});
 
-describe("createLineOpener", () => {
-  test("clamps the 1-based line to the document, selects it and reveals it centered", async () => {
-    const reveal = vi.fn();
-    const editor: { selection: unknown; revealRange: typeof reveal } = {
-      selection: undefined,
-      revealRange: reveal,
-    };
-    const doc = {
-      lineCount: 3,
-      lineAt: (n: number) => ({
-        range: { start: { line: n, character: 0 }, end: { line: n, character: 9 } },
-      }),
-    };
-    const open = vi.spyOn(stubWorkspace, "openTextDocument").mockResolvedValue(doc as never);
-    const show = vi.spyOn(stubWindow, "showTextDocument").mockResolvedValue(editor as never);
-    try {
-      await createLineOpener()("/r/a.ts", 99);
-      expect(open.mock.calls[0]?.[0]).toMatchObject({ fsPath: "/r/a.ts" });
-      expect(editor.selection).toMatchObject({
-        anchor: { line: 2, character: 0 },
-        active: { line: 2, character: 9 },
-      });
-      expect(reveal.mock.calls[0]?.[0]).toMatchObject({ start: { line: 2 } });
-      expect(reveal.mock.calls[0]?.[1]).toBe(TextEditorRevealType.InCenter);
-      reveal.mockClear();
-      await createLineOpener()("/r/a.ts", null);
-      expect(reveal).not.toHaveBeenCalled();
-    } finally {
-      open.mockRestore();
-      show.mockRestore();
+  describe("the review walkthrough", () => {
+    const A = join(ROOT, "src", "a.ts");
+    const PR_URL = "https://github.com/acme/widgets/pull/1";
+
+    function comment(
+      id: string,
+      path: string | null,
+      line: number | null,
+      over: Partial<ReviewEntry> = {},
+    ): ReviewEntry {
+      return {
+        id,
+        authorId: null,
+        authorName: "Ada",
+        state: null,
+        kind: null,
+        path,
+        line,
+        inReplyTo: null,
+        body: `body of ${id}`,
+        url: `${PR_URL}#discussion_${id}`,
+        modifiedAt: 1_000,
+        ...over,
+      };
     }
+
+    // branchClient's Gateway, plus review comments on its PR (whose url is
+    // `prUrl`) and a blame peek that records what it was asked.
+    function reviewClient(
+      comments: ReviewEntry[],
+      opts: { prUrl?: string | null; agentsWhyPeek?: ReturnType<typeof vi.fn> } = {},
+    ): () => Promise<ClientLike> {
+      const base = branchClient({ conclusion: "success", resolveCalls: 0 });
+      const prUrl = opts.prUrl === undefined ? PR_URL : opts.prUrl;
+      return async () => {
+        const c = (await base()) as unknown as Record<string, unknown>;
+        const resolve = c["itemsResolveRef"] as (p: {
+          type: string;
+        }) => Promise<{ found: true; match: Record<string, unknown> }>;
+        c["itemsResolveRef"] = async (p: { type: string }) => {
+          const r = await resolve(p);
+          if (p.type !== "pr") return r;
+          const match = { ...r.match, url: prUrl };
+          return { found: true, match, candidates: [match] };
+        };
+        c["itemsReviews"] = async () => ({
+          found: true,
+          pr: { id: "github:pr-1", service: "github", title: "Add widgets", url: prUrl },
+          reviews: [],
+          reviewsTruncated: false,
+          comments,
+          truncated: false,
+        });
+        if (opts.agentsWhyPeek !== undefined) c["agentsWhyPeek"] = opts.agentsWhyPeek;
+        return c as unknown as ClientLike;
+      };
+    }
+
+    const TWO = [comment("c1", "src/a.ts", 3), comment("c2", "src/b.ts", 5)];
+
+    async function rootRows(f: ReturnType<typeof setup>["f"]): Promise<Array<{ label: string }>> {
+      const provider = f.treeProviders.get("nimbus.branchView");
+      if (provider === undefined) throw new Error("branch view not registered");
+      return (await provider.getChildren(undefined)) as Array<{ label: string }>;
+    }
+
+    async function commentsLabel(f: ReturnType<typeof setup>["f"]): Promise<string | undefined> {
+      return (await rootRows(f)).find((r) => r.label.startsWith("Comments"))?.label;
+    }
+
+    const contextFlags = (f: ReturnType<typeof setup>["f"], key: string): unknown[] =>
+      (f.deps.commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mock.calls
+        .filter((c) => c[0] === "setContext" && c[1] === key)
+        .map((c) => c[2]);
+
+    test("Next Review Comment reveals the first thread through the presenter and refreshes the view", async () => {
+      const { f, presenter } = setup({ client: reviewClient(TWO) });
+      await settle();
+      const provider = f.treeProviders.get("nimbus.branchView") as unknown as {
+        onDidChangeTreeData(l: () => void): unknown;
+      };
+      let refreshed = 0;
+      provider.onDidChangeTreeData(() => {
+        refreshed += 1;
+      });
+      await cmd(f, "nimbus.branch.nextComment")();
+      expect(presenter.reveal).toHaveBeenCalledWith(A, 3);
+      expect(presenter.showHover).toHaveBeenCalledTimes(1);
+      expect(refreshed).toBeGreaterThan(0);
+    });
+
+    test("Go to Review Comment steps to the thread named by its key", async () => {
+      const { f, presenter } = setup({ client: reviewClient(TWO) });
+      await settle();
+      await cmd(f, "nimbus.branch.goToComment")("c2");
+      expect(presenter.reveal).toHaveBeenCalledWith(join(ROOT, "src", "b.ts"), 5);
+    });
+
+    test("Mark Handled with no argument marks the active step", async () => {
+      const { f } = setup({ client: reviewClient(TWO) });
+      await settle();
+      expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
+      await cmd(f, "nimbus.branch.nextComment")();
+      await cmd(f, "nimbus.branch.markHandled")();
+      expect(await commentsLabel(f)).toBe("Comments (1 of 2 left)");
+      await cmd(f, "nimbus.branch.markUnhandled")();
+      expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
+    });
+
+    test("Mark Handled from a row marks that row's thread, stored locally with when", async () => {
+      const { f } = setup({ client: reviewClient(TWO) });
+      await settle();
+      const before = Date.now();
+      await cmd(f, "nimbus.branch.markHandled")({ label: "L5", payload: { key: "c2" } });
+      expect(await commentsLabel(f)).toBe("Comments (1 of 2 left)");
+      const stored = f.ctx.workspaceState.get<Record<string, number>>(
+        "nimbus.branch.handled:github:github:pr-1",
+      );
+      expect(Object.keys(stored ?? {})).toEqual(["c2"]);
+      expect(stored?.["c2"]).toBeGreaterThanOrEqual(before);
+    });
+
+    test("Mark Handled from the hover re-shows the hover while the step is still on that thread", async () => {
+      const { f, presenter } = setup({ client: reviewClient(TWO) });
+      await settle();
+      await cmd(f, "nimbus.branch.nextComment")();
+      presenter.showHover.mockClear();
+      await cmd(f, "nimbus.branch.markHandled")("c1");
+      expect(presenter.showHover).toHaveBeenCalledTimes(1);
+      // A thread other than the active step's: nothing to re-show.
+      await cmd(f, "nimbus.branch.markHandled")("c2");
+      expect(presenter.showHover).toHaveBeenCalledTimes(1);
+    });
+
+    test("Mark Handled with nothing selected says how to select one", async () => {
+      const { f } = setup({ client: reviewClient(TWO) });
+      await settle();
+      await cmd(f, "nimbus.branch.markHandled")();
+      expect(f.infoMessages).toContain(
+        "Nimbus: no review thread selected — step to one with Next Review Comment.",
+      );
+    });
+
+    test("an unknown key or a non-key argument marks nothing, and never falls back to the active step", async () => {
+      const { f } = setup({ client: reviewClient(TWO) });
+      await settle();
+      await cmd(f, "nimbus.branch.nextComment")();
+      await cmd(f, "nimbus.branch.markHandled")("no-such-thread");
+      await cmd(f, "nimbus.branch.markHandled")(42);
+      await cmd(f, "nimbus.branch.markHandled")({ payload: { key: 7 } });
+      expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
+      expect(f.infoMessages.some((m) => m.startsWith("Nimbus: no review thread selected"))).toBe(
+        false,
+      );
+    });
+
+    test("Open on Forge opens the comment's URL, falls back to the PR's, and refuses a non-http(s) one", async () => {
+      const open = vi.spyOn(env, "openExternal");
+      try {
+        const { f } = setup({
+          client: reviewClient([
+            comment("c1", "src/a.ts", 3),
+            comment("c2", "src/b.ts", 5, { url: null }),
+          ]),
+        });
+        await settle();
+        await cmd(f, "nimbus.branch.openOnForge")("c1");
+        await cmd(f, "nimbus.branch.openOnForge")({ payload: { key: "c2" } });
+        expect(open.mock.calls.map((c) => String(c[0]))).toEqual([
+          `${PR_URL}#discussion_c1`,
+          PR_URL,
+        ]);
+        teardown(f);
+
+        open.mockClear();
+        const bad = setup({
+          client: reviewClient([comment("c1", "src/a.ts", 3, { url: "javascript:alert(1)" })], {
+            prUrl: null,
+          }),
+        });
+        await settle();
+        await cmd(bad.f, "nimbus.branch.openOnForge")("c1");
+        expect(open).not.toHaveBeenCalled();
+        expect(bad.f.warnMessages).toContain("Nimbus: refused to open a link that isn't http(s).");
+      } finally {
+        open.mockRestore();
+      }
+    });
+
+    test("a persisted Show Handled sets its context key at activation, and the toggle persists", async () => {
+      const { f } = setup({ client: reviewClient(TWO), showHandled: true });
+      expect(contextFlags(f, "nimbus.branch.showingHandled")).toEqual([true]);
+      await cmd(f, "nimbus.branch.hideHandled")();
+      expect(contextFlags(f, "nimbus.branch.showingHandled").at(-1)).toBe(false);
+      expect(f.ctx.workspaceState.get("nimbus.branch.showHandled")).toBe(false);
+      await cmd(f, "nimbus.branch.showHandled")();
+      expect(contextFlags(f, "nimbus.branch.showingHandled").at(-1)).toBe(true);
+      expect(f.ctx.workspaceState.get("nimbus.branch.showHandled")).toBe(true);
+
+      const fresh = setup({ client: reviewClient(TWO) });
+      expect(contextFlags(fresh.f, "nimbus.branch.showingHandled")).toEqual([false]);
+    });
+
+    test("a branch switch clears the step from the editor", async () => {
+      const { f, repo, presenter } = setup({ client: reviewClient(TWO) });
+      await settle();
+      await cmd(f, "nimbus.branch.nextComment")();
+      presenter.clear.mockClear();
+      repo.setBranch("feat/y");
+      repo.fire();
+      await settle();
+      expect(presenter.clear).toHaveBeenCalled();
+    });
+
+    test("a staged-only change to the thread's file marks the line as possibly moved", async () => {
+      const { f, repo, hover } = setup({ client: reviewClient(TWO) });
+      await settle();
+      repo.setStaged(["src/a.ts"]);
+      await cmd(f, "nimbus.branch.nextComment")();
+      const card = hover.card?.(A, 2) as { text: string[] } | undefined;
+      expect(card?.text).toContain("Line is from the PR's version; it may have moved.");
+    });
+
+    test("the blame hover yields on the active step's line only, and answers again after a branch switch", async () => {
+      const agentsWhyPeek = vi.fn(async () => ({
+        subject: null,
+        author: "Ada",
+        authorEmail: null,
+        commitSha: "abcdef1234567",
+        committedAt: null,
+        commitSubject: "fix: clear the retry loop",
+        pr: null,
+        ticket: null,
+        hasMore: false,
+      }));
+      const { f, repo } = setup({ client: reviewClient(TWO, { agentsWhyPeek }) });
+      await settle();
+      await cmd(f, "nimbus.branch.nextComment")();
+      const blame = stubLanguages.lastHoverProvider;
+      if (blame === undefined) throw new Error("no blame hover registered");
+      const doc = { uri: { fsPath: A, toString: () => `file://${A}` } };
+      const live = { isCancellationRequested: false };
+      const ask = async (line: number): Promise<unknown> => {
+        vi.useFakeTimers();
+        try {
+          const pending = blame.provideHover(doc, { line }, live);
+          await vi.advanceTimersByTimeAsync(150);
+          return await pending;
+        } finally {
+          vi.useRealTimers();
+        }
+      };
+
+      expect(await ask(2)).toBeUndefined();
+      expect(agentsWhyPeek).not.toHaveBeenCalled();
+      expect(await ask(3)).toBeInstanceOf(Hover);
+      expect(agentsWhyPeek).toHaveBeenCalledTimes(1);
+
+      repo.setBranch("feat/y");
+      repo.fire();
+      await settle();
+      expect(await ask(2)).toBeInstanceOf(Hover);
+      expect(agentsWhyPeek).toHaveBeenCalledTimes(2);
+    });
   });
 });

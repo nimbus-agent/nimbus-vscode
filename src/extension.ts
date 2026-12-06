@@ -10,20 +10,24 @@ import {
 } from "@nimbus-dev/client";
 import * as vscode from "vscode";
 import { createBranchView } from "./branch/branch-view.js";
+import { createHandledStore, type HandledMarks, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
+import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
 import { chooseRemote } from "./branch/remote.js";
 import { safeExternalUrl } from "./branch/safety.js";
 import type { BranchState } from "./branch/state.js";
 import { createBuildStatusBarController } from "./branch/status-bar.js";
 import { servicesToSync, syncNow } from "./branch/sync-now.js";
+import type { ReviewThread } from "./branch/threads.js";
+import { createWalkController, type StepPresenter } from "./branch/walk-controller.js";
 import { createBranchWatcher } from "./branch/watcher.js";
 import { createBriefCommands } from "./briefs/commands.js";
 import { createNamespaceStore } from "./briefs/namespace-store.js";
-import { toRelativeRef, whyParams } from "./briefs/params.js";
+import { sameFile, toRelativeRef, whyParams } from "./briefs/params.js";
 import { createPeekHover } from "./briefs/peek-hover.js";
 import { registerWhyPeekHover } from "./briefs/real-hover.js";
 import { createAttachmentCache } from "./chat/attachment-cache.js";
-import { isWithinRoot, toRepoRelative } from "./chat/attachment-paths.js";
+import { toRepoRelative } from "./chat/attachment-paths.js";
 import {
   type ChatClientLike,
   type ChatController,
@@ -124,6 +128,7 @@ import {
   type EgressBadgeInputs,
 } from "./status-bar/egress-status-bar-item.js";
 import { createStatusBarController, type StatusBarInputs } from "./status-bar/status-bar-item.js";
+import { uniqueScheme } from "./unique-scheme.js";
 import type {
   CancellationTokenLike,
   CommandsApi,
@@ -187,8 +192,11 @@ export interface ActivateDeps {
     fileName: string;
   }) => Promise<void>;
   selectionOffsets?: () => { start: number; end: number } | undefined;
-  /** Opens a file at a 1-based line (null: the top), selected and centered. */
-  openAtLine?: (absPath: string, line: number | null) => Promise<void>;
+  /** The review walkthrough's editor side; the real one is built from real-branch.ts. */
+  stepPresenter?: StepPresenter;
+  registerBranchHover?: (
+    card: (absPath: string, line0: number) => { text: string[]; actions: string } | undefined,
+  ) => DisposableLike;
 }
 
 export function activateWithDeps(
@@ -1039,7 +1047,114 @@ export function activateWithDeps(
     onReadError: (e) => connection.noteTransportFailure(e),
   });
   ctx.subscriptions.push({ dispose: () => branchWatcher.dispose() });
-  const branchView = createBranchView({ connection, watcher: branchWatcher });
+
+  // The review walkthrough: Next / Previous step through the PR's review
+  // threads in the editor. "Handled" is the user's own bookkeeping, kept in
+  // workspaceState and never sent anywhere — and never the forge's "resolved".
+  const handledStore = createHandledStore(ctx.workspaceState);
+  // Per workspace, like the marks: a view preference, not a setting.
+  const SHOW_HANDLED_KEY = "nimbus.branch.showHandled";
+  const showHandled = (): boolean => ctx.workspaceState.get<unknown>(SHOW_HANDLED_KEY) === true;
+  const syncShowHandledContext = (): void => {
+    void deps.commands.executeCommand("setContext", "nimbus.branch.showingHandled", showHandled());
+  };
+  syncShowHandledContext();
+  const ownStepPresenter = (): StepPresenter => {
+    const real = createStepPresenter(log);
+    ctx.subscriptions.push(real);
+    return real;
+  };
+  const stepPresenter = deps.stepPresenter ?? ownStepPresenter();
+
+  const currentMarks = (): HandledMarks => {
+    const s = branchWatcher.current();
+    if (s.kind !== "ready" || s.pr === undefined) return new Map();
+    return handledStore.marks(prKeyOf(s.forge.service, s.pr.id));
+  };
+  // Both lists are repo-relative and already materialised by the git
+  // extension — no subprocess on a step. Staged counts: a staged edit moves
+  // lines just as surely as an unstaged one.
+  const branchFileChanged = (repoRoot: string, path: string): boolean => {
+    const repo = (branchGit?.repositories() ?? []).find((r) => sameFile(r.rootPath, repoRoot));
+    if (repo === undefined) return false;
+    const slashed = (p: string): string => p.replaceAll("\\", "/");
+    const want = slashed(path);
+    return [...repo.changedPathsNow(), ...repo.stagedPathsNow()].some((p) => slashed(p) === want);
+  };
+  // Every key is looked up in the current snapshot: a command never acts on a
+  // thread, path or URL its caller handed it.
+  const findThread = (
+    key: string,
+  ): { prKey: string; thread: ReviewThread; prUrl: string | null } | undefined => {
+    const s = branchWatcher.current();
+    if (s.kind !== "ready" || s.pr === undefined) return undefined;
+    const thread = s.reviews?.threads.find((t) => t.key === key);
+    if (thread === undefined) return undefined;
+    return { prKey: prKeyOf(s.forge.service, s.pr.id), thread, prUrl: s.pr.url };
+  };
+  const setThreadHandled = async (key: string, handled: boolean, reshow: boolean) => {
+    const found = findThread(key);
+    if (found === undefined) {
+      log.debug("Your branch: no review thread on this branch has that key; nothing marked");
+      return;
+    }
+    if (handled) await handledStore.mark(found.prKey, key, Date.now());
+    else await handledStore.unmark(found.prKey, key);
+    branchView.refresh();
+    // Clicked in the card: show it again, updated — but only while the step
+    // is still on that thread's line, or the hover would pop up elsewhere.
+    const active = walk.active();
+    if (reshow && active?.key === key && active.anchor !== undefined) {
+      await stepPresenter.showHover();
+    }
+  };
+  const openThreadOnForge = async (key: string): Promise<void> => {
+    const found = findThread(key);
+    if (found === undefined) {
+      log.debug("Your branch: no review thread on this branch has that key; nothing opened");
+      return;
+    }
+    const raw = found.thread.root.url;
+    const url = safeExternalUrl(raw) ?? safeExternalUrl(found.prUrl);
+    if (url !== undefined) {
+      await openExternalUrl(url);
+      return;
+    }
+    if (raw || found.prUrl) {
+      void deps.window.showWarningMessage("Nimbus: refused to open a link that isn't http(s).");
+    }
+  };
+  const walk = createWalkController({
+    state: () => branchWatcher.current(),
+    marks: (prKey) => handledStore.marks(prKey),
+    showHandled,
+    fileChanged: branchFileChanged,
+    presenter: stepPresenter,
+    pickAction: async (items) =>
+      (
+        await deps.window.showQuickPick(
+          items.map((label) => ({ label })),
+          { placeHolder: "Review thread" },
+        )
+      )?.label,
+    onAction: (action, key) =>
+      action === "open" ? openThreadOnForge(key) : setThreadHandled(key, action === "mark", false),
+    // The view's arrow-right row follows the step.
+    onActiveChange: () => branchView.refresh(),
+    info: (msg) => {
+      void deps.window.showInformationMessage(msg, {});
+    },
+    now: () => Date.now(),
+  });
+  const branchView = createBranchView({
+    connection,
+    watcher: branchWatcher,
+    commentView: () => ({
+      marks: currentMarks(),
+      showHandled: showHandled(),
+      activeKey: walk.active()?.key,
+    }),
+  });
 
   // onDidChange fires on every working-tree update (a keystroke's save, a
   // stage), so a repository ticks the watcher only when what the watcher
@@ -1136,6 +1251,8 @@ export function activateWithDeps(
     // watcher's change test, so the "checked" / "updated" ages would freeze.
     branchWatcher.onTick(() => branchView.refresh()),
     branchWatcher.onTick((s) => buildStatusBar.update(s, settings.branchShowStatusBarItem())),
+    // A branch or PR change (or the thread vanishing) ends the step.
+    branchWatcher.onChange((s) => walk.onStateChange(s)),
     branchWatcher.onChange((s) => {
       announceBuild(s).catch((e: unknown) =>
         log.warn(`Your branch: build notice failed: ${errMsg(e)}`),
@@ -1309,10 +1426,22 @@ export function activateWithDeps(
       return await client.agentsWhyPeek(whyParams(p));
     },
     enabled: () => settings.showHoverBlame(),
+    // The review card owns the walkthrough's active line; blame yields there.
+    suppressed: (t) => {
+      const a = walk.active()?.anchor;
+      return a !== undefined && sameFile(a.absPath, t.ref) && a.line0 === t.line;
+    },
     settle: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
     log,
   });
+  // The review card, registered before the blame hover. Each holds the line
+  // alone: blame is suppressed exactly where the card answers.
+  ctx.subscriptions.push(
+    (deps.registerBranchHover ?? registerBranchHover)((absPath, line0) =>
+      walk.card(absPath, line0),
+    ),
+  );
   ctx.subscriptions.push(registerWhyPeekHover({ hover: peekHover, log }));
 
   const quickActions = createQuickActions({ window: deps.window, commands: deps.commands });
@@ -1339,10 +1468,9 @@ export function activateWithDeps(
     deps.commands.registerCommand("nimbus.refreshConnectors", () => connectorsView.refresh()),
   );
 
-  // Your branch's commands. openUrl and openComment take a row's arguments,
-  // which come from third parties (a PR's url, a comment's path), so each
-  // re-checks what it is handed rather than trusting the row that built it.
-  const openAtLine = deps.openAtLine ?? createLineOpener();
+  // Your branch's commands. openUrl takes a row's argument, which comes from a
+  // third party (a PR's url), so it re-checks what it is handed rather than
+  // trusting the row that built it.
   register("nimbus.branch.openUrl", async (raw?: unknown) => {
     const url = safeExternalUrl(typeof raw === "string" ? raw : undefined);
     if (url === undefined) {
@@ -1351,22 +1479,66 @@ export function activateWithDeps(
     }
     await openExternalUrl(url);
   });
-  register("nimbus.branch.openComment", async (absPath?: unknown, line?: unknown) => {
-    if (typeof absPath !== "string" || absPath.length === 0) return;
-    const repos = (await gitApi())?.repositories() ?? [];
-    if (!repos.some((r) => isWithinRoot(r.rootPath, absPath))) {
-      void deps.window.showWarningMessage(
-        "Nimbus: refused to open a file outside this repository.",
-      );
-      return;
-    }
-    const at = typeof line === "number" && Number.isInteger(line) && line >= 1 ? line : null;
-    try {
-      await openAtLine(absPath, at);
-    } catch (e) {
-      void deps.window.showWarningMessage(`Nimbus: couldn't open ${absPath}: ${errMsg(e)}`);
-    }
+
+  // The review walkthrough's commands. A thread argument is a key (a hover
+  // link), a row node carrying `payload.key`, or nothing — the active step.
+  // Anything else acts on nothing: an invalid argument never falls back to the
+  // active step, which would mark a thread the user did not point at.
+  register("nimbus.branch.nextComment", () => walk.next());
+  register("nimbus.branch.previousComment", () => walk.previous());
+  register("nimbus.branch.goToComment", async (key?: unknown) => {
+    if (typeof key === "string") await walk.goTo(key);
   });
+  const threadKeyOf = (raw: unknown): string | null | undefined => {
+    if (raw === undefined) return walk.active()?.key;
+    if (typeof raw === "string") return raw;
+    if (typeof raw !== "object" || raw === null) return null;
+    const payload = (raw as { payload?: unknown }).payload;
+    if (typeof payload !== "object" || payload === null) return null;
+    const key = (payload as { key?: unknown }).key;
+    return typeof key === "string" ? key : null;
+  };
+  const NO_THREAD = "Nimbus: no review thread selected — step to one with Next Review Comment.";
+  const threadCommand =
+    (act: (key: string, raw: unknown) => Promise<void>, onNone: () => void) =>
+    async (raw?: unknown): Promise<void> => {
+      const key = threadKeyOf(raw);
+      if (key === null) {
+        log.debug("Your branch: ignored an argument that names no review thread");
+        return;
+      }
+      if (key === undefined) {
+        onNone();
+        return;
+      }
+      await act(key, raw);
+    };
+  const sayNoThread = (): void => {
+    void deps.window.showInformationMessage(NO_THREAD, {});
+  };
+  // A string argument came from the card's link: that is where to re-show it.
+  register(
+    "nimbus.branch.markHandled",
+    threadCommand((key, raw) => setThreadHandled(key, true, typeof raw === "string"), sayNoThread),
+  );
+  register(
+    "nimbus.branch.markUnhandled",
+    threadCommand((key, raw) => setThreadHandled(key, false, typeof raw === "string"), sayNoThread),
+  );
+  register(
+    "nimbus.branch.openOnForge",
+    threadCommand(
+      (key) => openThreadOnForge(key),
+      () => log.debug("Your branch: Open on Forge with no review thread selected"),
+    ),
+  );
+  const setShowHandled = async (on: boolean): Promise<void> => {
+    await ctx.workspaceState.update(SHOW_HANDLED_KEY, on);
+    syncShowHandledContext();
+    branchView.refresh();
+  };
+  register("nimbus.branch.showHandled", () => setShowHandled(true));
+  register("nimbus.branch.hideHandled", () => setShowHandled(false));
   register("nimbus.refreshBranch", async () => {
     await branchWatcher.tick();
     // A completed tick refreshes the view through onTick; this covers the one
@@ -2226,27 +2398,6 @@ export function createInlineHitlSurface(args: {
   };
 }
 
-// A virtual scheme resolves through ONE content provider, but each opener
-// instance holds its OWN document map — so two instances registering the same
-// scheme do not co-operate: one shadows the other, and every document the
-// shadowed opener stored resolves to "" and its tab opens SILENTLY EMPTY.
-// activate() builds two read-only openers (the shared one, and the pre-flight
-// preview's smaller-bounded one), which is exactly that collision — found in a
-// real window, where the workflow run report came up blank once any "Show full
-// text" had registered the preview's opener. Worse than blank was possible:
-// both maps key on a bare per-instance sequence number, so a collision could
-// serve one surface's text under another surface's tab.
-//
-// So an instance never assumes it is the only one: the first keeps the base
-// scheme (the common case, and the one users see), and each later instance
-// takes a suffixed one.
-const schemeInstances = new Map<string, number>();
-function uniqueScheme(base: string): string {
-  const n = (schemeInstances.get(base) ?? 0) + 1;
-  schemeInstances.set(base, n);
-  return n === 1 ? base : `${base}-${n}`;
-}
-
 // Opens read-only JSON in an editor tab via a custom-scheme content provider.
 // The provider is registered lazily on first use; each call gets a unique URI
 // so VS Code re-resolves the content. The `.json` path extension drives syntax
@@ -2373,22 +2524,6 @@ export function createDiffOpener(
     const leftUri = vscode.Uri.parse(`${scheme}:${leftPath}`);
     const rightUri = vscode.Uri.parse(`${scheme}:${rightPath}`);
     await vscode.commands.executeCommand("vscode.diff", leftUri, rightUri, title);
-  };
-}
-
-// Opens a file and, given a 1-based line, selects that whole line and reveals
-// it centered. A review comment's line is from the PR's version of the file,
-// so it may lie past the local file's end: clamped to the last line rather
-// than refused. Injectable as deps.openAtLine.
-export function createLineOpener(): (absPath: string, line: number | null) => Promise<void> {
-  return async (absPath, line) => {
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(absPath));
-    const editor = await vscode.window.showTextDocument(doc, { preview: true });
-    if (line === null) return;
-    const index = Math.min(Math.max(line - 1, 0), Math.max(doc.lineCount - 1, 0));
-    const range = doc.lineAt(index).range;
-    editor.selection = new vscode.Selection(range.start, range.end);
-    editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
   };
 }
 

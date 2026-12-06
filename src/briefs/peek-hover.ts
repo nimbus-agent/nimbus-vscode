@@ -27,6 +27,12 @@ export interface PeekHoverDeps {
   relativise(ref: string): string;
   /** nimbus.briefs.showHoverBlame. Read per hover so a toggle takes effect at once. */
   enabled(): boolean;
+  /**
+   * True where another hover owns the line — the review walkthrough's card on
+   * its active step. Given the RAW editor target (absolute path, zero-based
+   * line), before relativising, so it compares like with like. No RPC is made.
+   */
+  suppressed?(target: EditorTarget): boolean;
   /** Injected so tests do not wait in real time. */
   settle(ms: number): Promise<void>;
   now(): number;
@@ -52,6 +58,7 @@ export function createPeekHover(deps: PeekHoverDeps): PeekHover {
   return {
     provide: async ({ target: raw, docKey, token }) => {
       if (!deps.enabled()) return undefined;
+      if (deps.suppressed?.(raw) === true) return undefined;
 
       // One conversion, used for both the RPC and the rendered link, so the two
       // can never disagree about what path leaves this machine.
