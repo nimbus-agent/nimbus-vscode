@@ -337,10 +337,14 @@ shows the thread. The decisions:
 - **Handled is local.** *Mark handled* writes to `workspaceState`, keyed by
   service, PR and thread root; it is never sent anywhere and never claims the
   forge's resolved state — the word is *handled*. The mark stores the thread's
-  last activity as of the snapshot the user acted on — not the time of marking,
-  as the design's wording had it — so any later entry re-opens the thread, shown
-  as *new reply since you handled it*, even one the index picks up late or whose
-  timestamp sits behind the local clock.
+  last activity in the snapshot current when the command runs — not the time of
+  marking, as the design's wording had it — so an entry newer than that re-opens
+  the thread, shown as *new reply since you handled it*, even when the index
+  picks it up late or its timestamp sits behind the local clock. Two cases stay
+  hidden: an entry indexed after the mark whose timestamp is *older* than the
+  thread's newest entry at marking, and one that lands in the snapshot between
+  the card rendering and the click. Closing them needs the set of entry ids seen
+  at marking; not done in this release.
 - **Show handled is workspace state, not a setting.** It is a view toggle, kept
   per workspace like the marks and mirrored to the `nimbus.branch.showingHandled`
   context key for the title-bar button.

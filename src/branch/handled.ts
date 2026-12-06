@@ -4,8 +4,9 @@ import type { ReviewThread } from "./threads.js";
 // Which review threads the user marked "handled", per workspace. Local only:
 // this is the user's own bookkeeping, never sent anywhere, and never claims the
 // forge's resolved state. A mark stores the thread's lastActivityAt as of the
-// snapshot the user acted on, so any later entry re-opens the thread — even
-// one the index picks up late.
+// snapshot current when the command runs, so an entry with a newer timestamp
+// re-opens the thread — even one the index picks up late. An entry indexed late
+// with an OLDER timestamp does not; see docs/architecture.md, "Handled is local".
 
 const PREFIX = "nimbus.branch.handled:";
 
