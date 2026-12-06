@@ -27,15 +27,16 @@ export function createBuildNotifier(now: () => number): {
 
   return {
     observe(s) {
-      if (s.kind !== "ready" || !s.run) return undefined;
-      const { candidate, conclusion } = s.run;
+      if (s.kind !== "ready") return undefined;
       const key = JSON.stringify([s.repoRoot, s.branch]);
       if (key !== baselineKey) {
         baselineKey = key;
         settled.clear();
-        if (isFinal(conclusion)) settled.add(candidate.id);
+        if (s.run && isFinal(s.run.conclusion)) settled.add(s.run.candidate.id);
         return undefined;
       }
+      if (!s.run) return undefined;
+      const { candidate, conclusion } = s.run;
       const verb = VERB[conclusion];
       if (verb === undefined || !isFinal(conclusion) || settled.has(candidate.id)) return undefined;
       settled.add(candidate.id);

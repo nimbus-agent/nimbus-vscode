@@ -97,4 +97,11 @@ describe("createBuildNotifier", () => {
     expect(n.observe(st(undefined))).toBeUndefined();
     expect(n.observe(st("success"))?.ok).toBe(true);
   });
+
+  it("notifies the first run on a branch that started with no run", () => {
+    const n = createBuildNotifier(() => NOW);
+    expect(n.observe(st(undefined))).toBeUndefined();
+    expect(n.observe(st("success"))?.ok).toBe(true);
+    expect(n.observe(st("success"))).toBeUndefined();
+  });
 });
