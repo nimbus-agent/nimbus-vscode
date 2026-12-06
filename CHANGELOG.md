@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.24.1...v0.25.0) (2026-12-06)
+
+
+### Features
+
+* declare the connection as an editor (@nimbus-dev/client 0.24.0) ([#141](https://github.com/nimbus-agent/nimbus-vscode/issues/141)) ([93692f2](https://github.com/nimbus-agent/nimbus-vscode/commit/93692f2a1116250ef6387bfc6548e8402d79d0c4))
+
 ## [0.24.1](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.24.0...v0.24.1) (2026-12-03)
 
 
