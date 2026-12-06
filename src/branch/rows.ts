@@ -2,9 +2,24 @@ import type { ReviewEntry } from "@nimbus-dev/client";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { SidebarItem } from "../sidebar/tree-view.js";
 import type { CiConclusion } from "./ci.js";
+import { type HandledMarks, handledState } from "./handled.js";
 import { safeExternalUrl, safeRepoPath } from "./safety.js";
 import type { BranchIdle, BranchState } from "./state.js";
 import type { ReviewThread } from "./threads.js";
+import { leftCount, visibleThreads } from "./walkthrough.js";
+
+/** What the Comments group needs beyond the snapshot: the local marks and the walkthrough's position. */
+export interface CommentView {
+  readonly marks: HandledMarks;
+  readonly showHandled: boolean;
+  readonly activeKey: string | undefined;
+}
+
+export const NO_COMMENT_VIEW: CommentView = {
+  marks: new Map(),
+  showHandled: false,
+  activeKey: undefined,
+};
 
 const RUN_ICON: Readonly<Record<CiConclusion, string>> = {
   running: "loading~spin",
@@ -93,39 +108,41 @@ function reviewRows(reviews: readonly ReviewEntry[]): SidebarItem[] {
   return rows;
 }
 
-function threadRow(repoRoot: string, t: ReviewThread): SidebarItem {
+function threadRow(repoRoot: string, t: ReviewThread, view: CommentView): SidebarItem {
   const author = t.root.authorName ?? "unknown reviewer";
   const text = t.root.body === null ? "(no text)" : firstLine(t.root.body, 60);
   const quoted = `${author}: "${text}"`;
   const label = t.line === null ? quoted : `L${t.line} ${quoted}`;
   const n = t.replies.length;
-  const description = n === 0 ? undefined : n === 1 ? "1 reply" : `${n} replies`;
-  const base: SidebarItem = {
-    label,
-    iconId: "comment",
-    ...(description === undefined ? {} : { description }),
-  };
-  if (t.path === null) {
-    const url = safeExternalUrl(t.root.url);
-    return url === undefined ? base : { ...base, command: openUrl(url) };
-  }
-  const abs = safeRepoPath(repoRoot, t.path);
-  if (abs === undefined) return { ...base, tooltip: REFUSED_PATH_TIP };
+  const state = handledState(t, view.marks);
+  const parts = [
+    ...(n === 0 ? [] : [n === 1 ? "1 reply" : `${n} replies`]),
+    ...(state === "handled" ? ["handled"] : []),
+    ...(state === "reopened" ? ["new reply since you handled it"] : []),
+  ];
+  const refused = t.path !== null && safeRepoPath(repoRoot, t.path) === undefined;
   return {
-    ...base,
-    command: {
-      command: "nimbus.branch.openComment",
-      title: "Open Comment",
-      arguments: [abs, t.line],
-    },
+    label,
+    iconId: view.activeKey === t.key ? "arrow-right" : "comment",
+    ...(parts.length === 0 ? {} : { description: parts.join(" · ") }),
+    ...(refused ? { tooltip: REFUSED_PATH_TIP } : {}),
+    // The step decides how to show the thread (file, URL or refusal).
+    command: { command: "nimbus.branch.goToComment", title: "Go to Comment", arguments: [t.key] },
+    contextValue: state === "handled" ? "nimbus.branch.thread.handled" : "nimbus.branch.thread",
+    payload: { key: t.key },
   };
 }
 
-function commentRows(repoRoot: string, threads: readonly ReviewThread[], truncated: boolean) {
+function commentRows(
+  repoRoot: string,
+  threads: readonly ReviewThread[],
+  truncated: boolean,
+  view: CommentView,
+) {
   const byPath = new Map<string, SidebarItem[]>();
   const conversation: SidebarItem[] = [];
-  for (const t of threads) {
-    const row = threadRow(repoRoot, t);
+  for (const t of visibleThreads(threads, view.marks, view.showHandled)) {
+    const row = threadRow(repoRoot, t, view);
     if (t.path === null) {
       conversation.push(row);
       continue;
@@ -142,15 +159,21 @@ function commentRows(repoRoot: string, threads: readonly ReviewThread[], truncat
     groups.push({ label: "Conversation", iconId: "comment-discussion", children: conversation });
   }
   if (truncated) groups.push({ label: "Showing the newest 500 comments", iconId: "info" });
+  const { left, total } = leftCount(threads, view.marks);
   return {
-    label: `Comments (${threads.length})`,
+    label: `Comments (${left} of ${total} left)`,
     iconId: "comment-discussion",
+    contextValue: "nimbus.branch.comments",
     children: groups,
   } satisfies SidebarItem;
 }
 
 /** Render a branch snapshot as sidebar rows. Pure: every string shown is built here. */
-export function branchRows(s: BranchState, now: number): SidebarItem[] {
+export function branchRows(
+  s: BranchState,
+  now: number,
+  view: CommentView = NO_COMMENT_VIEW,
+): SidebarItem[] {
   if (s.kind === "idle") return idleRows(s.reason);
 
   const rows: SidebarItem[] = [];
@@ -206,7 +229,7 @@ export function branchRows(s: BranchState, now: number): SidebarItem[] {
       });
     }
     if (s.reviews.threads.length > 0) {
-      rows.push(commentRows(s.repoRoot, s.reviews.threads, s.reviews.truncated));
+      rows.push(commentRows(s.repoRoot, s.reviews.threads, s.reviews.truncated, view));
     }
   }
   return rows;
