@@ -335,10 +335,12 @@ shows the thread. The decisions:
   links built from constants plus the thread key, and is trusted for exactly
   the walkthrough's commands (`isTrusted: { enabledCommands }`), with HTML off.
 - **Handled is local.** *Mark handled* writes to `workspaceState`, keyed by
-  service, PR and thread root, storing *when*; it is never sent anywhere and
-  never claims the forge's resolved state — the word is *handled*. A thread
-  whose latest entry is newer than the mark re-opens, shown as *new reply since
-  you handled it*.
+  service, PR and thread root; it is never sent anywhere and never claims the
+  forge's resolved state — the word is *handled*. The mark stores the thread's
+  last activity as of the snapshot the user acted on — not the time of marking,
+  as the design's wording had it — so any later entry re-opens the thread, shown
+  as *new reply since you handled it*, even one the index picks up late or whose
+  timestamp sits behind the local clock.
 - **Show handled is workspace state, not a setting.** It is a view toggle, kept
   per workspace like the marks and mirrored to the `nimbus.branch.showingHandled`
   context key for the title-bar button.
@@ -350,13 +352,15 @@ shows the thread. The decisions:
   dirty, or the file has staged or unstaged changes.
 - **Conversation threads open as read-only source.** A thread with no file (or
   whose path is refused, or missing from the checkout) opens as a read-only
-  markdown document, shown as source rather than a rendered preview — a
-  deliberate departure from the design's wording, for the same trust reason as
-  the hover — plus a Quick Pick of the card's actions.
-- **The blame hover yields.** On the active step's exact line the review card
-  answers and the blame peek makes no call; on any other line, or once the step
-  is cleared (next step, its editor closed, a branch or PR change), blame
-  answers as before.
+  plain-text document (`Review thread.txt`), never markdown — no rendered
+  preview and no markdown link provider over a reviewer's words, a deliberate
+  departure from the design's wording for the same trust reason as the hover —
+  plus a Quick Pick of the card's actions.
+- **The blame hover yields.** Exactly where the review card answers — the
+  active step's line — the blame peek makes no call; on any other line, or once
+  the step moves on or is cleared (a branch or PR change, or the thread leaving
+  the index), blame answers as before. Closing the step's editor drops only the
+  highlight, not the step: reopen the file and the card is still on that line.
 
 ## Conventions
 
