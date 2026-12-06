@@ -125,15 +125,20 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
   // The last repository resolved, kept when focus moves to an untitled,
   // virtual or diff editor (repoContaining cannot choose among several then).
   let lastRepoRoot: string | undefined;
-  let reviewsCache:
-    | { prId: string; modifiedAt: number; value: BranchReviews | undefined }
-    | undefined;
 
   function publish(next: BranchState): void {
     const changed = fingerprint(next) !== fingerprint(state);
     state = next;
     if (!changed) return;
-    for (const l of [...listeners]) l(next);
+    // A subscriber's failure is its own: it must not be reported as a Gateway
+    // error, stop the timer, or keep the other subscribers from hearing.
+    for (const l of [...listeners]) {
+      try {
+        l(next);
+      } catch (e) {
+        deps.log.warn(`Your branch: a subscriber failed: ${errorText(e)}`);
+      }
+    }
   }
 
   function arm(ms: number): void {
@@ -149,7 +154,12 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     const repos = deps.repositories();
     const file = deps.activeFileName();
     const containing = file === undefined ? undefined : repoContaining(repos, file);
-    if (containing !== undefined) return containing;
+    if (containing !== undefined) {
+      // Remembered whether or not the target turns out ready (a detached
+      // HEAD in repo B must still keep B when focus moves to an untitled tab).
+      lastRepoRoot = containing.rootPath;
+      return containing;
+    }
     // The first repository is the fallback only when nothing was resolved yet
     // (or the last one has since closed).
     const last = lastRepoRoot === undefined ? undefined : findRepoByRoot(repos, lastRepoRoot);
@@ -177,24 +187,21 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     return t.kind === "ready" ? targetKey(t.repo.rootPath, t.branch) : undefined;
   }
 
+  // Read on every tick with a PR: review comments are separate child items in
+  // the index, so a new comment need not touch the PR row's modified_at — a
+  // cache keyed on it would leave the threads stale.
   async function loadReviews(
     client: BranchClientLike,
     pr: RefCandidate,
   ): Promise<BranchReviews | undefined> {
-    if (reviewsCache?.prId === pr.id && reviewsCache.modifiedAt === pr.modified_at) {
-      return reviewsCache.value;
-    }
     const res = await client.itemsReviews(pr.id);
-    const value: BranchReviews | undefined = res.found
-      ? {
-          reviews: res.reviews,
-          reviewsTruncated: res.reviewsTruncated,
-          threads: buildThreads(res.comments),
-          truncated: res.truncated,
-        }
-      : undefined;
-    reviewsCache = { prId: pr.id, modifiedAt: pr.modified_at, value };
-    return value;
+    if (!res.found) return undefined;
+    return {
+      reviews: res.reviews,
+      reviewsTruncated: res.reviewsTruncated,
+      threads: buildThreads(res.comments),
+      truncated: res.truncated,
+    };
   }
 
   async function fetchBranch(
@@ -241,59 +248,69 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       void tick();
       return true;
     };
+    // Only the Gateway reads sit inside the try: what happens after (publish,
+    // a subscriber, arm) must never be mistaken for a Gateway failure.
+    let fetched: Fetched;
     try {
-      const { pr, run, reviews } = await fetchBranch(client, branch, forge);
-      if (isStale()) return;
-      publish({
-        kind: "ready",
-        repoRoot: repo.rootPath,
-        branch,
-        forge,
-        pr,
-        run,
-        reviews,
-        error: undefined,
-        checkedAt: deps.now(),
-      });
-      deps.log.debug(
-        `Branch: ${label} pr=${pr === undefined ? "none" : pr.id} run=${run?.conclusion ?? "none"} threads=${reviews?.threads.length ?? "-"}`,
-      );
-      arm(run?.conclusion === "running" ? RUNNING_POLL_MS : IDLE_POLL_MS);
+      fetched = await fetchBranch(client, branch, forge);
     } catch (e) {
       if (isStale()) return;
-      if (isMethodNotFound(e)) {
-        latch(
-          { kind: "gateway-too-old" },
-          "Your branch: this Gateway does not serve items.resolve / items.reviews (too old); polling stopped until reconnect.",
-        );
-        return;
-      }
-      if (isReviewsForbidden(e)) {
-        latch(
-          { kind: "reviews-forbidden" },
-          "Your branch: the Gateway refused items.reviews for this connection (ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT); polling stopped until reconnect.",
-        );
-        return;
-      }
-      const message = errorText(e);
-      const prev =
-        state.kind === "ready" && state.repoRoot === repo.rootPath && state.branch === branch
-          ? state
-          : undefined;
-      publish({
-        kind: "ready",
-        repoRoot: repo.rootPath,
-        branch,
-        forge,
-        pr: prev?.pr,
-        run: prev?.run,
-        reviews: prev?.reviews,
-        error: message,
-        checkedAt: deps.now(),
-      });
-      deps.log.debug(`Branch: ${label} read failed, kept the last result: ${message}`);
-      arm(prev?.run?.conclusion === "running" ? RUNNING_POLL_MS : IDLE_POLL_MS);
+      onFailure(target, label, e);
+      return;
     }
+    if (isStale()) return;
+    const { pr, run, reviews } = fetched;
+    publish({
+      kind: "ready",
+      repoRoot: repo.rootPath,
+      branch,
+      forge,
+      pr,
+      run,
+      reviews,
+      error: undefined,
+      checkedAt: deps.now(),
+    });
+    deps.log.debug(
+      `Branch: ${label} pr=${pr === undefined ? "none" : pr.id} run=${run?.conclusion ?? "none"} threads=${reviews?.threads.length ?? "-"}`,
+    );
+    arm(run?.conclusion === "running" ? RUNNING_POLL_MS : IDLE_POLL_MS);
+  }
+
+  function onFailure(target: Extract<Target, { kind: "ready" }>, label: string, e: unknown): void {
+    const { repo, branch, forge } = target;
+    if (isMethodNotFound(e)) {
+      latch(
+        { kind: "gateway-too-old" },
+        "Your branch: this Gateway does not serve items.resolve / items.reviews (too old); polling stopped until reconnect.",
+      );
+      return;
+    }
+    if (isReviewsForbidden(e)) {
+      latch(
+        { kind: "reviews-forbidden" },
+        "Your branch: the Gateway refused items.reviews for this connection (ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT); polling stopped until reconnect.",
+      );
+      return;
+    }
+    const message = errorText(e);
+    const prev =
+      state.kind === "ready" && state.repoRoot === repo.rootPath && state.branch === branch
+        ? state
+        : undefined;
+    publish({
+      kind: "ready",
+      repoRoot: repo.rootPath,
+      branch,
+      forge,
+      pr: prev?.pr,
+      run: prev?.run,
+      reviews: prev?.reviews,
+      error: message,
+      checkedAt: deps.now(),
+    });
+    deps.log.debug(`Branch: ${label} read failed, kept the last result: ${message}`);
+    arm(prev?.run?.conclusion === "running" ? RUNNING_POLL_MS : IDLE_POLL_MS);
   }
 
   function tick(): Promise<void> {
@@ -307,7 +324,6 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       arm(IDLE_POLL_MS);
       return Promise.resolve();
     }
-    lastRepoRoot = target.repo.rootPath;
     const key = targetKey(target.repo.rootPath, target.branch);
     if (inflight?.key === key) return inflight.promise;
     const gen = ++generation;
@@ -327,7 +343,11 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     tick,
     reset() {
       latched = undefined;
-      reviewsCache = undefined;
+      // Fence out a tick still running on the old connection: without this
+      // the post-reconnect tick could coalesce onto it and publish (or
+      // re-latch on) what the dead connection said.
+      generation++;
+      inflight = undefined;
     },
     dispose() {
       disposed = true;

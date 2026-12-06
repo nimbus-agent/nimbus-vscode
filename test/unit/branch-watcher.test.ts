@@ -172,12 +172,14 @@ function harness(c: FakeClient | undefined, repos: FakeRepo[] = [repo("/w/a")]):
   return h;
 }
 
-function deferred<T>(): { promise: Promise<T>; resolve(v: T): void } {
+function deferred<T>(): { promise: Promise<T>; resolve(v: T): void; reject(e: unknown): void } {
   let resolve: (v: T) => void = () => undefined;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
+  let reject: (e: unknown) => void = () => undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 function ready(s: BranchState): Extract<BranchState, { kind: "ready" }> {
@@ -229,17 +231,16 @@ describe("createBranchWatcher", () => {
     expect(c.reviewCalls).toEqual([]);
   });
 
-  it("loads reviews only when the PR's modified_at changed", async () => {
+  it("reloads reviews on every tick with a PR", async () => {
     const c = client();
     const h = harness(c);
     const w = createBranchWatcher(h.deps);
     await w.tick();
     await w.tick();
-    expect(c.reviewCalls).toEqual(["github:pr-1"]);
-    c.resolve = async (p) =>
-      found("type" in p && p.type === "ci_run" ? run() : pr({ modified_at: 5000 }));
-    await w.tick();
     expect(c.reviewCalls).toEqual(["github:pr-1", "github:pr-1"]);
+    c.resolve = async () => ({ found: false });
+    await w.tick();
+    expect(c.reviewCalls).toHaveLength(2);
   });
 
   it("reloads reviews when the PR id changes", async () => {
@@ -417,6 +418,69 @@ describe("createBranchWatcher", () => {
     const w = createBranchWatcher(h.deps);
     await w.tick();
     expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "gateway-too-old" } });
+  });
+
+  it("keeps the last matched repository even when its state was idle", async () => {
+    const c = client();
+    const a = repo("/w/a", "on-a");
+    const b = repo("/w/b", "on-b");
+    b.branchName = undefined;
+    const h = harness(c, [a, b]);
+    h.setFile("/w/b/src/y.ts");
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "detached" } });
+    h.setFile(undefined);
+    b.branchName = "on-b";
+    await w.tick();
+    expect(ready(w.current()).repoRoot).toBe("/w/b");
+  });
+
+  it("reset fences out a tick still running on the old connection", async () => {
+    const c = client();
+    const h = harness(c);
+    const slow = deferred<ItemsResolveRefResult>();
+    c.resolve = () => slow.promise;
+    const w = createBranchWatcher(h.deps);
+    const seen: BranchState[] = [];
+    w.onChange((s) => seen.push(s));
+    const t1 = w.tick();
+    const callsBefore = c.resolveCalls.length;
+    w.reset();
+    c.resolve = async (p) => found("type" in p && p.type === "ci_run" ? run() : pr());
+    await w.tick();
+    expect(c.resolveCalls.length).toBeGreaterThan(callsBefore);
+    const after = w.current();
+    const notified = seen.length;
+    const timersAfter = h.timers.length;
+    // The dead connection now answers -32601: it must neither publish nor latch.
+    slow.reject({ code: -32601 });
+    await t1;
+    expect(w.current()).toBe(after);
+    expect(seen).toHaveLength(notified);
+    expect(h.timers).toHaveLength(timersAfter);
+    expect(h.warns).toEqual([]);
+  });
+
+  it("a throwing subscriber is isolated from the Gateway read", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    w.onChange(() => {
+      throw new Error("listener bug");
+    });
+    const others: BranchState[] = [];
+    w.onChange((s) => others.push(s));
+    await expect(w.tick()).resolves.toBeUndefined();
+    const s = ready(w.current());
+    expect(s.error).toBeUndefined();
+    expect(others).toHaveLength(1);
+    expect(liveTimers(h)).toEqual([IDLE_POLL_MS]);
+    expect(h.warns.some((m) => m.includes("listener bug"))).toBe(true);
+    c.conclusion = "failure";
+    await expect(w.tick()).resolves.toBeUndefined();
+    expect(ready(w.current()).error).toBeUndefined();
+    expect(liveTimers(h)).toEqual([IDLE_POLL_MS]);
   });
 
   it("reviews forbidden", async () => {
