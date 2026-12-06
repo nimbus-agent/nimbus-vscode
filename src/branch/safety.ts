@@ -11,7 +11,8 @@ export function safeExternalUrl(raw: string | null | undefined): string | undefi
   if (!raw) return undefined;
   try {
     const url = new URL(raw);
-    return url.protocol === "https:" || url.protocol === "http:" ? raw : undefined;
+    // The parsed href, not the raw text: what is opened is exactly what was checked.
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
   } catch {
     return undefined;
   }

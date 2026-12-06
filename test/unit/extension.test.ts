@@ -5361,14 +5361,16 @@ describe("Your branch wiring", () => {
 
   // A repository on `feat/x` whose origin is a github.com remote; `fire()`
   // stands in for the git extension's onDidChange.
-  function branchRepo(): GitRepositoryLike & {
+  const OTHER_ROOT = join(tmpdir(), "nimbus-branch-other");
+
+  function branchRepo(rootPath: string = ROOT): GitRepositoryLike & {
     fire(): void;
     setBranch(b: string | undefined): void;
   } {
     let branch: string | undefined = "feat/x";
     const listeners: Array<() => void> = [];
     return {
-      rootPath: ROOT,
+      rootPath,
       changedFiles: async () => [],
       changedPathsNow: () => [],
       stagedPathsNow: () => [],
@@ -5397,6 +5399,8 @@ describe("Your branch wiring", () => {
   function branchClient(state: {
     conclusion: string;
     resolveCalls: number;
+    resolveError?: Error;
+    modifiedAt?: number;
   }): () => Promise<ClientLike> {
     const candidate = (type: string) => ({
       id: type === "pr" ? "github:pr-1" : "github_actions:run-1",
@@ -5404,12 +5408,13 @@ describe("Your branch wiring", () => {
       type,
       title: type === "pr" ? "Add widgets" : "build",
       url: "https://github.com/acme/widgets/actions/runs/1",
-      modified_at: Date.now(),
+      modified_at: state.modifiedAt ?? Date.now(),
     });
     return makeFakeClient({
       connectorListStatus: async () => [],
       itemsResolveRef: async (p: { type: string }) => {
         state.resolveCalls += 1;
+        if (state.resolveError !== undefined) throw state.resolveError;
         const match = candidate(p.type);
         return { found: true, match, candidates: [match] };
       },
@@ -5426,15 +5431,34 @@ describe("Your branch wiring", () => {
     for (let i = 0; i < 4; i++) await flush();
   }
 
-  function setup(opts: { cfg?: Record<string, unknown>; client?: () => Promise<ClientLike> } = {}) {
-    const state = { conclusion: "running", resolveCalls: 0 };
+  function setup(
+    opts: {
+      cfg?: Record<string, unknown>;
+      client?: () => Promise<ClientLike>;
+      secondRepo?: boolean;
+      activeFile?: string;
+    } = {},
+  ) {
+    const state: {
+      conclusion: string;
+      resolveCalls: number;
+      resolveError?: Error;
+      modifiedAt?: number;
+    } = {
+      conclusion: "running",
+      resolveCalls: 0,
+    };
     const f = makeFixture({
       ...(opts.cfg === undefined ? {} : { cfg: opts.cfg }),
+      ...(opts.activeFile === undefined
+        ? {}
+        : { activeEditor: { text: "", fileName: opts.activeFile } }),
       openClient: opts.client ?? branchClient(state),
     });
     const repo = branchRepo();
+    const repos = opts.secondRepo === true ? [repo, branchRepo(OTHER_ROOT)] : [repo];
     f.deps.git = async (): Promise<GitApiLike> => ({
-      repositories: () => [repo],
+      repositories: () => repos,
       onDidOpenRepository: () => ({ dispose: () => undefined }),
     });
     const items = new Map<number, StatusBarItemHandle & { visible: boolean }>();
@@ -5539,15 +5563,67 @@ describe("Your branch wiring", () => {
     expect(state.resolveCalls).toBeGreaterThan(before);
   });
 
-  test("an active-editor change ticks the watcher", async () => {
-    const { f, state } = setup();
+  // Points the fixture's active editor at `fileName` and fires the change.
+  function switchEditor(f: ReturnType<typeof setup>["f"], fileName: string): void {
+    const win = f.deps.window as { activeTextEditor: unknown };
+    win.activeTextEditor = {
+      selection: undefined,
+      document: { fileName, uri: { scheme: "file" }, getText: () => "" },
+    };
+    const sub = f.deps.window.onDidChangeActiveTextEditor as unknown as ReturnType<typeof vi.fn>;
+    for (const c of sub.mock.calls) (c[0] as () => void)();
+  }
+
+  test("an active-editor change within the same repository re-reads nothing", async () => {
+    const { f, state } = setup({ secondRepo: true, activeFile: join(ROOT, "src", "a.ts") });
     await settle();
     const before = state.resolveCalls;
-    const sub = f.deps.window.onDidChangeActiveTextEditor as unknown as ReturnType<typeof vi.fn>;
-    const listener = sub.mock.calls[0]?.[0] as () => void;
-    listener();
+    expect(before).toBeGreaterThan(0);
+    switchEditor(f, join(ROOT, "src", "b.ts"));
+    await settle();
+    expect(state.resolveCalls).toBe(before);
+  });
+
+  test("an active-editor change into another repository ticks the watcher", async () => {
+    const { f, state } = setup({ secondRepo: true, activeFile: join(ROOT, "src", "a.ts") });
+    await settle();
+    const before = state.resolveCalls;
+    switchEditor(f, join(OTHER_ROOT, "src", "c.ts"));
     await settle();
     expect(state.resolveCalls).toBeGreaterThan(before);
+  });
+
+  test("every completed tick re-renders the status bar, so its age moves without a change", async () => {
+    const { f, items, state } = setup();
+    const t0 = Date.now();
+    state.modifiedAt = t0;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(t0);
+    try {
+      await settle();
+      expect(items.get(98)?.tooltip).toContain("updated just now");
+      clock.mockReturnValue(t0 + 5 * 60_000);
+      await cmd(f, "nimbus.refreshBranch")();
+      await settle();
+      // The run's modified_at was fixed at read time, so the state is the same
+      // but the tick re-rendered the age.
+      expect(items.get(98)?.tooltip).toContain("updated 5m ago");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("a dead-transport read failure is handed to the connection manager", async () => {
+    const { f, state } = setup();
+    await settle();
+    const flags = (): unknown[] =>
+      (f.deps.commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mock.calls
+        .filter((c) => c[0] === "setContext" && c[1] === "nimbus.connected")
+        .map((c) => c[2]);
+    expect(flags().at(-1)).toBe(true);
+    state.resolveError = new Error("socket hang up");
+    await cmd(f, "nimbus.refreshBranch")();
+    await settle();
+    expect(flags().at(-1)).toBe(false);
   });
 
   test("openUrl opens an http(s) link and refuses anything else", async () => {
@@ -5575,6 +5651,17 @@ describe("Your branch wiring", () => {
       [abs, 42],
       [abs, null],
     ]);
+  });
+
+  test("openComment refuses a path outside every repository", async () => {
+    const { f, openAtLine } = setup();
+    await settle();
+    await cmd(f, "nimbus.branch.openComment")(join(tmpdir(), "elsewhere", "id_rsa"), 1);
+    await cmd(f, "nimbus.branch.openComment")(join(ROOT, "..", "nimbus-branch-sibling", "x"), 1);
+    expect(openAtLine).not.toHaveBeenCalled();
+    expect(
+      f.warnMessages.filter((m) => m === "Nimbus: refused to open a file outside this repository."),
+    ).toHaveLength(2);
   });
 
   test("Sync Branch Now syncs the PR's and the run's connectors and reports a failure in the Connectors wording", async () => {
@@ -5618,6 +5705,16 @@ describe("Your branch wiring", () => {
     await settle();
     await cmd(f, "nimbus.branch.syncNow")();
     expect(f.infoMessages.some((m) => m.startsWith("Nimbus: nothing to sync"))).toBe(true);
+  });
+
+  test("Sync Branch Now while disconnected says it is not connected", async () => {
+    const f = makeFixture({ openClient: disconnectedClient() });
+    f.deps.git = async () => undefined;
+    activateWithDeps(f.ctx, f.deps);
+    await settle();
+    await cmd(f, "nimbus.branch.syncNow")();
+    expect(f.infoMessages).toContain("Nimbus: not connected to the Gateway — nothing to sync.");
+    expect(f.infoMessages.some((m) => m.startsWith("Nimbus: nothing to sync"))).toBe(false);
   });
 });
 

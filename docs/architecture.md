@@ -274,17 +274,26 @@ The decisions it rests on:
   CI run, `index.queryItems` for that run's conclusion, and `items.reviews` for
   the PR's comments — all against the local index. Nothing reaches a forge or a
   model, so none of it is gated, and the data is exactly as fresh as the
-  connectors' last sync; every surface says *synced* or *checked*, never "now".
+  connectors' last sync. Every surface says *checked* (when the extension last
+  read the index) or *updated* (the run's own `modified_at`, when it last
+  changed), never "now" — and never *synced*, since neither is the time the
+  connector synced.
 - **Cadence.** A tick runs when the connection changes (which also clears the
   *Gateway too old* / *reviews forbidden* latch and re-baselines the notifier),
   when the git API first resolves or opens a repository, when a repository's
   branch or its chosen remote's fetch URL changes — `onDidChange` fires on every
   working-tree update, so `extension.ts` compares those two values before
-  ticking — on an active-editor change, on a `nimbus.branch.*` setting change,
+  ticking — on an active-editor change that lands in a different repository
+  (or while the watcher is idle), on a `nimbus.branch.*` setting change,
   on *Refresh*, after *Sync Branch Now*, and on a timer: 60 s while the run is
   `running`, 5 min otherwise. Ticks for the same repository and branch coalesce;
   a result for a branch the user has since left is dropped. The watcher
-  publishes only when the state changed (`checkedAt` aside).
+  publishes (`onChange`) only when the state changed (`checkedAt` aside), and
+  separately signals every completed tick (`onTick`): the view and the
+  status-bar item re-render on that, so their *checked* / *updated* ages move
+  even when nothing else did, while the notifier stays on `onChange`. A read
+  failure that was not superseded also goes to the connection manager's
+  `noteTransportFailure`, like the other polls, so a dead socket reconnects.
 - **The conclusion is read by `indexPrimaryKey`.** A `ci_run` candidate from
   `items.resolve` carries no conclusion, so it is read with
   `queryItems({ services: [run.service], types: ["ci_run"], sinceMs: t,
@@ -296,7 +305,8 @@ The decisions it rests on:
 - **No automatic sync.** `connectorSync` runs only from *Sync Branch Now*. It
   resolves when a sync *starts*, so the command polls `connectorStatus` every
   2 s, for at most 60 s, until the connector stops syncing or its `lastSyncAt`
-  advances, then ticks; past the bound it ticks anyway and says which
+  advances (when the baseline `connectorStatus` read failed there is nothing to
+  compare against, so only the status counts), then ticks; past the bound it ticks anyway and says which
   connectors are still syncing. Which connectors: the PR's and the run's,
   deduplicated, plus the forge's CI companion (`github` → `github_actions`)
   when no run has been seen and that companion is configured — configured
@@ -305,7 +315,11 @@ The decisions it rests on:
 - **Third-party data.** PR, run and comment URLs open only when they parse as
   `http:` or `https:`; a comment's path opens only when it is relative, has no
   `..` and resolves inside the repository (`src/branch/safety.ts`). The two row
-  commands re-check what they are handed.
+  commands re-check what they are handed: `openUrl` re-parses the link, and
+  `openComment` opens a path only if it lies inside one of the git API's
+  repositories, refusing anything else with a warning. The notifier ignores a
+  state carrying a read error, so a failed first read never becomes the
+  baseline that makes the next good read announce an old run.
 
 ## Conventions
 

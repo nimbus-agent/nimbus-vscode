@@ -31,6 +31,12 @@ function st(
   };
 }
 
+/** The same state as a read that failed: the watcher kept `s`'s run and set `error`. */
+function failed(s: BranchState): BranchState {
+  if (s.kind !== "ready") throw new Error("expected a ready state");
+  return { ...s, error: "socket closed" };
+}
+
 describe("createBuildNotifier", () => {
   it("no notification for the first state seen", () => {
     const n = createBuildNotifier(() => NOW);
@@ -44,7 +50,7 @@ describe("createBuildNotifier", () => {
     const notice = n.observe(st("success"));
     expect(notice).toEqual({
       ok: true,
-      message: "Build passed on main: CI · synced 3m ago",
+      message: "Build passed on main: CI · updated 3m ago",
       runUrl: "https://x/run",
     });
     expect(n.observe(st("success"))).toBeUndefined();
@@ -55,12 +61,12 @@ describe("createBuildNotifier", () => {
     n.observe(st("running", { url: null }));
     expect(n.observe(st("failure", { url: null }))).toEqual({
       ok: false,
-      message: "Build failed on main: CI · synced 3m ago",
+      message: "Build failed on main: CI · updated 3m ago",
       runUrl: undefined,
     });
     n.observe(st("running", { id: "run-2" }));
     expect(n.observe(st("cancelled", { id: "run-2" }))?.message).toBe(
-      "Build cancelled on main: CI · synced 3m ago",
+      "Build cancelled on main: CI · updated 3m ago",
     );
   });
 
@@ -103,5 +109,20 @@ describe("createBuildNotifier", () => {
     expect(n.observe(st(undefined))).toBeUndefined();
     expect(n.observe(st("success"))?.ok).toBe(true);
     expect(n.observe(st("success"))).toBeUndefined();
+  });
+
+  it("a failed first read is not a baseline: the next good read is", () => {
+    const n = createBuildNotifier(() => NOW);
+    expect(n.observe(failed(st(undefined)))).toBeUndefined();
+    // The run was long finished before the editor ever read it: not news.
+    expect(n.observe(st("failure"))).toBeUndefined();
+    expect(n.observe(st("failure", { id: "run-2" }))?.ok).toBe(false);
+  });
+
+  it("a failed read neither notifies nor moves the baseline", () => {
+    const n = createBuildNotifier(() => NOW);
+    n.observe(st("running"));
+    expect(n.observe(failed(st("success")))).toBeUndefined();
+    expect(n.observe(st("success"))?.ok).toBe(true);
   });
 });

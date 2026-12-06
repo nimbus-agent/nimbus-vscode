@@ -542,6 +542,72 @@ describe("createBranchWatcher", () => {
     expect(ready(seen[1] as BranchState).run?.conclusion).toBe("failure");
   });
 
+  it("onTick fires after every completed tick, changed or not, with the current state", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    const ticks: BranchState[] = [];
+    const changes: BranchState[] = [];
+    w.onTick((s) => ticks.push(s));
+    w.onChange((s) => changes.push(s));
+    await w.tick();
+    await w.tick();
+    expect(changes).toHaveLength(1);
+    expect(ticks).toHaveLength(2);
+    expect(ticks[1]).toBe(w.current());
+    c.resolve = async () => Promise.reject(new Error("socket hiccup"));
+    await w.tick();
+    expect(ticks).toHaveLength(3);
+    h.setClient(undefined);
+    await w.tick();
+    expect(ticks).toHaveLength(4);
+    expect(ticks[3]).toMatchObject({ kind: "idle", reason: { kind: "disconnected" } });
+  });
+
+  it("onTick does not fire for a stale tick, and a throwing tick listener is isolated", async () => {
+    const c = client();
+    const h = harness(c);
+    const slow = deferred<ItemsResolveRefResult>();
+    c.resolve = () => slow.promise;
+    const w = createBranchWatcher(h.deps);
+    w.onTick(() => {
+      throw new Error("tick listener bug");
+    });
+    const ticks: BranchState[] = [];
+    w.onTick((s) => ticks.push(s));
+    const t1 = w.tick();
+    w.reset();
+    c.resolve = async (p) => found("type" in p && p.type === "ci_run" ? run() : pr());
+    await w.tick();
+    expect(ticks).toHaveLength(1);
+    slow.resolve(found(pr()));
+    await t1;
+    expect(ticks).toHaveLength(1);
+    expect(h.warns.some((m) => m.includes("tick listener bug"))).toBe(true);
+    expect(ready(w.current()).error).toBeUndefined();
+  });
+
+  it("onReadError hears a non-stale read failure, and not a stale one", async () => {
+    const c = client();
+    const h = harness(c);
+    const errors: unknown[] = [];
+    const w = createBranchWatcher({ ...h.deps, onReadError: (e) => errors.push(e) });
+    const boom = new Error("socket hiccup");
+    c.resolve = async () => Promise.reject(boom);
+    await w.tick();
+    expect(errors).toEqual([boom]);
+
+    const slow = deferred<ItemsResolveRefResult>();
+    c.resolve = () => slow.promise;
+    const t1 = w.tick();
+    w.reset();
+    c.resolve = async (p) => found("type" in p && p.type === "ci_run" ? run() : pr());
+    await w.tick();
+    slow.reject(new Error("dead connection"));
+    await t1;
+    expect(errors).toEqual([boom]);
+  });
+
   it("dispose cancels the timer and stops notifying", async () => {
     const c = client();
     const h = harness(c);

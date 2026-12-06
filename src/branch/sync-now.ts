@@ -40,11 +40,14 @@ export async function syncNow(deps: SyncDeps): Promise<{
   const { ops, now, sleep } = deps;
   const results = await Promise.all(
     deps.services.map(async (service) => {
-      let before: number | null = null;
+      // null: the connector had never synced, so any lastSyncAt is an advance.
+      // undefined: the baseline read failed, so an advance cannot be told
+      // from a sync that ended long ago, and completion rests on `status` alone.
+      let before: number | null | undefined;
       try {
         before = (await ops.detail(service)).lastSyncAt;
       } catch {
-        // No baseline: completion then rests on `status` alone.
+        before = undefined;
       }
       const outcome = await ops.sync(service);
       if (outcome.kind !== "applied") return { service, outcome, running: false };
@@ -53,7 +56,8 @@ export async function syncNow(deps: SyncDeps): Promise<{
         await sleep(SYNC_POLL_MS);
         try {
           const d = await ops.detail(service);
-          if (d.status !== "syncing" || (d.lastSyncAt ?? 0) > (before ?? 0)) {
+          const advanced = before !== undefined && (d.lastSyncAt ?? 0) > (before ?? 0);
+          if (d.status !== "syncing" || advanced) {
             return { service, outcome, running: false };
           }
         } catch {

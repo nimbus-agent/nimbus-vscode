@@ -23,7 +23,7 @@ import { toRelativeRef, whyParams } from "./briefs/params.js";
 import { createPeekHover } from "./briefs/peek-hover.js";
 import { registerWhyPeekHover } from "./briefs/real-hover.js";
 import { createAttachmentCache } from "./chat/attachment-cache.js";
-import { toRepoRelative } from "./chat/attachment-paths.js";
+import { isWithinRoot, toRepoRelative } from "./chat/attachment-paths.js";
 import {
   type ChatClientLike,
   type ChatController,
@@ -90,6 +90,7 @@ import { createScmCommands } from "./scm/commands.js";
 import { isSecretPath } from "./scm/diff.js";
 import type { GitApiLike, GitRepositoryLike } from "./scm/git-types.js";
 import { createRealGitApi } from "./scm/real-git.js";
+import { repoContaining } from "./scm/repo-select.js";
 import {
   buildPicks,
   normalizeInline,
@@ -1018,13 +1019,14 @@ export function activateWithDeps(
   // The git API resolves asynchronously; until it does the watcher sees no
   // repositories and says so.
   let branchGit: GitApiLike | undefined;
+  const branchActiveFile = (): string | undefined => {
+    const editor = deps.window.activeTextEditor;
+    return editor?.document.uri.scheme === "file" ? editor.document.fileName : undefined;
+  };
   const branchWatcher = createBranchWatcher({
     client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
     repositories: () => branchGit?.repositories() ?? [],
-    activeFileName: () => {
-      const editor = deps.window.activeTextEditor;
-      return editor?.document.uri.scheme === "file" ? editor.document.fileName : undefined;
-    },
+    activeFileName: branchActiveFile,
     forgeHosts: () => settings.branchForgeHosts(),
     now: () => Date.now(),
     setTimer: (fn, ms) => {
@@ -1032,6 +1034,9 @@ export function activateWithDeps(
       return { dispose: () => clearTimeout(handle) };
     },
     log,
+    // Like the other polls: a dead socket found here reconnects. The manager
+    // ignores anything that is not a transport failure.
+    onReadError: (e) => connection.noteTransportFailure(e),
   });
   ctx.subscriptions.push({ dispose: () => branchWatcher.dispose() });
   const branchView = createBranchView({ connection, watcher: branchWatcher });
@@ -1083,7 +1088,7 @@ export function activateWithDeps(
   });
 
   const buildStatusItem = deps.window.createStatusBarItem(2, 98);
-  const buildStatusBar = createBuildStatusBarController(buildStatusItem);
+  const buildStatusBar = createBuildStatusBarController(buildStatusItem, () => Date.now());
   ctx.subscriptions.push(buildStatusBar);
   // Replaced on every connection change: a reconnect re-baselines, so a run
   // that finished while the Gateway was away is not announced as news.
@@ -1114,9 +1119,23 @@ export function activateWithDeps(
     else if (pick === SHOW_BRANCH) await deps.commands.executeCommand("nimbus.branchView.focus");
   };
 
+  // An editor switch matters to the watcher only when it lands in another
+  // repository (or while nothing is shown yet): within one repository the
+  // branch is the same, and a file outside every repository keeps the last one.
+  const branchEditorMovedRepo = (): boolean => {
+    const s = branchWatcher.current();
+    if (s.kind !== "ready") return true;
+    const file = branchActiveFile();
+    if (file === undefined) return false;
+    const root = repoContaining(branchGit?.repositories() ?? [], file)?.rootPath;
+    return root !== undefined && root !== s.repoRoot;
+  };
+
   const branchSubs = [
-    branchWatcher.onChange(() => branchView.refresh()),
-    branchWatcher.onChange((s) => buildStatusBar.update(s, settings.branchShowStatusBarItem())),
+    // On every completed tick, not only on a change: checkedAt is outside the
+    // watcher's change test, so the "checked" / "updated" ages would freeze.
+    branchWatcher.onTick(() => branchView.refresh()),
+    branchWatcher.onTick((s) => buildStatusBar.update(s, settings.branchShowStatusBarItem())),
     branchWatcher.onChange((s) => {
       announceBuild(s).catch((e: unknown) =>
         log.warn(`Your branch: build notice failed: ${errMsg(e)}`),
@@ -1127,7 +1146,9 @@ export function activateWithDeps(
       branchWatcher.reset();
       void branchWatcher.tick();
     }),
-    deps.window.onDidChangeActiveTextEditor(() => void branchWatcher.tick()),
+    deps.window.onDidChangeActiveTextEditor(() => {
+      if (branchEditorMovedRepo()) void branchWatcher.tick();
+    }),
     deps.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("nimbus.branch")) return;
       // The watcher publishes only on a state change, so a toggled setting
@@ -1332,6 +1353,13 @@ export function activateWithDeps(
   });
   register("nimbus.branch.openComment", async (absPath?: unknown, line?: unknown) => {
     if (typeof absPath !== "string" || absPath.length === 0) return;
+    const repos = (await gitApi())?.repositories() ?? [];
+    if (!repos.some((r) => isWithinRoot(r.rootPath, absPath))) {
+      void deps.window.showWarningMessage(
+        "Nimbus: refused to open a file outside this repository.",
+      );
+      return;
+    }
     const at = typeof line === "number" && Number.isInteger(line) && line >= 1 ? line : null;
     try {
       await openAtLine(absPath, at);
@@ -1341,8 +1369,8 @@ export function activateWithDeps(
   });
   register("nimbus.refreshBranch", async () => {
     await branchWatcher.tick();
-    // checkedAt is not part of the watcher's change test, so an unchanged
-    // result publishes nothing; refresh so the row's "checked" age moves.
+    // A completed tick refreshes the view through onTick; this covers the one
+    // that does not complete — a latched watcher returns without ticking.
     branchView.refresh();
   });
 
@@ -1368,10 +1396,14 @@ export function activateWithDeps(
       } catch (e) {
         log.warn(`Your branch: connectorListStatus failed: ${errMsg(e)}`);
       }
-      const services = servicesToSync(branchWatcher.current(), configured);
+      const current = branchWatcher.current();
+      const services = servicesToSync(current, configured);
       if (services.length === 0) {
+        const disconnected = current.kind === "idle" && current.reason.kind === "disconnected";
         void deps.window.showInformationMessage(
-          "Nimbus: nothing to sync — Your branch has no forge repository for the current branch.",
+          disconnected
+            ? "Nimbus: not connected to the Gateway — nothing to sync."
+            : "Nimbus: nothing to sync — Your branch has no forge repository for the current branch.",
           {},
         );
         return;

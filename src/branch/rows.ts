@@ -98,7 +98,8 @@ function threadRow(repoRoot: string, t: ReviewThread): SidebarItem {
   const text = t.root.body === null ? "(no text)" : firstLine(t.root.body, 60);
   const quoted = `${author}: "${text}"`;
   const label = t.line === null ? quoted : `L${t.line} ${quoted}`;
-  const description = t.replies.length > 0 ? `${t.replies.length} replies` : undefined;
+  const n = t.replies.length;
+  const description = n === 0 ? undefined : n === 1 ? "1 reply" : `${n} replies`;
   const base: SidebarItem = {
     label,
     iconId: "comment",
@@ -188,7 +189,7 @@ export function branchRows(s: BranchState, now: number): SidebarItem[] {
     const url = safeExternalUrl(candidate.url);
     rows.push({
       label: `CI: ${candidate.title}`,
-      description: `${conclusion} · synced ${formatRelativeTime(now, candidate.modified_at)}`,
+      description: `${conclusion} · updated ${formatRelativeTime(now, candidate.modified_at)}`,
       iconId: RUN_ICON[conclusion],
       ...(url === undefined ? {} : { command: openUrl(url) }),
     });

@@ -39,7 +39,7 @@ describe("formatBuildStatus", () => {
   ] as const)("%s", (c, text) => {
     expect(formatBuildStatus(ready(c), true, NOW)).toEqual({
       text,
-      tooltip: `build · ${c} · synced 3m ago\nClick to open Your branch`,
+      tooltip: `build · ${c} · updated 3m ago\nClick to open Your branch`,
       command: "nimbus.branchView.focus",
     });
   });

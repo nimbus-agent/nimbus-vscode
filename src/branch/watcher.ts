@@ -36,11 +36,23 @@ export interface BranchWatcherDeps {
   now(): number;
   setTimer(fn: () => void, ms: number): { dispose(): void };
   log: { debug(m: string): void; warn(m: string): void };
+  /**
+   * Hears every Gateway read failure that was not superseded, after the state
+   * has been published. extension.ts hands it to the connection manager, which
+   * tells a dead transport from a call that merely failed.
+   */
+  onReadError?(e: unknown): void;
 }
 
 export interface BranchWatcher {
   current(): BranchState;
   onChange(l: (s: BranchState) => void): { dispose(): void };
+  /**
+   * Fires after every completed, non-stale tick — whether or not the state
+   * changed — so a subscriber can re-render what depends on the clock (the
+   * "checked" and "updated" ages). Listeners are isolated like onChange's.
+   */
+  onTick(l: (s: BranchState) => void): { dispose(): void };
   /**
    * Coalesced only for the SAME (repoRoot, branch); a tick for a different
    * target starts at once and supersedes the older one via a generation fence.
@@ -117,6 +129,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
   // watcher can honestly say until a client and a repository are in hand.
   let state: BranchState = { kind: "idle", reason: { kind: "disconnected" }, checkedAt: 0 };
   const listeners = new Set<(s: BranchState) => void>();
+  const tickListeners = new Set<(s: BranchState) => void>();
   let timer: { dispose(): void } | undefined;
   let latched: Latch | undefined;
   let disposed = false;
@@ -126,19 +139,26 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
   // virtual or diff editor (repoContaining cannot choose among several then).
   let lastRepoRoot: string | undefined;
 
-  function publish(next: BranchState): void {
-    const changed = fingerprint(next) !== fingerprint(state);
-    state = next;
-    if (!changed) return;
-    // A subscriber's failure is its own: it must not be reported as a Gateway
-    // error, stop the timer, or keep the other subscribers from hearing.
-    for (const l of [...listeners]) {
+  // A subscriber's failure is its own: it must not be reported as a Gateway
+  // error, stop the timer, or keep the other subscribers from hearing.
+  function notify(set: ReadonlySet<(s: BranchState) => void>, s: BranchState): void {
+    for (const l of [...set]) {
       try {
-        l(next);
+        l(s);
       } catch (e) {
         deps.log.warn(`Your branch: a subscriber failed: ${errorText(e)}`);
       }
     }
+  }
+
+  function publish(next: BranchState): void {
+    const changed = fingerprint(next) !== fingerprint(state);
+    state = next;
+    if (changed) notify(listeners, next);
+  }
+
+  function ticked(): void {
+    notify(tickListeners, state);
   }
 
   function arm(ms: number): void {
@@ -275,6 +295,19 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       `Branch: ${label} pr=${pr === undefined ? "none" : pr.id} run=${run?.conclusion ?? "none"} threads=${reviews?.threads.length ?? "-"}`,
     );
     arm(run?.conclusion === "running" ? RUNNING_POLL_MS : IDLE_POLL_MS);
+    ticked();
+  }
+
+  // Last, after the state is published: the connection manager may react to a
+  // dead transport by disconnecting, which resets and re-ticks this watcher —
+  // that nested tick's idle state must not be overwritten by this one's.
+  function readFailed(e: unknown): void {
+    ticked();
+    try {
+      deps.onReadError?.(e);
+    } catch (err) {
+      deps.log.warn(`Your branch: the read-error hook failed: ${errorText(err)}`);
+    }
   }
 
   function onFailure(target: Extract<Target, { kind: "ready" }>, label: string, e: unknown): void {
@@ -284,6 +317,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
         { kind: "gateway-too-old" },
         "Your branch: this Gateway does not serve items.resolve / items.reviews (too old); polling stopped until reconnect.",
       );
+      readFailed(e);
       return;
     }
     if (isReviewsForbidden(e)) {
@@ -291,6 +325,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
         { kind: "reviews-forbidden" },
         "Your branch: the Gateway refused items.reviews for this connection (ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT); polling stopped until reconnect.",
       );
+      readFailed(e);
       return;
     }
     const message = errorText(e);
@@ -311,6 +346,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     });
     deps.log.debug(`Branch: ${label} read failed, kept the last result: ${message}`);
     arm(prev?.run?.conclusion === "running" ? RUNNING_POLL_MS : IDLE_POLL_MS);
+    readFailed(e);
   }
 
   function tick(): Promise<void> {
@@ -322,6 +358,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       publish({ kind: "idle", reason: target.reason, checkedAt: deps.now() });
       deps.log.debug(`Branch: idle (${target.reason.kind})`);
       arm(IDLE_POLL_MS);
+      ticked();
       return Promise.resolve();
     }
     const key = targetKey(target.repo.rootPath, target.branch);
@@ -340,6 +377,10 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       listeners.add(l);
       return { dispose: () => listeners.delete(l) };
     },
+    onTick(l) {
+      tickListeners.add(l);
+      return { dispose: () => tickListeners.delete(l) };
+    },
     tick,
     reset() {
       latched = undefined;
@@ -356,6 +397,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       timer?.dispose();
       timer = undefined;
       listeners.clear();
+      tickListeners.clear();
     },
   };
 }

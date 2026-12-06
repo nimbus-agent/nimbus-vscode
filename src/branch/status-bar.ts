@@ -20,7 +20,7 @@ export function formatBuildStatus(
   const { candidate, conclusion } = s.run;
   return {
     text: `$(${ICON[conclusion]}) CI`,
-    tooltip: `${candidate.title} · ${conclusion} · synced ${formatRelativeTime(now, candidate.modified_at)}\nClick to open Your branch`,
+    tooltip: `${candidate.title} · ${conclusion} · updated ${formatRelativeTime(now, candidate.modified_at)}\nClick to open Your branch`,
     command: "nimbus.branchView.focus",
   };
 }

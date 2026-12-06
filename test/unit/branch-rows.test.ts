@@ -98,6 +98,22 @@ describe("branchRows", () => {
     );
     expect(rows[1]?.label).toBe("CI: build");
     expect(rows[1]?.iconId).toBe(icon);
+    // modified_at is when the run last changed, not when Nimbus synced it.
+    expect(rows[1]?.description).toBe(`${conclusion} · updated 3m ago`);
+  });
+
+  it("counts replies with the right plural", () => {
+    const one = [
+      entry({ id: "r", path: "src/a.ts", line: 1 }),
+      entry({ id: "r1", path: "src/a.ts", line: 1, inReplyTo: "r" }),
+    ];
+    const two = [...one, entry({ id: "r2", path: "src/a.ts", line: 1, inReplyTo: "r" })];
+    const replies = (comments: ReviewEntry[]) =>
+      branchRows(ready({ reviews: reviews([], comments) }), NOW).find((r) =>
+        r.label.startsWith("Comments"),
+      )?.children?.[0]?.children?.[0]?.description;
+    expect(replies(one)).toBe("1 reply");
+    expect(replies(two)).toBe("2 replies");
   });
 
   it("shows each reviewer's latest review only", () => {

@@ -22,6 +22,14 @@ describe("safeExternalUrl", () => {
     expect(safeExternalUrl("https://github.com/a/b/pull/1")).toBe("https://github.com/a/b/pull/1");
     expect(safeExternalUrl("http://example.com/x")).toBe("http://example.com/x");
   });
+
+  it("returns the parsed, normalised href rather than the raw input", () => {
+    expect(safeExternalUrl("  https://GitHub.com/a/b/pull/1  ")).toBe(
+      "https://github.com/a/b/pull/1",
+    );
+    expect(safeExternalUrl("https://example.com")).toBe("https://example.com/");
+    expect(safeExternalUrl("https://example.com/a b")).toBe("https://example.com/a%20b");
+  });
 });
 
 describe("safeRepoPath", () => {

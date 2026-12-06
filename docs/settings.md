@@ -143,7 +143,7 @@ visible regardless of this setting.
 `boolean` (default `true`). Shows the latest CI run for the branch you are on as
 a status-bar item — `$(sync~spin) CI` while it runs, then `$(check)`, `$(error)`
 or `$(circle-slash)` (cancelled). Its tooltip names the run, its conclusion and
-how long ago that was synced; clicking it opens the **Your Branch** view. It is
+how long ago the run last changed (*updated …*); clicking it opens the **Your Branch** view. It is
 hidden when the branch has no run in the local index, when the remote is not a
 forge Nimbus indexes, and while disconnected. Like the rest of *Your branch* it
 reads only the local index, so it is as fresh as the CI connector's last sync —
@@ -157,7 +157,8 @@ on a failure, *Show Your branch*. It fires only for a change the extension saw
 happen: a run that had already finished when the branch was first seen (at
 startup, after a branch switch, after a reconnect) never notifies, and an
 `unknown` conclusion never does. The message says how long ago the run was
-synced, since a run is only seen once its connector has indexed it. Turning
+last updated, which can be well before it reached the editor, since a run is
+only seen once its connector has indexed it. Turning
 this off leaves the status-bar item and the view unchanged.
 
 ### `nimbus.branch.forgeHosts`

@@ -81,6 +81,38 @@ describe("syncNow", () => {
     expect(r.stillRunning).toEqual([]);
   });
 
+  it("with no baseline, an old lastSyncAt does not end the wait: completion rests on status", async () => {
+    const detail = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("baseline failed"))
+      .mockResolvedValueOnce(status("syncing", 5))
+      .mockResolvedValueOnce(status("syncing", 5))
+      .mockResolvedValueOnce(status("ok", 6));
+    const r = await syncNow({
+      ops: { sync: async () => applied, detail },
+      services: ["github"],
+      now: () => 0,
+      sleep: async () => {},
+    });
+    expect(detail).toHaveBeenCalledTimes(4);
+    expect(r.stillRunning).toEqual([]);
+  });
+
+  it("a connector that had never synced counts its first lastSyncAt as an advance", async () => {
+    const detail = vi
+      .fn()
+      .mockResolvedValueOnce(status("ok", null))
+      .mockResolvedValueOnce(status("syncing", 3));
+    const r = await syncNow({
+      ops: { sync: async () => applied, detail },
+      services: ["github"],
+      now: () => 0,
+      sleep: async () => {},
+    });
+    expect(detail).toHaveBeenCalledTimes(2);
+    expect(r.stillRunning).toEqual([]);
+  });
+
   it("gives up after 60 s and reports the service as still running", async () => {
     let t = 0;
     const r = await syncNow({
