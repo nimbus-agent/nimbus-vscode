@@ -43,6 +43,8 @@ function fakeRepo(opts: FakeRepoOpts = {}): GitRepositoryLike {
     changedPathsNow: () => files.map((f) => f.path),
     // The SCM trio never reads this; only the context panel's union does.
     stagedPathsNow: () => [],
+    remotes: () => [],
+    upstreamRemote: () => undefined,
     fileDiff: async (_scope: DiffScope, path: string) => diffs[path] ?? "",
     untrackedPaths: () => opts.untracked ?? [],
     log: async () => opts.log ?? ["feat: earlier change"],

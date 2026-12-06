@@ -15,10 +15,11 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode the workspace-level socketPath and autoStartGateway settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process). Everything else works.",
+      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process). Everything else works.",
       "restrictedConfigurations": [
         "nimbus.socketPath",
-        "nimbus.autoStartGateway"
+        "nimbus.autoStartGateway",
+        "nimbus.branch.forgeHosts"
       ]
     }
   },
@@ -363,6 +364,28 @@
         "command": "nimbus.attachIndexItemToAsk",
         "title": "Attach to Ask",
         "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.branch.syncNow",
+        "title": "Sync Branch Now",
+        "category": "Nimbus",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "nimbus.refreshBranch",
+        "title": "Refresh Your Branch",
+        "category": "Nimbus",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "nimbus.branch.openUrl",
+        "title": "Open Link",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.branch.openComment",
+        "title": "Open Review Comment",
+        "category": "Nimbus"
       }
     ],
     "chatParticipants": [
@@ -509,6 +532,10 @@
           "name": "Connectors"
         },
         {
+          "id": "nimbus.branchView",
+          "name": "Your Branch"
+        },
+        {
           "id": "nimbus.sessionsView",
           "name": "Sessions"
         },
@@ -542,6 +569,11 @@
       {
         "view": "nimbus.connectorsView",
         "contents": "Connect to the Nimbus Gateway to manage your sources.\n[Start Gateway](command:nimbus.startGateway)\n[Troubleshoot](command:nimbus.troubleshootConnection)",
+        "when": "!nimbus.connected"
+      },
+      {
+        "view": "nimbus.branchView",
+        "contents": "The Nimbus Gateway is not connected.\n[Start Gateway](command:nimbus.startGateway)\n[Troubleshoot](command:nimbus.troubleshootConnection)\nOnce connected, the pull request, review comments and latest CI run for the branch you are on appear here, read from your local index.",
         "when": "!nimbus.connected"
       },
       {
@@ -616,6 +648,14 @@
         {
           "command": "nimbus.diagnosticPriorOccurrences",
           "when": "false"
+        },
+        {
+          "command": "nimbus.branch.openUrl",
+          "when": "false"
+        },
+        {
+          "command": "nimbus.branch.openComment",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -652,6 +692,16 @@
         {
           "command": "nimbus.addMcpConnector",
           "when": "view == nimbus.connectorsView",
+          "group": "navigation"
+        },
+        {
+          "command": "nimbus.branch.syncNow",
+          "when": "view == nimbus.branchView",
+          "group": "navigation"
+        },
+        {
+          "command": "nimbus.refreshBranch",
+          "when": "view == nimbus.branchView",
           "group": "navigation"
         },
         {
@@ -977,6 +1027,29 @@
           "type": "boolean",
           "default": false,
           "description": "Show services in the Connectors view that have never been configured. The Gateway reports every service it knows about, not just yours — on a typical install that is around 74 extra rows you cannot act on from here, since registering a built-in connector is a CLI job. When on, they are listed below every configured connector and labelled 'not configured'."
+        },
+        "nimbus.branch.showStatusBarItem": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the latest CI run for the branch you are on in the status bar (running, passed, failed or cancelled). Hidden when no run is indexed for the branch. Read from the local index; click to open the Your Branch view."
+        },
+        "nimbus.branch.notifyBuildFinished": {
+          "type": "boolean",
+          "default": true,
+          "description": "Notify when a CI run for the branch you are on finishes (passed, failed or cancelled). Never for a run that had already finished when the branch was first seen. A run is only seen once its connector has synced it."
+        },
+        "nimbus.branch.forgeHosts": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "github",
+              "gitlab",
+              "bitbucket"
+            ]
+          },
+          "description": "Map extra git hosts to the forge they run, for GitHub Enterprise or self-hosted GitLab, e.g. { \"git.example.com\": \"gitlab\" }. github.com, gitlab.com and bitbucket.org are recognised without this. Ignored at workspace level in Restricted Mode."
         },
         "nimbus.context.enabled": {
           "type": "boolean",

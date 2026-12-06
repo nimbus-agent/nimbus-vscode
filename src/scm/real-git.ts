@@ -24,7 +24,8 @@ interface RawRepository {
   // Both groups are optional: which one holds untracked entries depends on the
   // user's `git.untrackedChanges` setting — see untracked.ts.
   state: {
-    HEAD?: { name?: string };
+    HEAD?: { name?: string; upstream?: { remote: string; name: string } };
+    remotes?: Array<{ name: string; fetchUrl?: string }>;
     untrackedChanges?: RawChange[];
     workingTreeChanges?: RawChange[];
     indexChanges?: RawChange[];
@@ -92,6 +93,8 @@ function adaptRepository(raw: RawRepository): GitRepositoryLike {
     log: async (maxEntries) => (await raw.log({ maxEntries })).map((c) => c.message),
     inputBox: raw.inputBox,
     branch: () => raw.state.HEAD?.name,
+    remotes: () => (raw.state.remotes ?? []).map((r) => ({ name: r.name, fetchUrl: r.fetchUrl })),
+    upstreamRemote: () => raw.state.HEAD?.upstream?.remote,
     onDidChange: (listener: () => void) => raw.state.onDidChange(listener),
   };
 }

@@ -1,0 +1,246 @@
+import type { RefCandidate, ReviewEntry } from "@nimbus-dev/client";
+import { describe, expect, it } from "vitest";
+import { createBranchView } from "../../src/branch/branch-view.js";
+import { branchRows } from "../../src/branch/rows.js";
+import type { BranchIdle, BranchState } from "../../src/branch/state.js";
+import { buildThreads } from "../../src/branch/threads.js";
+
+const NOW = 1_000_000_000;
+const ROOT = process.platform === "win32" ? "C:\\repo" : "/repo";
+
+function cand(o: Partial<RefCandidate> = {}): RefCandidate {
+  return {
+    id: "p1",
+    service: "github",
+    type: "pr",
+    title: "Fix it",
+    url: "https://github.com/o/r/pull/7",
+    modified_at: NOW - 180_000,
+    number: 7,
+    state: "open",
+    ...o,
+  };
+}
+
+function entry(o: Partial<ReviewEntry> & { id: string }): ReviewEntry {
+  return {
+    authorId: null,
+    authorName: "ann",
+    state: null,
+    kind: null,
+    path: null,
+    line: null,
+    inReplyTo: null,
+    body: "hello",
+    url: null,
+    modifiedAt: 1,
+    ...o,
+  };
+}
+
+function ready(o: Partial<Extract<BranchState, { kind: "ready" }>> = {}): BranchState {
+  return {
+    kind: "ready",
+    repoRoot: ROOT,
+    branch: "feat/x",
+    forge: { service: "github", repo: "o/r", host: "github.com" },
+    pr: cand(),
+    run: undefined,
+    reviews: undefined,
+    error: undefined,
+    checkedAt: NOW - 180_000,
+    ...o,
+  };
+}
+
+function reviews(reviewList: ReviewEntry[], comments: ReviewEntry[] = [], truncated = false) {
+  return {
+    reviews: reviewList,
+    reviewsTruncated: false,
+    threads: buildThreads(comments),
+    truncated,
+  };
+}
+
+describe("branchRows", () => {
+  it("renders the PR row and opens it through openUrl", () => {
+    const [row] = branchRows(ready(), NOW);
+    expect(row?.label).toBe("#7 Fix it");
+    expect(row?.description).toBe("open · checked 3m ago");
+    expect(row?.command).toMatchObject({
+      command: "nimbus.branch.openUrl",
+      arguments: ["https://github.com/o/r/pull/7"],
+    });
+  });
+
+  it("gives the PR row no command when its URL is refused", () => {
+    const [row] = branchRows(ready({ pr: cand({ url: "javascript:alert(1)" }) }), NOW);
+    expect(row?.command).toBeUndefined();
+  });
+
+  it("copes with a PR lacking number and state", () => {
+    const { number: _n, state: _s, ...bare } = cand();
+    const [row] = branchRows(ready({ pr: bare }), NOW);
+    expect(row?.label).toBe("Fix it");
+    expect(row?.description).toBe("checked 3m ago");
+  });
+
+  it.each([
+    ["running", "loading~spin"],
+    ["success", "pass"],
+    ["failure", "error"],
+    ["cancelled", "circle-slash"],
+    ["unknown", "question"],
+  ] as const)("run row for %s uses icon %s", (conclusion, icon) => {
+    const rows = branchRows(
+      ready({ run: { candidate: cand({ title: "build", number: 1 }), conclusion } }),
+      NOW,
+    );
+    expect(rows[1]?.label).toBe("CI: build");
+    expect(rows[1]?.iconId).toBe(icon);
+    // modified_at is when the run last changed, not when Nimbus synced it.
+    expect(rows[1]?.description).toBe(`${conclusion} · updated 3m ago`);
+  });
+
+  it("counts replies with the right plural", () => {
+    const one = [
+      entry({ id: "r", path: "src/a.ts", line: 1 }),
+      entry({ id: "r1", path: "src/a.ts", line: 1, inReplyTo: "r" }),
+    ];
+    const two = [...one, entry({ id: "r2", path: "src/a.ts", line: 1, inReplyTo: "r" })];
+    const replies = (comments: ReviewEntry[]) =>
+      branchRows(ready({ reviews: reviews([], comments) }), NOW).find((r) =>
+        r.label.startsWith("Comments"),
+      )?.children?.[0]?.children?.[0]?.description;
+    expect(replies(one)).toBe("1 reply");
+    expect(replies(two)).toBe("2 replies");
+  });
+
+  it("shows each reviewer's latest review only", () => {
+    const rows = branchRows(
+      ready({
+        reviews: reviews([
+          entry({
+            id: "a",
+            authorId: "u1",
+            authorName: "ann",
+            state: "changes_requested",
+            modifiedAt: 1,
+          }),
+          entry({ id: "b", authorId: "u1", authorName: "ann", state: "approved", modifiedAt: 2 }),
+          entry({ id: "c", authorId: "u2", authorName: null, state: "commented", modifiedAt: 1 }),
+          entry({ id: "d", authorId: "u3", authorName: "dan", state: null }),
+        ]),
+      }),
+      NOW,
+    );
+    const group = rows.find((r) => r.label === "Reviews");
+    expect(group?.children?.map((c) => c.label)).toEqual([
+      "ann ✓ approved",
+      "unknown reviewer 💬 commented",
+    ]);
+  });
+
+  it("flags truncated reviews", () => {
+    const r = reviews([entry({ id: "a", authorId: "u", state: "approved" })]);
+    const rows = branchRows(ready({ reviews: { ...r, reviewsTruncated: true } }), NOW);
+    expect(rows.find((x) => x.label === "Reviews")?.description).toBe("(newest 100)");
+  });
+
+  describe("comments", () => {
+    const comments = [
+      entry({ id: "1", path: "src/a.ts", line: 10, body: `${"x".repeat(70)}\nsecond` }),
+      entry({ id: "2", path: "src/a.ts", line: null, authorName: null, body: null }),
+      entry({ id: "3", path: null, body: "general", url: "https://github.com/o/r/pull/7#c3" }),
+      entry({ id: "4", path: "../../etc/passwd", line: 1 }),
+    ];
+    const rows = branchRows(ready({ reviews: reviews([], comments, true) }), NOW);
+    const group = rows.find((r) => r.label === "Comments (4)");
+
+    it("groups by path then Conversation, with a truncation row", () => {
+      expect(group?.children?.map((c) => c.label)).toEqual([
+        "../../etc/passwd",
+        "src/a.ts",
+        "Conversation",
+        "Showing the newest 500 comments",
+      ]);
+    });
+
+    it("labels thread rows and opens safe ones", () => {
+      const file = group?.children?.find((c) => c.label === "src/a.ts");
+      expect(file?.children?.[0]?.label).toBe(`L10 ann: "${"x".repeat(60)}…"`);
+      expect(file?.children?.[0]?.command?.command).toBe("nimbus.branch.openComment");
+      expect(file?.children?.[0]?.command?.arguments?.[1]).toBe(10);
+      expect(file?.children?.[1]?.label).toBe('unknown reviewer: "(no text)"');
+      expect(file?.children?.[1]?.command?.arguments?.[1]).toBeNull();
+    });
+
+    it("refuses a path outside the repo with a tooltip", () => {
+      const bad = group?.children?.find((c) => c.label === "../../etc/passwd")?.children?.[0];
+      expect(bad?.command).toBeUndefined();
+      expect(bad?.tooltip).toBe("Path is outside this repository — not opened");
+    });
+
+    it("opens a conversation thread by URL without a refusal tooltip", () => {
+      const conv = group?.children?.find((c) => c.label === "Conversation")?.children?.[0];
+      expect(conv?.command?.command).toBe("nimbus.branch.openUrl");
+      expect(conv?.tooltip).toBeUndefined();
+    });
+  });
+
+  it("offers Sync now when no PR is indexed", () => {
+    const rows = branchRows(ready({ pr: undefined }), NOW);
+    expect(rows[0]?.label).toBe("No pull request indexed for feat/x");
+    expect(rows[0]?.tooltip).toMatch(/20/);
+    expect(rows[1]?.command?.command).toBe("nimbus.branch.syncNow");
+  });
+
+  it("puts an error row first", () => {
+    const rows = branchRows(ready({ error: "boom" }), NOW);
+    expect(rows[0]).toMatchObject({ label: "Couldn't refresh: boom", iconId: "warning" });
+    expect(rows[1]?.label).toBe("#7 Fix it");
+  });
+
+  it.each<[BranchIdle, string | undefined]>([
+    [{ kind: "no-repo" }, "Open a folder with a git repository"],
+    [{ kind: "detached" }, "Detached HEAD — check out a branch"],
+    [{ kind: "no-remote" }, "This repository has no remote"],
+    [{ kind: "unknown-host", host: "git.x.io" }, "git.x.io isn't a forge Nimbus indexes"],
+    [{ kind: "gateway-too-old" }, "This Gateway is too old for Your branch — update Nimbus"],
+    [
+      { kind: "reviews-forbidden" },
+      "The Gateway refused review reads — reconnect to declare the editor",
+    ],
+    [{ kind: "disconnected" }, undefined],
+  ])("idle %j", (reason, label) => {
+    const rows = branchRows({ kind: "idle", reason, checkedAt: NOW }, NOW);
+    expect(rows.map((r) => r.label)).toEqual(label === undefined ? [] : [label]);
+  });
+
+  it("unknown-host opens the forgeHosts setting", () => {
+    const [row] = branchRows(
+      { kind: "idle", reason: { kind: "unknown-host", host: "h" }, checkedAt: NOW },
+      NOW,
+    );
+    expect(row?.command).toMatchObject({
+      command: "workbench.action.openSettings",
+      arguments: ["nimbus.branch.forgeHosts"],
+    });
+  });
+});
+
+describe("createBranchView", () => {
+  it("renders the watcher's current state once connected", async () => {
+    const view = createBranchView({
+      connection: {
+        current: () => ({ kind: "connected" }) as never,
+        onState: () => ({ dispose() {} }),
+      },
+      watcher: { current: () => ready() },
+      now: () => NOW,
+    });
+    const rows = await view.getChildren(undefined);
+    expect(rows[0]?.label).toBe("#7 Fix it");
+    view.dispose();
+  });
+});

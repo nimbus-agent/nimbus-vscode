@@ -27,6 +27,7 @@ function fakeWindow(answer: string | undefined): WindowApi {
     showQuickPick: vi.fn(),
     createQuickPick: vi.fn(),
     registerTreeDataProvider: vi.fn(() => ({ dispose: () => undefined })),
+    onDidChangeActiveTextEditor: vi.fn(() => ({ dispose: () => undefined })),
     activeTextEditor: undefined,
     // As real VS Code calls it: `task(progress, token)`, progress first.
     withProgress: (async (

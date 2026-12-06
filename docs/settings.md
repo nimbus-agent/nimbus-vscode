@@ -138,6 +138,41 @@ connector that has genuinely synced keeps its real status either way, and one
 that is merely empty (`obsidian` with zero items, say) is configured and stays
 visible regardless of this setting.
 
+### `nimbus.branch.showStatusBarItem`
+
+`boolean` (default `true`). Shows the latest CI run for the branch you are on as
+a status-bar item — `$(sync~spin) CI` while it runs, then `$(check)`, `$(error)`
+or `$(circle-slash)` (cancelled). Its tooltip names the run, its conclusion and
+how long ago the run last changed (*updated …*); clicking it opens the **Your Branch** view. It is
+hidden when the branch has no run in the local index, when the remote is not a
+forge Nimbus indexes, and while disconnected. Like the rest of *Your branch* it
+reads only the local index, so it is as fresh as the CI connector's last sync —
+**Sync Branch Now** asks for a fresh one.
+
+### `nimbus.branch.notifyBuildFinished`
+
+`boolean` (default `true`). Notifies when a CI run for the branch you are on
+reaches a final conclusion — passed, failed or cancelled — with *Open run* and,
+on a failure, *Show Your branch*. It fires only for a change the extension saw
+happen: a run that had already finished when the branch was first seen (at
+startup, after a branch switch, after a reconnect) never notifies, and an
+`unknown` conclusion never does. The message says how long ago the run was
+last updated, which can be well before it reached the editor, since a run is
+only seen once its connector has indexed it. Turning
+this off leaves the status-bar item and the view unchanged.
+
+### `nimbus.branch.forgeHosts`
+
+`object` (default `{}`). Maps extra git hosts to the forge they run, for GitHub
+Enterprise or self-hosted GitLab — for example
+`{ "git.example.com": "gitlab" }`. Values are `github`, `gitlab` or
+`bitbucket`; anything else is ignored. `github.com`, `gitlab.com` and
+`bitbucket.org` are recognised without it. A remote on a host neither list
+knows puts **Your Branch** in a *this remote's host isn't a forge Nimbus
+indexes* state with a link here, rather than an error. In an untrusted
+(Restricted Mode) workspace the workspace-level value is ignored, as for
+[`nimbus.socketPath`](#nimbussocketpath).
+
 ### `nimbus.context.enabled`
 
 `boolean` (default `true`). Keeps the **Context** view collecting. The view

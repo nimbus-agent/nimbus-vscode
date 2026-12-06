@@ -83,7 +83,7 @@ verbatim — after a workflow run, its manifest — and
 - **Audit & Egress ledgers** — inspect what the agent did and everything it sent off-device; verify the egress hash-chain and export a signed proof for any time window, all locally. A **status-bar badge** (shown while connected, on by default) displays the egress row count with a ledger-live ✓ — click to open the ledger, or toggle it with `nimbus.egress.showStatusBarBadge`.
 - **Connection troubleshooter** — *Nimbus: Troubleshoot Connection* explains why you're disconnected and offers one-click fixes (start the Gateway, reconnect, open logs, or edit the socket path).
 - **Get Started walkthrough** — a first-run walkthrough (*Nimbus: Open Walkthrough*, also on the Welcome page) that guides you from connecting the Gateway through Ask, Search, and Quick Ask.
-- **Restricted Mode aware** — the extension still works in an untrusted workspace; only the workspace-level `nimbus.socketPath` and `nimbus.autoStartGateway` settings are ignored, so a workspace can't redirect the IPC socket or spawn a process.
+- **Restricted Mode aware** — the extension still works in an untrusted workspace; only the workspace-level `nimbus.socketPath`, `nimbus.autoStartGateway` and `nimbus.branch.forgeHosts` settings are ignored, so a workspace can't redirect the IPC socket, spawn a process, or remap which forge a remote's host is read as.
 
 ## Install
 
@@ -135,6 +135,9 @@ A running Nimbus Gateway. See <https://nimbus-agent.dev/user-guide/install/> for
 | `nimbus.briefs.showHoverBlame` | `true` | Blame + PR/ticket on hover, with a link to the full Why brief. |
 | `nimbus.briefs.defaultNamespace` | `""` | Prefills the namespace prompt for the Safe to deploy? brief. |
 | `nimbus.connectors.showUnconfigured` | `false` | Show services in the Connectors view you have never configured. The Gateway reports every service it knows, not just yours — on a typical install ~74 extra rows. On, they sit below every configured connector, labelled `not configured`. |
+| `nimbus.branch.showStatusBarItem` | `true` | Show the branch's latest CI run in the status bar; click to open Your Branch. |
+| `nimbus.branch.notifyBuildFinished` | `true` | Notify when a CI run for the branch you are on finishes (never for one already finished when first seen). |
+| `nimbus.branch.forgeHosts` | `{}` | Map extra git hosts (GitHub Enterprise, self-hosted GitLab) to `github` / `gitlab` / `bitbucket`. Ignored at workspace level in Restricted Mode. |
 | `nimbus.context.enabled` | `true` | Keep the Context view collecting. Off keeps the view visible but stops it reading your editor and asking the Gateway. |
 | `nimbus.diagnostics.showCodeActions` | `true` | Offer Nimbus actions on the lightbulb for errors and warnings. |
 | `nimbus.hitlAlwaysModal` | `false` | Render HITL consent as a blocking modal instead of a toast. |

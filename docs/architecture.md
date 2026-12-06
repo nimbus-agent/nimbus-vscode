@@ -104,6 +104,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/status-bar/` | The egress badge, plus the status-bar item that renders `summarizeConnectorHealth` (now in `src/connectors/health.ts`, below). |
 | `src/connectors/` | The Connectors view (`nimbus.connectorsView`): pure `health.ts` (`summarizeConnectorHealth`, moved here from `src/status-bar/` once it gained a third consumer — the status bar, this view, and the context panel's Sources row all read it), `catalog.ts` (the credential-field catalog, sourced from the pinned client's JSDoc and documented as apt to drift in `docs/connectors.md`), `rows.ts` (status → icon/description/tooltip/`contextValue`, severity-then-id sort), `outcome.ts` (the `ConnectorOutcome` union — the adapter normalising four different RPC failure shapes, two of which mean *denied* rather than *broken*), `interval.ts` (human interval strings ↔ milliseconds) — plus `connector-client.ts` (the `ConnectorClientLike` seam and the outcome adapter) and `connectors-view.ts` (the `createDataView` wrapper with on-expand `loadChildren` for telemetry and health history, the same pattern `src/sidebar/`'s Workflows view established). `commands.ts` is the one file here holding injected `vscode`-shaped deps (`window`, the ops seam), mirroring `src/scm/commands.ts`. None of the twelve `connector*` RPCs takes a prompt or returns a completion, so this surface reaches no model and sits outside the pre-flight gate exactly as `searchRanked` does — see `docs/connectors.md`. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
+| `src/branch/` | *Your branch* (`nimbus.branchView`, the build status-bar item and its notification). Pure throughout — `remote.ts` (git remote → forge service and repo, plus `nimbus.branch.forgeHosts`), `ci.ts` (a run's conclusion, read from the index), `threads.ts` (review comments → ordered threads), `watcher.ts` (one immutable `BranchState`, coalesced and fenced), `rows.ts` / `branch-view.ts`, `status-bar.ts`, `notify.ts` (when a finished build is news), `sync-now.ts` and `safety.ts` (only http(s) links, only paths inside the repository). No `real-*.ts` adapter yet: `src/extension.ts` does the wiring. Every read is a local-index read that reaches no model, so the surface sits outside the pre-flight gate; see *Your branch* below. |
 | `src/logging.ts` | Output-channel logger. **Never** `console` in `src/` (Biome's `noConsole`). |
 | `src/command-failure.ts` | `reportCommandFailure` — what a throw out of a command handler means, in one place: an `EgressCancelled` from the pre-flight preview is a normal outcome and stays silent; anything else is logged *and* surfaced. Shared by the SCM and diagnostics command families, which each held a byte-identical copy, so the two cannot drift into disagreeing about what a cancellation is. |
 | `src/html-escape.ts` | `escapeHtml`, the one HTML escaper behind every webview surface — the chat webview, the context panel and the consent-details page. It imports nothing, so all three bundles can inline it; the two webview renderers re-export it rather than keeping a copy each. |
@@ -263,6 +264,63 @@ dropped:
   container already opens at full height, and no manifest default can rewrite a
   layout a profile has already stored.
 
+## Your branch
+
+The branch watcher (`src/branch/watcher.ts`) turns "the branch I am on" into
+one `BranchState` that the view, the status-bar item and the notifier all read.
+The decisions it rests on:
+
+- **Local reads only.** A tick is `items.resolve` for the PR and for the latest
+  CI run, `index.queryItems` for that run's conclusion, and `items.reviews` for
+  the PR's comments — all against the local index. Nothing reaches a forge or a
+  model, so none of it is gated, and the data is exactly as fresh as the
+  connectors' last sync. Every surface says *checked* (when the extension last
+  read the index) or *updated* (the run's own `modified_at`, when it last
+  changed), never "now" — and never *synced*, since neither is the time the
+  connector synced.
+- **Cadence.** A tick runs when the connection changes (which also clears the
+  *Gateway too old* / *reviews forbidden* latch and re-baselines the notifier),
+  when the git API first resolves or opens a repository, when a repository's
+  branch or its chosen remote's fetch URL changes — `onDidChange` fires on every
+  working-tree update, so `extension.ts` compares those two values before
+  ticking — on an active-editor change that lands in a different repository
+  (or while the watcher is idle), on a `nimbus.branch.*` setting change,
+  on *Refresh*, after *Sync Branch Now*, and on a timer: 60 s while the run is
+  `running`, 5 min otherwise. Ticks for the same repository and branch coalesce;
+  a result for a branch the user has since left is dropped. The watcher
+  publishes (`onChange`) only when the state changed (`checkedAt` aside), and
+  separately signals every completed tick (`onTick`): the view and the
+  status-bar item re-render on that, so their *checked* / *updated* ages move
+  even when nothing else did, while the notifier stays on `onChange`. A read
+  failure that was not superseded also goes to the connection manager's
+  `noteTransportFailure`, like the other polls, so a dead socket reconnects.
+- **The conclusion is read by `indexPrimaryKey`.** A `ci_run` candidate from
+  `items.resolve` carries no conclusion, so it is read with
+  `queryItems({ services: [run.service], types: ["ci_run"], sinceMs: t,
+  untilMs: t, limit: 50 })`, `t` being the candidate's `modified_at`, matching
+  the candidate's `id` against `indexPrimaryKey` — the composite
+  `service:external_id`; `IndexedItem.id` is only the bare external id — and
+  reading `rawMeta.conclusion`. A missing or unrecognised value reads
+  `unknown`, which is never final and so never notifies.
+- **No automatic sync.** `connectorSync` runs only from *Sync Branch Now*. It
+  resolves when a sync *starts*, so the command polls `connectorStatus` every
+  2 s, for at most 60 s, until the connector stops syncing or its `lastSyncAt`
+  advances (when the baseline `connectorStatus` read failed there is nothing to
+  compare against, so only the status counts), then ticks; past the bound it ticks anyway and says which
+  connectors are still syncing. Which connectors: the PR's and the run's,
+  deduplicated, plus the forge's CI companion (`github` → `github_actions`)
+  when no run has been seen and that companion is configured — configured
+  meaning not `not_configured`, since `connectorListStatus` lists every known
+  service.
+- **Third-party data.** PR, run and comment URLs open only when they parse as
+  `http:` or `https:`; a comment's path opens only when it is relative, has no
+  `..` and resolves inside the repository (`src/branch/safety.ts`). The two row
+  commands re-check what they are handed: `openUrl` re-parses the link, and
+  `openComment` opens a path only if it lies inside one of the git API's
+  repositories, refusing anything else with a warning. The notifier ignores a
+  state carrying a read error, so a failed first read never becomes the
+  baseline that makes the next good read announce an old run.
+
 ## Conventions
 
 TypeScript **strict**, **no `any`** (use `unknown` for external data). Biome
@@ -308,9 +366,10 @@ lightbulb; the **"Preview what leaves" pre-flight gate** in front of every
 agent-bound call among them (see *The `src/egress/` choke point* above); plus
 connection + HITL plumbing and **Restricted Mode** support
 (`capabilities.untrustedWorkspaces` = `limited` with `extensionKind: ["ui"]` — in
-an untrusted workspace the workspace-level `nimbus.socketPath` and
-`nimbus.autoStartGateway` settings are ignored, so a workspace cannot redirect
-the IPC socket or spawn a process).
+an untrusted workspace the workspace-level `nimbus.socketPath`,
+`nimbus.autoStartGateway` and `nimbus.branch.forgeHosts` settings are ignored, so
+a workspace cannot redirect the IPC socket, spawn a process, or remap which
+forge a remote's host is read as).
 
 The **share** surface is **not** implemented — it is blocked upstream, not
 deferred by choice: no published `@nimbus-dev/client` exposes those RPCs (checked

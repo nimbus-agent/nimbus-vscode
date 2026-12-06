@@ -103,6 +103,31 @@ describe("Settings", () => {
     expect(on.showUnconfiguredConnectors()).toBe(true);
   });
 
+  test("the Your branch settings default on, on and {} and read branch.*", () => {
+    const off = createSettings(makeWorkspace({}));
+    expect(off.branchShowStatusBarItem()).toBe(true);
+    expect(off.branchNotifyBuildFinished()).toBe(true);
+    expect(off.branchForgeHosts()).toEqual({});
+    const set = createSettings(
+      makeWorkspace({
+        "branch.showStatusBarItem": false,
+        "branch.notifyBuildFinished": false,
+        "branch.forgeHosts": { "git.example.com": "gitlab" },
+      }),
+    );
+    expect(set.branchShowStatusBarItem()).toBe(false);
+    expect(set.branchNotifyBuildFinished()).toBe(false);
+    expect(set.branchForgeHosts()).toEqual({ "git.example.com": "gitlab" });
+  });
+
+  test("branchForgeHosts treats a non-object value as no mapping", () => {
+    for (const bad of [null, "github", ["x"], 3]) {
+      expect(
+        createSettings(makeWorkspace({ "branch.forgeHosts": bad })).branchForgeHosts(),
+      ).toEqual({});
+    }
+  });
+
   test("searchLimit reads search.limit through the clamp, defaulting to 50", () => {
     expect(createSettings(makeWorkspace({})).searchLimit()).toBe(50);
     expect(createSettings(makeWorkspace({ "search.limit": 20 })).searchLimit()).toBe(20);
