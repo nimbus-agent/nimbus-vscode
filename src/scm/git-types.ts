@@ -15,6 +15,11 @@ export interface ChangedFile {
   readonly status: string;
 }
 
+export interface RemoteLike {
+  readonly name: string;
+  readonly fetchUrl: string | undefined;
+}
+
 export interface GitRepositoryLike {
   // Absolute. Never sent to the agent; only its basename is ever displayed.
   readonly rootPath: string;
@@ -47,6 +52,10 @@ export interface GitRepositoryLike {
   readonly inputBox: { value: string };
   /** Current branch name; undefined on a detached HEAD. */
   branch(): string | undefined;
+  /** The configured remotes, read off already-materialised state — no subprocess. */
+  remotes(): readonly RemoteLike[];
+  /** The remote the current branch tracks; undefined with no upstream (or detached HEAD). */
+  upstreamRemote(): string | undefined;
   /**
    * Fires when the repository's state changes — branch switch, stage, checkout.
    * Without it, a branch switch made while the user sits still leaves the

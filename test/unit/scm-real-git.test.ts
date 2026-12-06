@@ -36,7 +36,8 @@ const change = (rel: string, status = 5): FakeChange => ({
 // The structural subset of the git extension's Repository that real-git.ts reads.
 function fakeRepository(
   over: {
-    head?: { name?: string };
+    head?: { name?: string; upstream?: { remote: string; name: string } };
+    remotes?: Array<{ name: string; fetchUrl?: string }>;
     untrackedChanges?: FakeChange[];
     workingTreeChanges?: FakeChange[];
     indexChanges?: FakeChange[];
@@ -49,6 +50,7 @@ function fakeRepository(
     inputBox: { value: "" },
     state: {
       ...(over.head === undefined ? {} : { HEAD: over.head }),
+      ...(over.remotes === undefined ? {} : { remotes: over.remotes }),
       ...(over.untrackedChanges === undefined ? {} : { untrackedChanges: over.untrackedChanges }),
       ...(over.workingTreeChanges === undefined
         ? {}
@@ -259,6 +261,23 @@ describe("createRealGitApi — the adapted repository", () => {
     const r = await adapted(repo);
     expect(r.changedPathsNow()).toEqual(["src/a.ts", "notes.md"]);
     expect(r.stagedPathsNow()).toEqual(["src/c.ts"]);
+  });
+
+  test("remotes() and upstreamRemote() read the materialised state", async () => {
+    const { repo } = fakeRepository({
+      remotes: [{ name: "origin", fetchUrl: "git@github.com:a/b.git" }],
+      head: { name: "main", upstream: { remote: "origin", name: "main" } },
+    });
+    const r = await adapted(repo);
+    expect(r.remotes()).toEqual([{ name: "origin", fetchUrl: "git@github.com:a/b.git" }]);
+    expect(r.upstreamRemote()).toBe("origin");
+  });
+
+  test("no remotes and no upstream read as [] and undefined", async () => {
+    const { repo } = fakeRepository();
+    const r = await adapted(repo);
+    expect(r.remotes()).toEqual([]);
+    expect(r.upstreamRemote()).toBeUndefined();
   });
 
   test("absent change groups read as empty, not as a crash", async () => {

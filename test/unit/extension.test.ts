@@ -4861,6 +4861,8 @@ describe("SCM command wiring", () => {
       changedFiles: async () => paths.map((path) => ({ path, status: "5" })),
       changedPathsNow: () => paths,
       stagedPathsNow: () => [],
+      remotes: () => [],
+      upstreamRemote: () => undefined,
       fileDiff: async (_scope, path) => diffs[path] ?? "",
       untrackedPaths: () => [],
       log: async () => ["feat: earlier change"],

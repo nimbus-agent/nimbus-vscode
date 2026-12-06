@@ -14,6 +14,8 @@ function fakeRepo(rootPath: string): GitRepositoryLike {
     changedFiles: async () => [],
     changedPathsNow: () => [],
     stagedPathsNow: () => [],
+    remotes: () => [],
+    upstreamRemote: () => undefined,
     fileDiff: async () => "",
     untrackedPaths: () => [],
     log: async () => [],
