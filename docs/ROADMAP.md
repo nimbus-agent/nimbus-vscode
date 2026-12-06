@@ -361,7 +361,6 @@ already serves over IPC.
 | `oncall.now`, `oncall.handoff`, `agents.oncall`; `incident.list`, `incident.get`, `incident.timeline`, `incident.findings`, `incident.proposals` | [Phase 7](#phase-7--on-call-from-the-editor) |
 | `agents.standup`, `agents.negotiate`, `agents.excellence`; `people.get`; `briefing.*` reads; `tour.plan` | [Phase 8](#phase-8--your-team-and-your-day) |
 | `registry.*` reads, `standing.*` reads, `memory.list`, `tribal.list`, `cost.why`, `share.*`; `commandLine` returned from a connector status | [Later](#later-part-2) |
-| A way to declare the connection's kind | [N8.5](#phase-n85--contextual-surfaces), once the gateway has an `editor` kind |
 
 ## Gateway asks
 

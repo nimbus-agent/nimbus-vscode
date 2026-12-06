@@ -6,7 +6,7 @@ import {
   type AskStreamOptions,
   discoverSocketPath,
   type HitlRequest,
-  NimbusClient,
+  type NimbusClient,
 } from "@nimbus-dev/client";
 import * as vscode from "vscode";
 import { createBriefCommands } from "./briefs/commands.js";
@@ -31,6 +31,7 @@ import type {
 import { registerNimbusChatParticipant } from "./chat-participant/real-participant.js";
 import { type AutoStarter, createAutoStarter } from "./connection/auto-start.js";
 import { type ConnectionState, createConnectionManager } from "./connection/connection-manager.js";
+import { openEditorClient } from "./connection/open-client.js";
 import { pingSocket } from "./connection/ping-socket.js";
 import { buildTroubleshooter, type PingOutcome } from "./connection/troubleshooter.js";
 import { createConnectorCommands } from "./connectors/commands.js";
@@ -254,8 +255,7 @@ export function activateWithDeps(
       ),
     );
 
-  const openClient =
-    deps.openClient ?? (async (socketPath: string) => await NimbusClient.open({ socketPath }));
+  const openClient = deps.openClient ?? openEditorClient;
   const discoverSocket = deps.discoverSocket ?? discoverSocketPath;
 
   const connection = createConnectionManager({
