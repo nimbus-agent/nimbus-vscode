@@ -9,6 +9,14 @@ import {
   type NimbusClient,
 } from "@nimbus-dev/client";
 import * as vscode from "vscode";
+import { createBranchView } from "./branch/branch-view.js";
+import { createBuildNotifier } from "./branch/notify.js";
+import { chooseRemote } from "./branch/remote.js";
+import { safeExternalUrl } from "./branch/safety.js";
+import type { BranchState } from "./branch/state.js";
+import { createBuildStatusBarController } from "./branch/status-bar.js";
+import { servicesToSync, syncNow } from "./branch/sync-now.js";
+import { createBranchWatcher } from "./branch/watcher.js";
 import { createBriefCommands } from "./briefs/commands.js";
 import { createNamespaceStore } from "./briefs/namespace-store.js";
 import { toRelativeRef, whyParams } from "./briefs/params.js";
@@ -38,6 +46,8 @@ import { createConnectorCommands } from "./connectors/commands.js";
 import { createConnectorOps } from "./connectors/connector-client.js";
 import { createConnectorsView } from "./connectors/connectors-view.js";
 import { connectorStatusFingerprint, summarizeConnectorHealth } from "./connectors/health.js";
+import { describeOutcome } from "./connectors/outcome.js";
+import { isUnconfigured } from "./connectors/rows.js";
 import { createDebouncer } from "./context/debounce.js";
 import { registerContextView } from "./context/real-context-view.js";
 import { DIAGNOSTIC_COMMANDS, diagnosticActionsFor } from "./diagnostics/actions.js";
@@ -78,7 +88,7 @@ import {
 import { filePresetsFor, type QuickAskPreset, resolvePresets } from "./quick-ask-presets.js";
 import { createScmCommands } from "./scm/commands.js";
 import { isSecretPath } from "./scm/diff.js";
-import type { GitApiLike } from "./scm/git-types.js";
+import type { GitApiLike, GitRepositoryLike } from "./scm/git-types.js";
 import { createRealGitApi } from "./scm/real-git.js";
 import {
   buildPicks,
@@ -176,6 +186,8 @@ export interface ActivateDeps {
     fileName: string;
   }) => Promise<void>;
   selectionOffsets?: () => { start: number; end: number } | undefined;
+  /** Opens a file at a 1-based line (null: the top), selected and centered. */
+  openAtLine?: (absPath: string, line: number | null) => Promise<void>;
 }
 
 export function activateWithDeps(
@@ -998,12 +1010,141 @@ export function activateWithDeps(
     getClient: () => nimbus(),
   });
   const gitApi = deps.git ?? createRealGitApi(log);
+
+  // Your branch. Every read is the LOCAL index (items.resolve, items.reviews,
+  // index.queryItems) — no forge request and no model — so, like the
+  // Connectors view, none of it goes through the egress gate.
+  //
+  // The git API resolves asynchronously; until it does the watcher sees no
+  // repositories and says so.
+  let branchGit: GitApiLike | undefined;
+  const branchWatcher = createBranchWatcher({
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    repositories: () => branchGit?.repositories() ?? [],
+    activeFileName: () => {
+      const editor = deps.window.activeTextEditor;
+      return editor?.document.uri.scheme === "file" ? editor.document.fileName : undefined;
+    },
+    forgeHosts: () => settings.branchForgeHosts(),
+    now: () => Date.now(),
+    setTimer: (fn, ms) => {
+      const handle = setTimeout(fn, ms);
+      return { dispose: () => clearTimeout(handle) };
+    },
+    log,
+  });
+  ctx.subscriptions.push({ dispose: () => branchWatcher.dispose() });
+  const branchView = createBranchView({ connection, watcher: branchWatcher });
+
+  // onDidChange fires on every working-tree update (a keystroke's save, a
+  // stage), so a repository ticks the watcher only when what the watcher
+  // reads from it moved: its branch, or its chosen remote's fetch URL.
+  const branchGitKey = (repo: GitRepositoryLike): string =>
+    JSON.stringify([
+      repo.branch() ?? null,
+      chooseRemote(repo.remotes(), repo.upstreamRemote())?.fetchUrl ?? null,
+    ]);
+  let branchGitDisposed = false;
+  let branchOpenSub: DisposableLike | undefined;
+  const branchRepoSubs: DisposableLike[] = [];
+  const attachBranchRepos = (): void => {
+    for (const previous of branchRepoSubs.splice(0)) previous.dispose();
+    if (branchGitDisposed) return;
+    for (const repo of branchGit?.repositories() ?? []) {
+      let last = branchGitKey(repo);
+      branchRepoSubs.push(
+        repo.onDidChange(() => {
+          const next = branchGitKey(repo);
+          if (next === last) return;
+          last = next;
+          void branchWatcher.tick();
+        }),
+      );
+    }
+  };
+  const wireBranchGit = async (): Promise<void> => {
+    const api = await gitApi();
+    if (branchGitDisposed || api === undefined) return;
+    branchGit = api;
+    branchOpenSub = api.onDidOpenRepository(() => {
+      attachBranchRepos();
+      void branchWatcher.tick();
+    });
+    attachBranchRepos();
+    await branchWatcher.tick();
+  };
+  wireBranchGit().catch((e: unknown) => log.warn(`Your branch: git wiring failed: ${errMsg(e)}`));
+  ctx.subscriptions.push({
+    dispose: () => {
+      branchGitDisposed = true;
+      branchOpenSub?.dispose();
+      for (const s of branchRepoSubs.splice(0)) s.dispose();
+    },
+  });
+
+  const buildStatusItem = deps.window.createStatusBarItem(2, 98);
+  const buildStatusBar = createBuildStatusBarController(buildStatusItem);
+  ctx.subscriptions.push(buildStatusBar);
+  // Replaced on every connection change: a reconnect re-baselines, so a run
+  // that finished while the Gateway was away is not announced as news.
+  let buildNotifier = createBuildNotifier(() => Date.now());
+
+  const openExternalUrl = async (url: string): Promise<void> => {
+    try {
+      await vscode.env.openExternal(vscode.Uri.parse(url));
+    } catch (e) {
+      log.warn(`openExternal failed: ${errMsg(e)}`);
+    }
+  };
+
+  const OPEN_RUN = "Open run";
+  const SHOW_BRANCH = "Show Your branch";
+  const announceBuild = async (s: BranchState): Promise<void> => {
+    const notice = buildNotifier.observe(s);
+    // Observed whatever the setting says, so turning notifications back on
+    // does not announce a run that finished while they were off.
+    if (notice === undefined || !settings.branchNotifyBuildFinished()) return;
+    const url = safeExternalUrl(notice.runUrl);
+    const failed = s.kind === "ready" && s.run?.conclusion === "failure";
+    const actions = [...(url === undefined ? [] : [OPEN_RUN]), ...(failed ? [SHOW_BRANCH] : [])];
+    const pick = notice.ok
+      ? await deps.window.showInformationMessage(notice.message, {}, ...actions)
+      : await deps.window.showWarningMessage(notice.message, {}, ...actions);
+    if (pick === OPEN_RUN && url !== undefined) await openExternalUrl(url);
+    else if (pick === SHOW_BRANCH) await deps.commands.executeCommand("nimbus.branchView.focus");
+  };
+
+  const branchSubs = [
+    branchWatcher.onChange(() => branchView.refresh()),
+    branchWatcher.onChange((s) => buildStatusBar.update(s, settings.branchShowStatusBarItem())),
+    branchWatcher.onChange((s) => {
+      announceBuild(s).catch((e: unknown) =>
+        log.warn(`Your branch: build notice failed: ${errMsg(e)}`),
+      );
+    }),
+    connection.onState(() => {
+      buildNotifier = createBuildNotifier(() => Date.now());
+      branchWatcher.reset();
+      void branchWatcher.tick();
+    }),
+    deps.window.onDidChangeActiveTextEditor(() => void branchWatcher.tick()),
+    deps.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration("nimbus.branch")) return;
+      // The watcher publishes only on a state change, so a toggled setting
+      // is applied here; forgeHosts can change what the remote resolves to.
+      buildStatusBar.update(branchWatcher.current(), settings.branchShowStatusBarItem());
+      void branchWatcher.tick();
+    }),
+  ];
+  for (const sub of branchSubs) ctx.subscriptions.push(sub);
+
   const sidebarViews: ReadonlyArray<[string, SidebarView]> = [
     ["nimbus.auditView", auditView],
     ["nimbus.egressView", egressView],
     ["nimbus.agentsView", agentsView],
     ["nimbus.indexView", indexView],
     ["nimbus.connectorsView", connectorsView],
+    ["nimbus.branchView", branchView],
     ["nimbus.sessionsView", sessionsView],
     ["nimbus.workflowsView", workflowsView],
   ];
@@ -1176,6 +1317,96 @@ export function activateWithDeps(
   ctx.subscriptions.push(
     deps.commands.registerCommand("nimbus.refreshConnectors", () => connectorsView.refresh()),
   );
+
+  // Your branch's commands. openUrl and openComment take a row's arguments,
+  // which come from third parties (a PR's url, a comment's path), so each
+  // re-checks what it is handed rather than trusting the row that built it.
+  const openAtLine = deps.openAtLine ?? createLineOpener();
+  register("nimbus.branch.openUrl", async (raw?: unknown) => {
+    const url = safeExternalUrl(typeof raw === "string" ? raw : undefined);
+    if (url === undefined) {
+      void deps.window.showWarningMessage("Nimbus: refused to open a link that isn't http(s).");
+      return;
+    }
+    await openExternalUrl(url);
+  });
+  register("nimbus.branch.openComment", async (absPath?: unknown, line?: unknown) => {
+    if (typeof absPath !== "string" || absPath.length === 0) return;
+    const at = typeof line === "number" && Number.isInteger(line) && line >= 1 ? line : null;
+    try {
+      await openAtLine(absPath, at);
+    } catch (e) {
+      void deps.window.showWarningMessage(`Nimbus: couldn't open ${absPath}: ${errMsg(e)}`);
+    }
+  });
+  register("nimbus.refreshBranch", async () => {
+    await branchWatcher.tick();
+    // checkedAt is not part of the watcher's change test, so an unchanged
+    // result publishes nothing; refresh so the row's "checked" age moves.
+    branchView.refresh();
+  });
+
+  // Never automatic: a sync is the user's call. connectorSync resolves when a
+  // sync STARTS, so syncNow polls each connector's status until it settles
+  // (bounded), and only then is the watcher asked to re-read the index.
+  let branchSyncInFlight = false;
+  register("nimbus.branch.syncNow", async () => {
+    if (branchSyncInFlight) {
+      void deps.window.showInformationMessage("Nimbus: Sync Branch Now is already running.", {});
+      return;
+    }
+    branchSyncInFlight = true;
+    try {
+      // connectorListStatus returns every service the Gateway knows, so the
+      // unconfigured ones are dropped — otherwise github_actions would always
+      // look configured.
+      let configured: string[] = [];
+      try {
+        configured = (await connectorOps.list())
+          .filter((c) => !isUnconfigured(c))
+          .map((c) => c.serviceId);
+      } catch (e) {
+        log.warn(`Your branch: connectorListStatus failed: ${errMsg(e)}`);
+      }
+      const services = servicesToSync(branchWatcher.current(), configured);
+      if (services.length === 0) {
+        void deps.window.showInformationMessage(
+          "Nimbus: nothing to sync — Your branch has no forge repository for the current branch.",
+          {},
+        );
+        return;
+      }
+      const result = await deps.window.withProgress(
+        { location: PROGRESS_LOCATION_NOTIFICATION, title: `Syncing ${services.join(", ")}…` },
+        () =>
+          syncNow({
+            ops: connectorOps,
+            services,
+            now: () => Date.now(),
+            sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          }),
+      );
+      // The Connectors view's wording and severity, so a sync reads the same
+      // wherever it was started.
+      for (const { service, outcome } of result.outcomes) {
+        if (outcome.kind === "applied") continue;
+        const text = describeOutcome("Syncing", service, outcome);
+        if (outcome.kind === "failed") void deps.window.showErrorMessage(text);
+        else if (outcome.kind === "unreachable") void deps.window.showWarningMessage(text);
+        else void deps.window.showInformationMessage(text, {});
+      }
+      await branchWatcher.tick();
+      branchView.refresh();
+      if (result.stillRunning.length > 0) {
+        void deps.window.showInformationMessage(
+          `${result.stillRunning.join(", ")} still syncing — Your branch will update when it finishes`,
+          {},
+        );
+      }
+    } finally {
+      branchSyncInFlight = false;
+    }
+  });
 
   register("nimbus.ask", async () => {
     const input = await deps.window.showInputBox({ prompt: "Ask Nimbus" });
@@ -2110,6 +2341,22 @@ export function createDiffOpener(
     const leftUri = vscode.Uri.parse(`${scheme}:${leftPath}`);
     const rightUri = vscode.Uri.parse(`${scheme}:${rightPath}`);
     await vscode.commands.executeCommand("vscode.diff", leftUri, rightUri, title);
+  };
+}
+
+// Opens a file and, given a 1-based line, selects that whole line and reveals
+// it centered. A review comment's line is from the PR's version of the file,
+// so it may lie past the local file's end: clamped to the last line rather
+// than refused. Injectable as deps.openAtLine.
+export function createLineOpener(): (absPath: string, line: number | null) => Promise<void> {
+  return async (absPath, line) => {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(absPath));
+    const editor = await vscode.window.showTextDocument(doc, { preview: true });
+    if (line === null) return;
+    const index = Math.min(Math.max(line - 1, 0), Math.max(doc.lineCount - 1, 0));
+    const range = doc.lineAt(index).range;
+    editor.selection = new vscode.Selection(range.start, range.end);
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
   };
 }
 

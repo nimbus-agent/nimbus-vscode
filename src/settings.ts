@@ -20,6 +20,10 @@ export interface Settings {
   defaultNamespace(): string;
   showDiagnosticCodeActions(): boolean;
   showUnconfiguredConnectors(): boolean;
+  branchShowStatusBarItem(): boolean;
+  branchNotifyBuildFinished(): boolean;
+  /** host → forge id; validated by `parseRemote`, so the raw object is passed through. */
+  branchForgeHosts(): Record<string, unknown>;
   hitlAlwaysModal(): boolean;
   logLevel(): LogLevel;
 }
@@ -43,6 +47,14 @@ export function createSettings(workspace: WorkspaceApi): Settings {
     defaultNamespace: () => cfg().get<string>("briefs.defaultNamespace", ""),
     showDiagnosticCodeActions: () => cfg().get<boolean>("diagnostics.showCodeActions", true),
     showUnconfiguredConnectors: () => cfg().get<boolean>("connectors.showUnconfigured", false),
+    branchShowStatusBarItem: () => cfg().get<boolean>("branch.showStatusBarItem", true),
+    branchNotifyBuildFinished: () => cfg().get<boolean>("branch.notifyBuildFinished", true),
+    branchForgeHosts: () => {
+      const v = cfg().get<unknown>("branch.forgeHosts", {});
+      return typeof v === "object" && v !== null && !Array.isArray(v)
+        ? (v as Record<string, unknown>)
+        : {};
+    },
     hitlAlwaysModal: () => cfg().get<boolean>("hitlAlwaysModal", false),
     logLevel: () => {
       const lvl = cfg().get<string>("logLevel", "info");

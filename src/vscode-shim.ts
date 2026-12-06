@@ -158,6 +158,8 @@ export interface WindowApi {
   createQuickPick<T extends QuickPickItemLike>(): QuickPickLike<T>;
   registerTreeDataProvider<T>(viewId: string, provider: TreeDataProviderLike<T>): DisposableLike;
   activeTextEditor: TextEditorLike | undefined;
+  /** Fires when focus moves to another editor (or to none). */
+  onDidChangeActiveTextEditor(listener: () => void): DisposableLike;
   // Mirrors the real API exactly: the task is invoked as `task(progress, token)`
   // — the reporter FIRST, vscode's CancellationToken second. Most callers ignore
   // both (their sends are not cancellable); a cancellable: true caller reads the

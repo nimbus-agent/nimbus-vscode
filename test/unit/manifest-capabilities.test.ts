@@ -8,6 +8,7 @@ const VIEW_IDS = [
   "nimbus.agentsView",
   "nimbus.indexView",
   "nimbus.sessionsView",
+  "nimbus.branchView",
 ];
 
 // Undeclared, VS Code disables the extension ENTIRELY in a Restricted-Mode
@@ -18,7 +19,11 @@ describe("extension manifest: restricted-mode + remote + welcome declarations", 
     const uw = manifest.capabilities?.untrustedWorkspaces;
     expect(uw?.supported).toBe("limited");
     expect(uw?.restrictedConfigurations).toEqual(
-      expect.arrayContaining(["nimbus.socketPath", "nimbus.autoStartGateway"]),
+      expect.arrayContaining([
+        "nimbus.socketPath",
+        "nimbus.autoStartGateway",
+        "nimbus.branch.forgeHosts",
+      ]),
     );
     expect(typeof uw?.description).toBe("string");
   });

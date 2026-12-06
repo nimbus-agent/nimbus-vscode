@@ -10,6 +10,7 @@ import { DIAGNOSTIC_COMMANDS } from "../../src/diagnostics/actions.js";
 import {
   activateWithDeps,
   createDiffOpener,
+  createLineOpener,
   createReadonlyJsonOpener,
   createSourceOpener,
 } from "../../src/extension.js";
@@ -37,6 +38,7 @@ import {
   languages as stubLanguages,
   window as stubWindow,
   workspace as stubWorkspace,
+  TextEditorRevealType,
 } from "./vscode-stub.js";
 
 class FakeMemento implements MementoLike {
@@ -434,6 +436,7 @@ function makeFixture(opts: {
       treeProviders.set(viewId, provider as RegisteredProvider);
       return { dispose: () => undefined };
     }),
+    onDidChangeActiveTextEditor: vi.fn((_listener: () => void) => ({ dispose: () => undefined })),
     activeTextEditor:
       opts.activeEditor === undefined
         ? undefined
@@ -794,7 +797,7 @@ describe("activateWithDeps", () => {
     openTextDocument.mockRestore();
   });
 
-  test("registers the seven sidebar tree views in the nimbus container", async () => {
+  test("registers the eight sidebar tree views in the nimbus container", async () => {
     const f = makeFixture({});
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
@@ -806,6 +809,7 @@ describe("activateWithDeps", () => {
       "nimbus.agentsView",
       "nimbus.indexView",
       "nimbus.connectorsView",
+      "nimbus.branchView",
       "nimbus.sessionsView",
       "nimbus.workflowsView",
     ]);
@@ -5348,6 +5352,305 @@ describe("openers: edges of the virtual documents", () => {
       dialog.mockRestore();
       writeFile.mockRestore();
       stubWorkspace.workspaceFolders = undefined;
+    }
+  });
+});
+
+describe("Your branch wiring", () => {
+  const ROOT = join(tmpdir(), "nimbus-branch-repo");
+
+  // A repository on `feat/x` whose origin is a github.com remote; `fire()`
+  // stands in for the git extension's onDidChange.
+  function branchRepo(): GitRepositoryLike & {
+    fire(): void;
+    setBranch(b: string | undefined): void;
+  } {
+    let branch: string | undefined = "feat/x";
+    const listeners: Array<() => void> = [];
+    return {
+      rootPath: ROOT,
+      changedFiles: async () => [],
+      changedPathsNow: () => [],
+      stagedPathsNow: () => [],
+      fileDiff: async () => "",
+      untrackedPaths: () => [],
+      log: async () => [],
+      inputBox: { value: "" },
+      branch: () => branch,
+      remotes: () => [{ name: "origin", fetchUrl: "git@github.com:acme/widgets.git" }],
+      upstreamRemote: () => "origin",
+      onDidChange: (l) => {
+        listeners.push(l);
+        return { dispose: () => listeners.splice(listeners.indexOf(l), 1) };
+      },
+      fire: () => {
+        for (const l of [...listeners]) l();
+      },
+      setBranch: (b) => {
+        branch = b;
+      },
+    };
+  }
+
+  // A Gateway whose index holds one PR and one CI run for the branch; the
+  // run's conclusion is whatever `state.conclusion` says at read time.
+  function branchClient(state: {
+    conclusion: string;
+    resolveCalls: number;
+  }): () => Promise<ClientLike> {
+    const candidate = (type: string) => ({
+      id: type === "pr" ? "github:pr-1" : "github_actions:run-1",
+      service: type === "pr" ? "github" : "github_actions",
+      type,
+      title: type === "pr" ? "Add widgets" : "build",
+      url: "https://github.com/acme/widgets/actions/runs/1",
+      modified_at: Date.now(),
+    });
+    return makeFakeClient({
+      connectorListStatus: async () => [],
+      itemsResolveRef: async (p: { type: string }) => {
+        state.resolveCalls += 1;
+        const match = candidate(p.type);
+        return { found: true, match, candidates: [match] };
+      },
+      itemsReviews: async () => ({ found: false }),
+      queryItems: async () => ({
+        items: [
+          { indexPrimaryKey: "github_actions:run-1", rawMeta: { conclusion: state.conclusion } },
+        ],
+      }),
+    } as never);
+  }
+
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 4; i++) await flush();
+  }
+
+  function setup(opts: { cfg?: Record<string, unknown>; client?: () => Promise<ClientLike> } = {}) {
+    const state = { conclusion: "running", resolveCalls: 0 };
+    const f = makeFixture({
+      ...(opts.cfg === undefined ? {} : { cfg: opts.cfg }),
+      openClient: opts.client ?? branchClient(state),
+    });
+    const repo = branchRepo();
+    f.deps.git = async (): Promise<GitApiLike> => ({
+      repositories: () => [repo],
+      onDidOpenRepository: () => ({ dispose: () => undefined }),
+    });
+    const items = new Map<number, StatusBarItemHandle & { visible: boolean }>();
+    f.deps.window.createStatusBarItem = (_alignment, priority) => {
+      const item = {
+        text: "",
+        tooltip: undefined as string | undefined,
+        command: undefined as string | undefined,
+        backgroundColor: undefined,
+        visible: false,
+        show: () => {
+          item.visible = true;
+        },
+        hide: () => {
+          item.visible = false;
+        },
+        dispose: () => undefined,
+      };
+      items.set(priority, item);
+      return item;
+    };
+    const openAtLine = vi.fn(async (_abs: string, _line: number | null) => undefined);
+    f.deps.openAtLine = openAtLine;
+    activateWithDeps(f.ctx, f.deps);
+    return { f, state, repo, items, openAtLine };
+  }
+
+  const affects =
+    (key: string): ConfigurationChangeEventLike["affectsConfiguration"] =>
+    (section) =>
+      key === section || key.startsWith(`${section}.`);
+
+  test("the build status-bar item sits at priority 98 and shows the branch's running run", async () => {
+    const { items } = setup();
+    await settle();
+    const item = items.get(98);
+    expect(item?.visible).toBe(true);
+    expect(item?.text).toBe("$(sync~spin) CI");
+    expect(item?.command).toBe("nimbus.branchView.focus");
+  });
+
+  test("nimbus.branch.showStatusBarItem hides it as soon as the setting changes", async () => {
+    const { f, items } = setup();
+    await settle();
+    f.cfgValues["branch.showStatusBarItem"] = false;
+    for (const h of f.configChangeHandlers) {
+      h({ affectsConfiguration: affects("nimbus.branch.showStatusBarItem") });
+    }
+    expect(items.get(98)?.visible).toBe(false);
+  });
+
+  test("a run that finishes while watched raises a failure notice with both actions", async () => {
+    const { f, state } = setup();
+    await settle();
+    state.conclusion = "failure";
+    await cmd(f, "nimbus.refreshBranch")();
+    await settle();
+    const warn = f.deps.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
+    const call = warn.mock.calls.find((c) => String(c[0]).startsWith("Build failed on feat/x"));
+    expect(call?.slice(2)).toEqual(["Open run", "Show Your branch"]);
+  });
+
+  test("a passing run is an information message with Open run only", async () => {
+    const { f, state } = setup();
+    await settle();
+    state.conclusion = "success";
+    await cmd(f, "nimbus.refreshBranch")();
+    await settle();
+    const info = f.deps.window.showInformationMessage as unknown as ReturnType<typeof vi.fn>;
+    const call = info.mock.calls.find((c) => String(c[0]).startsWith("Build passed on feat/x"));
+    expect(call?.slice(2)).toEqual(["Open run"]);
+  });
+
+  test("no notice when nimbus.branch.notifyBuildFinished is off", async () => {
+    const { f, state } = setup({ cfg: { "branch.notifyBuildFinished": false } });
+    await settle();
+    state.conclusion = "failure";
+    await cmd(f, "nimbus.refreshBranch")();
+    await settle();
+    expect(f.warnMessages.some((m) => m.startsWith("Build failed"))).toBe(false);
+  });
+
+  test("a run already finished when the branch is first seen never notifies", async () => {
+    const state = { conclusion: "failure", resolveCalls: 0 };
+    const { f } = setup({ client: branchClient(state) });
+    await settle();
+    await cmd(f, "nimbus.refreshBranch")();
+    await settle();
+    expect(f.warnMessages.some((m) => m.startsWith("Build failed"))).toBe(false);
+  });
+
+  test("a repository change ticks only when the branch moved, not on every working-tree update", async () => {
+    const { state, repo } = setup();
+    await settle();
+    const before = state.resolveCalls;
+    repo.fire();
+    await settle();
+    expect(state.resolveCalls).toBe(before);
+    repo.setBranch("feat/y");
+    repo.fire();
+    await settle();
+    expect(state.resolveCalls).toBeGreaterThan(before);
+  });
+
+  test("an active-editor change ticks the watcher", async () => {
+    const { f, state } = setup();
+    await settle();
+    const before = state.resolveCalls;
+    const sub = f.deps.window.onDidChangeActiveTextEditor as unknown as ReturnType<typeof vi.fn>;
+    const listener = sub.mock.calls[0]?.[0] as () => void;
+    listener();
+    await settle();
+    expect(state.resolveCalls).toBeGreaterThan(before);
+  });
+
+  test("openUrl opens an http(s) link and refuses anything else", async () => {
+    const open = vi.spyOn(env, "openExternal");
+    try {
+      const { f } = setup();
+      await settle();
+      await cmd(f, "nimbus.branch.openUrl")("javascript:alert(1)");
+      expect(open).not.toHaveBeenCalled();
+      expect(f.warnMessages).toContain("Nimbus: refused to open a link that isn't http(s).");
+      await cmd(f, "nimbus.branch.openUrl")("https://github.com/acme/widgets/pull/1");
+      expect(String(open.mock.calls[0]?.[0])).toBe("https://github.com/acme/widgets/pull/1");
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  test("openComment hands the path and 1-based line to the line opener", async () => {
+    const { f, openAtLine } = setup();
+    const abs = join(ROOT, "src", "a.ts");
+    await cmd(f, "nimbus.branch.openComment")(abs, 42);
+    await cmd(f, "nimbus.branch.openComment")(abs, null);
+    await cmd(f, "nimbus.branch.openComment")(42, 1);
+    expect(openAtLine.mock.calls).toEqual([
+      [abs, 42],
+      [abs, null],
+    ]);
+  });
+
+  test("Sync Branch Now syncs the PR's and the run's connectors and reports a failure in the Connectors wording", async () => {
+    const state = { conclusion: "running", resolveCalls: 0 };
+    const base = branchClient(state);
+    const synced: string[] = [];
+    const client = async (): Promise<ClientLike> => {
+      const c = (await base()) as unknown as Record<string, unknown>;
+      c["connectorStatus"] = async () => ({ status: "ok", lastSyncAt: 1 });
+      c["connectorSync"] = async (p: { serviceId: string }) => {
+        synced.push(p.serviceId);
+        throw new Error("boom");
+      };
+      return c as unknown as ClientLike;
+    };
+    const { f } = setup({ client });
+    const titles: string[] = [];
+    const inner = f.deps.window.withProgress;
+    f.deps.window.withProgress = ((opts: { title?: string }, task: never) => {
+      titles.push(opts.title ?? "");
+      return inner(opts as never, task);
+    }) as typeof inner;
+    await settle();
+    const before = state.resolveCalls;
+    await cmd(f, "nimbus.branch.syncNow")();
+    expect(titles).toContain("Syncing github, github_actions…");
+    expect(synced.sort()).toEqual(["github", "github_actions"]);
+    expect(f.errorMessages).toEqual(
+      expect.arrayContaining([
+        "Syncing github failed: boom",
+        "Syncing github_actions failed: boom",
+      ]),
+    );
+    expect(state.resolveCalls).toBeGreaterThan(before);
+  });
+
+  test("Sync Branch Now with nothing to sync says so and calls nothing", async () => {
+    const f = makeFixture({});
+    f.deps.git = async () => undefined;
+    activateWithDeps(f.ctx, f.deps);
+    await settle();
+    await cmd(f, "nimbus.branch.syncNow")();
+    expect(f.infoMessages.some((m) => m.startsWith("Nimbus: nothing to sync"))).toBe(true);
+  });
+});
+
+describe("createLineOpener", () => {
+  test("clamps the 1-based line to the document, selects it and reveals it centered", async () => {
+    const reveal = vi.fn();
+    const editor: { selection: unknown; revealRange: typeof reveal } = {
+      selection: undefined,
+      revealRange: reveal,
+    };
+    const doc = {
+      lineCount: 3,
+      lineAt: (n: number) => ({
+        range: { start: { line: n, character: 0 }, end: { line: n, character: 9 } },
+      }),
+    };
+    const open = vi.spyOn(stubWorkspace, "openTextDocument").mockResolvedValue(doc as never);
+    const show = vi.spyOn(stubWindow, "showTextDocument").mockResolvedValue(editor as never);
+    try {
+      await createLineOpener()("/r/a.ts", 99);
+      expect(open.mock.calls[0]?.[0]).toMatchObject({ fsPath: "/r/a.ts" });
+      expect(editor.selection).toMatchObject({
+        anchor: { line: 2, character: 0 },
+        active: { line: 2, character: 9 },
+      });
+      expect(reveal.mock.calls[0]?.[0]).toMatchObject({ start: { line: 2 } });
+      expect(reveal.mock.calls[0]?.[1]).toBe(TextEditorRevealType.InCenter);
+      reveal.mockClear();
+      await createLineOpener()("/r/a.ts", null);
+      expect(reveal).not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+      show.mockRestore();
     }
   });
 });

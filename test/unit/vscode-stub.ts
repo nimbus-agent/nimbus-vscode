@@ -285,6 +285,21 @@ export class Range {
     public end: Position,
   ) {}
 }
+// vscode.Selection(anchor, active) — the line opener selects a whole line.
+export class Selection extends Range {
+  constructor(
+    public anchor: Position,
+    public active: Position,
+  ) {
+    super(anchor, active);
+  }
+}
+export enum TextEditorRevealType {
+  Default = 0,
+  InCenter = 1,
+  InCenterIfOutsideViewport = 2,
+  AtTop = 3,
+}
 export enum ViewColumn {
   Beside = -2,
   Active = -1,
