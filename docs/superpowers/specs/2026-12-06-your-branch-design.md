@@ -2,7 +2,8 @@
 
 > Working document (see CLAUDE.md, *Design specs and implementation plans*):
 > deleted once this ships, after its durable content moves to
-> `docs/architecture.md`, `docs/ROADMAP.md` and `CHANGELOG.md`.
+> `docs/architecture.md` and `docs/ROADMAP.md` (the CHANGELOG is Release
+> Please's, written from PR titles — never hand-edited).
 >
 > Agreed with the owner 2026-12-06. Grounded in gateway `main` `28ddc7cef` and
 > `@nimbus-dev/client` 0.24.0 (this extension's pin).
@@ -76,8 +77,10 @@ Nimbus Phase 8.5 shipped.
   The canonical `conclusion` (`success | failure | cancelled | running |
   unknown`, gateway `connectors/ci-run-meta.ts`) lives in the item's metadata.
   It is read with `queryItems({ services: [svc], types: ["ci_run"], sinceMs: t,
-  untilMs: t })` where `t` is the candidate's `modified_at`, then matching on
-  `id` and reading `rawMeta.conclusion`. **Builder must verify** that
+  untilMs: t, limit: 50 })` where `t` is the candidate's `modified_at`, then
+  matching the candidate's `id` against `indexPrimaryKey` (the composite
+  `service:external_id`; `IndexedItem.id` is the bare external id) and reading
+  `rawMeta.conclusion`. **Builder must verify** that
   `rawMeta` carries the canonical keys; if not, fall back to showing the title
   (which embeds the conclusion for GitHub Actions) and record a client/gateway
   ask: return `conclusion` from `items.resolve` for a `ci_run`.
@@ -142,7 +145,7 @@ must work while the context panel is hidden.
   *Constraints*); `itemsReviews(pr.id)` only when the PR's `modified_at`
   changed or the view asks.
 - **When:** on activation once connected, on branch change, on reconnect, on
-  *Refresh*, after *Sync now* completes, and on a timer — 60 s while the
+  *Refresh*, after *Sync now* finishes (see §5), and on a timer — 60 s while the
   latest run is `running`, 5 min otherwise. Every tick is local-index reads
   only. Detached HEAD → idle with a stated reason.
 - **Output:** one immutable `BranchState` (repo, branch, PR or why none, run
@@ -270,7 +273,13 @@ otherwise it is omitted.
   the data was synced ("finished · seen 3m after sync").
 - **Sync now** — `connectorSync` for the CI run's service and the PR's service
   (deduplicated), reusing the Connectors view's sync path and its outcome
-  wording; then a watcher tick. Never automatic. Not gated (reaches no model;
+  wording. When no run has been seen yet, the CI service comes from the forge's
+  companion connector if it is configured (`github` → `github_actions`; GitLab
+  pipelines live under `gitlab`). `connectorSync` resolves when the sync
+  *starts*, not when it ends, and no event marks the end: so the extension polls
+  `connectorStatus` for each service (every 2 s, at most 60 s) until it is no
+  longer `syncing` or `lastSyncAt` advances, then ticks the watcher. Past the
+  bound it ticks anyway and says the sync is still running. Never automatic. Not gated (reaches no model;
   same as the Connectors view's sync).
 
 ### 6. Context panel row
@@ -288,6 +297,89 @@ release** — builder may defer it.
 (bool, `true`), `nimbus.branch.forgeHosts` (object, `{}`). All three in
 `docs/settings.md` (`check-settings-docs` enforces it). In an untrusted
 workspace, `forgeHosts` at workspace level is ignored, like `socketPath`.
+
+## Revisions from the design review (Antigravity, 2026-12-06)
+
+Binding on the plan; each was checked against the code.
+
+**Security — reviewer data is untrusted, all of it.**
+
+- **Paths.** Every `comment.path` is rejected if absolute or containing `..`,
+  and the resolved path must pass `isWithinRoot(repoRoot, …)`
+  (`src/chat/attachment-paths.ts`) before it is opened or read; a rejected path
+  is treated as a missing file. A path matching `isSecretPath`
+  (`src/scm/diff.ts`) is opened but **no code from it is sent** — the model
+  actions say *possible secret · code not sent*, as attachments do.
+- **URLs.** Every PR, run and comment `url` is parsed with `new URL()` and opened
+  with `openExternal` only for `https:` or `http:`; anything else is refused
+  with a message. The existing `createSourceOpener` (which accepts any scheme
+  and bare paths) is not reused for these.
+- **Hover.** `new vscode.Hover([untrusted, actions])`: the first
+  `MarkdownString` is untrusted (`isTrusted` false) and every third-party field
+  — author name, path, body, replies — goes in through `appendText()`; the
+  second holds only static links, `isTrusted: { enabledCommands: [...] }`. Hover
+  commands take no third-party argument: only the thread's opaque key, looked up
+  in the current `BranchState`.
+- **Prompts.** Thread text is clamped (12,000 chars per thread, cut at an entry
+  boundary, with an omission note) and fenced in the prompt as quoted
+  third-party text, not instructions. The `"review"` kind is added to
+  `EgressKind` **and** `SkippableKind`, `KEYS` (`skip-store.ts`), `SKIP_LABEL`
+  and `skippableKind()` (`gate.ts`) — `check` silently returns `"send"` for a
+  kind it does not know — with a unit test that `check("review", …)` prompts.
+  *Always send here* stays available, as for the diagnostic actions: the output
+  is only ever a suggestion. *(Designer's call.)* Model calls go through a
+  `GatedAgentInvoke` function, so the choke-point test's allowlist is not
+  widened.
+- **Restricted Mode.** `nimbus.branch.forgeHosts` joins
+  `capabilities.untrustedWorkspaces.restrictedConfigurations` in `package.json`,
+  pinned in `test/unit/manifest-capabilities.test.ts`.
+
+**Corrections to how the code works.**
+
+- **Which repository.** `repoContaining` returns `undefined` with several repos
+  and no file. The watcher keeps the **last repository it resolved** when focus
+  moves to an untitled, virtual or diff editor, and falls back to the first
+  repository only at startup with no editor.
+- **Git seam.** `GitRepositoryLike` and `real-git.ts`'s `RawRepository.state`
+  gain the remotes (`name`, `fetchUrl`), the branch's upstream remote name and
+  the `HEAD` commit.
+- **Reused helpers.** `buildDiagnosticContext` redacts the path to a basename;
+  the review actions share only the whole-line offset and splice helpers and
+  send the repo-relative path as this design says.
+- **Walkthrough state survives focus changes.** The active step (the position in
+  the thread list) is independent of the editor; only the line decoration clears
+  when its editor closes, on the next step, or on a branch change — so opening a
+  diff or a draft keeps *Next* and *Mark handled* working. The branch hover
+  answers only for the active step's file and line; while it does, the blame
+  hover yields on that exact line so the two do not stack. Other providers'
+  hovers may still appear; accepted.
+- **Where actions live off a code line.** A conversation comment (no path or
+  no line) opens a read-only Markdown preview of the thread, and its actions are
+  offered as a Quick Pick (*Draft reply · Mark handled · Open on GitHub ·
+  Next*) — a read-only document cannot run `command:` links. A drafted reply
+  opens in an untitled Markdown buffer **and** a notification with *Copy and
+  open on GitHub*.
+
+**Missing cases now in scope.**
+
+- **Older Gateway.** `-32601` from `items.resolve` / `items.reviews` (a Gateway
+  before Phase 8.5) is detected once per connection: the view shows *this
+  Gateway is too old for Your branch* and the watcher stops polling until
+  reconnect. `ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT` shows its own state (the
+  connection did not declare `editor`).
+- **Disconnected.** `nimbus.branchView` gets a `viewsWelcome` entry for
+  `!nimbus.connected` and joins `manifest-capabilities.test.ts`'s view list.
+- **Notifications.** The baseline resets on branch change, repository change
+  and reconnect. Only `success`, `failure` and `cancelled` are final —
+  `unknown` or a missing conclusion never raises a notification.
+- **Thread data.** Chain walking keeps a visited set (cyclic `inReplyTo` makes a
+  root of the cycle's entry). `authorName: null` reads *unknown reviewer*,
+  `body: null` *(no text)*. A comment line beyond the local file's end is
+  clamped to the last line, and the drift note is shown.
+- **Context-panel row.** Clickable rows need the panel's command allowlist
+  (`src/context/protocol.ts`) widened and must not sit inside the
+  `aria-live` signals region; this is why the row is optional for the first
+  release and may be deferred to the roadmap's *Context-panel rows that act*.
 
 ## Delivery
 
