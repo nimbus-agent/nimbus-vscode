@@ -3,14 +3,15 @@ import type { ReviewThread } from "./threads.js";
 
 // Which review threads the user marked "handled", per workspace. Local only:
 // this is the user's own bookkeeping, never sent anywhere, and never claims the
-// forge's resolved state. A mark stores WHEN it was made, so a later reply
-// (lastActivityAt past the mark) re-opens the thread.
+// forge's resolved state. A mark stores the thread's lastActivityAt as of the
+// snapshot the user acted on, so any later entry re-opens the thread — even
+// one the index picks up late.
 
 const PREFIX = "nimbus.branch.handled:";
 
 export type HandledState = "open" | "handled" | "reopened";
 
-/** Thread key to the time (ms) it was marked handled. */
+/** Thread key to its lastActivityAt (ms) when it was marked handled. */
 export type HandledMarks = ReadonlyMap<string, number>;
 
 export interface HandledStore {

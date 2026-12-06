@@ -5827,17 +5827,32 @@ describe("Your branch wiring", () => {
       expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
     });
 
-    test("Mark Handled from a row marks that row's thread, stored locally with when", async () => {
+    test("Mark Handled from a row marks that row's thread, stored as its last activity", async () => {
       const { f } = setup({ client: reviewClient(TWO) });
       await settle();
-      const before = Date.now();
       await cmd(f, "nimbus.branch.markHandled")({ label: "L5", payload: { key: "c2" } });
       expect(await commentsLabel(f)).toBe("Comments (1 of 2 left)");
       const stored = f.ctx.workspaceState.get<Record<string, number>>(
         "nimbus.branch.handled:github:github:pr-1",
       );
-      expect(Object.keys(stored ?? {})).toEqual(["c2"]);
-      expect(stored?.["c2"]).toBeGreaterThanOrEqual(before);
+      // The thread's lastActivityAt as of the snapshot acted on, not the clock.
+      expect(stored).toEqual({ c2: 1_000 });
+    });
+
+    test("a reply indexed after the mark re-opens the thread even when it is older than now", async () => {
+      const comments = [...TWO];
+      const { f, hover } = setup({ client: reviewClient(comments) });
+      await settle();
+      await cmd(f, "nimbus.branch.nextComment")();
+      await cmd(f, "nimbus.branch.markHandled")("c1");
+      expect(await commentsLabel(f)).toBe("Comments (1 of 2 left)");
+      // Posted before the user marked (modifiedAt is long past), indexed after.
+      comments.push(comment("r1", "src/a.ts", 3, { inReplyTo: "c1", modifiedAt: 1_001 }));
+      await cmd(f, "nimbus.refreshBranch")();
+      await settle();
+      expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
+      const card = hover.card?.(A, 2) as { text: string[] } | undefined;
+      expect(card?.text).toContain("New reply since you handled it.");
     });
 
     test("Mark Handled from the hover re-shows the hover while the step is still on that thread", async () => {
@@ -5905,6 +5920,35 @@ describe("Your branch wiring", () => {
       } finally {
         open.mockRestore();
       }
+    });
+
+    test("Open on Forge with no link at all says so", async () => {
+      const open = vi.spyOn(env, "openExternal");
+      try {
+        const { f } = setup({
+          client: reviewClient([comment("c1", "src/a.ts", 3, { url: null })], { prUrl: null }),
+        });
+        await settle();
+        await cmd(f, "nimbus.branch.openOnForge")("c1");
+        expect(open).not.toHaveBeenCalled();
+        expect(f.infoMessages).toContain("Nimbus: this thread has no link to open.");
+        expect(f.warnMessages).not.toContain("Nimbus: refused to open a link that isn't http(s).");
+      } finally {
+        open.mockRestore();
+      }
+    });
+
+    test("Mark Handled or Unhandled once the branch is no longer ready says no thread is selected", async () => {
+      const fresh = makeFixture({ openClient: reviewClient(TWO) });
+      fresh.deps.git = async () => undefined;
+      activateWithDeps(fresh.ctx, fresh.deps);
+      await settle();
+      await cmd(fresh, "nimbus.branch.markHandled")("c1");
+      await cmd(fresh, "nimbus.branch.markUnhandled")({ payload: { key: "c1" } });
+      expect(
+        fresh.infoMessages.filter((m) => m.startsWith("Nimbus: no review thread selected")),
+      ).toHaveLength(2);
+      teardown(fresh);
     });
 
     test("a persisted Show Handled sets its context key at activation, and the toggle persists", async () => {

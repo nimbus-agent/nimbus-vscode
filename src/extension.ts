@@ -1092,13 +1092,23 @@ export function activateWithDeps(
     if (thread === undefined) return undefined;
     return { prKey: prKeyOf(s.forge.service, s.pr.id), thread, prUrl: s.pr.url };
   };
+  const NO_THREAD = "Nimbus: no review thread selected — step to one with Next Review Comment.";
   const setThreadHandled = async (key: string, handled: boolean, reshow: boolean) => {
     const found = findThread(key);
     if (found === undefined) {
+      const s = branchWatcher.current();
+      if (s.kind !== "ready" || s.pr === undefined) {
+        // The branch moved on (or lost its PR) since the thread was shown.
+        void deps.window.showInformationMessage(NO_THREAD, {});
+        return;
+      }
       log.debug("Your branch: no review thread on this branch has that key; nothing marked");
       return;
     }
-    if (handled) await handledStore.mark(found.prKey, key, Date.now());
+    // The mark is the thread's last activity as of the snapshot acted on, not
+    // the clock: a reply the index picks up later re-opens it, however late
+    // it lands and whatever its timestamp says about the local clock.
+    if (handled) await handledStore.mark(found.prKey, key, found.thread.lastActivityAt);
     else await handledStore.unmark(found.prKey, key);
     branchView.refresh();
     // Clicked in the card: show it again, updated — but only while the step
@@ -1122,7 +1132,9 @@ export function activateWithDeps(
     }
     if (raw || found.prUrl) {
       void deps.window.showWarningMessage("Nimbus: refused to open a link that isn't http(s).");
+      return;
     }
+    void deps.window.showInformationMessage("Nimbus: this thread has no link to open.", {});
   };
   const walk = createWalkController({
     state: () => branchWatcher.current(),
@@ -1426,11 +1438,9 @@ export function activateWithDeps(
       return await client.agentsWhyPeek(whyParams(p));
     },
     enabled: () => settings.showHoverBlame(),
-    // The review card owns the walkthrough's active line; blame yields there.
-    suppressed: (t) => {
-      const a = walk.active()?.anchor;
-      return a !== undefined && sameFile(a.absPath, t.ref) && a.line0 === t.line;
-    },
+    // The review card owns the walkthrough's active line; blame yields
+    // exactly where the card answers, and nowhere else.
+    suppressed: (t) => walk.card(t.ref, t.line) !== undefined,
     settle: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
     log,
@@ -1498,7 +1508,6 @@ export function activateWithDeps(
     const key = (payload as { key?: unknown }).key;
     return typeof key === "string" ? key : null;
   };
-  const NO_THREAD = "Nimbus: no review thread selected — step to one with Next Review Comment.";
   const threadCommand =
     (act: (key: string, raw: unknown) => Promise<void>, onNone: () => void) =>
     async (raw?: unknown): Promise<void> => {
