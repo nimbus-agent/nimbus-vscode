@@ -55,7 +55,7 @@ Tests: one `test/unit/branch-<module>.test.ts` per new module, plus the existing
 
 ---
 
-### Task 1: Remote → forge and repo
+### Task 1: Remote → forge and repo (after Task 2's `RemoteLike` type)
 
 **Files:** Create `src/branch/remote.ts`; Test `test/unit/branch-remote.test.ts`
 
@@ -64,7 +64,7 @@ Tests: one `test/unit/branch-<module>.test.ts` per new module, plus the existing
   - `export type ForgeService = "github" | "gitlab" | "bitbucket";`
   - `export interface ForgeRepo { readonly service: ForgeService; readonly repo: string; readonly host: string }`
   - `export function parseRemote(url: string, forgeHosts: Readonly<Record<string, unknown>>): ForgeRepo | undefined`
-  - `export interface RemoteLike { readonly name: string; readonly fetchUrl: string | undefined }`
+  - `chooseRemote` takes `RemoteLike`, which **Task 2 declares in `src/scm/git-types.ts`** (so `src/scm` never imports from `src/branch`). Do Task 2's type addition first, then this task.
   - `export function chooseRemote(remotes: readonly RemoteLike[], upstreamRemote: string | undefined): RemoteLike | undefined`
 
 - [ ] **Step 1: Write the failing tests**
@@ -102,7 +102,7 @@ test("falls back to origin, then the first remote with a fetchUrl", () => {
 ```
 
 - [ ] **Step 2: Run to verify they fail** — `bunx vitest run test/unit/branch-remote.test.ts` → FAIL (module not found).
-- [ ] **Step 3: Implement** `parseRemote` and `chooseRemote`. Host matching is case-insensitive; strip credentials, a trailing `.git` and trailing `/`; built-in hosts `github.com`, `gitlab.com`, `bitbucket.org`; `forgeHosts` entries override built-ins. The repo is the full path after the host (GitLab subgroups kept). Before committing, open the gateway's `packages/gateway/src/connectors/gitlab-sync.ts` and `bitbucket-sync.ts` (`git -C ../Nimbus show origin/main:<path>`) and confirm the `repo:` passed to `buildPrMetadata` is the same `path/with/namespace` and `workspace/slug` form; if it differs, change `parseRemote` and its tests to match and note it in the commit message.
+- [ ] **Step 3: Implement** `parseRemote` and `chooseRemote`. Host matching is case-insensitive; strip credentials, a trailing `.git` and trailing `/`; built-in hosts `github.com`, `gitlab.com`, `bitbucket.org`; `forgeHosts` entries override built-ins. The repo is the full path after the host (GitLab subgroups kept). Do not read gateway source to confirm the GitLab/Bitbucket repo forms (CLAUDE.md: the gateway is reached only through the typed client); Task 11's live pass confirms them, and a mismatch there shows as *No pull request indexed*.
 - [ ] **Step 4: Run to verify they pass.**
 - [ ] **Step 5: Commit** — `feat(branch): map a git remote to its forge and repo`
 
@@ -111,8 +111,7 @@ test("falls back to origin, then the first remote with a fetchUrl", () => {
 **Files:** Modify `src/scm/git-types.ts`, `src/scm/real-git.ts`; Test `test/unit/scm-real-git.test.ts`; update every test double implementing `GitRepositoryLike` (find them with `rg "changedPathsNow" test/`).
 
 **Interfaces:**
-- Consumes: `RemoteLike` (Task 1).
-- Produces, on `GitRepositoryLike`: `remotes(): readonly RemoteLike[]` and `upstreamRemote(): string | undefined` — both read off already-materialised state, no subprocess.
+- Produces, in `src/scm/git-types.ts`: `export interface RemoteLike { readonly name: string; readonly fetchUrl: string | undefined }`, and on `GitRepositoryLike`: `remotes(): readonly RemoteLike[]` and `upstreamRemote(): string | undefined` — both read off already-materialised state, no subprocess. **Run this task before Task 1.**
 
 - [ ] **Step 1: Write failing tests** in `scm-real-git.test.ts`: a raw repo whose `state.remotes` is `[{ name: "origin", fetchUrl: "git@github.com:a/b.git" }]` and `state.HEAD.upstream = { remote: "origin", name: "main" }` adapts to `remotes()` → `[{ name: "origin", fetchUrl: "git@github.com:a/b.git" }]` and `upstreamRemote()` → `"origin"`; a raw repo with no `remotes` and no `upstream` → `[]` and `undefined`.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/scm-real-git.test.ts` → FAIL.
@@ -146,11 +145,11 @@ test("falls back to origin, then the first remote with a fetchUrl", () => {
 **Files:** Create `src/branch/ci.ts`; Test `test/unit/branch-ci.test.ts`
 
 **Interfaces:**
-- Consumes: `RefCandidate`, `QueryItemsParams`, `QueryItemsResult` from `@nimbus-dev/client`.
+- Consumes: `RefCandidate`, `IndexedItem` from `@nimbus-dev/client` (`QueryItemsParams` / `QueryItemsResult` are **not** exported from the package entrypoint).
 - Produces:
   - `export type CiConclusion = "success" | "failure" | "cancelled" | "running" | "unknown";`
   - `export function isFinal(c: CiConclusion): boolean`
-  - `export interface CiQueryLike { queryItems(p: QueryItemsParams): Promise<QueryItemsResult> }`
+  - `export interface CiQueryLike { queryItems(p: { services?: string[]; types?: string[]; sinceMs?: number; untilMs?: number; limit?: number }): Promise<{ items: IndexedItem[] }> }` (structural; the real `NimbusClient` satisfies it)
   - `export async function readConclusion(client: CiQueryLike, run: RefCandidate): Promise<CiConclusion>`
 
 - [ ] **Step 1: Write failing tests:**
@@ -192,7 +191,7 @@ export interface BranchClientLike extends CiQueryLike {
 }
 export interface BranchWatcherDeps {
   client(): BranchClientLike | undefined;          // undefined ⇒ disconnected
-  repositories(): readonly GitRepositoryLike[];
+  repositories(): readonly GitRepositoryLike[];   // extension.ts caches the resolved GitApiLike; [] until it resolves
   activeFileName(): string | undefined;           // undefined for untitled/virtual/no editor
   forgeHosts(): Readonly<Record<string, unknown>>;
   now(): number;
@@ -202,7 +201,7 @@ export interface BranchWatcherDeps {
 export interface BranchWatcher {
   current(): BranchState;
   onChange(l: (s: BranchState) => void): { dispose(): void };
-  tick(): Promise<void>;                           // coalesced: a tick in flight is not doubled
+  tick(): Promise<void>;                           // coalesced only for the SAME (repoRoot, branch); a tick for a different target starts at once and supersedes the older one via a generation fence
   reset(): void;                                   // on reconnect: clears too-old/forbidden latch
   dispose(): void;
 }
@@ -243,7 +242,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher
   - `a new run id seen already final notifies`.
   - `unknown never notifies` (running → unknown).
   - `baseline resets on branch change` and `on repository change` (new branch already `failure` → `undefined`).
-  - Message copy, exact: success → `` `Build passed on ${branch}: ${title} · seen ${age} after it synced` ``; failure → `` `Build failed on ${branch}: ${title} · seen ${age} after it synced` ``; cancelled → `` `Build cancelled on ${branch}: ${title}` ``. `age` from `formatRelativeTime` (`src/sidebar/relative-time.ts`) between `candidate.modified_at` and `now()`.
+  - Message copy, exact: success → `` `Build passed on ${branch}: ${title} · synced ${age}` ``; failure → `` `Build failed on ${branch}: ${title} · synced ${age}` ``; cancelled → `` `Build cancelled on ${branch}: ${title} · synced ${age}` ``. `age` is `formatRelativeTime(now(), candidate.modified_at)` (`src/sidebar/relative-time.ts`), which already ends in `ago` or reads `just now`.
 - [ ] **Step 2–4:** run → FAIL, implement, run → PASS. A reconnect is handled by the caller calling a fresh `createBuildNotifier` (Task 9).
 - [ ] **Step 5: Commit** — `feat(branch): decide when a finished build is worth a notification`
 
@@ -267,19 +266,19 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher
 - Produces:
   - `export function branchRows(s: BranchState, now: number): SidebarItem[]`
   - `export function createBranchView(deps: { connection: SidebarConnection; watcher: Pick<BranchWatcher, "current"> ; now?: () => number }): SidebarView`
-  - `export function formatBuildStatus(s: BranchState, show: boolean): { text: string; tooltip: string; command: string } | undefined`
-  - `export function createBuildStatusBarController(item: StatusBarItemHandle): { update(s: BranchState, show: boolean): void; dispose(): void }`
+  - `export function formatBuildStatus(s: BranchState, show: boolean, now: number): { text: string; tooltip: string; command: string } | undefined`
+  - `export function createBuildStatusBarController(item: StatusBarItemHandle, now?: () => number): { update(s: BranchState, show: boolean): void; dispose(): void }`
   - Commands used by rows (registered in Task 9): `nimbus.branch.openUrl` (arg: url string), `nimbus.branch.openComment` (args: absolute path, 1-based line or `null`), `nimbus.branch.syncNow`, `nimbus.refreshBranch`; the unknown-host row runs `workbench.action.openSettings` with `"nimbus.branch.forgeHosts"`.
 
 - [ ] **Step 1: Write failing tests** (`branch-rows.test.ts`), one per row shape from spec §2:
   - PR row: label `` `#${number} ${title}` ``, description `` `${state} · checked ${age}` ``, command `nimbus.branch.openUrl` with the URL — and **no command** when `safeExternalUrl` refuses it.
   - Run row: icon `loading~spin` / `pass` / `error` / `circle-slash` / `question` for running / success / failure / cancelled / unknown; label `` `CI: ${title}` ``.
   - Reviews row: `` `${name} ✓ approved` `` etc., one per reviewer, each reviewer's **latest** review by `modifiedAt`; `reviewsTruncated` adds `(newest 100)`.
-  - Comments group: `` `Comments (${n})` ``, children grouped by path then a `Conversation` group; a thread row's label `` `L${line} ${author}: "${firstLine(body, 60)}"` ``, `authorName: null` → `unknown reviewer`, `body: null` → `(no text)`; command `nimbus.branch.openComment` with `safeRepoPath(...)`; a refused path → the row has no command and tooltip `Path is outside this repository — not opened`. `truncated` adds a row `Showing the newest 500 comments`.
+  - Comments group: `` `Comments (${n})` ``, children grouped by path then a `Conversation` group; a thread row's label `` `L${line} ${author}: "${firstLine(body, 60)}"` ``, `authorName: null` → `unknown reviewer`, `body: null` → `(no text)`; command `nimbus.branch.openComment` with `safeRepoPath(...)`; a refused path (`thread.path !== null` and `safeRepoPath` is `undefined`) → no command and tooltip `Path is outside this repository — not opened`. A conversation thread (`path === null`) is **not** a refusal: its command is `nimbus.branch.openUrl` when `safeExternalUrl(root.url)` passes, otherwise none, and it gets no refusal tooltip. `truncated` adds a row `Showing the newest 500 comments`.
   - No PR: row `No pull request indexed for ${branch}` + a `Sync now` row (`nimbus.branch.syncNow`) + tooltip naming the 20-PR / sync-interval caveat.
   - Each idle reason has one row with the exact copy: `no-repo` → `Open a folder with a git repository`; `detached` → `Detached HEAD — check out a branch`; `no-remote` → `This repository has no remote`; `unknown-host` → `` `${host} isn't a forge Nimbus indexes` `` (command opens the setting); `gateway-too-old` → `This Gateway is too old for Your branch — update Nimbus`; `reviews-forbidden` → `The Gateway refused review reads — reconnect to declare the editor`; `disconnected` → no rows (so `viewsWelcome` shows).
   - `error` on a ready state adds a top row `` `Couldn't refresh: ${error}` `` with icon `warning`.
-- [ ] **Step 2: Write failing tests** (`branch-status-bar.test.ts`): hidden when `show` is false, when idle, or when `run` is undefined; text `$(sync~spin) CI` / `$(check) CI` / `$(error) CI` / `$(circle-slash) CI` / `$(question) CI`; tooltip `` `${title} · ${conclusion} · synced ${age}` `` plus a line `Click to open Your branch`; command `nimbus.branchView.focus`.
+- [ ] **Step 2: Write failing tests** (`branch-status-bar.test.ts`): hidden when `show` is false, when idle, or when `run` is undefined; text `$(sync~spin) CI` / `$(check) CI` / `$(error) CI` / `$(circle-slash) CI` / `$(question) CI`; tooltip `` `${title} · ${conclusion} · synced ${age}` `` (`age` = `formatRelativeTime(now, candidate.modified_at)`) plus a line `Click to open Your branch`; command `nimbus.branchView.focus`.
 - [ ] **Step 3: Run** both → FAIL. **Step 4: Implement**; `createBranchView` is a `createDataView` whose `loadData` returns `branchRows(watcher.current(), now())`. **Step 5: Run** → PASS.
 - [ ] **Step 6: Commit** — `feat(branch): render Your branch rows and the build status-bar item`
 
@@ -305,23 +304,23 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher
 
 ### Task 10: Wiring, manifest, settings and docs
 
-**Files:** Modify `src/settings.ts`, `src/extension.ts`, `package.json`, `docs/settings.md`, `test/unit/manifest-capabilities.test.ts`, `CLAUDE.md`, `docs/architecture.md`, `docs/ROADMAP.md`; Create `test/unit/manifest-branch.test.ts`
+**Files:** Modify `src/settings.ts`, `src/extension.ts`, `src/vscode-shim.ts`, `test/unit/vscode-stub.ts`, `package.json`, `docs/settings.md`, `README.md` (settings table), `test/unit/manifest-capabilities.test.ts`, `test/unit/extension.test.ts` (the tree-view registration list gains `nimbus.branchView` after `nimbus.connectorsView`), `CLAUDE.md`, `docs/architecture.md`, `docs/ROADMAP.md`; Create `test/unit/manifest-branch.test.ts`
 
 **Interfaces:**
 - Consumes: everything above.
 - Produces: `Settings.branchShowStatusBarItem(): boolean`, `Settings.branchNotifyBuildFinished(): boolean`, `Settings.branchForgeHosts(): Record<string, unknown>`.
 
-- [ ] **Step 1: Write failing manifest tests** (`manifest-branch.test.ts`): view `nimbus.branchView` named `Your Branch` in the `nimbus` container; a `viewsWelcome` for it `when: "!nimbus.connected"`; commands `nimbus.branch.syncNow`, `nimbus.refreshBranch` palette-visible with `view/title` entries on `nimbus.branchView`; `nimbus.branch.openUrl` and `nimbus.branch.openComment` hidden (`"when": "false"`); the three settings with their defaults. Add `nimbus.branchView` to `VIEW_IDS` and `nimbus.branch.forgeHosts` to the `restrictedConfigurations` expectation in `manifest-capabilities.test.ts`.
+- [ ] **Step 1: Write failing manifest tests** (`manifest-branch.test.ts`): view `nimbus.branchView` named `Your Branch` in the `nimbus` container; a `viewsWelcome` for it `when: "!nimbus.connected"`; commands `nimbus.branch.syncNow` (title `Sync Branch Now` — `Sync Now` is taken by `nimbus.syncConnector`) and `nimbus.refreshBranch` (title `Refresh Your Branch`), palette-visible, with `view/title` entries on `nimbus.branchView`; `nimbus.branch.openUrl` and `nimbus.branch.openComment` hidden (`"when": "false"`); the three settings with their defaults. Add `nimbus.branchView` to `VIEW_IDS` and `nimbus.branch.forgeHosts` to the `restrictedConfigurations` expectation in `manifest-capabilities.test.ts`.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/manifest-branch.test.ts test/unit/manifest-capabilities.test.ts` → FAIL.
-- [ ] **Step 3: Implement the manifest and settings** (`package.json` contributions, `src/settings.ts`, `docs/settings.md` entries for all three). Place the view after `nimbus.connectorsView`.
-- [ ] **Step 4: Wire `extension.ts`:** create the watcher with `client: () => nimbus()` (connected only), `repositories: () => gitApi.repositories()`, `activeFileName` from the active editor when its scheme is `file`; subscribe to each repository's `onDidChange` and `gitApi.onDidOpenRepository` → `watcher.tick()`; on connection state → `watcher.reset(); watcher.tick()` and a fresh `createBuildNotifier`; on `onDidChangeActiveTextEditor` → `tick()`. Subscribers: `branchView.refresh()`, the build status-bar controller (`createStatusBarItem(2, 98)`), and the notifier → `showInformationMessage` (success) / `showWarningMessage` (failure, cancelled) with *Open run* (`safeExternalUrl` then `openExternal`) and, on failure, *Show Your branch* (`nimbus.branchView.focus`), gated on `settings.branchNotifyBuildFinished()`. Register `nimbus.branch.openUrl` (refuse with a warning when `safeExternalUrl` is `undefined`), `nimbus.branch.openComment` (open the document, reveal the line clamped to the document's last line, select it), `nimbus.refreshBranch`, and `nimbus.branch.syncNow` (under `withProgress` titled `Syncing ${services}…`, report each non-applied outcome with the Connectors view's wording, then `watcher.tick()`; when `stillRunning` is non-empty, say `` `${names} still syncing — Your branch will update when it finishes` ``). Re-read settings on `onDidChangeConfiguration` for `nimbus.branch`. Push every disposable onto `ctx.subscriptions`.
+- [ ] **Step 3: Implement the manifest and settings** (`package.json` contributions, `src/settings.ts`, `docs/settings.md` **and `README.md`'s settings table** entries for all three — `check-settings-docs` checks both). Place the view after `nimbus.connectorsView`.
+- [ ] **Step 4: Wire `extension.ts`:** `gitApi` is an async getter (`() => Promise<GitApiLike | undefined>`). Resolve it once, as `real-context-view.ts`'s `wireGit` does (with a disposal guard), cache the result, and pass `repositories: () => cached?.repositories() ?? []`; tick once it resolves. Attach each repository's `onDidChange` (and re-attach on `onDidOpenRepository`), but tick only when that repository's `branch()` or its chosen remote's `fetchUrl` changed — `onDidChange` fires on every working-tree update. Create the watcher with `client: () => nimbus()` (connected only), and `activeFileName` from the active editor when its scheme is `file`. Add `onDidChangeActiveTextEditor` to `WindowApi` in `vscode-shim.ts` (the stub already has it) → `tick()`. For `nimbus.branch.openComment`, add an injected `ActivateDeps.openAtLine?: (absPath: string, line: number | null) => Promise<void>` whose real default (in `activate`, via `vscode.window.showTextDocument`) clamps the 1-based line to the document's last line, selects it and reveals it centered — following `openUntitled` / `openDiff`; tests pass a fake. On connection state → `watcher.reset(); watcher.tick()` and a fresh `createBuildNotifier`; on `onDidChangeActiveTextEditor` → `tick()`. Subscribers: `branchView.refresh()`, the build status-bar controller (`createStatusBarItem(2, 98)`), and the notifier → `showInformationMessage` (success) / `showWarningMessage` (failure, cancelled) with *Open run* (`safeExternalUrl` then `openExternal`) and, on failure, *Show Your branch* (`nimbus.branchView.focus`), gated on `settings.branchNotifyBuildFinished()`. Register `nimbus.branch.openUrl` (refuse with a warning when `safeExternalUrl` is `undefined`), `nimbus.branch.openComment` (open the document, reveal the line clamped to the document's last line, select it), `nimbus.refreshBranch`, and `nimbus.branch.syncNow` (under `withProgress` titled `Syncing ${services}…`, report each non-applied outcome with the Connectors view's wording, then `watcher.tick()`; when `stillRunning` is non-empty, say `` `${names} still syncing — Your branch will update when it finishes` ``). On `onDidChangeConfiguration` affecting `nimbus.branch`: call `buildStatusBar.update(watcher.current(), settings.branchShowStatusBarItem())` (the watcher fires only on a state change) and `watcher.tick()` (for `forgeHosts`). Build `servicesToSync`'s `configured` list from `connectorOps.list()` filtered with `!isUnconfigured(c)` (`src/connectors/rows.ts`) — `connectorListStatus` returns every known service, so unfiltered it would always include `github_actions`. `showInformationMessage` takes a required `opts` argument (`{}`). Push every disposable onto `ctx.subscriptions`.
 - [ ] **Step 5: Docs.** `CLAUDE.md`: add *Your branch* to the surface list and `src/branch/` to Layout (the "eight" `vscode` importers and the `EgressKind` "eight" are **unchanged** in this PR). `docs/architecture.md`: a short *Your branch* section recording the watcher's cadence, local-only reads, the `indexPrimaryKey` conclusion read, and the no-auto-sync ruling. `docs/ROADMAP.md`: mark nothing shipped yet (that happens on release); leave as is unless a statement there is now false.
 - [ ] **Step 6: Run the full local gate** — `bun run typecheck && bun run lint && bun run test && bun run build && bun run check-bundle && bun run check-vsix-contents && bun run check-settings-docs` → all pass.
 - [ ] **Step 7: Commit** — `feat(branch): wire the Your branch view, build status and Sync now`
 
 ### Task 11: Real-editor pass
 
-No UI spec in this PR: the fixture workspace has no git remote, and faking one plus `items.*` in `test/ui/fake-gateway.ts` would test the fake. The F5 pass is the check.
+No UI spec in this PR — a deliberate deviation from the spec's *Delivery* line, recorded in the PR description: the fixture workspace has no git remote, and teaching `test/ui/fake-gateway.ts` `items.*` plus faking a remote would test the fake. The F5 pass is the check.
 
 - [ ] **Step 1:** Run the `verify-extension` skill against a live Gateway (≥ the Phase 8.5 build) on a repository with an open PR that has review comments and a CI run. Check: the PR, run and comment rows are right; a comment row opens its file and line; *Sync now* syncs and the view updates; the status-bar item matches the run; pushing a commit produces a *running* state and, after the build ends and a sync, exactly one notification; switching branch resets without a notification; an untitled editor keeps the branch; disconnect shows the welcome.
 - [ ] **Step 2:** Record what was checked and what was not in `docs/development.md` → *Real-editor checks still open*.
