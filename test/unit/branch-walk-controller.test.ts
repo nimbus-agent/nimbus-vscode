@@ -192,6 +192,22 @@ describe("next / previous", () => {
       if (p === abs("src/a.ts")) await new Promise<void>((r) => (release = r));
       return { line0: l - 1, clamped: false, dirty: false };
     });
+    const first = h.c.next(); // t1, held
+    await Promise.resolve();
+    await h.c.previous(); // nothing active yet: the last thread, t2
+    release?.();
+    await first;
+    expect(h.c.active()?.key).toBe("t2");
+    expect(h.calls.filter((c) => c === "showHover")).toHaveLength(1);
+  });
+
+  it("a later goTo wins over a slower earlier one", async () => {
+    const h = harness(ready([T1, T2]));
+    let release: (() => void) | undefined;
+    h.setReveal(async (p, l) => {
+      if (p === abs("src/a.ts")) await new Promise<void>((r) => (release = r));
+      return { line0: l - 1, clamped: false, dirty: false };
+    });
     const first = h.c.goTo("t1");
     await Promise.resolve();
     await h.c.goTo("t2");
@@ -199,6 +215,59 @@ describe("next / previous", () => {
     await first;
     expect(h.c.active()?.key).toBe("t2");
     expect(h.calls.filter((c) => c === "showHover")).toHaveLength(1);
+  });
+});
+
+describe("position in the card", () => {
+  const header = (h: ReturnType<typeof harness>, p: string, line0: number): string | undefined =>
+    h.c.card(abs(p), line0)?.text[0];
+  const ofParts = (text: string | undefined): [number, number] => {
+    const m = /comment (\d+) of (\d+)$/.exec(text ?? "");
+    return [Number(m?.[1]), Number(m?.[2])];
+  };
+
+  it("a just-handled active thread counts among the visible ones it precedes", async () => {
+    const h = harness(ready([T1, T2, T3]));
+    await h.c.next(); // t1
+    h.setMarks(new Map([["t1", NOW]]));
+    expect(header(h, "src/a.ts", 41)).toContain("comment 1 of 3");
+    await h.c.next(); // t2
+    h.setMarks(
+      new Map([
+        ["t1", NOW],
+        ["t2", NOW],
+      ]),
+    );
+    expect(header(h, "src/b.ts", 6)).toContain("comment 1 of 2");
+    await h.c.next(); // t3
+    h.setMarks(
+      new Map([
+        ["t1", NOW],
+        ["t2", NOW],
+        ["t3", NOW],
+      ]),
+    );
+    expect(header(h, "src/c.ts", 2)).toContain("comment 1 of 1");
+  });
+
+  it("position never exceeds count, whichever threads are hidden", async () => {
+    const keys = ["t1", "t2", "t3"];
+    const lines: Record<string, [string, number]> = {
+      t1: ["src/a.ts", 41],
+      t2: ["src/b.ts", 6],
+      t3: ["src/c.ts", 2],
+    };
+    for (const activeKey of keys) {
+      for (let mask = 0; mask < 8; mask++) {
+        const h = harness(ready([T1, T2, T3]));
+        await h.c.goTo(activeKey);
+        h.setMarks(new Map(keys.filter((_k, i) => (mask >> i) & 1).map((k) => [k, NOW])));
+        const [p, l] = lines[activeKey] ?? ["", 0];
+        const [position, count] = ofParts(header(h, p, l));
+        expect(position).toBeGreaterThanOrEqual(1);
+        expect(position).toBeLessThanOrEqual(count);
+      }
+    }
   });
 });
 
@@ -277,7 +346,7 @@ describe("fallback to the thread document", () => {
       "onActiveChange",
       "showDocument",
     ]);
-    expect(h.docs[0]?.title).toBe("Review thread.md");
+    expect(h.docs[0]?.title).toBe("Review thread.txt");
     expect(h.docs[0]?.content).toContain("body of t1");
     expect(h.picks).toEqual([
       ["Mark handled", "Open on GitHub", "Previous comment", "Next comment"],
@@ -346,6 +415,13 @@ describe("fallback to the thread document", () => {
       ["open", "c"],
     ]);
   });
+
+  it("pick Mark unhandled routes to onAction unmark with the key", async () => {
+    const h = harness(ready([thread("c", null, null)]), { pick: ["Mark unhandled"] });
+    h.setMarks(new Map([["c", NOW]]));
+    await h.c.goTo("c");
+    expect(h.actions).toEqual([["unmark", "c"]]);
+  });
 });
 
 describe("goTo", () => {
@@ -374,6 +450,40 @@ describe("onStateChange", () => {
     await h.c.next();
     h.c.onStateChange(ready([T2]));
     expect(h.c.active()).toBeUndefined();
+  });
+
+  it("a first reveal still in flight across a branch switch never lands", async () => {
+    const h = harness(ready([T1]));
+    let release: (() => void) | undefined;
+    h.setReveal(async (_p, l) => {
+      await new Promise<void>((r) => (release = r));
+      return { line0: l - 1, clamped: false, dirty: false };
+    });
+    const first = h.c.next();
+    await Promise.resolve();
+    const s = ready([T1], { branch: "other" });
+    h.setState(s);
+    h.c.onStateChange(s);
+    release?.();
+    await first;
+    expect(h.c.active()).toBeUndefined();
+    expect(h.calls).not.toContain("showHover");
+  });
+
+  it("a first reveal in flight survives a change that keeps its target and thread", async () => {
+    const h = harness(ready([T1]));
+    let release: (() => void) | undefined;
+    h.setReveal(async (_p, l) => {
+      await new Promise<void>((r) => (release = r));
+      return { line0: l - 1, clamped: false, dirty: false };
+    });
+    const first = h.c.next();
+    await Promise.resolve();
+    h.c.onStateChange(ready([T1, T2]));
+    release?.();
+    await first;
+    expect(h.c.active()?.key).toBe("t1");
+    expect(h.calls).toContain("showHover");
   });
 
   it("keeps the step when the target and thread are unchanged", async () => {

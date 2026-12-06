@@ -88,12 +88,17 @@ export function createStepPresenter(log: Logger): StepPresenter & { dispose(): v
         if (oldest === undefined) break;
         docs.delete(oldest);
       }
-      // The title rides in the URI only to name the tab (and its `.md` picks
-      // the language): the thread opens as source, never as a rendered preview.
-      const doc = await vscode.workspace.openTextDocument(
-        vscode.Uri.parse(`${scheme}:/${seq}/${title}`),
-      );
-      await vscode.window.showTextDocument(doc, { preview: true });
+      // The title rides in the URI only to name the tab (and its `.txt` picks
+      // plain text, so no markdown link provider runs over reviewer text).
+      // A failure is logged, not thrown: the Quick Pick still follows.
+      try {
+        const doc = await vscode.workspace.openTextDocument(
+          vscode.Uri.parse(`${scheme}:/${seq}/${title}`),
+        );
+        await vscode.window.showTextDocument(doc, { preview: true });
+      } catch (e) {
+        log.debug(`Your branch: couldn't show the review thread: ${errMsg(e)}`);
+      }
     },
     clear: undecorate,
     dispose: () => {

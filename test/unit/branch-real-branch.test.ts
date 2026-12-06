@@ -199,16 +199,25 @@ describe("createStepPresenter", () => {
     p.dispose();
   });
 
+  test("showDocument swallows a failed open and logs it at debug", async () => {
+    vi.spyOn(workspace, "openTextDocument").mockRejectedValue(new Error("no such scheme"));
+    const debug = vi.fn();
+    const p = createStepPresenter({ ...log, debug });
+    await expect(p.showDocument("Review thread.txt", "x")).resolves.toBeUndefined();
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining("no such scheme"));
+    p.dispose();
+  });
+
   test("showDocument keeps only the newest ten documents", async () => {
     const register = vi.spyOn(workspace, "registerTextDocumentContentProvider");
     const p = createStepPresenter(log);
-    for (let i = 1; i <= 11; i++) await p.showDocument("Review thread.md", `BODY ${i}`);
+    for (let i = 1; i <= 11; i++) await p.showDocument("Review thread.txt", `BODY ${i}`);
     expect(register).toHaveBeenCalledTimes(1);
     const provider = register.mock.calls[0]?.[1] as {
       provideTextDocumentContent(uri: { path: string }): string;
     };
-    expect(provider.provideTextDocumentContent({ path: "/1/Review thread.md" })).toBe("");
-    expect(provider.provideTextDocumentContent({ path: "/11/Review thread.md" })).toBe("BODY 11");
+    expect(provider.provideTextDocumentContent({ path: "/1/Review thread.txt" })).toBe("");
+    expect(provider.provideTextDocumentContent({ path: "/11/Review thread.txt" })).toBe("BODY 11");
     p.dispose();
   });
 
@@ -225,7 +234,7 @@ describe("createStepPresenter", () => {
       return t;
     });
     const p = createStepPresenter(log);
-    await p.showDocument("Review thread.md", "x");
+    await p.showDocument("Review thread.txt", "x");
     expect(window.visibleEditorListeners).toHaveLength(1);
     expect((types[0] as { options?: unknown } | undefined)?.options).toEqual({
       isWholeLine: true,

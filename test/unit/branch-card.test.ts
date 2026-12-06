@@ -92,6 +92,10 @@ describe("commandArg", () => {
     expect(arg).toContain("%29");
     expect(arg).toContain("%28");
   });
+  test("round-trips a hostile key with parentheses back to [key]", () => {
+    const k = "a)](command:workbench.action.terminal.new)(b";
+    expect(JSON.parse(decodeURIComponent(commandArg(k)))).toEqual([k]);
+  });
 });
 
 describe("renderCard header", () => {
@@ -174,6 +178,11 @@ describe("renderCard states and actions", () => {
     const handled = renderCard(input({ state: "handled", hasUrl: false }));
     expect(handled.actions).toContain("[Mark unhandled](command:nimbus.branch.markUnhandled?");
     expect(handled.actions).not.toContain("Open on");
+  });
+  test("a reopened thread offers Mark handled, not Mark unhandled", () => {
+    const reopened = renderCard(input({ state: "reopened" }));
+    expect(reopened.actions).toContain("[Mark handled](command:nimbus.branch.markHandled?");
+    expect(reopened.actions).not.toContain("Mark unhandled");
   });
 });
 

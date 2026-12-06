@@ -58,7 +58,8 @@ export interface WalkController {
 const NO_PR = "Nimbus: no pull request with comments for this branch.";
 const NONE_LEFT = "Nimbus: no review comments left on this branch.";
 const REFUSED = "Nimbus: this comment's file path was refused — showing the thread.";
-const DOC_TITLE = "Review thread.md";
+// Plain text: no markdown link provider runs over a reviewer's words.
+const DOC_TITLE = "Review thread.txt";
 const NEXT = "Next comment";
 const PREVIOUS = "Previous comment";
 const MARK = "Mark handled";
@@ -88,14 +89,28 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
   let active: (ActiveStep & { target: string }) | undefined;
   // Each present() takes a ticket; a slower, older one must not overwrite a newer step.
   let seq = 0;
+  // The step a present() is still revealing, before it commits to `active`:
+  // a state change that removes it must stop it landing, just as for `active`.
+  let pending: { key: string; target: string } | undefined;
 
   const cardInput = (w: Walk, t: ReviewThread, drift: boolean): CardInput => {
     const visible = visibleThreads(w.threads, w.marks, deps.showHandled());
     const at = visible.findIndex((v) => v.key === t.key);
-    // A hidden active thread (just marked handled) still renders: placed by
-    // its spot in the full list, counted as one more than the visible ones.
-    const position = at >= 0 ? at + 1 : w.threads.findIndex((v) => v.key === t.key) + 1;
-    const count = at >= 0 ? visible.length : visible.length + 1;
+    // A hidden active thread (just marked handled) still renders, counted as
+    // one more than the visible ones and placed after the visible threads that
+    // precede it in the canonical order — so position never exceeds count.
+    let position = at + 1;
+    let count = visible.length;
+    if (at < 0) {
+      const visibleKeys = new Set(visible.map((v) => v.key));
+      const own = Math.max(
+        w.threads.findIndex((v) => v.key === t.key),
+        0,
+      );
+      const before = w.threads.slice(0, own);
+      position = before.filter((v) => visibleKeys.has(v.key)).length + 1;
+      count = visible.length + 1;
+    }
     return {
       thread: t,
       position,
@@ -111,6 +126,7 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
 
   const setActive = (step: (ActiveStep & { target: string }) | undefined): void => {
     active = step;
+    pending = undefined;
     deps.onActiveChange();
   };
 
@@ -135,6 +151,7 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
   const present = async (w: Walk, t: ReviewThread): Promise<void> => {
     seq += 1;
     const ticket = seq;
+    pending = { key: t.key, target: w.target };
     const anchor = stepAnchor(w.s.repoRoot, t);
     if (anchor.kind === "none") {
       if (anchor.reason === "refused-path") deps.info(REFUSED);
@@ -203,12 +220,19 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
       return renderCard(cardInput(w, t, a.drift));
     },
     onStateChange: (s) => {
-      if (active === undefined) return;
-      const key = active.key;
-      const stillThere =
-        s.kind === "ready" && (s.reviews?.threads ?? []).some((t) => t.key === key);
-      if (walkTarget(s) === active.target && stillThere) return;
+      const survives = (x: { key: string; target: string }): boolean =>
+        walkTarget(s) === x.target &&
+        s.kind === "ready" &&
+        (s.reviews?.threads ?? []).some((t) => t.key === x.key);
+      // A reveal still in flight (a first step has no `active` yet) must not
+      // land under a target or on a thread that is gone either.
+      if (pending !== undefined && !survives(pending)) {
+        seq += 1;
+        pending = undefined;
+      }
+      if (active === undefined || survives(active)) return;
       seq += 1; // an in-flight reveal must not resurrect a cleared step
+      pending = undefined;
       active = undefined;
       deps.presenter.clear();
       deps.onActiveChange();
