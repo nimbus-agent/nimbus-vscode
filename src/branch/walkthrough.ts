@@ -1,3 +1,4 @@
+// FIXTURE: second file with a review comment (test PR, will be closed).
 import { type HandledMarks, handledState } from "./handled.js";
 import type { BranchState } from "./state.js";
 import type { ReviewThread } from "./threads.js";

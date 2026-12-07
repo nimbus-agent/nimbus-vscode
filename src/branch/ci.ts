@@ -4,6 +4,7 @@ export type CiConclusion = "success" | "failure" | "cancelled" | "running" | "un
 
 const RECOGNISED: readonly CiConclusion[] = ["success", "failure", "cancelled", "running"];
 
+// FIXTURE: a line for a review comment to anchor on (test PR, will be closed).
 export function isFinal(c: CiConclusion): boolean {
   return c === "success" || c === "failure" || c === "cancelled";
 }
