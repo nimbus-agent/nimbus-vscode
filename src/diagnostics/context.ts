@@ -85,7 +85,7 @@ function effectiveLastLine(range: { start: PositionLike; end: PositionLike }): n
 
 // Where a line ends: the offset its terminating "\n" sits at, or the end of the
 // document on the last line, which has none.
-function lineEndOffset(starts: readonly number[], line: number, textLength: number): number {
+export function lineEndOffset(starts: readonly number[], line: number, textLength: number): number {
   return line >= starts.length - 1 ? textLength : (starts[line + 1] ?? textLength) - 1;
 }
 
