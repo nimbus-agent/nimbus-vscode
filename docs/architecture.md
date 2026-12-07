@@ -71,13 +71,13 @@ consumed by [`src/settings.ts`](../src/settings.ts)) rather than on the global
 it is interfaces plus `PROGRESS_LOCATION_NOTIFICATION = 15`, the one enum value a
 pure module cannot import.
 
-`import * as vscode from "vscode"` appears in exactly **eight** files:
-`src/extension.ts`, which wires everything together, and the seven `real-*.ts`
-adapters — `briefs/real-hover.ts`, `chat/real-chat-panel.ts`,
+`import * as vscode from "vscode"` appears in exactly **nine** files:
+`src/extension.ts`, which wires everything together, and the eight `real-*.ts`
+adapters — `branch/real-branch.ts`, `briefs/real-hover.ts`, `chat/real-chat-panel.ts`,
 `chat-participant/real-participant.ts`, `context/real-context-view.ts`,
 `diagnostics/real-provider.ts`, `lm-tools/real-lm-tools.ts`, `scm/real-git.ts`.
 **New `vscode` surface goes in an adapter**, and the logic that uses it takes an
-interface. Nothing enforces that eight-file list — it is convention, not a gate.
+interface. Nothing enforces that nine-file list — it is convention, not a gate.
 
 That is what keeps the logic unit-testable: tests alias `vscode` to a stub
 (`test/unit/vscode-stub.ts`, wired in `vitest.config.ts`) and exercise the real
@@ -104,7 +104,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/status-bar/` | The egress badge, plus the status-bar item that renders `summarizeConnectorHealth` (now in `src/connectors/health.ts`, below). |
 | `src/connectors/` | The Connectors view (`nimbus.connectorsView`): pure `health.ts` (`summarizeConnectorHealth`, moved here from `src/status-bar/` once it gained a third consumer — the status bar, this view, and the context panel's Sources row all read it), `catalog.ts` (the credential-field catalog, sourced from the pinned client's JSDoc and documented as apt to drift in `docs/connectors.md`), `rows.ts` (status → icon/description/tooltip/`contextValue`, severity-then-id sort), `outcome.ts` (the `ConnectorOutcome` union — the adapter normalising four different RPC failure shapes, two of which mean *denied* rather than *broken*), `interval.ts` (human interval strings ↔ milliseconds) — plus `connector-client.ts` (the `ConnectorClientLike` seam and the outcome adapter) and `connectors-view.ts` (the `createDataView` wrapper with on-expand `loadChildren` for telemetry and health history, the same pattern `src/sidebar/`'s Workflows view established). `commands.ts` is the one file here holding injected `vscode`-shaped deps (`window`, the ops seam), mirroring `src/scm/commands.ts`. None of the twelve `connector*` RPCs takes a prompt or returns a completion, so this surface reaches no model and sits outside the pre-flight gate exactly as `searchRanked` does — see `docs/connectors.md`. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
-| `src/branch/` | *Your branch* (`nimbus.branchView`, the build status-bar item and its notification). Pure throughout — `remote.ts` (git remote → forge service and repo, plus `nimbus.branch.forgeHosts`), `ci.ts` (a run's conclusion, read from the index), `threads.ts` (review comments → ordered threads), `watcher.ts` (one immutable `BranchState`, coalesced and fenced), `rows.ts` / `branch-view.ts`, `status-bar.ts`, `notify.ts` (when a finished build is news), `sync-now.ts` and `safety.ts` (only http(s) links, only paths inside the repository). No `real-*.ts` adapter yet: `src/extension.ts` does the wiring. Every read is a local-index read that reaches no model, so the surface sits outside the pre-flight gate; see *Your branch* below. |
+| `src/branch/` | *Your branch* (`nimbus.branchView`, the build status-bar item and its notification). Pure throughout — `remote.ts` (git remote → forge service and repo, plus `nimbus.branch.forgeHosts`), `ci.ts` (a run's conclusion, read from the index), `threads.ts` (review comments → ordered threads), `watcher.ts` (one immutable `BranchState`, coalesced and fenced), `rows.ts` / `branch-view.ts`, `status-bar.ts`, `notify.ts` (when a finished build is news), `sync-now.ts` and `safety.ts` (only http(s) links, only paths inside the repository); and the review walkthrough — `handled.ts` (local *handled* marks), `walkthrough.ts` (order and stepping), `card.ts` (the hover card's text and links) and `walk-controller.ts` (the active step). `real-branch.ts` is the only file here touching `vscode`: the step's line decoration, the two-part hover and the read-only thread documents. Every read is a local-index read that reaches no model, so the surface sits outside the pre-flight gate; see *Your branch* below. |
 | `src/logging.ts` | Output-channel logger. **Never** `console` in `src/` (Biome's `noConsole`). |
 | `src/command-failure.ts` | `reportCommandFailure` — what a throw out of a command handler means, in one place: an `EgressCancelled` from the pre-flight preview is a normal outcome and stays silent; anything else is logged *and* surfaced. Shared by the SCM and diagnostics command families, which each held a byte-identical copy, so the two cannot drift into disagreeing about what a cancellation is. |
 | `src/html-escape.ts` | `escapeHtml`, the one HTML escaper behind every webview surface — the chat webview, the context panel and the consent-details page. It imports nothing, so all three bundles can inline it; the two webview renderers re-export it rather than keeping a copy each. |
@@ -314,12 +314,57 @@ The decisions it rests on:
   service.
 - **Third-party data.** PR, run and comment URLs open only when they parse as
   `http:` or `https:`; a comment's path opens only when it is relative, has no
-  `..` and resolves inside the repository (`src/branch/safety.ts`). The two row
-  commands re-check what they are handed: `openUrl` re-parses the link, and
-  `openComment` opens a path only if it lies inside one of the git API's
-  repositories, refusing anything else with a warning. The notifier ignores a
+  `..` and resolves inside the repository (`src/branch/safety.ts`). `openUrl`
+  re-parses the link it is handed. The walkthrough's commands take only a
+  thread key, looked up in the current snapshot, so no command trusts a path or
+  URL from its arguments. The notifier ignores a
   state carrying a read error, so a failed first read never becomes the
   baseline that makes the next good read announce an old run.
+
+### The review walkthrough
+
+*Next* / *Previous Review Comment* step through the PR's review threads in the
+editor: the file opens, the line is selected and highlighted, and a hover card
+shows the thread. The decisions:
+
+- **A two-part hover.** One `MarkdownString` has one trust level, and the card
+  mixes reviewer text — untrusted, third-party — with command links. So
+  everything a reviewer wrote (names, paths, bodies, replies) goes into an
+  untrusted part through `appendText`, which escapes it: a body carrying
+  `[x](command:…)` renders as text, never a link. The actions part holds only
+  links built from constants plus the thread key, and is trusted for exactly
+  the walkthrough's commands (`isTrusted: { enabledCommands }`), with HTML off.
+- **Handled is local.** *Mark handled* writes to `workspaceState`, keyed by
+  service, PR and thread root; it is never sent anywhere and never claims the
+  forge's resolved state — the word is *handled*. The mark stores the thread's
+  last activity in the snapshot current when the command runs — not the time of
+  marking, as the design's wording had it — so an entry newer than that re-opens
+  the thread, shown as *new reply since you handled it*, even when the index
+  picks it up late or its timestamp sits behind the local clock. Two cases stay
+  hidden: an entry indexed after the mark whose timestamp is *older* than the
+  thread's newest entry at marking, and one that lands in the snapshot between
+  the card rendering and the click. Closing them needs the set of entry ids seen
+  at marking; not done in this release.
+- **Show handled is workspace state, not a setting.** It is a view toggle, kept
+  per workspace like the marks and mirrored to the `nimbus.branch.showingHandled`
+  context key for the title-bar button.
+- **No keybindings.** The commands are in the palette and the view; a default
+  chord would collide with someone's, and is the user's to add.
+- **No HEAD-SHA drift check.** A comment's line is from the PR's version of the
+  file; `RefCandidate` carries no head SHA to compare against the checkout. The
+  card says the line may have moved when the line was clamped, the buffer is
+  dirty, or the file has staged or unstaged changes.
+- **Conversation threads open as read-only source.** A thread with no file (or
+  whose path is refused, or missing from the checkout) opens as a read-only
+  plain-text document (`Review thread.txt`), never markdown — no rendered
+  preview and no markdown link provider over a reviewer's words, a deliberate
+  departure from the design's wording for the same trust reason as the hover —
+  plus a Quick Pick of the card's actions.
+- **The blame hover yields.** Exactly where the review card answers — the
+  active step's line — the blame peek makes no call; on any other line, or once
+  the step moves on or is cleared (a branch or PR change, or the thread leaving
+  the index), blame answers as before. Closing the step's editor drops only the
+  highlight, not the step: reopen the file and the card is still on that line.
 
 ## Conventions
 

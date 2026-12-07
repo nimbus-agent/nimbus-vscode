@@ -2,7 +2,7 @@
 name: nimbus-vscode-seams
 description: >
   The boundaries and duplicated sites in nimbus-vscode that a change has to
-  respect: which `vscode` imports are actually allowed (eight files, and nothing
+  respect: which `vscode` imports are actually allowed (nine files, and nothing
   enforces the list), what the egress choke-point test enforces, which test layer
   runs where and why the ExTester UI suite cannot run in CI, the exact 18 files
   that ship in the .vsix and why one directory ships with no guard at all, and
@@ -44,7 +44,7 @@ for `require("…")` and fails on any specifier outside node builtins + `vscode`
 **It is meaningless without a fresh `bun run build` first**: it reads whatever
 `dist/` happens to contain, so on a stale `dist/` it reports on the last build.
 
-## 2. The `vscode` boundary: eight files, not one
+## 2. The `vscode` boundary: nine files, not one
 
 Five places used to say the `vscode` API was touched "only through
 `src/vscode-shim.ts`" — `CLAUDE.md`, `CONTRIBUTING.md`, `docs/architecture.md`
@@ -62,14 +62,15 @@ The real shape, which is what the five now say:
 - `src/vscode-shim.ts` imports **nothing** from `vscode` — zero occurrences. It is
   `*Like` interfaces plus `PROGRESS_LOCATION_NOTIFICATION = 15` (the concrete enum
   is not importable from a pure module).
-- `import * as vscode from "vscode"` appears in exactly **eight** files:
-  `src/extension.ts`, and the seven `real-*.ts` adapters — `briefs/real-hover.ts`,
+- `import * as vscode from "vscode"` appears in exactly **nine** files:
+  `src/extension.ts`, and the eight `real-*.ts` adapters — `branch/real-branch.ts`,
+  `briefs/real-hover.ts`,
   `chat/real-chat-panel.ts`, `chat-participant/real-participant.ts`,
   `context/real-context-view.ts`, `diagnostics/real-provider.ts`,
   `lm-tools/real-lm-tools.ts`, `scm/real-git.ts`.
 - The useful rule: **logic modules take a narrow `*Like` interface; the `vscode`
   API itself lives in a `real-*.ts` adapter.** New `vscode` surface goes in an
-  adapter. Nothing enforces the eight-file list — it is convention, not a gate,
+  adapter. Nothing enforces the nine-file list — it is convention, not a gate,
   so re-derive it (`grep -rl 'from "vscode"' src/`) rather than trusting this
   paragraph's count.
 - `vitest.config.ts` aliases `vscode` → `test/unit/vscode-stub.ts`, so a

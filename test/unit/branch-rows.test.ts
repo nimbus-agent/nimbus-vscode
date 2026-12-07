@@ -1,7 +1,7 @@
 import type { RefCandidate, ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { createBranchView } from "../../src/branch/branch-view.js";
-import { branchRows } from "../../src/branch/rows.js";
+import { branchRows, type CommentView } from "../../src/branch/rows.js";
 import type { BranchIdle, BranchState } from "../../src/branch/state.js";
 import { buildThreads } from "../../src/branch/threads.js";
 
@@ -155,7 +155,7 @@ describe("branchRows", () => {
       entry({ id: "4", path: "../../etc/passwd", line: 1 }),
     ];
     const rows = branchRows(ready({ reviews: reviews([], comments, true) }), NOW);
-    const group = rows.find((r) => r.label === "Comments (4)");
+    const group = rows.find((r) => r.label === "Comments (4 of 4 left)");
 
     it("groups by path then Conversation, with a truncation row", () => {
       expect(group?.children?.map((c) => c.label)).toEqual([
@@ -166,25 +166,102 @@ describe("branchRows", () => {
       ]);
     });
 
-    it("labels thread rows and opens safe ones", () => {
+    it("labels thread rows and steps to them by key", () => {
       const file = group?.children?.find((c) => c.label === "src/a.ts");
-      expect(file?.children?.[0]?.label).toBe(`L10 ann: "${"x".repeat(60)}…"`);
-      expect(file?.children?.[0]?.command?.command).toBe("nimbus.branch.openComment");
-      expect(file?.children?.[0]?.command?.arguments?.[1]).toBe(10);
+      const first = file?.children?.[0];
+      expect(first?.label).toBe(`L10 ann: "${"x".repeat(60)}…"`);
+      expect(first?.command).toEqual({
+        command: "nimbus.branch.goToComment",
+        title: "Go to Comment",
+        arguments: ["1"],
+      });
+      expect(first?.contextValue).toBe("nimbus.branch.thread");
+      expect(first?.payload).toEqual({ key: "1" });
       expect(file?.children?.[1]?.label).toBe('unknown reviewer: "(no text)"');
-      expect(file?.children?.[1]?.command?.arguments?.[1]).toBeNull();
     });
 
-    it("refuses a path outside the repo with a tooltip", () => {
+    it("keeps the refusal tooltip on a path outside the repo", () => {
       const bad = group?.children?.find((c) => c.label === "../../etc/passwd")?.children?.[0];
-      expect(bad?.command).toBeUndefined();
       expect(bad?.tooltip).toBe("Path is outside this repository — not opened");
     });
 
-    it("opens a conversation thread by URL without a refusal tooltip", () => {
+    it("steps to a conversation thread too, with no refusal tooltip", () => {
       const conv = group?.children?.find((c) => c.label === "Conversation")?.children?.[0];
-      expect(conv?.command?.command).toBe("nimbus.branch.openUrl");
+      expect(conv?.command?.command).toBe("nimbus.branch.goToComment");
+      expect(conv?.command?.arguments).toEqual(["3"]);
       expect(conv?.tooltip).toBeUndefined();
+    });
+
+    it("marks the comments group for its menu", () => {
+      expect(group?.contextValue).toBe("nimbus.branch.comments");
+    });
+  });
+
+  describe("handled threads", () => {
+    const comments = [
+      entry({ id: "1", path: "src/a.ts", line: 1, modifiedAt: 5 }),
+      entry({ id: "2", path: "src/b.ts", line: 2, modifiedAt: 5 }),
+    ];
+    const view = (o: Partial<CommentView> = {}): CommentView => ({
+      marks: new Map(),
+      showHandled: false,
+      activeKey: undefined,
+      ...o,
+    });
+    const group = (v: CommentView, list: ReviewEntry[] = comments) =>
+      branchRows(ready({ reviews: reviews([], list) }), NOW, v).find((r) =>
+        r.label.startsWith("Comments"),
+      );
+
+    it("hides a handled thread, drops its empty file group and counts what is left", () => {
+      const g = group(view({ marks: new Map([["1", 10]]) }));
+      expect(g?.label).toBe("Comments (1 of 2 left)");
+      expect(g?.children?.map((c) => c.label)).toEqual(["src/b.ts"]);
+    });
+
+    it("shows no thread rows when all are handled and hidden", () => {
+      const g = group(
+        view({
+          marks: new Map([
+            ["1", 10],
+            ["2", 10],
+          ]),
+        }),
+      );
+      expect(g?.label).toBe("Comments (0 of 2 left)");
+      expect(g?.children).toEqual([]);
+    });
+
+    it("shows handled threads when asked, described and menu-tagged", () => {
+      const g = group(view({ marks: new Map([["1", 10]]), showHandled: true }));
+      const row = g?.children?.[0]?.children?.[0];
+      expect(row?.description).toBe("handled");
+      expect(row?.contextValue).toBe("nimbus.branch.thread.handled");
+      expect(g?.label).toBe("Comments (1 of 2 left)");
+    });
+
+    it("keeps a reopened thread visible and says why", () => {
+      const g = group(view({ marks: new Map([["1", 3]]) }));
+      const row = g?.children?.[0]?.children?.[0];
+      expect(row?.description).toBe("new reply since you handled it");
+      expect(row?.contextValue).toBe("nimbus.branch.thread");
+      expect(g?.label).toBe("Comments (2 of 2 left)");
+    });
+
+    it("joins the reply count and the reopened note", () => {
+      const list = [
+        entry({ id: "1", path: "src/a.ts", line: 1, modifiedAt: 1 }),
+        entry({ id: "r1", path: "src/a.ts", line: 1, inReplyTo: "1", modifiedAt: 9 }),
+        entry({ id: "r2", path: "src/a.ts", line: 1, inReplyTo: "1", modifiedAt: 9 }),
+      ];
+      const row = group(view({ marks: new Map([["1", 5]]) }), list)?.children?.[0]?.children?.[0];
+      expect(row?.description).toBe("2 replies · new reply since you handled it");
+    });
+
+    it("puts the arrow icon on the active thread only", () => {
+      const g = group(view({ activeKey: "2" }));
+      expect(g?.children?.[0]?.children?.[0]?.iconId).toBe("comment");
+      expect(g?.children?.[1]?.children?.[0]?.iconId).toBe("arrow-right");
     });
   });
 

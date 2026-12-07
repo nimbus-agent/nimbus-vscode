@@ -5,6 +5,7 @@ import {
   janitorParams,
   preflightParams,
   rootFor,
+  sameFile,
   toOneBased,
   toRelativeRef,
   whyParams,
@@ -144,5 +145,18 @@ describe("a root with a trailing separator", () => {
 
   test("is still a boundary — a sibling folder sharing the prefix does not match", () => {
     expect(rootFor("/a/bc/x.ts", ["/a/b/"])).toBeUndefined();
+  });
+});
+
+describe("sameFile", () => {
+  test("treats drive-letter and UNC paths case-insensitively, and slash styles alike", () => {
+    expect(sameFile("C:\\r\\a.ts", "c:\\r\\a.ts")).toBe(true);
+    expect(sameFile("c:/r/a.ts", "C:\\r\\a.ts")).toBe(true);
+    expect(sameFile("//NAS/Share/a.ts", "//nas/share/a.ts")).toBe(true);
+  });
+
+  test("keeps POSIX paths case-sensitive", () => {
+    expect(sameFile("/r/A.ts", "/r/a.ts")).toBe(false);
+    expect(sameFile("/r/a.ts", "/r/a.ts")).toBe(true);
   });
 });
