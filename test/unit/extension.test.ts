@@ -5876,6 +5876,34 @@ describe("Your branch wiring", () => {
       );
     });
 
+    test("Draft reply and Suggest a fix are wired to the gate under the review kind", async () => {
+      const agentInvoke = vi.fn(async () => ({ reply: "Thanks — renamed." }));
+      const base = reviewClient(TWO);
+      const { f } = setup({
+        client: async () => ({ ...(await base()), agentInvoke }) as unknown as ClientLike,
+      });
+      const warn = f.deps.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
+      await settle();
+      await cmd(f, "nimbus.branch.draftReply")("c1");
+      expect(agentInvoke).toHaveBeenCalledTimes(1);
+      const asked = warn.mock.calls.find((c) => c.includes("Always send Review Actions here"));
+      expect(asked, "the gate prompted with the review kind's skip").toBeDefined();
+      // Suggest a fix is registered against the same review commands: a key a
+      // refresh removed is refused as gone, with nothing sent.
+      await cmd(f, "nimbus.branch.suggestFix")("no-such-thread");
+      expect(f.infoMessages).toContain("Nimbus: that review thread is no longer on this branch.");
+    });
+
+    test("Draft reply / Suggest a fix with nothing selected say how to select one", async () => {
+      const { f } = setup({ client: reviewClient(TWO) });
+      await settle();
+      await cmd(f, "nimbus.branch.draftReply")();
+      await cmd(f, "nimbus.branch.suggestFix")();
+      expect(
+        f.infoMessages.filter((m) => m.startsWith("Nimbus: no review thread selected")),
+      ).toHaveLength(2);
+    });
+
     test("an unknown key or a non-key argument marks nothing, and never falls back to the active step", async () => {
       const { f } = setup({ client: reviewClient(TWO) });
       await settle();

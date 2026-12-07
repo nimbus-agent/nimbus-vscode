@@ -145,9 +145,13 @@ export function fenceFor(...texts: string[]): string {
   return "`".repeat(Math.max(3, longest + 1));
 }
 
-/** A reviewer-controlled string for a header line: no control character survives. */
+/**
+ * A reviewer-controlled string for a header line or the preview: no control or
+ * format character (a bidi override could disguise the name) and no line or
+ * paragraph separator survives.
+ */
 export function headerSafe(s: string): string {
-  return s.replace(/\p{Cc}/gu, " ");
+  return s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
 }
 
 function fenced(body: string): string {

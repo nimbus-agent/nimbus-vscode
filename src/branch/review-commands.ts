@@ -35,7 +35,8 @@ export interface ReviewCommandDeps {
   textOf(absPath: string): Promise<string | undefined>;
   fileChanged(repoRoot: string, path: string): boolean;
   openDiff(opts: { title: string; left: string; right: string; fileName: string }): Promise<void>;
-  openUntitled(opts: { fileName: string; content: string }): Promise<void>;
+  /** Resolves to a reader of the buffer's current text, if the opener can give one. */
+  openUntitled(opts: { fileName: string; content: string }): Promise<(() => string) | undefined>;
   copy(text: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   window: WindowApi;
@@ -68,7 +69,7 @@ function isBinary(text: string): boolean {
   return text.includes("\0");
 }
 
-/** A name safe for an untitled buffer: no separators, no brackets, no spaces. */
+/** A name safe for an untitled buffer: the author reduced to [A-Za-z0-9._-]. */
 function bufferName(author: string | null): string {
   const safe = (author ?? "").replace(/[^A-Za-z0-9._-]/g, "");
   return `Reply to ${safe.length > 0 ? safe : "reviewer"}.md`;
@@ -249,7 +250,10 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
       "Nimbus: drafting a reply…",
     );
     if (reply === undefined) return;
-    await deps.openUntitled({ fileName: bufferName(f.t.root.authorName), content: reply });
+    const current = await deps.openUntitled({
+      fileName: bufferName(f.t.root.authorName),
+      content: reply,
+    });
     const url = safeExternalUrl(f.t.root.url) ?? safeExternalUrl(f.s.pr.url);
     const label = `Copy and open on ${forgeLabel(f.s.forge.service)}`;
     const picked = await deps.window.showInformationMessage(
@@ -258,7 +262,8 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
       ...(url === undefined ? [] : [label]),
     );
     if (picked !== label || url === undefined) return;
-    await deps.copy(reply);
+    // The user may have edited the draft before clicking: copy what is there now.
+    await deps.copy(current?.() ?? reply);
     await deps.openExternal(url);
   };
 

@@ -284,6 +284,17 @@ describe("Draft reply", () => {
     expect(deps.openExternal).toHaveBeenCalledWith("https://github.com/o/r/pull/7#discussion_r1");
   });
 
+  test("Copy and open copies the buffer as edited, not the draft as generated", async () => {
+    const { deps, cmds } = drafting({
+      openUntitled: vi.fn().mockResolvedValue(() => "my edited reply"),
+    });
+    vi.mocked(deps.window.showInformationMessage).mockResolvedValue(
+      "Copy and open on GitHub" as never,
+    );
+    await cmds.draftReply("c1");
+    expect(deps.copy).toHaveBeenCalledWith("my edited reply");
+  });
+
   test("the gate sees the PR title, the thread and the code excerpt", async () => {
     const { cmds, deps } = drafting();
     await cmds.draftReply("c1");

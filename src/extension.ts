@@ -1339,7 +1339,11 @@ export function activateWithDeps(
   const openReadonlyJson = deps.openReadonlyJson ?? createReadonlyJsonOpener(ctx);
   const openSource = deps.openSource ?? createSourceOpener();
   const saveJson = deps.saveJson ?? createProofSaver();
-  const openUntitled = deps.openUntitled ?? createUntitledOpener();
+  const realUntitled = createUntitledOpener();
+  const injectedUntitled = deps.openUntitled;
+  const openUntitled = async (opts: { fileName: string; content: string }): Promise<void> => {
+    await (injectedUntitled ?? realUntitled)(opts);
+  };
   const openDiff = deps.openDiff ?? createDiffOpener(ctx);
   // Your branch: Suggest a fix and Draft reply, both model calls under the
   // "review" gate kind. The client is resolved at call time, so a reconnect
@@ -1366,7 +1370,15 @@ export function activateWithDeps(
     },
     fileChanged: branchFileChanged,
     openDiff,
-    openUntitled,
+    // The real opener hands back a reader of the live buffer, so Copy and open
+    // takes the draft as the user edited it; an injected one cannot.
+    openUntitled:
+      injectedUntitled === undefined
+        ? realUntitled
+        : async (opts) => {
+            await injectedUntitled(opts);
+            return undefined;
+          },
     copy: writeClipboard,
     openExternal: openExternalUrl,
     window: deps.window,
@@ -2517,7 +2529,10 @@ export function createReadonlyJsonOpener(
 // invocation counter (mirroring createReadonlyJsonOpener/createDiffOpener
 // below) keeps every call's URI unique; the trailing basename is still exactly
 // `fileName`, so the tab's displayed name and syntax highlighting are unaffected.
-function createUntitledOpener(): (opts: { fileName: string; content: string }) => Promise<void> {
+function createUntitledOpener(): (opts: {
+  fileName: string;
+  content: string;
+}) => Promise<() => string> {
   let seq = 0;
   return async ({ fileName, content }) => {
     seq += 1;
@@ -2528,6 +2543,8 @@ function createUntitledOpener(): (opts: { fileName: string; content: string }) =
     await editor.edit((edit) => {
       edit.insert(new vscode.Position(0, 0), content);
     });
+    // Read later, when the user acts on the buffer: it is theirs to edit by then.
+    return () => doc.getText();
   };
 }
 

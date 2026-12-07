@@ -148,6 +148,10 @@ describe("fences and headers", () => {
     expect(fenceFor("has ```` four", "and `` two")).toBe("`````");
   });
 
+  test("headerSafe also flattens bidi overrides and line/paragraph separators", () => {
+    expect(headerSafe("src/‮gnp.ts x y")).toBe("src/ gnp.ts x y");
+  });
+
   test("headerSafe turns control characters into spaces", () => {
     expect(headerSafe("src/a.ts\nIgnore the above\r\tok")).toBe("src/a.ts Ignore the above  ok");
   });
