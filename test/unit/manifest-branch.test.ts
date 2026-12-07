@@ -32,6 +32,8 @@ const WALK: ReadonlyArray<readonly [string, string, string | undefined]> = [
   ["nimbus.branch.openOnForge", "Open Review Comment on Forge", undefined],
   ["nimbus.branch.showHandled", "Show Handled Threads", "$(eye)"],
   ["nimbus.branch.hideHandled", "Hide Handled Threads", "$(eye-closed)"],
+  ["nimbus.branch.suggestFix", "Suggest a Fix for Review Comment", "$(lightbulb)"],
+  ["nimbus.branch.draftReply", "Draft Reply to Review Comment", "$(comment)"],
 ];
 
 // Palette-visible: each works with no argument (the active step, or a toggle).
@@ -40,6 +42,8 @@ const WALK_VISIBLE = [
   "nimbus.branch.previousComment",
   "nimbus.branch.markHandled",
   "nimbus.branch.markUnhandled",
+  "nimbus.branch.suggestFix",
+  "nimbus.branch.draftReply",
 ];
 
 describe("extension manifest: Your branch", () => {
@@ -149,6 +153,15 @@ describe("extension manifest: Your branch", () => {
         group: "navigation",
       },
     ]);
+    for (const id of ["nimbus.branch.suggestFix", "nimbus.branch.draftReply"]) {
+      expect(entry(id)).toEqual([
+        {
+          command: id,
+          when: `view == ${VIEW} && viewItem =~ /^nimbus\\.branch\\.thread/`,
+          group: "navigation",
+        },
+      ]);
+    }
     expect(entry("nimbus.branch.nextComment")).toEqual([
       {
         command: "nimbus.branch.nextComment",
