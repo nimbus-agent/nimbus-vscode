@@ -14,7 +14,7 @@ import type {
 } from "@nimbus-dev/client";
 import type { GitRepositoryLike } from "../scm/git-types.js";
 import { findRepoByRoot, repoContaining, repoLabel } from "../scm/repo-select.js";
-import { type CiQueryLike, readConclusion } from "./ci.js";
+import { type CiQueryLike, chooseRun } from "./ci.js";
 import { chooseRemote, type ForgeRepo, parseRemote } from "./remote.js";
 import type { BranchIdle, BranchReviews, BranchRun, BranchState } from "./state.js";
 import { buildThreads } from "./threads.js";
@@ -234,15 +234,10 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       client.itemsResolveRef({ branch, repo: forge.repo, type: "ci_run" }),
     ]);
     const pr = prRes.found ? prRes.match : undefined;
-    const runCandidate = runRes.found ? runRes.match : undefined;
-    const [conclusion, reviews] = await Promise.all([
-      runCandidate === undefined ? undefined : readConclusion(client, runCandidate),
+    const [run, reviews] = await Promise.all([
+      runRes.found ? chooseRun(client, runRes.candidates) : undefined,
       pr === undefined ? undefined : loadReviews(client, pr),
     ]);
-    const run: BranchRun | undefined =
-      runCandidate === undefined || conclusion === undefined
-        ? undefined
-        : { candidate: runCandidate, conclusion };
     return { pr, run, reviews };
   }
 

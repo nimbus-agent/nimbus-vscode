@@ -5,7 +5,7 @@ import type { CiConclusion } from "./ci.js";
 import { type HandledMarks, handledState } from "./handled.js";
 import { safeExternalUrl, safeRepoPath } from "./safety.js";
 import type { BranchIdle, BranchState } from "./state.js";
-import type { ReviewThread } from "./threads.js";
+import { isBotThread, type ReviewThread } from "./threads.js";
 import { leftCount, visibleThreads } from "./walkthrough.js";
 
 /** What the Comments group needs beyond the snapshot: the local marks and the walkthrough's position. */
@@ -108,11 +108,20 @@ function reviewRows(reviews: readonly ReviewEntry[]): SidebarItem[] {
   return rows;
 }
 
-function threadRow(repoRoot: string, t: ReviewThread, view: CommentView): SidebarItem {
+function threadRow(
+  repoRoot: string,
+  t: ReviewThread,
+  view: CommentView,
+  withPath = false,
+): SidebarItem {
   const author = t.root.authorName ?? "unknown reviewer";
   const text = t.root.body === null ? "(no text)" : firstLine(t.root.body, 60);
   const quoted = `${author}: "${text}"`;
-  const label = t.line === null ? quoted : `L${t.line} ${quoted}`;
+  const where = [
+    ...(withPath && t.path !== null ? [t.path] : []),
+    ...(t.line === null ? [] : [`L${t.line}`]),
+  ];
+  const label = where.length === 0 ? quoted : `${where.join(" ")} ${quoted}`;
   const n = t.replies.length;
   const state = handledState(t, view.marks);
   const parts = [
@@ -141,7 +150,13 @@ function commentRows(
 ) {
   const byPath = new Map<string, SidebarItem[]>();
   const conversation: SidebarItem[] = [];
+  const bots: SidebarItem[] = [];
   for (const t of visibleThreads(threads, view.marks, view.showHandled)) {
+    // A bot's thread leaves the file groups, so its row names the file itself.
+    if (isBotThread(t)) {
+      bots.push(threadRow(repoRoot, t, view, true));
+      continue;
+    }
     const row = threadRow(repoRoot, t, view);
     if (t.path === null) {
       conversation.push(row);
@@ -158,6 +173,7 @@ function commentRows(
   if (conversation.length > 0) {
     groups.push({ label: "Conversation", iconId: "comment-discussion", children: conversation });
   }
+  if (bots.length > 0) groups.push({ label: "Bots", iconId: "hubot", children: bots });
   if (truncated) groups.push({ label: "Showing the newest 500 comments", iconId: "info" });
   const { left, total } = leftCount(threads, view.marks);
   return {

@@ -194,6 +194,26 @@ function liveTimers(h: Harness): number[] {
 // ---- tests -----------------------------------------------------------------
 
 describe("createBranchWatcher", () => {
+  it("reads every run candidate of the push, not just the match", async () => {
+    const c = client();
+    const cla = run({ id: "github:run-cla", title: "CLA" });
+    const ci = run({ id: "github:run-ci", title: "CI" });
+    c.resolve = async (p) =>
+      "type" in p && p.type === "ci_run"
+        ? { found: true, match: cla, candidates: [cla, ci] }
+        : found(pr());
+    c.queryItems = async () => ({
+      items: [
+        { indexPrimaryKey: cla.id, rawMeta: { conclusion: "success", headSha: "s" } },
+        { indexPrimaryKey: ci.id, rawMeta: { conclusion: "failure", headSha: "s" } },
+      ] as unknown as IndexedItem[],
+    });
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(ready(w.current()).run).toEqual({ candidate: ci, conclusion: "failure" });
+  });
+
   it("resolves the PR by branch, repo and service, and the run with no service", async () => {
     const c = client();
     const h = harness(c);
