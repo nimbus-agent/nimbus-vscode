@@ -122,8 +122,8 @@ what would leave — paths already redacted — and refuse to send it. That rend
 is the exact outbound text for every kind but `workflow`, whose preview is a
 manifest (see the table). The gate is the point; the transparency is the payoff.
 
-**Eight** outbound paths route through it — one per `EgressKind` in
-`src/egress/preflight.ts`. The **five where the extension assembles the context**
+**Nine** outbound paths route through it — one per `EgressKind` in
+`src/egress/preflight.ts`. The **six where the extension assembles the context**
 prompt by default; the three where the payload is text the user just typed, or is
 confirmed by someone else's UI, route and record without a modal. The prompting
 set is exactly `skippableKind()` in `src/egress/gate.ts`, which is the
@@ -137,6 +137,7 @@ truth:
 | Built-in briefs (6 commands) | `brief` | `agents*` | **prompts** — extension derives the parameters from the editor |
 | Workflow run / dry run | `workflow` | `workflowRunStream` | **prompts** — and its preview is a **manifest**, not the literal bytes: the extension sends a workflow name and the Gateway expands the saved steps, so `buildRunManifest` states that in its omissions rather than implying byte-exactness |
 | Diagnostic actions (explain, fix) | `diagnostic` | `agentInvoke` | **prompts** — extension assembles the snippet around the squiggle |
+| *Your branch* review actions (Suggest a fix, Draft reply) | `review` | `agentInvoke` | **prompts** — extension assembles the thread (third-party text) and the code around it |
 | Ask panel | `ask` | `askStream` | routes and records; no prompt — the user typed it. Attachments (`src/chat/attachments.ts`) widen what actually goes out, but not the exemption's premise: the composer's chips are themselves a standing preview, accurate because `buildAttachedContext` is the one traversal that produces both the sent blocks and the chips, guarded by a test that fails if they could ever diverge. The `EgressKind` count stays at **eight** — and if that property ever fails, Ask must start prompting under a ninth kind rather than keep the exemption |
 | `@nimbus` participant (incl. its 3 ops briefs) | `participant` | `askStream`, `agents*` | routes and records; no prompt — a modal must not interrupt a chat turn, and a slash-command argument is text the user just typed |
 | LM tools (`nimbus_ask`) | `lmTool` | `agentInvoke` | native `prepareInvocation` card, rendered inline by the *calling* chat |
@@ -393,6 +394,47 @@ shows the thread. The decisions:
   the step moves on or is cleared (a branch or PR change, or the thread leaving
   the index), blame answers as before. Closing the step's editor drops only the
   highlight, not the step: reopen the file and the card is still on that line.
+
+### The review actions
+
+*Suggest a fix* and *Draft reply* (`src/branch/review-context.ts` for the
+payload, `review-commands.ts` for the commands) are the one place *Your branch*
+reaches a model, under the gate's `"review"` kind with one skip key for both.
+The decisions:
+
+- **The thread is quoted, never obeyed.** The PR title and the thread go in one
+  block introduced as third-party text, fenced with backticks one longer than
+  the longest run inside it, so a reviewer's own fence cannot close it. Paths
+  that land in a header have their control characters flattened.
+- **12,000 characters a thread, newest replies kept.** Over the budget, the root
+  and the newest replies that fit stay, and a note between them counts the
+  older ones dropped; a root longer than the budget is cut and every reply
+  dropped. A reply answers the latest point, so that is what survives.
+- **A fix replaces eleven whole lines.** The comment line and five either side
+  are sent as their own block — "the lines to replace" — inside forty-one lines
+  of context, and the reply is spliced over exactly those lines. A reviewer's
+  point rarely fits one line; letting the model rewrite all forty-one invites
+  unrelated edits. The model is never asked to count lines inside the context.
+- **A fix needs a line anchor.** Only a thread on a line of a path inside the
+  repository (`stepAnchor` → `line`) offers *Suggest a fix* on its card; the
+  palette and row menu refuse anything else with a message. A file-level or
+  conversation thread can still be answered with *Draft reply*.
+- **Nothing a reviewer names is read unchecked.** Every read goes through
+  `stepAnchor` (`safeRepoPath`); a refused path is never read and never named
+  in a prompt or the manifest. An `isSecretPath` file is never read for a
+  payload (*Suggest a fix* refuses; *Draft reply* sends the path only, and the
+  preview says *possible secret · code not sent*); a file containing a NUL is
+  treated as binary the same way.
+- **The diff is checked against the file.** As with the diagnostic *Suggest a
+  fix*, the file is read before the request and again after the reply, and a
+  change in between refuses the diff. A context that had to be truncated
+  refuses too, since the region to replace might have been cut. In a CRLF file
+  the reply is converted to CRLF, including the `\r` the replaced region ends
+  with.
+- **Draft and hand off.** The draft opens as an untitled Markdown buffer named
+  for the reviewer, and *Copy and open on GitHub* (the label follows the
+  forge) copies it and opens the comment, or the PR, only if the link is
+  http(s). Nothing is posted by the extension.
 
 ## Conventions
 
