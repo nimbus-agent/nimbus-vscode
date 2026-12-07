@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.27.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.26.0...v0.27.0) (2026-12-07)
+
+
+### Features
+
+* **branch:** walk review comments from the editor ([#146](https://github.com/nimbus-agent/nimbus-vscode/issues/146)) ([6a3a1a7](https://github.com/nimbus-agent/nimbus-vscode/commit/6a3a1a71cc6dee1d6e41873c3e1e1b32fa7ecb80))
+
+
+### Bug Fixes
+
+* **branch:** read a push's CI build across its runs, and group bots' comments ([#149](https://github.com/nimbus-agent/nimbus-vscode/issues/149)) ([909cd9f](https://github.com/nimbus-agent/nimbus-vscode/commit/909cd9f9b68192a8c43a1cbd9851721cbdf933c1))
+
 ## [0.26.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.25.0...v0.26.0) (2026-12-06)
 
 
