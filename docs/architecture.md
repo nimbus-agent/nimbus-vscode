@@ -294,14 +294,35 @@ The decisions it rests on:
   even when nothing else did, while the notifier stays on `onChange`. A read
   failure that was not superseded also goes to the connection manager's
   `noteTransportFailure`, like the other polls, so a dead socket reconnects.
-- **The conclusion is read by `indexPrimaryKey`.** A `ci_run` candidate from
-  `items.resolve` carries no conclusion, so it is read with
-  `queryItems({ services: [run.service], types: ["ci_run"], sinceMs: t,
-  untilMs: t, limit: 50 })`, `t` being the candidate's `modified_at`, matching
-  the candidate's `id` against `indexPrimaryKey` — the composite
-  `service:external_id`; `IndexedItem.id` is only the bare external id — and
-  reading `rawMeta.conclusion`. A missing or unrecognised value reads
-  `unknown`, which is never final and so never notifies.
+- **The build is a push, not a run.** One push starts several workflow runs
+  (CI, CodeQL, a CLA check, a title lint), all `ci_run` candidates of the same
+  branch, and `items.resolve`'s `match` is just one of them — a real check found
+  it was the CLA run on a branch and CodeQL on `main`. So `chooseRun`
+  (`src/branch/ci.ts`) reads the branch's candidates in the newest one's
+  service — a branch lookup lists at most 5 — one `queryItems` per distinct
+  `modified_at` with
+  `sinceMs = untilMs` (`limit: 50`) — never one window spanning them, since
+  `queryItems` has no repository filter and other repositories' runs in between
+  fill the page — matching each candidate's `id` against `indexPrimaryKey` (the
+  composite `service:external_id`; `IndexedItem.id` is only the bare external
+  id), and keeps the runs on the commit of the newest run that names one
+  (`rawMeta.headSha`): on `main` the newest runs were skipped CLA runs a bot's
+  PR comment had set off, which must not hide the merge's build. When all 5
+  are on that commit the push may have more runs than the lookup listed, so
+  the 10 minutes before the oldest are paged through (`limit: 100`, at most 5
+  pages) for runs whose `rawMeta.headSha` and `rawMeta.repo` match — the only
+  repository filter there is. The build's
+  conclusion is the worst among them — `failure`, then `running`, then
+  `cancelled`, then `success` — and the run carrying it is the one shown,
+  linked and notified about. A conclusion the extension does not recognise
+  (`skipped`, `neutral`) is left out unless nothing else is known, which reads
+  `unknown`: never final, so never a notification. Without a `headSha` (a
+  Gateway or client that predates it) the newest run stands alone. No workflow
+  is named: which one is "the build" differs per repository, and a failed CLA
+  or lint run is a red push on the forge too. `rawMeta` reaches the editor only
+  from `@nimbus-dev/client` 0.24.1: 0.24.0's validator dropped it, so every
+  real run read `unknown` while the unit tests, whose fake returned `rawMeta`,
+  passed.
 - **No automatic sync.** `connectorSync` runs only from *Sync Branch Now*. It
   resolves when a sync *starts*, so the command polls `connectorStatus` every
   2 s, for at most 60 s, until the connector stops syncing or its `lastSyncAt`
@@ -360,6 +381,13 @@ shows the thread. The decisions:
   preview and no markdown link provider over a reviewer's words, a deliberate
   departure from the design's wording for the same trust reason as the hover —
   plus a Quick Pick of the card's actions.
+- **Bots get their own group, last.** A thread whose root author is a
+  `<name>[bot]` account (CodeRabbit, Sonar, Dependabot) goes into a *Bots* group
+  after the people's file groups and *Conversation*, its row naming the file
+  since it left the file group, and the walkthrough reaches the bots only after
+  every person's thread. Nothing is hidden or uncounted: a bot's inline note can
+  be a real finding, and the count, the marks and *Next* all still include it.
+  A person's reply does not move a bot's thread; only the root author counts.
 - **The blame hover yields.** Exactly where the review card answers — the
   active step's line — the blame peek makes no call; on any other line, or once
   the step moves on or is cleared (a branch or PR change, or the thread leaving

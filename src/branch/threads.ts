@@ -30,7 +30,18 @@ function compareNullable<T extends string | number>(a: T | null, b: T | null): n
   return a < b ? -1 : 1;
 }
 
-/** Group review comments into threads, ordered by path, then line, then oldest first. */
+/**
+ * A thread a bot started: GitHub names app accounts `<name>[bot]`. Its replies do not
+ * matter — a person answering a bot is still answering the bot's thread.
+ */
+export function isBotThread(t: ReviewThread): boolean {
+  return /\[bot\]$/i.test(t.root.authorName ?? "");
+}
+
+/**
+ * Group review comments into threads, people's before bots', each ordered by path,
+ * then line, then oldest first — so the walkthrough reaches the bots last.
+ */
 export function buildThreads(comments: readonly ReviewEntry[]): ReviewThread[] {
   const byId = new Map<string, ReviewEntry>();
   for (const c of comments) byId.set(c.id, c);
@@ -56,6 +67,7 @@ export function buildThreads(comments: readonly ReviewEntry[]): ReviewThread[] {
 
   return threads.sort(
     (a, b) =>
+      Number(isBotThread(a)) - Number(isBotThread(b)) ||
       compareNullable(a.path, b.path) ||
       compareNullable(a.line, b.line) ||
       a.root.modifiedAt - b.root.modifiedAt,

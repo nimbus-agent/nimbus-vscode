@@ -1188,7 +1188,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
-    "@nimbus-dev/client": "^0.24.0",
+    "@nimbus-dev/client": "^0.24.1",
     "@types/chai": "5",
     "@types/mocha": "10",
     "@types/node": "^26.6.6",

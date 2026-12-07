@@ -1,6 +1,6 @@
 import type { ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
-import { buildThreads } from "../../src/branch/threads.js";
+import { buildThreads, isBotThread } from "../../src/branch/threads.js";
 
 function entry(o: {
   id: string;
@@ -8,11 +8,12 @@ function entry(o: {
   path?: string | null;
   line?: number | null;
   modifiedAt?: number;
+  authorName?: string | null;
 }): ReviewEntry {
   return {
     id: o.id,
     authorId: null,
-    authorName: null,
+    authorName: o.authorName ?? null,
     state: null,
     kind: null,
     path: o.path ?? null,
@@ -68,6 +69,32 @@ describe("buildThreads", () => {
       entry({ id: "l", path: "a.ts", line: 3 }),
     ]);
     expect(threads.map((t) => t.key)).toEqual(["l", "n"]);
+  });
+
+  it("puts every bot thread after every human one, each side in the usual order", () => {
+    const threads = buildThreads([
+      entry({ id: "bot-a1", path: "a.ts", line: 1, authorName: "coderabbitai[bot]" }),
+      entry({ id: "conv", authorName: "ann" }),
+      entry({ id: "bot-conv", authorName: "sonarqubecloud[bot]" }),
+      entry({ id: "b9", path: "b.ts", line: 9, authorName: "bob" }),
+    ]);
+    expect(threads.map((t) => t.key)).toEqual(["b9", "conv", "bot-a1", "bot-conv"]);
+  });
+
+  it("isBotThread is the root author's [bot] suffix, any case; a bot reply does not count", () => {
+    const [human] = buildThreads([
+      entry({ id: "h", authorName: "ann" }),
+      entry({ id: "r", inReplyTo: "h", authorName: "helper[bot]" }),
+    ]);
+    expect(human && isBotThread(human)).toBe(false);
+    for (const name of ["renovate[bot]", "Dependabot[BOT]"]) {
+      const [t] = buildThreads([entry({ id: "b", authorName: name })]);
+      expect(t && isBotThread(t)).toBe(true);
+    }
+    for (const name of [null, "robot", "bot", "[bot]x"]) {
+      const [t] = buildThreads([entry({ id: "n", authorName: name })]);
+      expect(t && isBotThread(t)).toBe(false);
+    }
   });
 
   it("lastActivityAt is the newest modifiedAt in the thread", () => {

@@ -9,8 +9,9 @@
 > serves owner-only reads to (`ipc/_lib/owner-kinds.ts`,
 > `ipc/server/client-kind.ts`) and its phase order (`docs/roadmap.md`
 > § Build order; Phase 8.5, Contextual Surfaces, has shipped every row) — and
-> against `@nimbus-dev/client` **0.24.0**, the latest release and this
-> extension's pin, which types all of Phase 8.5's reads. Re-check those before
+> against `@nimbus-dev/client` **0.24.1**, the latest release and this
+> extension's pin, which types all of Phase 8.5's reads (0.24.1 also keeps
+> `rawMeta` on `queryItems` items, which 0.24.0 dropped). Re-check those before
 > trusting a cell below.
 
 ## Vision

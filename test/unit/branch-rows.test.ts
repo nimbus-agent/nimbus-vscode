@@ -197,6 +197,41 @@ describe("branchRows", () => {
     });
   });
 
+  describe("bot comments", () => {
+    const comments = [
+      entry({ id: "h1", path: "src/a.ts", line: 3, authorName: "ann" }),
+      entry({ id: "b1", path: "src/a.ts", line: 7, authorName: "coderabbitai[bot]", body: "nit" }),
+      entry({ id: "b2", path: null, authorName: "sonarqubecloud[bot]", body: "Quality Gate" }),
+      entry({ id: "h2", path: null, authorName: "bob", body: "looks good" }),
+    ];
+    const rows = branchRows(ready({ reviews: reviews([], comments) }), NOW);
+    const group = rows.find((r) => r.label?.startsWith("Comments"));
+
+    it("go in a Bots group of their own, after the people's, still counted", () => {
+      expect(group?.label).toBe("Comments (4 of 4 left)");
+      expect(group?.children?.map((c) => c.label)).toEqual(["src/a.ts", "Conversation", "Bots"]);
+      expect(
+        group?.children?.find((c) => c.label === "src/a.ts")?.children?.map((c) => c.payload),
+      ).toEqual([{ key: "h1" }]);
+    });
+
+    it("keep their file and line in the label, and step like any thread", () => {
+      const bots = group?.children?.find((c) => c.label === "Bots");
+      expect(bots?.iconId).toBe("hubot");
+      expect(bots?.children?.map((c) => c.label)).toEqual([
+        'src/a.ts L7 coderabbitai[bot]: "nit"',
+        'sonarqubecloud[bot]: "Quality Gate"',
+      ]);
+      expect(bots?.children?.[0]?.command?.arguments).toEqual(["b1"]);
+    });
+
+    it("leave no Bots group when there are none", () => {
+      const plain = branchRows(ready({ reviews: reviews([], [comments[0] as ReviewEntry]) }), NOW);
+      const g = plain.find((r) => r.label?.startsWith("Comments"));
+      expect(g?.children?.map((c) => c.label)).toEqual(["src/a.ts"]);
+    });
+  });
+
   describe("handled threads", () => {
     const comments = [
       entry({ id: "1", path: "src/a.ts", line: 1, modifiedAt: 5 }),
