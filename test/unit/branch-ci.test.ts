@@ -1,4 +1,4 @@
-import type { IndexedItem, RefCandidate } from "@nimbus-dev/client";
+import type { IndexedItem, QueryItemsCursor, RefCandidate } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { type CiConclusion, type CiQueryLike, chooseRun, isFinal } from "../../src/branch/ci.js";
 
@@ -32,11 +32,31 @@ function fake(items: IndexedItem[]): { client: CiQueryLike; calls: unknown[] } {
   };
 }
 
-const meta = (conclusion: string, headSha = "sha-new", workflowName = "wf") => ({
+const meta = (conclusion: string, headSha = "sha-new", repo = "o/r") => ({
   conclusion,
   headSha,
-  workflowName,
+  repo,
 });
+
+type Page = { items: IndexedItem[]; hasMore?: boolean; nextCursor?: QueryItemsCursor | null };
+
+/** Exact-time reads answer from `exact`; a window read (since < until) pages through `pages`. */
+function routed(exact: IndexedItem[], pages: Page[]): { client: CiQueryLike; windows: unknown[] } {
+  const windows: unknown[] = [];
+  return {
+    windows,
+    client: {
+      queryItems: async (p) => {
+        if (p.sinceMs === p.untilMs) return { items: exact };
+        windows.push(p);
+        return pages[windows.length - 1] ?? { items: [] };
+      },
+    },
+  };
+}
+
+const at = (key: string, t: number, rawMeta: Record<string, unknown>): IndexedItem =>
+  ({ ...item(key, rawMeta), modifiedAt: t, url: `https://ci/${key}` }) as IndexedItem;
 
 describe("chooseRun", () => {
   it("is undefined with no candidates, without a query", async () => {
@@ -151,12 +171,75 @@ describe("chooseRun", () => {
     expect(await chooseRun(client, runs)).toEqual({ candidate: runs[0], conclusion: "success" });
   });
 
-  it("considers at most the 10 newest runs", async () => {
-    const runs = Array.from({ length: 15 }, (_, i) => cand(`r${i}`, T + 100 - i));
-    const { client, calls } = fake([]);
-    await chooseRun(client, runs);
-    expect(calls).toHaveLength(10);
-    expect(calls.at(-1)).toMatchObject({ sinceMs: T + 91 });
+  describe("a branch lookup lists at most 5 runs", () => {
+    const five = ["a", "b", "c", "d", "e"].map((k) => cand(k, T));
+    const fiveOk = five.map((c) => item(c.id, meta("success", "sha-x")));
+
+    it("with 5 on one commit, pages the 10 minutes before them for the rest of that commit's runs", async () => {
+      const { client, windows } = routed(fiveOk, [
+        {
+          items: [
+            at("other-repo", T - 1, meta("failure", "sha-x", "fork/r")),
+            at("other-sha", T - 2, meta("failure", "sha-y")),
+            at("a", T, meta("success", "sha-x")),
+          ],
+          hasMore: true,
+          nextCursor: { modifiedAt: T - 2, indexPrimaryKey: "other-sha" },
+        },
+        { items: [at("sixth", T - 3, meta("failure", "sha-x"))], hasMore: false, nextCursor: null },
+      ]);
+      expect(await chooseRun(client, five)).toEqual({
+        candidate: {
+          id: "sixth",
+          service: "github_actions",
+          type: "ci_run",
+          title: "sixth",
+          url: "https://ci/sixth",
+          modified_at: T - 3,
+        },
+        conclusion: "failure",
+      });
+      expect(windows).toEqual([
+        {
+          services: ["github_actions"],
+          types: ["ci_run"],
+          sinceMs: T - 600_000,
+          untilMs: T,
+          limit: 100,
+        },
+        {
+          services: ["github_actions"],
+          types: ["ci_run"],
+          sinceMs: T - 600_000,
+          untilMs: T,
+          limit: 100,
+          cursor: { modifiedAt: T - 2, indexPrimaryKey: "other-sha" },
+        },
+      ]);
+    });
+
+    it("stops paging after 5 pages", async () => {
+      const page: Page = {
+        items: [],
+        hasMore: true,
+        nextCursor: { modifiedAt: T, indexPrimaryKey: "k" },
+      };
+      const { client, windows } = routed(
+        fiveOk,
+        Array.from({ length: 9 }, () => page),
+      );
+      expect(await chooseRun(client, five)).toMatchObject({ conclusion: "success" });
+      expect(windows).toHaveLength(5);
+    });
+
+    it("does not widen when fewer than 5 came back, or they span commits", async () => {
+      const four = routed(fiveOk.slice(0, 4), []);
+      await chooseRun(four.client, five.slice(0, 4));
+      expect(four.windows).toEqual([]);
+      const mixed = routed([...fiveOk.slice(0, 4), item("e", meta("success", "sha-old"))], []);
+      await chooseRun(mixed.client, five);
+      expect(mixed.windows).toEqual([]);
+    });
   });
 
   it("takes the commit from the newest run that has one", async () => {

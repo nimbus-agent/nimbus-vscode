@@ -1,4 +1,4 @@
-import type { IndexedItem, RefCandidate } from "@nimbus-dev/client";
+import type { IndexedItem, QueryItemsCursor, RefCandidate } from "@nimbus-dev/client";
 
 export type CiConclusion = "success" | "failure" | "cancelled" | "running" | "unknown";
 
@@ -7,8 +7,14 @@ const RECOGNISED: readonly CiConclusion[] = ["success", "failure", "cancelled", 
 /** Which run speaks for a push, worst first: one failed run fails the build. */
 const PRECEDENCE: readonly CiConclusion[] = ["failure", "running", "cancelled", "success"];
 
-/** How many of the branch's newest runs are read; a push rarely starts more. */
-const MAX_RUNS = 10;
+/** A branch lookup (`items.resolve`) lists at most this many runs. */
+const RESOLVE_CAP = 5;
+
+/** How far before a full list's oldest run the rest of its push is looked for. */
+const WIDEN_MS = 10 * 60_000;
+
+/** Bound on the pages read while widening, so a busy index cannot stall a tick. */
+const WIDEN_PAGES = 5;
 
 export function isFinal(c: CiConclusion): boolean {
   return c === "success" || c === "failure" || c === "cancelled";
@@ -22,7 +28,8 @@ export interface CiQueryLike {
     sinceMs?: number;
     untilMs?: number;
     limit?: number;
-  }): Promise<{ items: IndexedItem[] }>;
+    cursor?: QueryItemsCursor;
+  }): Promise<{ items: IndexedItem[]; hasMore?: boolean; nextCursor?: QueryItemsCursor | null }>;
 }
 
 export interface ChosenRun {
@@ -30,25 +37,75 @@ export interface ChosenRun {
   readonly conclusion: CiConclusion;
 }
 
-function conclusionOf(rawMeta: Record<string, unknown> | undefined): CiConclusion {
+type Meta = Record<string, unknown> | undefined;
+
+function conclusionOf(rawMeta: Meta): CiConclusion {
   const raw: unknown = rawMeta?.["conclusion"];
   return RECOGNISED.find((c) => c === raw) ?? "unknown";
 }
 
-function headShaOf(rawMeta: Record<string, unknown> | undefined): string | undefined {
-  const sha: unknown = rawMeta?.["headSha"];
-  return typeof sha === "string" && sha !== "" ? sha : undefined;
+function strOf(rawMeta: Meta, key: string): string | undefined {
+  const v: unknown = rawMeta?.[key];
+  return typeof v === "string" && v !== "" ? v : undefined;
+}
+
+/** An indexed run found by widening, in the shape a branch lookup returns. */
+function asCandidate(i: IndexedItem): RefCandidate {
+  return {
+    id: i.indexPrimaryKey,
+    service: i.service,
+    type: i.itemType,
+    title: i.name,
+    url: i.url ?? null,
+    modified_at: i.modifiedAt ?? 0,
+  };
+}
+
+/**
+ * Runs of commit `sha` in `repo` started up to WIDEN_MS before `until`, read a
+ * page at a time. `queryItems` has no repository filter, so the window holds
+ * every repository's runs: the commit and repository in rawMeta are what
+ * select this push's.
+ */
+async function pushRuns(
+  client: CiQueryLike,
+  service: string,
+  until: number,
+  sha: string,
+  repo: string | undefined,
+): Promise<IndexedItem[]> {
+  const out: IndexedItem[] = [];
+  let cursor: QueryItemsCursor | undefined;
+  for (let page = 0; page < WIDEN_PAGES; page++) {
+    const res = await client.queryItems({
+      services: [service],
+      types: ["ci_run"],
+      sinceMs: until - WIDEN_MS,
+      untilMs: until,
+      limit: 100,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    for (const i of res.items) {
+      if (strOf(i.rawMeta, "headSha") !== sha) continue;
+      if (repo !== undefined && strOf(i.rawMeta, "repo") !== repo) continue;
+      out.push(i);
+    }
+    if (res.hasMore !== true || !res.nextCursor) break;
+    cursor = res.nextCursor;
+  }
+  return out;
 }
 
 /**
  * The build for a branch, from its CI-run candidates. One push starts several
  * workflow runs (CI, CodeQL, a CLA check, …), so no single run is "the build":
- * every run of the newest commit among the branch's 10 newest runs is read, and
- * the worst conclusion among them is the build's — the run carrying it is the
- * one shown and linked. A run
- * whose conclusion is not recognised (skipped, neutral) is left out unless
- * nothing else is known. Without a headSha to group by, the newest run stands
- * alone, as it did before rawMeta reached the editor.
+ * every run of the newest commit is read, and the worst conclusion among them
+ * is the build's — the run carrying it is the one shown and linked. A run whose
+ * conclusion is not recognised (skipped, neutral) is left out unless nothing
+ * else is known. A branch lookup lists at most 5 runs; when all 5 are on that
+ * commit the push may have more, so the minutes before them are read for the
+ * rest. Without a headSha to group by, the newest run stands alone, as it did
+ * before rawMeta reached the editor.
  */
 export async function chooseRun(
   client: CiQueryLike,
@@ -57,11 +114,11 @@ export async function chooseRun(
   const sorted = [...candidates].sort((a, b) => b.modified_at - a.modified_at);
   const newest = sorted[0];
   if (newest === undefined) return undefined;
-  const runs = sorted.filter((c) => c.service === newest.service).slice(0, MAX_RUNS);
+  const runs = sorted.filter((c) => c.service === newest.service);
 
-  // One exact-timestamp read per distinct time. A window spanning them would be
-  // shorter to write but wrong: queryItems has no repository filter, so other
-  // repositories' runs in between fill the page and push these out of it.
+  // One exact-timestamp read per distinct time. A window spanning them would
+  // fill with other repositories' runs (queryItems has no repository filter)
+  // and push these out of the page.
   const times = [...new Set(runs.map((c) => c.modified_at))];
   const pages = await Promise.all(
     times.map((t) =>
@@ -81,13 +138,32 @@ export async function chooseRun(
 
   // The commit is the newest run's that names one: a run read without rawMeta
   // must not stand for the push.
-  const sha = runs.map((c) => headShaOf(metaById.get(c.id))).find((h) => h !== undefined);
-  if (sha === undefined) {
+  const shaRun = runs.find((c) => strOf(metaById.get(c.id), "headSha") !== undefined);
+  const sha = strOf(metaById.get(shaRun?.id ?? ""), "headSha");
+  if (shaRun === undefined || sha === undefined) {
     return { candidate: newest, conclusion: conclusionOf(metaById.get(newest.id)) };
   }
   const push = runs
-    .filter((c) => headShaOf(metaById.get(c.id)) === sha)
+    .filter((c) => strOf(metaById.get(c.id), "headSha") === sha)
     .map((c) => ({ candidate: c, conclusion: conclusionOf(metaById.get(c.id)) }));
+
+  const oldest = push[push.length - 1];
+  if (candidates.length >= RESOLVE_CAP && push.length === runs.length && oldest !== undefined) {
+    const seen = new Set(push.map((r) => r.candidate.id));
+    const repo = strOf(metaById.get(shaRun.id), "repo");
+    for (const i of await pushRuns(
+      client,
+      newest.service,
+      oldest.candidate.modified_at,
+      sha,
+      repo,
+    )) {
+      if (seen.has(i.indexPrimaryKey)) continue;
+      seen.add(i.indexPrimaryKey);
+      push.push({ candidate: asCandidate(i), conclusion: conclusionOf(i.rawMeta) });
+    }
+  }
+
   for (const level of PRECEDENCE) {
     const hit = push.find((r) => r.conclusion === level);
     if (hit !== undefined) return hit;

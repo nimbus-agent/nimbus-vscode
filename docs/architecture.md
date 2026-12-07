@@ -298,15 +298,20 @@ The decisions it rests on:
   (CI, CodeQL, a CLA check, a title lint), all `ci_run` candidates of the same
   branch, and `items.resolve`'s `match` is just one of them — a real check found
   it was the CLA run on a branch and CodeQL on `main`. So `chooseRun`
-  (`src/branch/ci.ts`) reads the branch's 10 newest candidates in the newest
-  one's service, one `queryItems` per distinct `modified_at` with
+  (`src/branch/ci.ts`) reads the branch's candidates in the newest one's
+  service — a branch lookup lists at most 5 — one `queryItems` per distinct
+  `modified_at` with
   `sinceMs = untilMs` (`limit: 50`) — never one window spanning them, since
   `queryItems` has no repository filter and other repositories' runs in between
   fill the page — matching each candidate's `id` against `indexPrimaryKey` (the
   composite `service:external_id`; `IndexedItem.id` is only the bare external
   id), and keeps the runs on the commit of the newest run that names one
   (`rawMeta.headSha`): on `main` the newest runs were skipped CLA runs a bot's
-  PR comment had set off, which must not hide the merge's build. The build's
+  PR comment had set off, which must not hide the merge's build. When all 5
+  are on that commit the push may have more runs than the lookup listed, so
+  the 10 minutes before the oldest are paged through (`limit: 100`, at most 5
+  pages) for runs whose `rawMeta.headSha` and `rawMeta.repo` match — the only
+  repository filter there is. The build's
   conclusion is the worst among them — `failure`, then `running`, then
   `cancelled`, then `success` — and the run carrying it is the one shown,
   linked and notified about. A conclusion the extension does not recognise
