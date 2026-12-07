@@ -42,9 +42,13 @@ export interface CardInput {
   service: string;
   drift: boolean;
   hasUrl: boolean;
+  /** The step is on a line of code in the checkout, so a fix can be diffed. */
+  canFix: boolean;
 }
 
 export const HOVER_COMMANDS: readonly string[] = [
+  "nimbus.branch.suggestFix",
+  "nimbus.branch.draftReply",
   "nimbus.branch.markHandled",
   "nimbus.branch.markUnhandled",
   "nimbus.branch.openOnForge",
@@ -82,6 +86,8 @@ export function renderCard(c: CardInput): { text: string[]; actions: string } {
   const link = (label: string, id: string, withArg: boolean): string =>
     `[${label}](command:${id}${withArg ? `?${arg}` : ""})`;
   const actions = [
+    ...(c.canFix ? [link("Suggest a fix", "nimbus.branch.suggestFix", true)] : []),
+    link("Draft reply", "nimbus.branch.draftReply", true),
     c.state === "handled"
       ? link("Mark unhandled", "nimbus.branch.markUnhandled", true)
       : link("Mark handled", "nimbus.branch.markHandled", true),

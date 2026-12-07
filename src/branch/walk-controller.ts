@@ -7,6 +7,7 @@ import {
   stepAnchor,
 } from "./card.js";
 import { type HandledMarks, handledState, prKeyOf } from "./handled.js";
+import { canSuggestFix } from "./review-commands.js";
 import { safeExternalUrl } from "./safety.js";
 import type { BranchState } from "./state.js";
 import type { ReviewThread } from "./threads.js";
@@ -34,7 +35,7 @@ export interface WalkControllerDeps {
   fileChanged(repoRoot: string, path: string): boolean;
   presenter: StepPresenter;
   pickAction(items: readonly string[]): Promise<string | undefined>;
-  onAction(action: "mark" | "unmark" | "open", key: string): Promise<void>;
+  onAction(action: "mark" | "unmark" | "open" | "draft", key: string): Promise<void>;
   onActiveChange(): void;
   info(msg: string): void;
   now(): number;
@@ -64,6 +65,7 @@ const NEXT = "Next comment";
 const PREVIOUS = "Previous comment";
 const MARK = "Mark handled";
 const UNMARK = "Mark unhandled";
+const DRAFT = "Draft reply";
 
 type Ready = Extract<BranchState, { kind: "ready" }>;
 interface Walk {
@@ -121,6 +123,7 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
       drift,
       hasUrl:
         safeExternalUrl(t.root.url) !== undefined || safeExternalUrl(w.s.pr?.url) !== undefined,
+      canFix: canSuggestFix(w.s.repoRoot, t),
     };
   };
 
@@ -138,11 +141,13 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
     if (ticket !== seq) return;
     const toggle = input.state === "handled" ? UNMARK : MARK;
     const open = `Open on ${forgeLabel(w.s.forge.service)}`;
-    const items = [toggle, ...(input.hasUrl ? [open] : []), PREVIOUS, NEXT];
+    // Never Suggest a fix: this document is shown exactly when there is no line to diff.
+    const items = [DRAFT, toggle, ...(input.hasUrl ? [open] : []), PREVIOUS, NEXT];
     const picked = await deps.pickAction(items);
     if (picked === undefined || ticket !== seq) return;
     if (picked === NEXT) await next();
     else if (picked === PREVIOUS) await previous();
+    else if (picked === DRAFT) await deps.onAction("draft", t.key);
     else if (picked === MARK) await deps.onAction("mark", t.key);
     else if (picked === UNMARK) await deps.onAction("unmark", t.key);
     else if (picked === open) await deps.onAction("open", t.key);
