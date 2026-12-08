@@ -147,7 +147,7 @@ describe("Suggest a fix", () => {
     const [prompt, opts, meta, title] = invoke.mock.calls[0] ?? [];
     expect(prompt).toContain("Lines 25-35 of src/a.ts — the lines to replace:");
     expect(opts).toEqual({ stream: false });
-    expect(meta.action).toBe("Suggest Fix");
+    expect(meta.action).toBe("Suggest a Fix");
     expect(title).toBe("Nimbus: suggesting a fix…");
     const diff = vi.mocked(deps.openDiff).mock.calls[0]?.[0];
     expect(diff?.left).toBe(FILE);

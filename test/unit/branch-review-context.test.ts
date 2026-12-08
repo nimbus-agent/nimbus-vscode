@@ -242,8 +242,8 @@ describe("the prompts", () => {
 
 describe("reviewMeta", () => {
   test("names the snippet's range, and always says nothing else is sent", () => {
-    const m = reviewMeta(ctx(), "Suggest Fix");
-    expect(m.action).toBe("Suggest Fix");
+    const m = reviewMeta(ctx(), "Suggest a Fix");
+    expect(m.action).toBe("Suggest a Fix");
     expect(m.files).toEqual([{ name: "src/a.ts", note: "lines 10-50 around the comment" }]);
     expect(m.omissions).toContain("Nothing from other threads or files is sent.");
   });

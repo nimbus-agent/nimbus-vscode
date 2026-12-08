@@ -16,6 +16,34 @@ const WIDEN_MS = 10 * 60_000;
 /** Bound on the pages read while widening, so a busy index cannot stall a tick. */
 const WIDEN_PAGES = 5;
 
+/** Run states a Gateway may append to a run's title as " — <state>". */
+const TITLE_STATES = new Set([
+  "success",
+  "failure",
+  "cancelled",
+  "skipped",
+  "neutral",
+  "timed_out",
+  "action_required",
+  "stale",
+  "startup_failure",
+  "in_progress",
+  "queued",
+  "pending",
+  "waiting",
+  "requested",
+  "completed",
+]);
+
+/**
+ * A run's title without the " — <state>" suffix the Gateway appends, since
+ * every surface shows the conclusion on its own. Any other trailing dash stays.
+ */
+export function runTitle(title: string): string {
+  const m = / — ([a-z_]+)$/.exec(title);
+  return m !== null && TITLE_STATES.has(m[1] ?? "") ? title.slice(0, m.index) : title;
+}
+
 export function isFinal(c: CiConclusion): boolean {
   return c === "success" || c === "failure" || c === "cancelled";
 }
