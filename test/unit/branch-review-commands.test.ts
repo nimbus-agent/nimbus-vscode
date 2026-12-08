@@ -71,6 +71,7 @@ function harness(over: Partial<ReviewCommandDeps> = {}, threads = [thread()]) {
     invoke: () => invoke,
     agent: () => "",
     textOf: vi.fn().mockResolvedValue(FILE),
+    looksBinary: vi.fn().mockResolvedValue(false),
     realpath: vi.fn(async (p: string) => p),
     fileChanged: () => false,
     openDiff: vi.fn().mockResolvedValue(undefined),
@@ -447,5 +448,39 @@ describe("Draft reply", () => {
     const { deps: d2, cmds: c2 } = drafting({}, [thread({}, { authorName: null })]);
     await c2.draftReply("c1");
     expect(vi.mocked(d2.openUntitled).mock.calls[0]?.[0].fileName).toBe("Reply to reviewer.md");
+  });
+});
+
+describe("a file VS Code will not open as text", () => {
+  const unopenable = { textOf: vi.fn().mockResolvedValue(undefined) };
+
+  test("Suggest a fix refuses a binary one as binary, and sends nothing", async () => {
+    const { deps, invoke, cmds } = harness({
+      ...unopenable,
+      looksBinary: vi.fn().mockResolvedValue(true),
+    });
+    await cmds.suggestFix("c1");
+    expect(invoke).not.toHaveBeenCalled();
+    expect(messages(deps)).toEqual(["Nimbus: src/a.ts looks binary, so no fix was requested."]);
+  });
+
+  test("Suggest a fix still says could not be read for one that is not binary", async () => {
+    const { deps, invoke, cmds } = harness(unopenable);
+    await cmds.suggestFix("c1");
+    expect(invoke).not.toHaveBeenCalled();
+    expect(messages(deps)).toEqual([
+      "Nimbus: src/a.ts could not be read, so no fix was requested.",
+    ]);
+  });
+
+  test("Draft reply names a binary one in the preview and sends no code", async () => {
+    const { invoke, cmds } = harness({
+      ...unopenable,
+      looksBinary: vi.fn().mockResolvedValue(true),
+    });
+    await cmds.draftReply("c1");
+    const [prompt, , meta] = invoke.mock.calls[0] ?? [];
+    expect(meta.files).toEqual([{ name: "src/a.ts", note: "binary · code not sent" }]);
+    expect(prompt).not.toContain("line 1");
   });
 });

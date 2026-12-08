@@ -1,5 +1,5 @@
 import { spawn as nodeSpawn } from "node:child_process";
-import { realpath as nodeRealpath } from "node:fs/promises";
+import { open as nodeOpen, realpath as nodeRealpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 
 import {
@@ -156,6 +156,24 @@ const SELECTION_PREFILL_MAX = 150;
 // client it came from may be gone, so `dispose()` throwing is expected rather
 // than exceptional — and must not stop the caller from installing the
 // replacement, which is the whole point of disposing the old one.
+/**
+ * Whether a file holds a NUL in its first 8,000 bytes, git's own test for
+ * binary. For a file VS Code refused to open as text: a read failure is "no".
+ */
+async function looksBinaryFile(absPath: string): Promise<boolean> {
+  try {
+    const handle = await nodeOpen(absPath, "r");
+    try {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(8000), 0, 8000, 0);
+      return buffer.subarray(0, bytesRead).includes(0);
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
 function disposeQuietly(d: DisposableLike | undefined): void {
   if (d === undefined) return;
   try {
@@ -1145,6 +1163,7 @@ export function activateWithDeps(
     marks: (prKey) => handledStore.marks(prKey),
     showHandled,
     fileChanged: branchFileChanged,
+    looksBinary: looksBinaryFile,
     presenter: stepPresenter,
     pickAction: async (items) =>
       (
@@ -1369,6 +1388,7 @@ export function activateWithDeps(
         return undefined;
       }
     },
+    looksBinary: looksBinaryFile,
     realpath: async (p) => {
       try {
         return await nodeRealpath(p);

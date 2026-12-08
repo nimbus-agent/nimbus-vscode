@@ -150,9 +150,10 @@ here from the roadmap, which now holds only work that is not built.
   two-part hover, handled marks and their re-opening, the drift note), and
   *Suggest a fix* / *Draft reply* through the `"review"` gate (the modal and
   *Show full text*, cancel, the fix diff, the draft buffer, *Copy and open on
-  GitHub*). What it found and fixed is in `docs/architecture.md`. Not checked:
-  the build-finished notification, the blame hover yielding on the step's line,
-  a secret, binary or symlinked file refusing, and GitLab or Bitbucket remotes.
+  GitHub*). What it found and fixed is in `docs/architecture.md`. A second pass
+  that day drove the build-finished notification, the blame hover yielding on
+  the step's line, and a secret, binary and symlinked file refusing. Not
+  checked: GitLab or Bitbucket remotes.
 - **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics

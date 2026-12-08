@@ -1,5 +1,5 @@
 import { formatRelativeTime } from "../sidebar/relative-time.js";
-import { isFinal } from "./ci.js";
+import { isFinal, runTitle } from "./ci.js";
 import type { BranchState } from "./state.js";
 
 export interface BuildNotice {
@@ -48,7 +48,7 @@ export function createBuildNotifier(now: () => number): {
       const age = formatRelativeTime(now(), candidate.modified_at);
       return {
         ok: conclusion === "success",
-        message: `Build ${verb} on ${s.branch}: ${candidate.title} · updated ${age}`,
+        message: `Build ${verb} on ${s.branch}: ${runTitle(candidate.title)} · updated ${age}`,
         runUrl: candidate.url ?? undefined,
       };
     },

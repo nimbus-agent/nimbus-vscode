@@ -176,9 +176,6 @@ review and its build, and reading code you did not write.
     card says the line may have moved when the buffer has unsaved edits; the
     payload *Suggest a fix* and *Draft reply* send says so only for git changes
     or a clamped line.
-  - **Not yet driven in a real editor:** the blame hover yielding on the step's
-    line, the secret / binary / symlink refusals, and the build-finished
-    notification (unit-tested only).
 - **Failure context** · *reachable* — from a failing test or a stack frame to the
   indexed CI run and the change that touched those files (`searchRanked`,
   `queryItems`, `agentsImpact`).

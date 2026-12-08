@@ -464,7 +464,11 @@ The decisions:
   in a prompt or the manifest. An `isSecretPath` file is never read for a
   payload (*Suggest a fix* refuses; *Draft reply* sends the path only, and the
   preview says *possible secret · code not sent*); a file containing a NUL is
-  treated as binary the same way. `safeRepoPath` checks the path as written, so
+  treated as binary the same way. VS Code will not open a binary file as text,
+  so a NUL check on the text never sees one in a real editor: when the editor
+  refuses a file, its first 8,000 bytes are read from disk for a NUL (git's
+  own test), and the step, the refusal and the preview say *binary* rather
+  than *not in your checkout* or *could not be read*. `safeRepoPath` checks the path as written, so
   before any read both the file and the repository root are resolved through
   `realpath`: a symlink leading out of the repository is refused, and the
   resolved path is checked with `isSecretPath` too.
@@ -517,10 +521,19 @@ open* copying the edited text. It found, and #152 / #153 fixed:
   text past any HTML comments.
 - **The 30 s timeout** above.
 
-Not driven there: the blame hover yielding on the step's line, the refusals on
-a secret, binary or symlinked file (no fixture thread sat on one; unit tests
-cover them), the build-finished notification, and GitLab or Bitbucket remotes,
-whose `metadata.repo` forms are still unconfirmed against a live index.
+A second pass the same day, on a fixture PR (#156) with threads on a
+secret-named file, a binary file, a file the local checkout turned into a
+symlink leading out of the repository, and an old indexed line, drove the rest:
+the build-finished notification (a run seen *running*, then final), the blame
+hover yielding on the step's line only and answering there again once the step
+moved on, and all three refusals (no code from any of the three files reached
+a payload). It found three more, fixed in the PR after #155: the running title's
+` (in_progress)` suffix, which `runTitle` now drops too; the notification
+repeating the title's state; and a binary file described as missing or
+unreadable (the `looksBinary` read above).
+
+Still not driven: GitLab and Bitbucket remotes, whose `metadata.repo` forms are
+unconfirmed against a live index.
 
 ## Conventions
 

@@ -36,12 +36,13 @@ const TITLE_STATES = new Set([
 ]);
 
 /**
- * A run's title without the " — <state>" suffix the Gateway appends, since
- * every surface shows the conclusion on its own. Any other trailing dash stays.
+ * A run's title without the state the Gateway appends to it, " — success" once
+ * final and " (in_progress)" while running, since every surface shows the
+ * conclusion on its own. Any other trailing dash or bracket stays.
  */
 export function runTitle(title: string): string {
-  const m = / — ([a-z_]+)$/.exec(title);
-  return m !== null && TITLE_STATES.has(m[1] ?? "") ? title.slice(0, m.index) : title;
+  const m = / (?:— ([a-z_]+)|\(([a-z_]+)\))$/.exec(title);
+  return m !== null && TITLE_STATES.has(m[1] ?? m[2] ?? "") ? title.slice(0, m.index) : title;
 }
 
 export function isFinal(c: CiConclusion): boolean {

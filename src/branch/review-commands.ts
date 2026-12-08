@@ -37,6 +37,11 @@ export interface ReviewCommandDeps {
   textOf(absPath: string): Promise<string | undefined>;
   /** The path with every symlink resolved; undefined when it cannot be resolved. */
   realpath(absPath: string): Promise<string | undefined>;
+  /**
+   * Whether a file `textOf` could not read holds binary data. VS Code will not
+   * open a binary file as text, so `isBinary` on the text never sees one.
+   */
+  looksBinary(absPath: string): Promise<boolean>;
   fileChanged(repoRoot: string, path: string): boolean;
   openDiff(opts: { title: string; left: string; right: string; fileName: string }): Promise<void>;
   /** Resolves to a reader of the buffer's current text, if the opener can give one. */
@@ -193,7 +198,10 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     }
     const text = where === "ok" ? await deps.textOf(anchor.absPath) : undefined;
     if (text === undefined) {
-      warn(`Nimbus: ${shown} could not be read, so no fix was requested.`);
+      const binary = where === "ok" && (await deps.looksBinary(anchor.absPath));
+      warn(
+        `Nimbus: ${shown} ${binary ? "looks binary" : "could not be read"}, so no fix was requested.`,
+      );
       return;
     }
     if (isBinary(text)) {
@@ -274,7 +282,9 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
         );
       } else {
         const text = await deps.textOf(anchor.absPath);
-        if (text === undefined) {
+        if (text === undefined && (await deps.looksBinary(anchor.absPath))) {
+          ctx = { ...ctx, codeWithheld: "binary" };
+        } else if (text === undefined) {
           deps.log.debug(
             "Your branch: the commented file could not be read; drafting from the path",
           );

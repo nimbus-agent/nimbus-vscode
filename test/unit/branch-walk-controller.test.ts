@@ -68,6 +68,7 @@ function harness(initial: BranchState, opts: { pick?: (string | undefined)[] } =
     dirty: false,
   });
   const changed = new Set<string>();
+  const binary = new Set<string>();
   const pickQueue = [...(opts.pick ?? [])];
   const presenter: StepPresenter = {
     reveal: (p, l) => {
@@ -91,6 +92,7 @@ function harness(initial: BranchState, opts: { pick?: (string | undefined)[] } =
     marks: (_k): HandledMarks => marks,
     showHandled: () => false,
     fileChanged: (_r, p) => changed.has(p),
+    looksBinary: async (p) => binary.has(p),
     presenter,
     pickAction: async (items) => {
       picks.push(items);
@@ -117,6 +119,7 @@ function harness(initial: BranchState, opts: { pick?: (string | undefined)[] } =
     docs,
     hoverSaw,
     changed,
+    binary,
     setState: (s: BranchState) => {
       state = s;
     },
@@ -363,6 +366,15 @@ describe("fallback to the thread document", () => {
     expect(h.c.active()).toEqual({ key: "t1", drift: false });
     await h.c.next();
     expect(h.c.active()?.key).toBe("t2");
+  });
+
+  it("says a file it cannot open is binary, not missing, when it is", async () => {
+    const h = harness(ready([T1]));
+    h.setReveal(async () => ({ missing: true }));
+    h.binary.add(abs("src/a.ts"));
+    await h.c.next();
+    expect(h.infos).toEqual(["Nimbus: src/a.ts is a binary file — showing the thread."]);
+    expect(h.docs[0]?.title).toBe("Review thread.txt");
   });
 
   it("clamps a long missing path to its first line, 80 chars", async () => {
