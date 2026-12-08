@@ -343,6 +343,43 @@ The decisions it rests on:
   state carrying a read error, so a failed first read never becomes the
   baseline that makes the next good read announce an old run.
 
+- **Which repository.** The one containing the active file (`repoContaining`).
+  When focus moves to an untitled, virtual or diff editor the watcher keeps the
+  last repository it resolved, since `repoContaining` cannot choose among
+  several without a file; the first repository is used only at startup with no
+  editor.
+- **An older Gateway is a state, not an error.** A `-32601` from `items.resolve`
+  or `items.reviews` (a Gateway before Phase 8.5) latches *this Gateway is too
+  old for Your branch*, and `ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT` (a connection
+  that did not declare `editor`) its own state; the watcher stops polling until
+  the next reconnect clears the latch.
+- **Threads, not comments.** An entry with no `inReplyTo` is a thread root; a
+  reply follows its chain up to the root, and replies nest in the card, not as
+  rows. A reply whose parent is outside the returned window (the newest 500)
+  roots a thread of its own, and a chain that loops makes the starting entry its
+  own root, so nothing is dropped. A comment carries no link to the review it
+  belongs to and the client gives no current-user identity, so a row names its
+  author, never "you", and shows no verdict: verdicts appear once, on the
+  *Reviews* row, as each reviewer's latest review.
+
+**What it does not do, and the shapes it rejected.** It never posts a reply or
+resolves a thread: no Gateway call writes to a forge for the editor (that waits
+on the Gateway's platform layer, roadmap *N19*), and the owner chose *draft and
+hand off* over integrating the GitHub Pull Requests extension. It cannot know
+whether the forge marked a thread resolved (the Gateway does not record it;
+GitHub exposes it only over GraphQL), so the local mark is *handled* and never
+claims more. CI is a run's overall conclusion only; the index holds no step
+progress. On a branch with no indexed PR it does not call `itemsFetch`, which
+needs a URL the branch does not have; *Sync Branch Now* is the remedy. Two other
+shapes were weighed and rejected: putting the whole surface inside the ambient
+context panel (the walkthrough would work only while the panel is open, the
+panel is per-file while this is per-PR, and every action would cross the
+webview allowlist), and native comment threads through the Comments API (every
+comment would show twice beside the GitHub Pull Requests extension, and its
+reply box implies posting). A host-side watcher was needed either way, because
+the panel collects nothing while hidden and the build notification must not
+depend on it.
+
 ### The review walkthrough
 
 *Next* / *Previous Review Comment* step through the PR's review threads in the
@@ -443,6 +480,45 @@ The decisions:
   for the reviewer, and *Copy and open on GitHub* (the label follows the
   forge) copies it and opens the comment, or the PR, only if the link is
   http(s). Nothing is posted by the extension.
+- **A model call may take two minutes.** `@nimbus-dev/client`'s transport
+  gives up on any request after 30 s, and `agentInvoke` takes no timeout of its
+  own, so a slow model reply failed even though the Gateway was fine: a cold
+  local model sits near that line, and the Gateway's cloud fallback took 94 s.
+  The one knob is `requestTimeoutMs` for the whole connection, so
+  `openEditorClient` sets 120 s (#153). The cost is that a Gateway that hangs,
+  rather than closes, makes any request take that long to fail. A second
+  connection only for model calls was rejected as more lifecycle code to work
+  around a missing option; the clean fix is a per-call timeout in the client.
+
+### The real-editor pass
+
+*Your branch* was driven end to end on 2026-12-08 in an Extension Development
+Host (Antigravity IDE 1.107, a fresh profile) against Gateway 12.3.0 and a
+throwaway fixture PR (#148, since closed). It confirmed `rawMeta.conclusion` on
+real `ci_run` items, the view and the status-bar item, *Sync Branch Now*,
+stepping, the hover card's trust split (an injected `command:` link and HTML in
+a reviewer's body stayed text), the file-less thread's read-only document and
+Quick Pick, handled marks and their re-opening, the drift note on an unsaved
+edit, the `"review"` gate's modal and *Show full text*, a cancel sending
+nothing, the fix diff leaving the file untouched, and the draft's *Copy and
+open* copying the edited text. It found, and #152 / #153 fixed:
+
+- **A relabelled row lost its expansion.** Without a `TreeItem.id`, VS Code
+  keys a row by its label and position, and *Comments (N of M left)* changes
+  with every mark, so marking a thread collapsed the group. `SidebarItem`
+  gained an optional `id`, forwarded by `toTreeItem`; every *Your branch* group
+  and thread row carries a stable one.
+- **The build said its state twice.** The Gateway's run title already ends
+  ` — success`; `runTitle` drops a trailing ` — <run state>` (only known state
+  words, so any other dash in a title stays).
+- **A bot row previewed `<!-- … -->`.** The preview is now the first line with
+  text past any HTML comments.
+- **The 30 s timeout** above.
+
+Not driven there: the blame hover yielding on the step's line, the refusals on
+a secret, binary or symlinked file (no fixture thread sat on one; unit tests
+cover them), the build-finished notification, and GitLab or Bitbucket remotes,
+whose `metadata.repo` forms are still unconfirmed against a live index.
 
 ## Conventions
 

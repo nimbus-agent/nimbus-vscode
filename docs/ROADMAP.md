@@ -96,9 +96,9 @@ otherwise switch to.
 
 | Capability | CLI | Editor |
 | --- | --- | --- |
-| The current branch's pull request and latest build | — | [Phase 1](#phase-1--your-branch-and-your-code) |
+| The current branch's pull request and latest build | — | ✅ Your branch; the deploy check and draft/ready state in [Phase 1](#phase-1--your-branch-and-your-code) |
 | Why a build or test failed, and the change behind it | — | [Phase 1](#phase-1--your-branch-and-your-code) |
-| Reviews and comments you received | — | [Phase 1](#phase-1--your-branch-and-your-code) |
+| Reviews and comments you received | — | ✅ Your branch (walkthrough, Suggest a fix, Draft reply) |
 | Pre-review brief before you open a PR | `nimbus pre-review` | [Phase 6](#phase-6--before-you-merge) |
 | Commit message, change review, tests, docstrings | — | ✅ SCM trio |
 | Open the PR, reply, merge | — | [N19](#phase-n19--the-platform-layer) |
@@ -154,32 +154,31 @@ otherwise switch to.
 The moments that send you out of VS Code most: checking the pull request, its
 review and its build, and reading code you did not write.
 
-- **Your branch** · *reachable* — a section of the context panel that follows the
-  current branch: its pull request (title, state, draft or ready, link out), its
-  latest build (✓, ✗ or running), and the fast deploy check (`deployPreflight`:
-  open incidents, failing CI, merge conflicts). A status-bar item shows the build
-  state and opens the section. It checks when the branch changes, when you press
-  refresh (`connectorSync` for that connector), and on a slow timer — never
-  faster, because the data is only as new as the last sync. The branch's pull
-  request and latest build are found exactly by `itemsResolveRef` (branch, or
-  pull-request number). On a miss, `itemsFetch` can index the item from its
-  service at once — but that is an outbound request to the forge, recorded in the
-  egress ledger, so it runs only when you ask for it, never on the timer. Which
-  surface asks, and whether it goes behind the pre-flight gate (it reaches no
-  model), is this item's open design question. The deploy check
-  needs a service: asked for, or read from a setting, until
-  [Phase 5](#phase-5--know-the-code-youre-reading) maps file to service.
-  Done when: on an indexed GitHub, GitLab or Bitbucket repository, the section
-  shows the right pull request and build for a branch with an open pull request,
-  and says plainly when it found none.
-- **Reviews you received** · *reachable* — in the *Your branch* section, the
-  reviewers' verdicts and the review and conversation comments on your pull
-  request (`itemsReviews`, by the item id the lookup returned), each comment
-  opening its file and line. Say what the gateway's bounds mean in practice: only
-  its 20 most recently updated open pull requests per forge are refreshed, a new
-  comment can take a sync interval or more to appear, at most the newest 100
-  reviews and 500 comments come back (`reviewsTruncated` / `truncated` say when
-  there are more), and whether a thread was resolved is not recorded.
+- **The rest of Your branch** · *reachable* — the view, the build status-bar
+  item and its notification, the review walkthrough and its two actions have
+  shipped; what is left:
+  - **The fast deploy check** (`deployPreflight`: open incidents, failing CI,
+    merge conflicts) and the PR's **draft or ready** state. The check needs a
+    service: asked for, or read from a setting, until
+    [Phase 5](#phase-5--know-the-code-youre-reading) maps file to service.
+  - **A context-panel row** (`PR #142 · 5 comments left · CI ✗`, click to open
+    the view), reading the watcher's state with no call of its own. Waits on
+    *Context-panel rows that act*, below, since `SignalRow` has no command.
+  - **GitLab and Bitbucket confirmed.** The remote parsing and the
+    `metadata.repo` forms were only ever checked against GitHub. Done when: on
+    an indexed GitLab and Bitbucket repository the view shows the right PR,
+    build and comments.
+  - **Handled marks that never miss a reply.** A reply indexed after the mark
+    but timestamped before the thread's newest entry at marking stays hidden,
+    as does one that lands between the card rendering and the click. Closing
+    both needs the set of entry ids seen at marking.
+  - **An unsaved edit in the review actions' drift note.** The walkthrough
+    card says the line may have moved when the buffer has unsaved edits; the
+    payload *Suggest a fix* and *Draft reply* send says so only for git changes
+    or a clamped line.
+  - **Not yet driven in a real editor:** the blame hover yielding on the step's
+    line, the secret / binary / symlink refusals, and the build-finished
+    notification (unit-tested only).
 - **Failure context** · *reachable* — from a failing test or a stack frame to the
   indexed CI run and the change that touched those files (`searchRanked`,
   `queryItems`, `agentsImpact`).
@@ -374,6 +373,7 @@ already serves over IPC.
 | `prreview.run`; `agents.premortem`; the `risk` field of `deploy.preflight`; `security.scan`; `iac.driftLatest` | [Phase 6](#phase-6--before-you-merge) |
 | `oncall.now`, `oncall.handoff`, `agents.oncall`; `incident.list`, `incident.get`, `incident.timeline`, `incident.findings`, `incident.proposals` | [Phase 7](#phase-7--on-call-from-the-editor) |
 | `agents.standup`, `agents.negotiate`, `agents.excellence`; `people.get`; `briefing.*` reads; `tour.plan` | [Phase 8](#phase-8--your-team-and-your-day) |
+| A per-call timeout on `agentInvoke` / `askStream` (today `requestTimeoutMs` is per connection, so the editor's 120 s for slow model replies also bounds every read) | Model calls only |
 | `approvals.list`, `approvals.get`; `registry.*` reads, `standing.*` reads, `memory.list`, `tribal.list`, `cost.why`, `share.*`; `commandLine` returned from a connector status | [Later](#later-part-2) |
 
 ## Gateway asks
