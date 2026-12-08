@@ -32,6 +32,8 @@ const WALK: ReadonlyArray<readonly [string, string, string | undefined]> = [
   ["nimbus.branch.openOnForge", "Open Review Comment on Forge", undefined],
   ["nimbus.branch.showHandled", "Show Handled Threads", "$(eye)"],
   ["nimbus.branch.hideHandled", "Hide Handled Threads", "$(eye-closed)"],
+  ["nimbus.branch.suggestFix", "Suggest a Fix for Review Comment", "$(lightbulb)"],
+  ["nimbus.branch.draftReply", "Draft Reply to Review Comment", "$(comment)"],
 ];
 
 // Palette-visible: each works with no argument (the active step, or a toggle).
@@ -40,6 +42,8 @@ const WALK_VISIBLE = [
   "nimbus.branch.previousComment",
   "nimbus.branch.markHandled",
   "nimbus.branch.markUnhandled",
+  "nimbus.branch.suggestFix",
+  "nimbus.branch.draftReply",
 ];
 
 describe("extension manifest: Your branch", () => {
@@ -131,20 +135,36 @@ describe("extension manifest: Your branch", () => {
     expect(entry("nimbus.branch.markHandled")).toEqual([
       {
         command: "nimbus.branch.markHandled",
-        when: `view == ${VIEW} && viewItem == nimbus.branch.thread`,
+        when: `view == ${VIEW} && viewItem =~ /^nimbus\\.branch\\.thread(\\.fixable)?$/`,
         group: "inline",
       },
     ]);
     expect(entry("nimbus.branch.markUnhandled")).toEqual([
       {
         command: "nimbus.branch.markUnhandled",
-        when: `view == ${VIEW} && viewItem == nimbus.branch.thread.handled`,
+        when: `view == ${VIEW} && viewItem =~ /^nimbus\\.branch\\.thread\\.handled(\\.fixable)?$/`,
         group: "inline",
       },
     ]);
     expect(entry("nimbus.branch.openOnForge")).toEqual([
       {
         command: "nimbus.branch.openOnForge",
+        when: `view == ${VIEW} && viewItem =~ /^nimbus\\.branch\\.thread/`,
+        group: "navigation",
+      },
+    ]);
+    // Suggest a fix only where it can act (a line, inside the repository, not a
+    // secret file); Draft reply on every thread.
+    expect(entry("nimbus.branch.suggestFix")).toEqual([
+      {
+        command: "nimbus.branch.suggestFix",
+        when: `view == ${VIEW} && viewItem =~ /^nimbus\\.branch\\.thread.*\\.fixable$/`,
+        group: "navigation",
+      },
+    ]);
+    expect(entry("nimbus.branch.draftReply")).toEqual([
+      {
+        command: "nimbus.branch.draftReply",
         when: `view == ${VIEW} && viewItem =~ /^nimbus\\.branch\\.thread/`,
         group: "navigation",
       },

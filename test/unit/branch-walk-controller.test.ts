@@ -289,6 +289,15 @@ describe("anchors and drift", () => {
     expect(h.c.card(abs("src/a.ts").replace(/^C:/, "c:"), 41)).toBeDefined();
   });
 
+  it("a line step's card offers Suggest a fix; a file step's does not", async () => {
+    const h = harness(ready([T1, thread("f", "src/f.ts", null)]));
+    await h.c.next();
+    expect(h.c.card(abs("src/a.ts"), 41)?.actions).toContain("Suggest a fix");
+    await h.c.next();
+    expect(h.c.card(abs("src/f.ts"), 0)?.actions).toContain("Draft reply");
+    expect(h.c.card(abs("src/f.ts"), 0)?.actions).not.toContain("Suggest a fix");
+  });
+
   it("dirty document means drift", async () => {
     const h = harness(ready([T1]));
     h.setReveal(async (_p, l) => ({ line0: l - 1, clamped: false, dirty: true }));
@@ -349,7 +358,7 @@ describe("fallback to the thread document", () => {
     expect(h.docs[0]?.title).toBe("Review thread.txt");
     expect(h.docs[0]?.content).toContain("body of t1");
     expect(h.picks).toEqual([
-      ["Mark handled", "Open on GitHub", "Previous comment", "Next comment"],
+      ["Draft reply", "Mark handled", "Open on GitHub", "Previous comment", "Next comment"],
     ]);
     expect(h.c.active()).toEqual({ key: "t1", drift: false });
     await h.c.next();
@@ -387,7 +396,12 @@ describe("fallback to the thread document", () => {
     const h = harness(ready([thread("c", null, null)], { pr: noUrlPr }));
     h.setMarks(new Map([["c", NOW]]));
     await h.c.goTo("c");
-    expect(h.picks[0]).toEqual(["Mark unhandled", "Previous comment", "Next comment"]);
+    expect(h.picks[0]).toEqual([
+      "Draft reply",
+      "Mark unhandled",
+      "Previous comment",
+      "Next comment",
+    ]);
   });
 
   it("dismissed pick does nothing", async () => {
@@ -414,6 +428,13 @@ describe("fallback to the thread document", () => {
       ["mark", "c"],
       ["open", "c"],
     ]);
+  });
+
+  it("pick Draft reply routes to onAction draft with the key; Suggest a fix is never offered", async () => {
+    const h = harness(ready([thread("c", null, null)]), { pick: ["Draft reply"] });
+    await h.c.next();
+    expect(h.actions).toEqual([["draft", "c"]]);
+    expect(h.picks[0]).not.toContain("Suggest a fix");
   });
 
   it("pick Mark unhandled routes to onAction unmark with the key", async () => {

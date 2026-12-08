@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn } from "node:child_process";
+import { realpath as nodeRealpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 
 import {
@@ -14,6 +15,7 @@ import { createHandledStore, type HandledMarks, prKeyOf } from "./branch/handled
 import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
 import { chooseRemote } from "./branch/remote.js";
+import { createReviewCommands } from "./branch/review-commands.js";
 import { safeExternalUrl } from "./branch/safety.js";
 import type { BranchState } from "./branch/state.js";
 import { createBuildStatusBarController } from "./branch/status-bar.js";
@@ -197,6 +199,8 @@ export interface ActivateDeps {
   registerBranchHover?: (
     card: (absPath: string, line0: number) => { text: string[]; actions: string } | undefined,
   ) => DisposableLike;
+  /** Draft reply's "Copy and open"; the real one is the system clipboard. */
+  writeClipboard?: (text: string) => Promise<void>;
 }
 
 export function activateWithDeps(
@@ -1149,8 +1153,13 @@ export function activateWithDeps(
           { placeHolder: "Review thread" },
         )
       )?.label,
-    onAction: (action, key) =>
-      action === "open" ? openThreadOnForge(key) : setThreadHandled(key, action === "mark", false),
+    onAction: (action, key) => {
+      if (action === "open") return openThreadOnForge(key);
+      // Built further down, after the openers it needs; only ever called later,
+      // from a Quick Pick the user answers.
+      if (action === "draft") return reviewCommands.draftReply(key);
+      return setThreadHandled(key, action === "mark", false);
+    },
     // The view's arrow-right row follows the step.
     onActiveChange: () => branchView.refresh(),
     info: (msg) => {
@@ -1331,8 +1340,67 @@ export function activateWithDeps(
   const openReadonlyJson = deps.openReadonlyJson ?? createReadonlyJsonOpener(ctx);
   const openSource = deps.openSource ?? createSourceOpener();
   const saveJson = deps.saveJson ?? createProofSaver();
-  const openUntitled = deps.openUntitled ?? createUntitledOpener();
+  const realUntitled = createUntitledOpener();
+  const injectedUntitled = deps.openUntitled;
+  const openUntitled = async (opts: { fileName: string; content: string }): Promise<void> => {
+    await (injectedUntitled ?? realUntitled)(opts);
+  };
   const openDiff = deps.openDiff ?? createDiffOpener(ctx);
+  // Your branch: Suggest a fix and Draft reply, both model calls under the
+  // "review" gate kind. The client is resolved at call time, so a reconnect
+  // never leaves these holding a closed one.
+  const writeClipboard =
+    deps.writeClipboard ??
+    ((text: string) => Promise.resolve(vscode.env.clipboard.writeText(text)));
+  const reviewCommands = createReviewCommands({
+    state: () => branchWatcher.current(),
+    invoke: () => {
+      const client = nimbus();
+      return client === undefined
+        ? undefined
+        : gateRawAgentInvoke(client, egressGate, "review", runWithProgress);
+    },
+    agent: () => settings.askAgent(),
+    textOf: async (absPath) => {
+      try {
+        return (await deps.workspace.openTextDocument(absPath)).getText();
+      } catch (e) {
+        log.debug(`Your branch: could not read a commented file: ${errMsg(e)}`);
+        return undefined;
+      }
+    },
+    realpath: async (p) => {
+      try {
+        return await nodeRealpath(p);
+      } catch {
+        return undefined;
+      }
+    },
+    fileChanged: branchFileChanged,
+    openDiff,
+    // The real opener hands back a reader of the live buffer, so Copy and open
+    // takes the draft as the user edited it; an injected one cannot.
+    openUntitled:
+      injectedUntitled === undefined
+        ? realUntitled
+        : async (opts) => {
+            await injectedUntitled(opts);
+            return undefined;
+          },
+    copy: writeClipboard,
+    // Unlike openExternalUrl, this says whether the browser opened, so Draft
+    // reply can tell the user when it did not.
+    openExternal: async (url) => {
+      try {
+        return await vscode.env.openExternal(vscode.Uri.parse(url));
+      } catch (e) {
+        log.warn(`openExternal failed: ${errMsg(e)}`);
+        return false;
+      }
+    },
+    window: deps.window,
+    log,
+  });
   // Computed here because it needs the real editor's Position→offset mapping;
   // the shim's TextEditorLike deliberately stays narrow.
   const selectionOffsets =
@@ -1540,6 +1608,14 @@ export function activateWithDeps(
       (key) => openThreadOnForge(key),
       () => log.debug("Your branch: Open on Forge with no review thread selected"),
     ),
+  );
+  register(
+    "nimbus.branch.suggestFix",
+    threadCommand((key) => reviewCommands.suggestFix(key), sayNoThread),
+  );
+  register(
+    "nimbus.branch.draftReply",
+    threadCommand((key) => reviewCommands.draftReply(key), sayNoThread),
   );
   const setShowHandled = async (on: boolean): Promise<void> => {
     await ctx.workspaceState.update(SHOW_HANDLED_KEY, on);
@@ -2470,7 +2546,10 @@ export function createReadonlyJsonOpener(
 // invocation counter (mirroring createReadonlyJsonOpener/createDiffOpener
 // below) keeps every call's URI unique; the trailing basename is still exactly
 // `fileName`, so the tab's displayed name and syntax highlighting are unaffected.
-function createUntitledOpener(): (opts: { fileName: string; content: string }) => Promise<void> {
+function createUntitledOpener(): (opts: {
+  fileName: string;
+  content: string;
+}) => Promise<() => string> {
   let seq = 0;
   return async ({ fileName, content }) => {
     seq += 1;
@@ -2481,6 +2560,8 @@ function createUntitledOpener(): (opts: { fileName: string; content: string }) =
     await editor.edit((edit) => {
       edit.insert(new vscode.Position(0, 0), content);
     });
+    // Read later, when the user acts on the buffer: it is theirs to edit by then.
+    return () => doc.getText();
   };
 }
 

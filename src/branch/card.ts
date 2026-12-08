@@ -1,3 +1,4 @@
+import { isSecretPath } from "../scm/diff.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { HandledState } from "./handled.js";
 import { safeRepoPath } from "./safety.js";
@@ -18,6 +19,14 @@ export function stepAnchor(repoRoot: string, t: ReviewThread): StepAnchor {
   if (absPath === undefined) return { kind: "none", reason: "refused-path" };
   if (t.line === null) return { kind: "file", absPath };
   return { kind: "line", absPath, line: t.line };
+}
+
+/**
+ * A fix needs a line of code inside the repository to diff against, in a file
+ * that may be read for a payload (never an isSecretPath one).
+ */
+export function canSuggestFix(repoRoot: string, t: ReviewThread): boolean {
+  return stepAnchor(repoRoot, t).kind === "line" && t.path !== null && !isSecretPath(t.path);
 }
 
 export function forgeLabel(service: string): string {
@@ -42,9 +51,13 @@ export interface CardInput {
   service: string;
   drift: boolean;
   hasUrl: boolean;
+  /** The step is on a line of code in the checkout, so a fix can be diffed. */
+  canFix: boolean;
 }
 
 export const HOVER_COMMANDS: readonly string[] = [
+  "nimbus.branch.suggestFix",
+  "nimbus.branch.draftReply",
   "nimbus.branch.markHandled",
   "nimbus.branch.markUnhandled",
   "nimbus.branch.openOnForge",
@@ -82,6 +95,8 @@ export function renderCard(c: CardInput): { text: string[]; actions: string } {
   const link = (label: string, id: string, withArg: boolean): string =>
     `[${label}](command:${id}${withArg ? `?${arg}` : ""})`;
   const actions = [
+    ...(c.canFix ? [link("Suggest a fix", "nimbus.branch.suggestFix", true)] : []),
+    link("Draft reply", "nimbus.branch.draftReply", true),
     c.state === "handled"
       ? link("Mark unhandled", "nimbus.branch.markUnhandled", true)
       : link("Mark handled", "nimbus.branch.markHandled", true),

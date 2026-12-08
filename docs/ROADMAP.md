@@ -187,9 +187,10 @@ review and its build, and reading code you did not write.
   the incident a line answered and what breaks if it changes
   (`agentsWhy`, `agentsWhyPeek`). The gateway's roadmap names this as the
   editor's open item.
-- **Drafts you post yourself** · *reachable* — a pull-request description or a
-  reply to a review (one from *Reviews you received*), drafted from the branch's
-  diff and its indexed context, into a buffer you copy. Behind the pre-flight gate, like every model-bound call.
+- **A drafted pull-request description** · *reachable* — drafted from the
+  branch's diff and its indexed context, into a buffer you copy. Behind the
+  pre-flight gate, like every model-bound call. (Replies to review comments
+  ship as *Draft reply* in *Your branch*.)
 - **Context-panel rows that act** · *reachable* — a problem row opens the
   diagnostic actions, the git row the SCM trio, the Sources row the Connectors
   view; *Safe to deploy?* gets the current branch pre-filled. Today `SignalRow`

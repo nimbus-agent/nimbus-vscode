@@ -417,6 +417,18 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.branch.suggestFix",
+        "title": "Suggest a Fix for Review Comment",
+        "category": "Nimbus",
+        "icon": "$(lightbulb)"
+      },
+      {
+        "command": "nimbus.branch.draftReply",
+        "title": "Draft Reply to Review Comment",
+        "category": "Nimbus",
+        "icon": "$(comment)"
+      },
+      {
         "command": "nimbus.branch.showHandled",
         "title": "Show Handled Threads",
         "category": "Nimbus",
@@ -791,16 +803,26 @@
         },
         {
           "command": "nimbus.branch.markHandled",
-          "when": "view == nimbus.branchView && viewItem == nimbus.branch.thread",
+          "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread(\\.fixable)?$/",
           "group": "inline"
         },
         {
           "command": "nimbus.branch.markUnhandled",
-          "when": "view == nimbus.branchView && viewItem == nimbus.branch.thread.handled",
+          "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread\\.handled(\\.fixable)?$/",
           "group": "inline"
         },
         {
           "command": "nimbus.branch.openOnForge",
+          "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread/",
+          "group": "navigation"
+        },
+        {
+          "command": "nimbus.branch.suggestFix",
+          "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread.*\\.fixable$/",
+          "group": "navigation"
+        },
+        {
+          "command": "nimbus.branch.draftReply",
           "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread/",
           "group": "navigation"
         },

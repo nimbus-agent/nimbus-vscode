@@ -10,7 +10,8 @@ export type EgressKind =
   | "lmTool"
   | "brief"
   | "workflow"
-  | "diagnostic";
+  | "diagnostic"
+  | "review";
 
 export interface EgressFile {
   /** ALREADY redacted by the call site — a basename or repo-relative path. */

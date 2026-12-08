@@ -50,6 +50,7 @@ function input(over: Partial<CardInput> = {}): CardInput {
     service: "github",
     drift: false,
     hasUrl: true,
+    canFix: true,
     ...over,
   };
 }
@@ -178,6 +179,33 @@ describe("renderCard states and actions", () => {
     const handled = renderCard(input({ state: "handled", hasUrl: false }));
     expect(handled.actions).toContain("[Mark unhandled](command:nimbus.branch.markUnhandled?");
     expect(handled.actions).not.toContain("Open on");
+  });
+  test("a line thread leads with Suggest a fix and Draft reply, each carrying the key", () => {
+    const c = renderCard(input());
+    const arg = commandArg("c1");
+    expect(
+      c.actions.startsWith(
+        `[Suggest a fix](command:nimbus.branch.suggestFix?${arg}) · [Draft reply](command:nimbus.branch.draftReply?${arg}) · [Mark handled]`,
+      ),
+    ).toBe(true);
+  });
+  test("without a code anchor there is no Suggest a fix", () => {
+    const c = renderCard(input({ canFix: false }));
+    expect(c.actions.startsWith("[Draft reply](command:nimbus.branch.draftReply?")).toBe(true);
+    expect(c.actions).not.toContain("Suggest a fix");
+  });
+  test("the hover trusts exactly the walkthrough's seven commands", () => {
+    expect([...HOVER_COMMANDS].sort()).toEqual(
+      [
+        "nimbus.branch.suggestFix",
+        "nimbus.branch.draftReply",
+        "nimbus.branch.markHandled",
+        "nimbus.branch.markUnhandled",
+        "nimbus.branch.openOnForge",
+        "nimbus.branch.previousComment",
+        "nimbus.branch.nextComment",
+      ].sort(),
+    );
   });
   test("a reopened thread offers Mark handled, not Mark unhandled", () => {
     const reopened = renderCard(input({ state: "reopened" }));

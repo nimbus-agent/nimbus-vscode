@@ -18,6 +18,7 @@ export const SKIP_LABEL: Record<SkippableKind, string> = {
   brief: "Agent Briefs",
   workflow: "Workflow Runs",
   diagnostic: "Diagnostic Actions",
+  review: "Review Actions",
 };
 
 const SEND = "Send";
@@ -31,14 +32,17 @@ const CANCEL = "Cancel";
 // prompts for the same reason and then some: one click can send many model
 // prompts, expanded Gateway-side from steps saved long before. A diagnostic
 // action prompts because the extension assembles the snippet from the editor,
-// not from a user keystroke.
+// not from a user keystroke. A review action (Suggest a fix, Draft reply on a
+// review thread) prompts for the same reason, and its thread is someone else's
+// text going into a prompt.
 function skippableKind(kind: EgressKind): SkippableKind | undefined {
   if (
     kind === "quickAsk" ||
     kind === "scm" ||
     kind === "brief" ||
     kind === "workflow" ||
-    kind === "diagnostic"
+    kind === "diagnostic" ||
+    kind === "review"
   ) {
     return kind;
   }
