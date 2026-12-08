@@ -15,7 +15,14 @@ describe("openEditorClient", () => {
 
   test("declares the connection as an editor", async () => {
     const client = await openEditorClient("/tmp/nimbus.sock");
-    expect(open).toHaveBeenCalledWith({ socketPath: "/tmp/nimbus.sock", kind: "editor" });
+    expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({ socketPath: "/tmp/nimbus.sock", kind: "editor" }),
+    );
     expect(client).toEqual({ declaredKind: "editor" });
+  });
+
+  test("waits two minutes for a request, so a slow model reply is not cut off at 30 s", async () => {
+    await openEditorClient("/tmp/nimbus.sock");
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ requestTimeoutMs: 120_000 }));
   });
 });
