@@ -1,0 +1,2 @@
+fixture: this file becomes a symlink in the local checkout
+line two
