@@ -211,7 +211,7 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     const reply = await ask(
       send,
       buildFixPrompt(ctx),
-      reviewMeta(ctx, "Suggest Fix"),
+      reviewMeta(ctx, "Suggest a Fix"),
       "Nimbus: suggesting a fix…",
     );
     if (reply === undefined) return;

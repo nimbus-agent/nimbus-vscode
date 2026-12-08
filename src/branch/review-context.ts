@@ -251,7 +251,10 @@ function fileNote(ctx: ReviewContext): string {
 }
 
 /** The pre-flight manifest: what this payload carries, and what it leaves out. */
-export function reviewMeta(ctx: ReviewContext, action: "Suggest Fix" | "Draft Reply"): EgressMeta {
+export function reviewMeta(
+  ctx: ReviewContext,
+  action: "Suggest a Fix" | "Draft Reply",
+): EgressMeta {
   const omissions = ["Nothing from other threads or files is sent."];
   const n = ctx.thread.omittedReplies;
   if (n > 0) {

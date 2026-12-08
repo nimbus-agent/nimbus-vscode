@@ -69,6 +69,7 @@ export interface TreeItemCommandLike {
 }
 
 export interface TreeItemLike {
+  id?: string;
   label: string;
   description?: string;
   tooltip?: string;

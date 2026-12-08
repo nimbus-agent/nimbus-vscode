@@ -1,6 +1,6 @@
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { StatusBarItemHandle } from "../vscode-shim.js";
-import type { CiConclusion } from "./ci.js";
+import { type CiConclusion, runTitle } from "./ci.js";
 import type { BranchState } from "./state.js";
 
 const ICON: Readonly<Record<CiConclusion, string>> = {
@@ -20,7 +20,7 @@ export function formatBuildStatus(
   const { candidate, conclusion } = s.run;
   return {
     text: `$(${ICON[conclusion]}) CI`,
-    tooltip: `${candidate.title} · ${conclusion} · updated ${formatRelativeTime(now, candidate.modified_at)}\nClick to open Your branch`,
+    tooltip: `${runTitle(candidate.title)} · ${conclusion} · updated ${formatRelativeTime(now, candidate.modified_at)}\nClick to open Your branch`,
     command: "nimbus.branchView.focus",
   };
 }

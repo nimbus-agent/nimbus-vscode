@@ -279,6 +279,11 @@ describe("one-level nesting", () => {
     expect(item.contextValue).toBe("grp");
   });
 
+  test("toTreeItem forwards a row's id, so VS Code keeps its expansion across a relabel", () => {
+    expect(toTreeItem({ label: "Comments (1 of 2 left)", id: "g" }).id).toBe("g");
+    expect("id" in toTreeItem({ label: "plain" })).toBe(false);
+  });
+
   test("toTreeItem leaves a childless row as a leaf", () => {
     expect(toTreeItem({ label: "leaf" }).collapsibleState).toBe(0);
     expect(toTreeItem({ label: "leaf", children: [] }).collapsibleState).toBe(0);
