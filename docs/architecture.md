@@ -346,8 +346,10 @@ The decisions it rests on:
 - **Which repository.** The one containing the active file (`repoContaining`).
   When focus moves to an untitled, virtual or diff editor the watcher keeps the
   last repository it resolved, since `repoContaining` cannot choose among
-  several without a file; the first repository is used only at startup with no
-  editor.
+  several without a file. The first repository is the fallback only when none
+  has been resolved yet (at startup, or while the active file sits outside
+  every repository) or the remembered one has since closed; either can happen
+  with an editor open.
 - **An older Gateway is a state, not an error.** A `-32601` from `items.resolve`
   or `items.reviews` (a Gateway before Phase 8.5) latches *this Gateway is too
   old for Your branch*, and `ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT` (a connection
