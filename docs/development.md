@@ -144,14 +144,15 @@ here from the roadmap, which now holds only work that is not built.
   is the user's: collapse the other views, or drag the sash. A fresh profile
   opens the view with room for every row, because that is VS Code's own default
   for a webview view placed first in its container.
-- **Your branch.** No real-editor pass yet for any of its three PRs (#144,
-  #146, and the review actions). The data reads were checked against a live
-  Gateway 12.3.0 on 2026-12-07, through the client, not the UI. Still to drive:
-  the view's rows and states, the build status-bar item and its notification,
-  *Sync Branch Now*, the walkthrough (step, highlight, two-part hover, handled
-  marks and their re-opening), and *Suggest a fix* / *Draft reply* through the
-  gate — the diff, the draft buffer, *Copy and open on GitHub*, and a secret or
-  binary file refusing.
+- **Your branch.** The pass of 2026-12-08 against Gateway 12.3.0, on a
+  GitHub fixture PR, drove the view's rows, the build status-bar item and its
+  setting, *Sync Branch Now*, the walkthrough (stepping, the highlight, the
+  two-part hover, handled marks and their re-opening, the drift note), and
+  *Suggest a fix* / *Draft reply* through the `"review"` gate (the modal and
+  *Show full text*, cancel, the fix diff, the draft buffer, *Copy and open on
+  GitHub*). What it found and fixed is in `docs/architecture.md`. Not checked:
+  the build-finished notification, the blame hover yielding on the step's line,
+  a secret, binary or symlinked file refusing, and GitLab or Bitbucket remotes.
 - **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics
