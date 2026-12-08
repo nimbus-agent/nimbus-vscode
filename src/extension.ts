@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn } from "node:child_process";
+import { realpath as nodeRealpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 
 import {
@@ -1368,6 +1369,13 @@ export function activateWithDeps(
         return undefined;
       }
     },
+    realpath: async (p) => {
+      try {
+        return await nodeRealpath(p);
+      } catch {
+        return undefined;
+      }
+    },
     fileChanged: branchFileChanged,
     openDiff,
     // The real opener hands back a reader of the live buffer, so Copy and open
@@ -1380,7 +1388,16 @@ export function activateWithDeps(
             return undefined;
           },
     copy: writeClipboard,
-    openExternal: openExternalUrl,
+    // Unlike openExternalUrl, this says whether the browser opened, so Draft
+    // reply can tell the user when it did not.
+    openExternal: async (url) => {
+      try {
+        return await vscode.env.openExternal(vscode.Uri.parse(url));
+      } catch (e) {
+        log.warn(`openExternal failed: ${errMsg(e)}`);
+        return false;
+      }
+    },
     window: deps.window,
     log,
   });

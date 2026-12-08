@@ -416,19 +416,27 @@ The decisions:
   point rarely fits one line; letting the model rewrite all forty-one invites
   unrelated edits. The model is never asked to count lines inside the context.
 - **A fix needs a line anchor.** Only a thread on a line of a path inside the
-  repository (`stepAnchor` → `line`) offers *Suggest a fix* on its card; the
-  palette and row menu refuse anything else with a message. A file-level or
+  repository (`stepAnchor` → `line`), and not an `isSecretPath` one, offers
+  *Suggest a fix* on its card and its row (`contextValue` gains `.fixable`);
+  the palette refuses anything else with a message. A file-level or
   conversation thread can still be answered with *Draft reply*.
 - **Nothing a reviewer names is read unchecked.** Every read goes through
   `stepAnchor` (`safeRepoPath`); a refused path is never read and never named
   in a prompt or the manifest. An `isSecretPath` file is never read for a
   payload (*Suggest a fix* refuses; *Draft reply* sends the path only, and the
   preview says *possible secret · code not sent*); a file containing a NUL is
-  treated as binary the same way.
+  treated as binary the same way. `safeRepoPath` checks the path as written, so
+  before any read both the file and the repository root are resolved through
+  `realpath`: a symlink leading out of the repository is refused, and the
+  resolved path is checked with `isSecretPath` too.
 - **The diff is checked against the file.** As with the diagnostic *Suggest a
   fix*, the file is read before the request and again after the reply, and a
   change in between refuses the diff. A context that had to be truncated
-  refuses too, since the region to replace might have been cut. In a CRLF file
+  refuses too, since the region to replace might have been cut. The reply must
+  carry a fenced block, closed by a fence at least as long as its opener (so a
+  fence inside the code does not end it); prose alone opens no diff. The block
+  is always spliced over the region — never treated as a whole-file rewrite,
+  since the model never saw the whole file. In a CRLF file
   the reply is converted to CRLF, including the `\r` the replaced region ends
   with.
 - **Draft and hand off.** The draft opens as an untitled Markdown buffer named

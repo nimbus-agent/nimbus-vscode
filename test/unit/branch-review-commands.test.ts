@@ -71,11 +71,12 @@ function harness(over: Partial<ReviewCommandDeps> = {}, threads = [thread()]) {
     invoke: () => invoke,
     agent: () => "",
     textOf: vi.fn().mockResolvedValue(FILE),
+    realpath: vi.fn(async (p: string) => p),
     fileChanged: () => false,
     openDiff: vi.fn().mockResolvedValue(undefined),
     openUntitled: vi.fn().mockResolvedValue(undefined),
     copy: vi.fn().mockResolvedValue(undefined),
-    openExternal: vi.fn().mockResolvedValue(undefined),
+    openExternal: vi.fn().mockResolvedValue(true),
     window: {
       showErrorMessage: vi.fn(),
       showInformationMessage: vi.fn().mockResolvedValue(undefined),
@@ -100,6 +101,7 @@ describe("canSuggestFix", () => {
     expect(canSuggestFix(ROOT, thread({ line: null }))).toBe(false);
     expect(canSuggestFix(ROOT, thread({ path: null, line: null }))).toBe(false);
     expect(canSuggestFix(ROOT, thread({ path: "../../etc/passwd" }))).toBe(false);
+    expect(canSuggestFix(ROOT, thread({ path: ".env" }))).toBe(false);
   });
 });
 
@@ -167,21 +169,59 @@ describe("Suggest a fix", () => {
     expect(right.split("\r\n")).toHaveLength(100);
   });
 
-  test("a reply that rewrites the whole file is diffed whole, not spliced", async () => {
-    // isWholeFileRewrite ignores lines under 12 characters, so these are longer.
-    const long = Array.from({ length: 100 }, (_, i) => `const value${i + 1} = compute();`).join(
-      "\n",
-    );
-    const whole = `\`\`\`\n${long.replace("value30 =", "VALUE30 =")}\n\`\`\``;
-    const invoke = vi.fn().mockResolvedValue({ reply: whole });
+  test("a kept line that also appears outside the region is still spliced, never diffed whole", async () => {
+    const same = Array.from({ length: 100 }, () => "return await fetch(url);").join("\n");
+    const reply = `\`\`\`\n${Array.from({ length: 11 }, () => "return await fetch(url);").join("\n")}\nconst added = true;\n\`\`\``;
+    const invoke = vi.fn().mockResolvedValue({ reply });
     const { deps, cmds } = harness({
       invoke: () => invoke,
-      textOf: vi.fn().mockResolvedValue(long),
+      textOf: vi.fn().mockResolvedValue(same),
     });
     await cmds.suggestFix("c1");
     const right = vi.mocked(deps.openDiff).mock.calls[0]?.[0].right ?? "";
-    expect(right.split("\n")).toHaveLength(100);
-    expect(right).toContain("VALUE30 =");
+    expect(right.split("\n")).toHaveLength(101);
+    expect(right.split("\n")[35]).toBe("const added = true;");
+  });
+
+  test("a reply with no code block opens no diff and says why", async () => {
+    const invoke = vi.fn().mockResolvedValue({ reply: "No change is needed here." });
+    const { deps, cmds } = harness({ invoke: () => invoke });
+    await cmds.suggestFix("c1");
+    expect(deps.openDiff).not.toHaveBeenCalled();
+    expect(messages(deps)).toContain(
+      "Nimbus: the reply did not contain a code block, so no diff was opened.",
+    );
+  });
+
+  test("a fence inside the replacement does not cut it short", async () => {
+    const body = Array.from({ length: 10 }, (_, i) => `fixed ${i + 25}`).join("\n");
+    const reply = `\`\`\`\`ts\n${body}\nconst fence = "\`\`\`";\n\`\`\`\``;
+    const invoke = vi.fn().mockResolvedValue({ reply });
+    const { deps, cmds } = harness({ invoke: () => invoke });
+    await cmds.suggestFix("c1");
+    const right = vi.mocked(deps.openDiff).mock.calls[0]?.[0].right.split("\n") ?? [];
+    expect(right[34]).toBe('const fence = "```";');
+    expect(right[35]).toBe("line 36");
+  });
+
+  test("a path that resolves outside the repository (a symlink) is never read", async () => {
+    const realpath = vi.fn(async (p: string) => (p === ROOT ? ROOT : "/home/me/.ssh/id_rsa"));
+    const { deps, invoke, cmds } = harness({ realpath });
+    await cmds.suggestFix("c1");
+    expect(deps.textOf).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(messages(deps)).toContain(
+      "Nimbus: src/a.ts resolves outside the repository, so no fix was requested.",
+    );
+  });
+
+  test("a path that resolves to a secret file inside the repository is never read", async () => {
+    const realpath = vi.fn(async (p: string) => (p === ROOT ? ROOT : `${ROOT}/.env`));
+    const { deps, invoke, cmds } = harness({ realpath });
+    await cmds.suggestFix("c1");
+    expect(deps.textOf).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(messages(deps)[0]).toContain("possible secret · code not sent");
   });
 
   test("the file changing while the fix was generated refuses the diff", async () => {
@@ -348,6 +388,38 @@ describe("Draft reply", () => {
     expect(invoke.mock.calls[0]?.[2].files).toEqual([
       { name: ".env", note: "possible secret · code not sent" },
     ]);
+  });
+
+  test("a symlink out of the repository sends the path only, and reads nothing", async () => {
+    const realpath = vi.fn(async (p: string) => (p === ROOT ? ROOT : "/etc/shadow"));
+    const { deps, cmds } = drafting({ realpath });
+    await cmds.draftReply("c1");
+    expect(deps.textOf).not.toHaveBeenCalled();
+    const invoke = deps.invoke() as ReturnType<typeof vi.fn>;
+    expect(invoke.mock.calls[0]?.[2].files).toEqual([{ name: "src/a.ts", note: "path only" }]);
+  });
+
+  test("a path resolving to a secret file sends its path only", async () => {
+    const realpath = vi.fn(async (p: string) => (p === ROOT ? ROOT : `${ROOT}/config/.env`));
+    const { deps, cmds } = drafting({ realpath });
+    await cmds.draftReply("c1");
+    expect(deps.textOf).not.toHaveBeenCalled();
+    const invoke = deps.invoke() as ReturnType<typeof vi.fn>;
+    expect(invoke.mock.calls[0]?.[2].files).toEqual([
+      { name: "src/a.ts", note: "possible secret · code not sent" },
+    ]);
+  });
+
+  test("a browser that fails to open is reported; the clipboard still holds the reply", async () => {
+    const { deps, cmds } = drafting({ openExternal: vi.fn().mockResolvedValue(false) });
+    vi.mocked(deps.window.showInformationMessage).mockResolvedValue(
+      "Copy and open on GitHub" as never,
+    );
+    await cmds.draftReply("c1");
+    expect(deps.copy).toHaveBeenCalled();
+    expect(messages(deps)).toContain(
+      "Nimbus: the reply is on the clipboard, but GitHub could not be opened.",
+    );
   });
 
   test("a binary file sends its path only", async () => {

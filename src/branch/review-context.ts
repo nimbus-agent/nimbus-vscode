@@ -42,16 +42,23 @@ function omittedNote(n: number): string {
 export function formatThread(t: ReviewThread, max = REVIEW_THREAD_MAX_CHARS): ClampedThread {
   const root = render(t.root);
   const replies = t.replies.map(render);
-  if (root.length > max) {
+  // The root cut to leave room for its marker and the omission note: within `max`.
+  const cutRoot = (): ClampedThread => {
     const n = replies.length;
-    const cut = `${root.slice(0, max)}\n${ROOT_CUT}`;
-    return { text: n > 0 ? `${cut}\n\n${omittedNote(n)}` : cut, omittedReplies: n, rootCut: true };
-  }
+    const tail = n > 0 ? `\n${ROOT_CUT}\n\n${omittedNote(n)}` : `\n${ROOT_CUT}`;
+    return {
+      text: `${root.slice(0, Math.max(0, max - tail.length))}${tail}`,
+      omittedReplies: n,
+      rootCut: true,
+    };
+  };
+  if (root.length > max) return cutRoot();
   const all = [root, ...replies].join("\n\n");
   if (all.length <= max) return { text: all, omittedReplies: 0, rootCut: false };
 
   // The note's length is reserved at its widest (every reply omitted).
   let budget = max - root.length - 2 - omittedNote(replies.length).length;
+  if (budget < 0) return cutRoot();
   const kept: string[] = [];
   for (let i = replies.length - 1; i >= 0; i--) {
     const r = replies[i] ?? "";
@@ -134,6 +141,25 @@ export interface ReviewContext {
   codeWithheld: "secret" | "binary" | undefined;
   /** The line may have moved since the PR's version. */
   drift: boolean;
+}
+
+/**
+ * The body of the reply's first fenced block, closed only by a line of
+ * backticks at least as long as its opener — so a shorter fence inside the
+ * code does not end it. undefined when there is no block or it never closes.
+ */
+export function fencedBlock(reply: string): string | undefined {
+  const lines = reply.split("\n");
+  const start = lines.findIndex((l) => /^\s*```/.test(l));
+  if (start === -1) return undefined;
+  const opener = /`+/.exec(lines[start] ?? "")?.[0] ?? "```";
+  for (let i = start + 1; i < lines.length; i++) {
+    const t = (lines[i] ?? "").trim();
+    if (t.length >= opener.length && /^`+$/.test(t)) {
+      return lines.slice(start + 1, i).join("\n");
+    }
+  }
+  return undefined;
 }
 
 /** A backtick fence one longer than the longest run in any of `texts`, at least three. */

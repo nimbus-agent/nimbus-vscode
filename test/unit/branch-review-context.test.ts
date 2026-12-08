@@ -5,6 +5,7 @@ import {
   buildFixPrompt,
   buildReplyPrompt,
   type CodeExcerpt,
+  fencedBlock,
   fenceFor,
   formatThread,
   headerSafe,
@@ -100,7 +101,15 @@ describe("formatThread", () => {
     expect(t.omittedReplies).toBe(2);
     expect(t.text).toContain("[comment truncated]");
     expect(t.text).toContain("[2 earlier replies omitted]");
-    expect(t.text.length).toBeLessThanOrEqual(REVIEW_THREAD_MAX_CHARS + 100);
+    expect(t.text.length).toBeLessThanOrEqual(REVIEW_THREAD_MAX_CHARS);
+  });
+
+  test("a root that fits alone but leaves no room for the note is cut too, within the cap", () => {
+    const root = "y".repeat(REVIEW_THREAD_MAX_CHARS - 20);
+    const t = formatThread(thread({ body: root }, [{ body: "z".repeat(50) }]));
+    expect(t.text.length).toBeLessThanOrEqual(REVIEW_THREAD_MAX_CHARS);
+    expect(t.omittedReplies).toBe(1);
+    expect(t.rootCut).toBe(true);
   });
 
   test("a cut root with no replies carries no omission note", () => {
@@ -139,6 +148,17 @@ describe("buildExcerpt", () => {
     expect(x.fixText).toBe(text.slice(x.offsets.start, x.offsets.end));
     expect(x.fixText.startsWith("line 10")).toBe(true);
     expect(x.fixText.replace(/\r$/, "").endsWith("line 20")).toBe(true);
+  });
+});
+
+describe("fencedBlock", () => {
+  test("takes the first block, closed only by a fence at least as long as its opener", () => {
+    expect(fencedBlock("Here:\n```ts\na\nb\n```\nThanks")).toBe("a\nb");
+    expect(fencedBlock('````\nconst f = "```";\n```\nx\n````')).toBe('const f = "```";\n```\nx');
+  });
+  test("no block, or one never closed, is undefined", () => {
+    expect(fencedBlock("No change is needed here.")).toBeUndefined();
+    expect(fencedBlock("```ts\na\nb")).toBeUndefined();
   });
 });
 

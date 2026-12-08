@@ -1,3 +1,4 @@
+import { isSecretPath } from "../scm/diff.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { HandledState } from "./handled.js";
 import { safeRepoPath } from "./safety.js";
@@ -18,6 +19,14 @@ export function stepAnchor(repoRoot: string, t: ReviewThread): StepAnchor {
   if (absPath === undefined) return { kind: "none", reason: "refused-path" };
   if (t.line === null) return { kind: "file", absPath };
   return { kind: "line", absPath, line: t.line };
+}
+
+/**
+ * A fix needs a line of code inside the repository to diff against, in a file
+ * that may be read for a payload (never an isSecretPath one).
+ */
+export function canSuggestFix(repoRoot: string, t: ReviewThread): boolean {
+  return stepAnchor(repoRoot, t).kind === "line" && t.path !== null && !isSecretPath(t.path);
 }
 
 export function forgeLabel(service: string): string {

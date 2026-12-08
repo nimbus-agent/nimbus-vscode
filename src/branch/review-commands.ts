@@ -1,16 +1,18 @@
+import { isAbsolute, relative, sep } from "node:path";
 import { reportCommandFailure } from "../command-failure.js";
 import type { GatedAgentInvoke } from "../egress/gated-client.js";
 import type { Logger } from "../logging.js";
 import { oneShotInvokeOptions, replyOrNotify } from "../quick-ask.js";
 import { isSecretPath } from "../scm/diff.js";
-import { extractCode, isWholeFileRewrite, spliceSelection } from "../scm/generate.js";
+import { spliceSelection } from "../scm/generate.js";
 import type { WindowApi } from "../vscode-shim.js";
-import { forgeLabel, stepAnchor } from "./card.js";
+import { canSuggestFix, forgeLabel, stepAnchor } from "./card.js";
 import {
   buildExcerpt,
   buildFixPrompt,
   buildReplyPrompt,
   type CodeExcerpt,
+  fencedBlock,
   formatThread,
   headerSafe,
   type ReviewContext,
@@ -33,12 +35,15 @@ export interface ReviewCommandDeps {
   agent(): string;
   /** The live buffer if open, else the file on disk; undefined when unreadable. */
   textOf(absPath: string): Promise<string | undefined>;
+  /** The path with every symlink resolved; undefined when it cannot be resolved. */
+  realpath(absPath: string): Promise<string | undefined>;
   fileChanged(repoRoot: string, path: string): boolean;
   openDiff(opts: { title: string; left: string; right: string; fileName: string }): Promise<void>;
   /** Resolves to a reader of the buffer's current text, if the opener can give one. */
   openUntitled(opts: { fileName: string; content: string }): Promise<(() => string) | undefined>;
   copy(text: string): Promise<void>;
-  openExternal(url: string): Promise<void>;
+  /** false when the browser could not be opened. */
+  openExternal(url: string): Promise<boolean>;
   window: WindowApi;
   log: Logger;
 }
@@ -48,22 +53,27 @@ export interface ReviewCommands {
   draftReply(key: string): Promise<void>;
 }
 
-/** A fix needs a line of code inside the repository to diff against. */
-export function canSuggestFix(repoRoot: string, t: ReviewThread): boolean {
-  return stepAnchor(repoRoot, t).kind === "line";
-}
+export { canSuggestFix };
 
 const GONE = "Nimbus: that review thread is no longer on this branch.";
 const NOT_CONNECTED = "Nimbus: not connected to Gateway.";
 const NO_ANCHOR =
   "Nimbus: this comment is not on a line of code in your checkout, so there is nothing to suggest a fix for. Draft reply still works.";
 const DRAFTED = "Nimbus: reply drafted — post it yourself.";
+const NO_BLOCK = "Nimbus: the reply did not contain a code block, so no diff was opened.";
 
 type Ready = Extract<BranchState, { kind: "ready" }>;
 interface Found {
   s: Ready & { pr: NonNullable<Ready["pr"]> };
   t: ReviewThread;
 }
+
+/**
+ * Where the path really points. stepAnchor checks only the path as written; a
+ * symlink inside the repository can still lead out of it, or to a secret file
+ * under an innocent name.
+ */
+type Resolved = "ok" | "outside" | "secret" | "unresolved";
 
 function isBinary(text: string): boolean {
   return text.includes("\0");
@@ -104,6 +114,16 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
         });
       }
     };
+
+  const resolve = async (repoRoot: string, absPath: string): Promise<Resolved> => {
+    const [root, target] = await Promise.all([deps.realpath(repoRoot), deps.realpath(absPath)]);
+    if (root === undefined || target === undefined) return "unresolved";
+    const rel = relative(root, target);
+    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      return "outside";
+    }
+    return isSecretPath(rel.split(sep).join("/")) ? "secret" : "ok";
+  };
 
   // The thread, then the connection: both are checked before any file is read.
   const start = (key: string): { f: Found; send: GatedAgentInvoke<unknown> } | undefined => {
@@ -160,7 +180,18 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
       );
       return;
     }
-    const text = await deps.textOf(anchor.absPath);
+    const where = await resolve(f.s.repoRoot, anchor.absPath);
+    if (where === "outside") {
+      warn(`Nimbus: ${shown} resolves outside the repository, so no fix was requested.`);
+      return;
+    }
+    if (where === "secret") {
+      warn(
+        `Nimbus: ${shown} may hold a secret (possible secret · code not sent), so no fix was requested.`,
+      );
+      return;
+    }
+    const text = where === "ok" ? await deps.textOf(anchor.absPath) : undefined;
     if (text === undefined) {
       warn(`Nimbus: ${shown} could not be read, so no fix was requested.`);
       return;
@@ -201,7 +232,13 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
       return;
     }
     const { start: from, end: to } = excerpt.offsets;
-    let rewritten = extractCode(reply);
+    // Prose ("no change needed") spliced over the region would be a lying diff.
+    const block = fencedBlock(reply);
+    if (block === undefined) {
+      warn(NO_BLOCK);
+      return;
+    }
+    let rewritten = block;
     // The model answers in LF; a CRLF file keeps CRLF on the lines it replaces.
     // The region ends before its last "\n" but after that line's "\r", so the
     // replacement must end with one too, or a bare "\n" follows it.
@@ -209,12 +246,12 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
       rewritten = rewritten.replace(/\r?\n/g, "\r\n");
       if (excerpt.fixText.endsWith("\r") && !rewritten.endsWith("\r")) rewritten += "\r";
     }
-    const whole = isWholeFileRewrite(rewritten, text, from, to);
-    if (whole) deps.log.debug("Your branch: fix reply looks whole-file; diffing without splicing");
+    // Always spliced: the model never saw the whole file, so its reply is never
+    // a whole-file rewrite, and a heuristic saying otherwise only misfires.
     await deps.openDiff({
       title: `${shown} ↔ Nimbus fix`,
       left: text,
-      right: whole ? rewritten : spliceSelection(text, from, to, rewritten),
+      right: spliceSelection(text, from, to, rewritten),
       fileName: shown,
     });
   };
@@ -228,8 +265,13 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     const path = anchor.kind === "none" ? null : f.t.path;
     let ctx = baseContext(f, path);
     if (anchor.kind === "line" && path !== null) {
-      if (isSecretPath(path)) {
+      const where = isSecretPath(path) ? "secret" : await resolve(f.s.repoRoot, anchor.absPath);
+      if (where === "secret") {
         ctx = { ...ctx, codeWithheld: "secret" };
+      } else if (where !== "ok") {
+        deps.log.debug(
+          `Your branch: the commented file ${where === "outside" ? "resolves outside the repository" : "could not be resolved"}; drafting from the path`,
+        );
       } else {
         const text = await deps.textOf(anchor.absPath);
         if (text === undefined) {
@@ -264,7 +306,11 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     if (picked !== label || url === undefined) return;
     // The user may have edited the draft before clicking: copy what is there now.
     await deps.copy(current?.() ?? reply);
-    await deps.openExternal(url);
+    if (!(await deps.openExternal(url))) {
+      warn(
+        `Nimbus: the reply is on the clipboard, but ${forgeLabel(f.s.forge.service)} could not be opened.`,
+      );
+    }
   };
 
   return {

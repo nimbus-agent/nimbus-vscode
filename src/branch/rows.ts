@@ -1,6 +1,7 @@
 import type { ReviewEntry } from "@nimbus-dev/client";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { SidebarItem } from "../sidebar/tree-view.js";
+import { canSuggestFix } from "./card.js";
 import type { CiConclusion } from "./ci.js";
 import { type HandledMarks, handledState } from "./handled.js";
 import { safeExternalUrl, safeRepoPath } from "./safety.js";
@@ -137,7 +138,8 @@ function threadRow(
     ...(refused ? { tooltip: REFUSED_PATH_TIP } : {}),
     // The step decides how to show the thread (file, URL or refusal).
     command: { command: "nimbus.branch.goToComment", title: "Go to Comment", arguments: [t.key] },
-    contextValue: state === "handled" ? "nimbus.branch.thread.handled" : "nimbus.branch.thread",
+    // ".fixable" marks a thread Suggest a fix can act on, for the row menu.
+    contextValue: `nimbus.branch.thread${state === "handled" ? ".handled" : ""}${canSuggestFix(repoRoot, t) ? ".fixable" : ""}`,
     payload: { key: t.key },
   };
 }

@@ -1,13 +1,13 @@
 import { sameFile } from "../briefs/params.js";
 import {
   type CardInput,
+  canSuggestFix,
   conversationDocument,
   forgeLabel,
   renderCard,
   stepAnchor,
 } from "./card.js";
 import { type HandledMarks, handledState, prKeyOf } from "./handled.js";
-import { canSuggestFix } from "./review-commands.js";
 import { safeExternalUrl } from "./safety.js";
 import type { BranchState } from "./state.js";
 import type { ReviewThread } from "./threads.js";

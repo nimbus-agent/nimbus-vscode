@@ -175,7 +175,8 @@ describe("branchRows", () => {
         title: "Go to Comment",
         arguments: ["1"],
       });
-      expect(first?.contextValue).toBe("nimbus.branch.thread");
+      // On a line of a path inside the repository: Suggest a fix is offered.
+      expect(first?.contextValue).toBe("nimbus.branch.thread.fixable");
       expect(first?.payload).toEqual({ key: "1" });
       expect(file?.children?.[1]?.label).toBe('unknown reviewer: "(no text)"');
     });
@@ -271,15 +272,28 @@ describe("branchRows", () => {
       const g = group(view({ marks: new Map([["1", 10]]), showHandled: true }));
       const row = g?.children?.[0]?.children?.[0];
       expect(row?.description).toBe("handled");
-      expect(row?.contextValue).toBe("nimbus.branch.thread.handled");
+      expect(row?.contextValue).toBe("nimbus.branch.thread.handled.fixable");
       expect(g?.label).toBe("Comments (1 of 2 left)");
+    });
+
+    it("tags only threads Suggest a fix can act on as fixable", () => {
+      const list = [
+        entry({ id: "f", path: "src/f.ts", line: null, modifiedAt: 5 }),
+        entry({ id: "s", path: ".env", line: 3, modifiedAt: 5 }),
+        entry({ id: "c", path: null, line: null, modifiedAt: 5 }),
+      ];
+      const values = (group(view(), list)?.children ?? [])
+        .flatMap((c) => c.children ?? [])
+        .map((r) => r.contextValue);
+      expect(values).toHaveLength(3);
+      expect(values.every((v) => v === "nimbus.branch.thread")).toBe(true);
     });
 
     it("keeps a reopened thread visible and says why", () => {
       const g = group(view({ marks: new Map([["1", 3]]) }));
       const row = g?.children?.[0]?.children?.[0];
       expect(row?.description).toBe("new reply since you handled it");
-      expect(row?.contextValue).toBe("nimbus.branch.thread");
+      expect(row?.contextValue).toBe("nimbus.branch.thread.fixable");
       expect(g?.label).toBe("Comments (2 of 2 left)");
     });
 

@@ -803,12 +803,12 @@
         },
         {
           "command": "nimbus.branch.markHandled",
-          "when": "view == nimbus.branchView && viewItem == nimbus.branch.thread",
+          "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread(\\.fixable)?$/",
           "group": "inline"
         },
         {
           "command": "nimbus.branch.markUnhandled",
-          "when": "view == nimbus.branchView && viewItem == nimbus.branch.thread.handled",
+          "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread\\.handled(\\.fixable)?$/",
           "group": "inline"
         },
         {
@@ -818,7 +818,7 @@
         },
         {
           "command": "nimbus.branch.suggestFix",
-          "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread/",
+          "when": "view == nimbus.branchView && viewItem =~ /^nimbus\\.branch\\.thread.*\\.fixable$/",
           "group": "navigation"
         },
         {
