@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.27.0...v0.28.0) (2026-12-08)
+
+
+### Features
+
+* **branch:** Suggest a fix and Draft reply on review threads ([#150](https://github.com/nimbus-agent/nimbus-vscode/issues/150)) ([99b688e](https://github.com/nimbus-agent/nimbus-vscode/commit/99b688e253dbcb5d5ba18442775a7d8888d014cd))
+
 ## [0.27.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.26.0...v0.27.0) (2026-12-07)
 
 
