@@ -14,6 +14,12 @@ export interface SidebarConnection {
 // providers stay pure and unit-testable; extension.ts maps these to TreeItems
 // (and resolves `iconId` to a real ThemeIcon via applyThemeIcons).
 export interface SidebarItem {
+  /**
+   * A stable TreeItem id. Without one VS Code keys a row by its label and
+   * position, so a row whose label changes (a count in it) loses its
+   * expansion state on refresh. Must be unique across the view.
+   */
+  readonly id?: string;
   readonly label: string;
   readonly description?: string;
   readonly tooltip?: string;
@@ -116,6 +122,7 @@ export function toTreeItem(item: SidebarItem): TreeItemLike {
   const hasChildren = item.children !== undefined && item.children.length > 0;
   const collapsibleState = (item.collapsible ?? hasChildren) ? 1 : 0;
   const treeItem: TreeItemLike = { label: item.label, collapsibleState };
+  if (item.id !== undefined) treeItem.id = item.id;
   if (item.description !== undefined) treeItem.description = item.description;
   if (item.tooltip !== undefined) treeItem.tooltip = item.tooltip;
   if (item.contextValue !== undefined) treeItem.contextValue = item.contextValue;

@@ -370,3 +370,83 @@ describe("createBranchView", () => {
     view.dispose();
   });
 });
+
+describe("F5 findings", () => {
+  it("drops the Gateway's conclusion suffix from the CI title, so the state is said once", () => {
+    const rows = branchRows(
+      ready({ run: { candidate: cand({ title: "Fix it — success" }), conclusion: "success" } }),
+      NOW,
+    );
+    expect(rows[1]?.label).toBe("CI: Fix it");
+    expect(rows[1]?.description).toBe("success · updated 3m ago");
+  });
+
+  it("keeps a title whose dash is not followed by a run state", () => {
+    const rows = branchRows(
+      ready({ run: { candidate: cand({ title: "Fix it — again" }), conclusion: "success" } }),
+      NOW,
+    );
+    expect(rows[1]?.label).toBe("CI: Fix it — again");
+  });
+
+  it("skips HTML comments when previewing a thread's first line", () => {
+    const body =
+      "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- a\nmulti-line note -->\n**Summary** here";
+    const rows = branchRows(
+      ready({ reviews: reviews([], [entry({ id: "b", authorName: "coderabbitai[bot]", body })]) }),
+      NOW,
+    );
+    const bots = rows
+      .find((r) => r.label.startsWith("Comments"))
+      ?.children?.find((c) => c.label === "Bots");
+    expect(bots?.children?.[0]?.label).toBe('coderabbitai[bot]: "**Summary** here"');
+  });
+
+  it("reads (no text) for a body that is only HTML comments", () => {
+    const rows = branchRows(
+      ready({
+        reviews: reviews([], [entry({ id: "b", path: "src/a.ts", line: 1, body: "<!-- x -->" })]),
+      }),
+      NOW,
+    );
+    const g = rows.find((r) => r.label.startsWith("Comments"));
+    expect(g?.children?.[0]?.children?.[0]?.label).toBe('L1 ann: "(no text)"');
+  });
+
+  it("gives the Comments group and its rows ids that survive a handled mark", () => {
+    const comments = [
+      entry({ id: "1", path: "src/a.ts", line: 1, modifiedAt: 5 }),
+      entry({ id: "2", path: "src/b.ts", line: 2, modifiedAt: 5 }),
+      entry({ id: "3", authorName: "ci[bot]", modifiedAt: 5 }),
+      entry({ id: "4", modifiedAt: 5 }),
+    ];
+    const rowsFor = (marks: Map<string, number>) =>
+      branchRows(
+        ready({ reviews: reviews([entry({ id: "r", state: "approved" })], comments) }),
+        NOW,
+        { marks, showHandled: true, activeKey: undefined },
+      );
+    const ids = (rows: ReturnType<typeof branchRows>): string[] =>
+      rows.flatMap((r) => [...(r.id === undefined ? [] : [r.id]), ...ids(r.children ?? [])]);
+    const before = rowsFor(new Map());
+    const after = rowsFor(new Map([["1", 10]]));
+    const group = (rows: ReturnType<typeof branchRows>) =>
+      rows.find((r) => r.contextValue === "nimbus.branch.comments");
+    expect(group(before)?.label).not.toBe(group(after)?.label);
+    expect(group(before)?.id).toBe(group(after)?.id);
+    expect(ids(before)).toEqual(ids(after));
+    // Every group and thread row is keyed, and no two share an id.
+    expect(new Set(ids(before)).size).toBe(ids(before).length);
+    expect(ids(before)).toEqual(
+      expect.arrayContaining([
+        "nimbus.branch.comments",
+        "nimbus.branch.reviews",
+        "nimbus.branch.file:src/a.ts",
+        "nimbus.branch.conversation",
+        "nimbus.branch.bots",
+        "nimbus.branch.thread:1",
+        "nimbus.branch.thread:3",
+      ]),
+    );
+  });
+});

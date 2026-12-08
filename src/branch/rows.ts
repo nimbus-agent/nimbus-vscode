@@ -2,7 +2,7 @@ import type { ReviewEntry } from "@nimbus-dev/client";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { SidebarItem } from "../sidebar/tree-view.js";
 import { canSuggestFix } from "./card.js";
-import type { CiConclusion } from "./ci.js";
+import { type CiConclusion, runTitle } from "./ci.js";
 import { type HandledMarks, handledState } from "./handled.js";
 import { safeExternalUrl, safeRepoPath } from "./safety.js";
 import type { BranchIdle, BranchState } from "./state.js";
@@ -39,8 +39,14 @@ const REVIEW_VERB: Readonly<Record<string, string>> = {
 
 const REFUSED_PATH_TIP = "Path is outside this repository — not opened";
 
+/** The first line with text, past any HTML comments (bots open with markers). */
 function firstLine(body: string, max: number): string {
-  const line = body.split(/\r?\n/)[0] ?? "";
+  const line =
+    body
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l !== "") ?? "";
   return line.length > max ? `${line.slice(0, max)}…` : line;
 }
 
@@ -116,7 +122,8 @@ function threadRow(
   withPath = false,
 ): SidebarItem {
   const author = t.root.authorName ?? "unknown reviewer";
-  const text = t.root.body === null ? "(no text)" : firstLine(t.root.body, 60);
+  const first = t.root.body === null ? "" : firstLine(t.root.body, 60);
+  const text = first === "" ? "(no text)" : first;
   const quoted = `${author}: "${text}"`;
   const where = [
     ...(withPath && t.path !== null ? [t.path] : []),
@@ -132,6 +139,7 @@ function threadRow(
   ];
   const refused = t.path !== null && safeRepoPath(repoRoot, t.path) === undefined;
   return {
+    id: `nimbus.branch.thread:${t.key}`,
     label,
     iconId: view.activeKey === t.key ? "arrow-right" : "comment",
     ...(parts.length === 0 ? {} : { description: parts.join(" · ") }),
@@ -170,15 +178,25 @@ function commentRows(
   }
   const groups: SidebarItem[] = [];
   for (const [path, children] of byPath) {
-    groups.push({ label: path, iconId: "file", children });
+    groups.push({ id: `nimbus.branch.file:${path}`, label: path, iconId: "file", children });
   }
   if (conversation.length > 0) {
-    groups.push({ label: "Conversation", iconId: "comment-discussion", children: conversation });
+    groups.push({
+      id: "nimbus.branch.conversation",
+      label: "Conversation",
+      iconId: "comment-discussion",
+      children: conversation,
+    });
   }
-  if (bots.length > 0) groups.push({ label: "Bots", iconId: "hubot", children: bots });
+  if (bots.length > 0) {
+    groups.push({ id: "nimbus.branch.bots", label: "Bots", iconId: "hubot", children: bots });
+  }
   if (truncated) groups.push({ label: "Showing the newest 500 comments", iconId: "info" });
   const { left, total } = leftCount(threads, view.marks);
   return {
+    // The count in the label changes with every handled mark; the id keeps the
+    // group the same row to VS Code, so it stays expanded.
+    id: "nimbus.branch.comments",
     label: `Comments (${left} of ${total} left)`,
     iconId: "comment-discussion",
     contextValue: "nimbus.branch.comments",
@@ -229,7 +247,7 @@ export function branchRows(
     const { candidate, conclusion } = s.run;
     const url = safeExternalUrl(candidate.url);
     rows.push({
-      label: `CI: ${candidate.title}`,
+      label: `CI: ${runTitle(candidate.title)}`,
       description: `${conclusion} · updated ${formatRelativeTime(now, candidate.modified_at)}`,
       iconId: RUN_ICON[conclusion],
       ...(url === undefined ? {} : { command: openUrl(url) }),
@@ -240,6 +258,7 @@ export function branchRows(
     const children = reviewRows(s.reviews.reviews);
     if (children.length > 0) {
       rows.push({
+        id: "nimbus.branch.reviews",
         label: "Reviews",
         iconId: "eye",
         ...(s.reviews.reviewsTruncated ? { description: "(newest 100)" } : {}),

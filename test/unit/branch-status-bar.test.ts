@@ -74,3 +74,17 @@ describe("createBuildStatusBarController", () => {
     expect(calls).toEqual(["show", "hide", "dispose"]);
   });
 });
+
+describe("formatBuildStatus: the Gateway's title", () => {
+  it("says the conclusion once when the title already ends with it", () => {
+    const s = ready("success");
+    if (s.kind !== "ready" || s.run === undefined) throw new Error("fixture");
+    const titled: BranchState = {
+      ...s,
+      run: { ...s.run, candidate: { ...run, title: "build — success" } },
+    };
+    expect(formatBuildStatus(titled, true, NOW)?.tooltip).toBe(
+      "build · success · updated 3m ago\nClick to open Your branch",
+    );
+  });
+});
