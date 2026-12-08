@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.1](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.28.0...v0.28.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **branch:** keep the Comments group open across a handled mark, and tidy three labels ([#152](https://github.com/nimbus-agent/nimbus-vscode/issues/152)) ([df7b263](https://github.com/nimbus-agent/nimbus-vscode/commit/df7b263b981cf1ea82f69c7494c1ad5bde652057))
+* **connection:** wait two minutes for a Gateway request, not 30 seconds ([#153](https://github.com/nimbus-agent/nimbus-vscode/issues/153)) ([9e1dc0d](https://github.com/nimbus-agent/nimbus-vscode/commit/9e1dc0d2b9d834dd2101857eb1cb49d6525d30a2))
+
 ## [0.28.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.27.0...v0.28.0) (2026-12-08)
 
 
