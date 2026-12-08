@@ -527,7 +527,7 @@ symlink leading out of the repository, and an old indexed line, drove the rest:
 the build-finished notification (a run seen *running*, then final), the blame
 hover yielding on the step's line only and answering there again once the step
 moved on, and all three refusals (no code from any of the three files reached
-a payload). It found three more, fixed in the PR after #155: the running title's
+a payload). It found three more, fixed in #157: the running title's
 ` (in_progress)` suffix, which `runTitle` now drops too; the notification
 repeating the title's state; and a binary file described as missing or
 unreadable (the `looksBinary` read above).
