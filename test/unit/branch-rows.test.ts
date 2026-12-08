@@ -1,6 +1,7 @@
 import type { RefCandidate, ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { createBranchView } from "../../src/branch/branch-view.js";
+import { runTitle } from "../../src/branch/ci.js";
 import { branchRows, type CommentView } from "../../src/branch/rows.js";
 import type { BranchIdle, BranchState } from "../../src/branch/state.js";
 import { buildThreads } from "../../src/branch/threads.js";
@@ -448,5 +449,17 @@ describe("F5 findings", () => {
         "nimbus.branch.thread:3",
       ]),
     );
+  });
+});
+
+describe("runTitle", () => {
+  it.each([
+    ["Fix it — success", "Fix it"],
+    ["Fix it (in_progress)", "Fix it"],
+    ["Fix it (queued)", "Fix it"],
+    ["Fix it (v2)", "Fix it (v2)"],
+    ["Fix it — again", "Fix it — again"],
+  ])("%s → %s", (title, shown) => {
+    expect(runTitle(title)).toBe(shown);
   });
 });

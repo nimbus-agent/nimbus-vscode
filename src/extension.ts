@@ -10,6 +10,7 @@ import {
   type NimbusClient,
 } from "@nimbus-dev/client";
 import * as vscode from "vscode";
+import { looksBinaryFile } from "./branch/binary-file.js";
 import { createBranchView } from "./branch/branch-view.js";
 import { createHandledStore, type HandledMarks, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
@@ -1145,6 +1146,7 @@ export function activateWithDeps(
     marks: (prKey) => handledStore.marks(prKey),
     showHandled,
     fileChanged: branchFileChanged,
+    looksBinary: looksBinaryFile,
     presenter: stepPresenter,
     pickAction: async (items) =>
       (
@@ -1369,6 +1371,7 @@ export function activateWithDeps(
         return undefined;
       }
     },
+    looksBinary: looksBinaryFile,
     realpath: async (p) => {
       try {
         return await nodeRealpath(p);

@@ -33,6 +33,8 @@ export interface WalkControllerDeps {
   marks(prKey: string): HandledMarks;
   showHandled(): boolean;
   fileChanged(repoRoot: string, path: string): boolean;
+  /** Whether a file the editor would not open holds binary data (a NUL early on). */
+  looksBinary(absPath: string): Promise<boolean>;
   presenter: StepPresenter;
   pickAction(items: readonly string[]): Promise<string | undefined>;
   onAction(action: "mark" | "unmark" | "open" | "draft", key: string): Promise<void>;
@@ -167,7 +169,12 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
     const result = await deps.presenter.reveal(anchor.absPath, line);
     if (ticket !== seq) return;
     if ("missing" in result) {
-      deps.info(`Nimbus: ${shortPath(t.path ?? "")} isn't in your checkout — showing the thread.`);
+      // The editor refuses a binary file just as it does an absent one.
+      const binary = await deps.looksBinary(anchor.absPath);
+      if (ticket !== seq) return;
+      deps.info(
+        `Nimbus: ${shortPath(t.path ?? "")} ${binary ? "is a binary file" : "isn't in your checkout"} — showing the thread.`,
+      );
       await fallback(w, t, ticket);
       return;
     }

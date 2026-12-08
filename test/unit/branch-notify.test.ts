@@ -8,13 +8,13 @@ const NOW = 1_700_000_000_000;
 
 function st(
   conclusion: CiConclusion | undefined,
-  o: { id?: string; branch?: string; repoRoot?: string; url?: string | null } = {},
+  o: { id?: string; branch?: string; repoRoot?: string; url?: string | null; title?: string } = {},
 ): BranchState {
   const candidate: RefCandidate = {
     id: o.id ?? "run-1",
     service: "github",
     type: "ci_run",
-    title: "CI",
+    title: o.title ?? "CI",
     url: o.url === undefined ? "https://x/run" : o.url,
     modified_at: NOW - 180_000,
   };
@@ -124,5 +124,15 @@ describe("createBuildNotifier", () => {
     n.observe(st("running"));
     expect(n.observe(failed(st("success")))).toBeUndefined();
     expect(n.observe(st("success"))?.ok).toBe(true);
+  });
+});
+
+describe("the Gateway's run title", () => {
+  it("is shown without its state suffix, since the verb already says it", () => {
+    const n = createBuildNotifier(() => NOW);
+    n.observe(st("running", { title: "CI (in_progress)" }));
+    expect(n.observe(st("success", { title: "CI — success" }))?.message).toBe(
+      "Build passed on main: CI · updated 3m ago",
+    );
   });
 });
