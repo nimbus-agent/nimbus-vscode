@@ -278,7 +278,7 @@ trip.
   data attributes. A hostile label or arg stays inert.
 - `briefs/commands` test: `preflight({ ref })` pre-fills the prompt, and an
   empty or dismissed answer still cancels.
-- `real-context-view` test (stub `vscode`): `goToProblem` focuses the editor
+- `goToProblem` test (its decisions live in a pure helper, `src/context/go-to-problem.ts`, since the stub cannot drive the adapter's glue): it focuses the editor
   before running quickFix, clamps a line past the end and a character past the
   line's length, and does nothing on a path mismatch, a non-`file` scheme, or an
   invalid argument. `branchChanged()` coalesces a burst into one collection and
