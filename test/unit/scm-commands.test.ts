@@ -635,6 +635,24 @@ describe("reviewChanges", () => {
     expect(h.opened).toEqual([]);
   });
 
+  test("names untracked files when they are the only changes", async () => {
+    const h = harness({}, [fakeRepo({ files: [], untracked: ["src/brand-new.ts"] })]);
+    await createScmCommands(h.deps).reviewChanges();
+    expect(h.infos).toEqual([
+      "Nimbus: nothing to review — 1 untracked file isn't reviewed. Stage it to include it.",
+    ]);
+    expect(h.opened).toEqual([]);
+    expect(h.invoked).toEqual([]);
+  });
+
+  test("counts several untracked files in the plural", async () => {
+    const h = harness({}, [fakeRepo({ files: [], untracked: ["a.ts", "b.ts"] })]);
+    await createScmCommands(h.deps).reviewChanges();
+    expect(h.infos).toEqual([
+      "Nimbus: nothing to review — 2 untracked files aren't reviewed. Stage them to include them.",
+    ]);
+  });
+
   test("errors when disconnected, before reading any diff", async () => {
     let read = false;
     const repo = fakeRepo();
