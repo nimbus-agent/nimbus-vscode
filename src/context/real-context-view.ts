@@ -8,6 +8,7 @@ import type { SidebarConnection } from "../sidebar/tree-view.js";
 import { renderWebviewDocument } from "../webview-document.js";
 import { createController } from "./controller.js";
 import { createDebouncer, DEBOUNCE_MS } from "./debounce.js";
+import { goToProblem, type ProblemEditorLike } from "./go-to-problem.js";
 import { validateInbound } from "./protocol.js";
 import { type ContextClientLike, SIGNAL_CATALOG } from "./signals.js";
 import {
@@ -291,8 +292,46 @@ export function registerContextView(deps: {
   };
   wireGit().catch((e: unknown) => deps.log.warn(`context panel git init failed: ${errMsg(e)}`));
 
+  // A Problems row's target. Every decision is in go-to-problem.ts; this only
+  // adapts the real editor to it.
+  const problemEditor = (editor: vscode.TextEditor): ProblemEditorLike => ({
+    scheme: editor.document.uri.scheme,
+    fileName: editor.document.fileName,
+    lineCount: editor.document.lineCount,
+    lineLength: (line) => editor.document.lineAt(line).text.length,
+    focus: async () => {
+      await vscode.window.showTextDocument(editor.document, {
+        preserveFocus: false,
+        ...(editor.viewColumn === undefined ? {} : { viewColumn: editor.viewColumn }),
+      });
+    },
+    select: (line, character) => {
+      const at = new vscode.Position(line, character);
+      editor.selection = new vscode.Selection(at, at);
+      editor.revealRange(
+        new vscode.Range(at, at),
+        vscode.TextEditorRevealType.InCenterIfOutsideViewport,
+      );
+    },
+  });
+
   const disposable = vscode.Disposable.from(
     vscode.window.registerWebviewViewProvider(VIEW_ID, provider),
+    vscode.commands.registerCommand("nimbus.context.goToProblem", (arg: unknown) =>
+      goToProblem(arg, {
+        activeEditor: () => {
+          const editor = vscode.window.activeTextEditor;
+          return editor === undefined ? undefined : problemEditor(editor);
+        },
+        relativeRef: (fileName) =>
+          toRelativeRef(
+            fileName,
+            (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+          ),
+        quickFix: () => vscode.commands.executeCommand("editor.action.quickFix"),
+        log: deps.log,
+      }),
+    ),
     vscode.window.onDidChangeActiveTextEditor(() => onEditor.trigger()),
     vscode.window.onDidChangeTextEditorSelection(() => onSelection.trigger()),
     vscode.languages.onDidChangeDiagnostics(() => onDiagnostics.trigger()),

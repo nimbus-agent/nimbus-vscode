@@ -35,7 +35,7 @@ import {
   spliceSelection,
 } from "./generate.js";
 import type { DiffScope, GitRepositoryLike } from "./git-types.js";
-import { classifyRepositories, findRepoByRoot, repoLabel } from "./repo-select.js";
+import { classifyRepositories, findRepoByRoot, repoContaining, repoLabel } from "./repo-select.js";
 import { buildReviewDocument, buildReviewPrompt, type ReviewCoverage } from "./review.js";
 
 export interface ScmClientLike {
@@ -258,13 +258,18 @@ interface EditorCodeContext {
 
 export function createScmCommands(deps: ScmCommandDeps): {
   generateCommitMessage(): Promise<void>;
-  reviewChanges(): Promise<void>;
+  /**
+   * `preferFile`: an absolute path; when a repository contains it, that one is
+   * reviewed with no multi-repo Quick Pick (the context panel's row, which
+   * counted that repository's changes).
+   */
+  reviewChanges(preferFile?: string): Promise<void>;
   generateTests(): Promise<void>;
   generateDocstrings(): Promise<void>;
 } {
   // Resolve the git API and pick a repository, reporting each failure mode.
   // Returns undefined when the caller should stop.
-  const resolveRepo = async (): Promise<GitRepositoryLike | undefined> => {
+  const resolveRepo = async (preferFile?: string): Promise<GitRepositoryLike | undefined> => {
     const api = await deps.git();
     if (api === undefined) {
       void deps.window.showErrorMessage(
@@ -278,6 +283,8 @@ export function createScmCommands(deps: ScmCommandDeps): {
       return undefined;
     }
     if (choice.kind === "one") return choice.repo;
+    const containing = repoContaining(api.repositories(), preferFile);
+    if (containing !== undefined) return containing;
     const picked = await deps.window.showQuickPick(
       choice.repos.map((repo) => ({ label: repoLabel(repo), repo })),
       { placeHolder: "Pick a repository" },
@@ -322,10 +329,14 @@ export function createScmCommands(deps: ScmCommandDeps): {
   // agentInvoke failures already are, instead of escaping as an unhandled
   // rejection.
   const contain =
-    (internalName: string, humanName: string, body: () => Promise<void>) =>
-    async (): Promise<void> => {
+    <A extends unknown[]>(
+      internalName: string,
+      humanName: string,
+      body: (...a: A) => Promise<void>,
+    ) =>
+    async (...a: A): Promise<void> => {
       try {
-        await body();
+        await body(...a);
       } catch (e) {
         reportCommandFailure(e, {
           internalName,
@@ -480,8 +491,8 @@ export function createScmCommands(deps: ScmCommandDeps): {
       );
     }),
 
-    reviewChanges: contain("reviewChanges", "review", async () => {
-      const repo = await resolveRepo();
+    reviewChanges: contain("reviewChanges", "review", async (preferFile?: string) => {
+      const repo = await resolveRepo(preferFile);
       if (repo === undefined) return;
       const client = requireClient();
       if (client === undefined) return;

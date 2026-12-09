@@ -70,7 +70,8 @@ export interface BriefCommands {
   conflicts(args?: EditorTarget): Promise<void>;
   huddle(): Promise<void>;
   janitor(): Promise<void>;
-  preflight(): Promise<void>;
+  /** `prefill.ref` starts the ref prompt; the user still edits and confirms it. */
+  preflight(prefill?: { ref: string }): Promise<void>;
 }
 
 function meta(id: BriefId, target: EditorTarget | undefined): EgressMeta {
@@ -231,10 +232,13 @@ export function createBriefCommands(deps: BriefCommandDeps): BriefCommands {
       : { resourceRef, idleDays: Number(days.value) };
   };
 
-  const askPreflight = async (): Promise<
-    { ref: string; namespace: string; folder: string | undefined } | undefined
-  > => {
-    const ref = await askRequired("Ref to pre-flight (branch, tag or commit)");
+  const askPreflight = async (
+    refPrefill: { ref: string } | undefined,
+  ): Promise<{ ref: string; namespace: string; folder: string | undefined } | undefined> => {
+    const ref = await askRequired(
+      "Ref to pre-flight (branch, tag or commit)",
+      refPrefill === undefined ? {} : { value: refPrefill.ref },
+    );
     if (ref === undefined) return undefined;
     const editor = deps.activeEditor();
     const folder = memoryFolder(editor?.document.fileName, deps.roots());
@@ -305,8 +309,8 @@ export function createBriefCommands(deps: BriefCommandDeps): BriefCommands {
       await afterSend("janitor", () => show("janitor", renderJanitor(brief)));
     },
 
-    preflight: async () => {
-      const answers = await askPreflight();
+    preflight: async (prefill) => {
+      const answers = await askPreflight(prefill);
       if (answers === undefined) return;
       const brief = await contain("preflight", async () =>
         connected()?.preflight(

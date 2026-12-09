@@ -4959,6 +4959,44 @@ describe("SCM command wiring", () => {
     expect(diffs).toEqual([{ left: "AAA\nBBB\nCCC\n", right: "AAA\n// doc\nBBB\nCCC\n" }]);
   });
 
+  test("the context panel's Review Changes reviews the repository holding the active file", async () => {
+    const a = { ...fakeGitRepo({ "src/a.ts": "@@ -1 +1 @@\n+repo a\n" }), rootPath: "/w/a" };
+    const b = { ...fakeGitRepo({ "src/b.ts": "@@ -1 +1 @@\n+repo b\n" }), rootPath: "/w/b" };
+    const prompts: string[] = [];
+    const f = makeFixture({
+      activeEditor: { text: "x", selectionText: "", empty: true, fileName: "/w/b/src/b.ts" },
+      openClient: makeFakeClient({
+        agentInvoke: async (input: string) => {
+          prompts.push(input);
+          return { reply: "Looks fine." };
+        },
+      } as never),
+    });
+    f.deps.git = async () => ({
+      repositories: () => [a, b],
+      onDidOpenRepository: () => ({ dispose: () => undefined }),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.context.reviewChanges")();
+    expect(f.deps.window.showQuickPick).not.toHaveBeenCalled();
+    expect(prompts[0]).toContain("repo b");
+    expect(prompts[0]).not.toContain("repo a");
+  });
+
+  test.each([
+    ["a valid { ref }", { ref: "feat/x" }, "feat/x"],
+    ["a numeric ref", { ref: 5 }, undefined],
+    ["a bare string", "feat/x", undefined],
+  ])("Safe to deploy? given %s pre-fills only a valid ref", async (_name, arg, expected) => {
+    const f = makeFixture({ inputBoxAnswers: [undefined] });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.brief.preflight")(arg);
+    const prompts = (f.deps.window.showInputBox as unknown as ReturnType<typeof vi.fn>).mock.calls;
+    expect((prompts[0]?.[0] as { value?: string } | undefined)?.value).toBe(expected);
+  });
+
   test("docstrings with no real editor to measure fall back to a read-only tab", async () => {
     const diffs: unknown[] = [];
     const f = makeFixture({

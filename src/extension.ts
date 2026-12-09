@@ -56,6 +56,7 @@ import { connectorStatusFingerprint, summarizeConnectorHealth } from "./connecto
 import { describeOutcome } from "./connectors/outcome.js";
 import { isUnconfigured } from "./connectors/rows.js";
 import { createDebouncer } from "./context/debounce.js";
+import { parsePreflightPrefill } from "./context/protocol.js";
 import { registerContextView } from "./context/real-context-view.js";
 import { DIAGNOSTIC_COMMANDS, diagnosticActionsFor } from "./diagnostics/actions.js";
 import { createDiagnosticCommands } from "./diagnostics/commands.js";
@@ -2397,6 +2398,12 @@ export function activateWithDeps(
 
   register("nimbus.generateCommitMessage", () => scm.generateCommitMessage());
   register("nimbus.reviewChanges", () => scm.reviewChanges());
+  // The context panel's "N uncommitted files" row: review the repository that
+  // row counted — the one holding the active file — with no multi-repo pick.
+  // The webview sends no path; the host reads the active editor itself.
+  register("nimbus.context.reviewChanges", () =>
+    scm.reviewChanges(deps.window.activeTextEditor?.document.fileName),
+  );
   register("nimbus.generateTests", () => scm.generateTests());
   register("nimbus.generateDocstrings", () => scm.generateDocstrings());
 
@@ -2416,7 +2423,10 @@ export function activateWithDeps(
   register("nimbus.brief.conflicts", (args) => briefCommands.conflicts(briefArgs(args)));
   register("nimbus.brief.huddle", () => briefCommands.huddle());
   register("nimbus.brief.janitor", () => briefCommands.janitor());
-  register("nimbus.brief.preflight", () => briefCommands.preflight());
+  // Any extension or keybinding can call this, so the prefill is validated
+  // here too, not only at the context panel's boundary. Anything invalid is
+  // dropped and the command behaves as from the palette.
+  register("nimbus.brief.preflight", (arg) => briefCommands.preflight(parsePreflightPrefill(arg)));
 
   void connection.start();
 
