@@ -509,8 +509,8 @@ export function createScmCommands(deps: ScmCommandDeps): {
           untracked === 0
             ? "Nimbus: no local changes to review."
             : untracked === 1
-              ? "Nimbus: nothing to review — 1 untracked file isn't reviewed. Stage it to include it."
-              : `Nimbus: nothing to review — ${untracked} untracked files aren't reviewed. Stage them to include them.`,
+              ? "Nimbus: nothing to review — 1 untracked file isn't in the diff. Stage it to make it eligible for review."
+              : `Nimbus: nothing to review — ${untracked} untracked files aren't in the diff. Stage them to make them eligible for review.`,
           {},
         );
         return;

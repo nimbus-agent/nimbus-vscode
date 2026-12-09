@@ -639,7 +639,7 @@ describe("reviewChanges", () => {
     const h = harness({}, [fakeRepo({ files: [], untracked: ["src/brand-new.ts"] })]);
     await createScmCommands(h.deps).reviewChanges();
     expect(h.infos).toEqual([
-      "Nimbus: nothing to review — 1 untracked file isn't reviewed. Stage it to include it.",
+      "Nimbus: nothing to review — 1 untracked file isn't in the diff. Stage it to make it eligible for review.",
     ]);
     expect(h.opened).toEqual([]);
     expect(h.invoked).toEqual([]);
@@ -649,7 +649,7 @@ describe("reviewChanges", () => {
     const h = harness({}, [fakeRepo({ files: [], untracked: ["a.ts", "b.ts"] })]);
     await createScmCommands(h.deps).reviewChanges();
     expect(h.infos).toEqual([
-      "Nimbus: nothing to review — 2 untracked files aren't reviewed. Stage them to include them.",
+      "Nimbus: nothing to review — 2 untracked files aren't in the diff. Stage them to make them eligible for review.",
     ]);
   });
 

@@ -295,8 +295,9 @@ dropped:
 - **The uncommitted row counts what Review Changes skips.** The count includes
   untracked files (they are not committed), but *Review Changes* reviews the
   git diff, where a brand-new file does not appear. With only untracked files
-  the command says so — *1 untracked file isn't reviewed. Stage it to include
-  it.* — rather than the "no local changes" it said before the row made that
+  the command says so — *1 untracked file isn't in the diff. Stage it to make it
+  eligible for review* (a staged secret or binary file is still skipped, and
+  says so) — rather than the "no local changes" it said before the row made that
   case one click away.
 - **The Your-branch row reads, never fetches.** `PR #142 · 5 comments left ·
   CI ✗` is built by `src/branch/context-row.ts` from the watcher's state and the
