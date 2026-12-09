@@ -38,6 +38,7 @@ const deps: SignalDeps = {
   now: () => 0,
   searchLimit: () => 5,
   connectorHealth: () => ({ count: 1, names: ["github"] }),
+  branch: () => ({ repoRoot: "/w", branch: "feat/x", pr: { number: 7 }, ci: "failure" }),
 };
 
 async function allRows(): Promise<Map<string, readonly SignalRow[]>> {
@@ -55,7 +56,11 @@ describe("every clickable row's command passes the webview boundary", () => {
       "Line 5: an error",
       "Line 10: a warning",
     ]);
-    expect(rows.get("git")?.map((r) => r.label)).toEqual(["feat/x", "1 uncommitted file"]);
+    expect(rows.get("git")?.map((r) => r.label)).toEqual([
+      "feat/x",
+      "1 uncommitted file",
+      "PR #7 · CI ✗",
+    ]);
     expect(rows.get("connectors")?.map((r) => r.label)).toEqual(["github"]);
   });
 
@@ -63,7 +68,7 @@ describe("every clickable row's command passes the webview boundary", () => {
     const commands = [...(await allRows()).values()]
       .flat()
       .flatMap((r) => (r.command === undefined ? [] : [r.command]));
-    expect(commands.length).toBeGreaterThanOrEqual(5);
+    expect(commands.length).toBeGreaterThanOrEqual(6);
     for (const c of commands) {
       const result = validateInbound({ type: "run", command: c.id, args: c.args ?? [] });
       expect(result, `${c.id} ${JSON.stringify(c.args)}`).toMatchObject({ kind: "run" });

@@ -5572,6 +5572,76 @@ describe("Your branch wiring", () => {
     expect(items.get(98)?.visible).toBe(false);
   });
 
+  // The context panel's Your-branch row reads the same watcher, with no Gateway
+  // call of its own, and repaints when the watcher's state changes.
+  test("the context panel shows the branch's build and follows it as it changes", async () => {
+    const registerSpy = vi.spyOn(vscodeWindow, "registerWebviewViewProvider");
+    const renders: Array<{ sections: Array<{ id: string; rows: Array<{ label: string }> }> }> = [];
+    let receive: (raw: unknown) => void = () => undefined;
+    const view = {
+      visible: true,
+      webview: {
+        options: undefined as unknown,
+        html: "",
+        cspSource: "vscode-resource:",
+        asWebviewUri: (u: unknown) => ({ toString: () => `https://webview/${String(u)}` }),
+        onDidReceiveMessage: (h: (raw: unknown) => void) => {
+          receive = h;
+          return { dispose: () => undefined };
+        },
+        postMessage: async (m: unknown) => {
+          const msg = m as { type?: string };
+          if (msg.type === "render") renders.push(m as (typeof renders)[number]);
+          return true;
+        },
+      },
+      onDidChangeVisibility: () => ({ dispose: () => undefined }),
+      onDidDispose: () => ({ dispose: () => undefined }),
+    };
+    const file = join(ROOT, "src", "a.ts");
+    stubWorkspace.workspaceFolders = [{ uri: { fsPath: ROOT } }];
+    stubWindow.activeTextEditor = {
+      document: {
+        fileName: file,
+        uri: { scheme: "file", fsPath: file },
+        languageId: "typescript",
+        isDirty: false,
+        getText: () => "",
+        lineAt: () => ({ range: { end: {} } }),
+      },
+      selection: { isEmpty: true, active: { line: 0 }, start: { line: 0 }, end: { line: 0 } },
+    };
+    const gitRows = (): string[] =>
+      renders
+        .at(-1)
+        ?.sections.find((sec) => sec.id === "git")
+        ?.rows.map((r) => r.label) ?? [];
+    try {
+      const { f, state } = setup({ activeFile: file });
+      const call = registerSpy.mock.calls.find(([viewId]) => viewId === "nimbus.contextView");
+      const provider = call?.[1] as { resolveWebviewView: (v: unknown) => void } | undefined;
+      if (provider === undefined) throw new Error("the context view provider was not registered");
+      provider.resolveWebviewView(view);
+      await settle();
+      receive({ type: "ready" });
+      await settle();
+      expect(gitRows()).toEqual(["feat/x", "PR · CI running"]);
+
+      state.conclusion = "success";
+      await cmd(f, "nimbus.refreshBranch")();
+      await settle();
+      // branchChanged() is debounced at the editor tier (150 ms).
+      await new Promise((r) => setTimeout(r, 250));
+      await settle();
+      expect(gitRows()).toEqual(["feat/x", "PR · CI ✓"]);
+      teardown(f);
+    } finally {
+      stubWindow.activeTextEditor = undefined;
+      stubWorkspace.workspaceFolders = undefined;
+      registerSpy.mockRestore();
+    }
+  });
+
   test("a run that finishes while watched raises a failure notice with both actions", async () => {
     const { f, state } = setup();
     await settle();

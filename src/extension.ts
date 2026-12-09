@@ -12,6 +12,7 @@ import {
 import * as vscode from "vscode";
 import { looksBinaryFile } from "./branch/binary-file.js";
 import { createBranchView } from "./branch/branch-view.js";
+import { branchRowInput } from "./branch/context-row.js";
 import { createHandledStore, type HandledMarks, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
@@ -318,7 +319,9 @@ export function activateWithDeps(
   // later, so there is no window where reading it throws rather than reading
   // `undefined` — pollConnectorHealth's `?.` treats "not registered yet" the
   // same as "there is nothing to recollect".
-  let contextView: (vscode.Disposable & { recollect: () => void }) | undefined;
+  let contextView:
+    | (vscode.Disposable & { recollect: () => void; branchChanged: () => void })
+    | undefined;
 
   const autoStart =
     deps.autoStarter ??
@@ -1117,6 +1120,8 @@ export function activateWithDeps(
     if (handled) await handledStore.mark(found.prKey, key, found.thread.lastActivityAt);
     else await handledStore.unmark(found.prKey, key);
     branchView.refresh();
+    // The panel's "N comments left" counts the same marks.
+    contextView?.branchChanged();
     // Clicked in the card: show it again, updated — but only while the step
     // is still on that thread's line, or the hover would pop up elsewhere.
     const active = walk.active();
@@ -1277,6 +1282,7 @@ export function activateWithDeps(
     branchWatcher.onTick((s) => buildStatusBar.update(s, settings.branchShowStatusBarItem())),
     // A branch or PR change (or the thread vanishing) ends the step.
     branchWatcher.onChange((s) => walk.onStateChange(s)),
+    branchWatcher.onChange(() => contextView?.branchChanged()),
     branchWatcher.onChange((s) => {
       announceBuild(s).catch((e: unknown) =>
         log.warn(`Your branch: build notice failed: ${errMsg(e)}`),
@@ -1337,6 +1343,7 @@ export function activateWithDeps(
     searchLimit: () => settings.searchLimit(),
     contextEnabled: () => settings.contextEnabled(),
     connectorHealth: () => connectorHealth,
+    branch: () => branchRowInput(branchWatcher.current(), (prKey) => handledStore.marks(prKey)),
   });
   ctx.subscriptions.push(contextView);
 

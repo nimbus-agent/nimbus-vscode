@@ -1,4 +1,5 @@
 import type { RankedSearchItem, WhyPeek } from "@nimbus-dev/client";
+import type { CiConclusion } from "../branch/ci.js";
 
 import { whyParams } from "../briefs/params.js";
 import { peekFields } from "../briefs/peek.js";
@@ -54,6 +55,53 @@ export interface SignalDeps {
    * not fetched: this signal costs no round trip, which is why it is `local`.
    */
   readonly connectorHealth: () => ConnectorHealthSummary;
+  /**
+   * Where the current branch stands, as the Your-branch watcher last read it.
+   * Read, not fetched, like connectorHealth. Absent, or returning undefined,
+   * means no row.
+   */
+  readonly branch?: () => BranchRowInput | undefined;
+}
+
+/**
+ * The Your-branch row's inputs, pre-digested by src/branch/context-row.ts so
+ * this module needs none of src/branch/'s internals. `repoRoot` and `branch`
+ * name what the watcher described, so the row can be dropped when that is not
+ * what the Git section is showing.
+ */
+export interface BranchRowInput {
+  readonly repoRoot: string;
+  readonly branch: string;
+  readonly pr?: { readonly number?: number; readonly state?: string };
+  readonly left?: number;
+  readonly total?: number;
+  readonly ci?: CiConclusion;
+}
+
+const CI_LABEL: Readonly<Record<CiConclusion, string | undefined>> = {
+  success: "CI ✓",
+  failure: "CI ✗",
+  running: "CI running",
+  cancelled: "CI cancelled",
+  // Nothing worth saying: the row would only repeat that it does not know.
+  unknown: undefined,
+};
+
+/** `PR #142 · 5 comments left · CI ✗`, leaving out each part with nothing to say. */
+export function branchRowLabel(b: BranchRowInput): string | undefined {
+  const parts: string[] = [];
+  if (b.pr !== undefined) {
+    if (b.pr.number !== undefined) parts.push(`PR #${b.pr.number}`);
+    else if (b.pr.state !== undefined) parts.push(`PR ${b.pr.state}`);
+    else parts.push("PR");
+  }
+  if (b.total !== undefined && b.total > 0 && b.left !== undefined) {
+    if (b.left === 0) parts.push("no comments left");
+    else parts.push(`${b.left} ${b.left === 1 ? "comment" : "comments"} left`);
+  }
+  const ci = b.ci === undefined ? undefined : CI_LABEL[b.ci];
+  if (ci !== undefined) parts.push(ci);
+  return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
 /**
@@ -127,7 +175,7 @@ export function problemsSection(snapshot: ContextSnapshot, _deps: SignalDeps): S
   return { ...base, rows };
 }
 
-export function gitSection(snapshot: ContextSnapshot, _deps: SignalDeps): SignalSection {
+export function gitSection(snapshot: ContextSnapshot, deps: SignalDeps): SignalSection {
   const base = { id: "git" as const, title: SECTION_TITLES.git };
   const git = snapshot.git;
   if (git === undefined) return { ...base, rows: [], empty: "No git repository here." };
@@ -153,6 +201,20 @@ export function gitSection(snapshot: ContextSnapshot, _deps: SignalDeps): Signal
       // nimbus.context.reviewChanges in extension.ts.
       command: { id: ROW_COMMAND_IDS.reviewChanges },
     });
+  }
+  // Only when the watcher describes the same repository AND branch this
+  // section does. The watcher's tick is async: right after a checkout or a
+  // move to another repository it still holds the old answer, which must not
+  // be shown beside the new branch name.
+  const b = deps.branch?.();
+  const label = b === undefined ? undefined : branchRowLabel(b);
+  if (
+    b !== undefined &&
+    label !== undefined &&
+    b.repoRoot === git.repoRoot &&
+    b.branch === git.branch
+  ) {
+    rows.push({ label, iconId: "git-pull-request", command: { id: ROW_COMMAND_IDS.branchView } });
   }
   return { ...base, rows };
 }

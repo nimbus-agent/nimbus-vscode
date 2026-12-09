@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
-import type { SignalDeps } from "../../src/context/signals.js";
-import { gitSection, problemsSection, SIGNAL_CATALOG } from "../../src/context/signals.js";
+import type { BranchRowInput, SignalDeps } from "../../src/context/signals.js";
+import {
+  branchRowLabel,
+  gitSection,
+  problemsSection,
+  SIGNAL_CATALOG,
+} from "../../src/context/signals.js";
 import { buildSnapshot } from "../../src/context/snapshot.js";
 
 const editor = {
@@ -211,5 +216,61 @@ describe("rows carry the command they open", () => {
     expect(gitSection(snap, noDeps).rows[1]?.command).toEqual({
       id: "nimbus.context.reviewChanges",
     });
+  });
+});
+
+describe("branchRowLabel", () => {
+  const base = { repoRoot: "/w", branch: "feat/x" };
+  test.each<[string, Partial<BranchRowInput>, string | undefined]>([
+    [
+      "all three",
+      { pr: { number: 142 }, left: 5, total: 7, ci: "failure" },
+      "PR #142 · 5 comments left · CI ✗",
+    ],
+    ["one comment left", { pr: { number: 1 }, left: 1, total: 3 }, "PR #1 · 1 comment left"],
+    ["every comment handled", { pr: { number: 1 }, left: 0, total: 3 }, "PR #1 · no comments left"],
+    ["no comments at all", { pr: { number: 1 }, left: 0, total: 0 }, "PR #1"],
+    ["a PR with no number", { pr: { state: "open" } }, "PR open"],
+    ["CI only, passing", { ci: "success" }, "CI ✓"],
+    ["CI running", { ci: "running" }, "CI running"],
+    ["CI cancelled", { ci: "cancelled" }, "CI cancelled"],
+    ["an unknown conclusion", { pr: { number: 3 }, ci: "unknown" }, "PR #3"],
+    ["nothing to say", { ci: "unknown" }, undefined],
+  ])("%s", (_name, extra, expected) => {
+    expect(branchRowLabel({ ...base, ...extra })).toBe(expected);
+  });
+});
+
+describe("the Your-branch row in the Git section", () => {
+  const snap = buildSnapshot({
+    generation: 95,
+    editor,
+    git: { branch: "feat/x", changedPaths: [], repoRoot: "/w" },
+  });
+  const withBranch = (b: BranchRowInput | undefined): SignalDeps => ({
+    ...noDeps,
+    branch: () => b,
+  });
+  const READY: BranchRowInput = {
+    repoRoot: "/w",
+    branch: "feat/x",
+    pr: { number: 7 },
+    ci: "success",
+  };
+
+  test("follows the branch row and opens Your branch", () => {
+    const rows = gitSection(snap, withBranch(READY)).rows;
+    expect(rows.map((r) => r.label)).toEqual(["feat/x", "PR #7 · CI ✓"]);
+    expect(rows[1]?.command).toEqual({ id: "nimbus.branchView.focus" });
+  });
+
+  test.each<[string, SignalDeps]>([
+    ["no branch accessor", noDeps],
+    ["an idle watcher", withBranch(undefined)],
+    ["another repository's state", withBranch({ ...READY, repoRoot: "/other" })],
+    ["another branch's state, mid-checkout", withBranch({ ...READY, branch: "main" })],
+    ["nothing to say", withBranch({ repoRoot: "/w", branch: "feat/x", ci: "unknown" })],
+  ])("is absent with %s", (_name, deps) => {
+    expect(gitSection(snap, deps).rows.map((r) => r.label)).toEqual(["feat/x"]);
   });
 });
