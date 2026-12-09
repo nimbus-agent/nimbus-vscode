@@ -5,7 +5,7 @@ import { whyParams } from "../briefs/params.js";
 import { peekFields } from "../briefs/peek.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
 import { errMsg } from "../logging.js";
-import { ROW_COMMAND_IDS } from "./protocol.js";
+import { isValidRef, ROW_COMMAND_IDS } from "./protocol.js";
 import type { ContextSnapshot } from "./snapshot.js";
 
 // The signals the panel reads, as DATA — the same shape BRIEF_CATALOG uses, so
@@ -165,10 +165,17 @@ export function problemsSection(snapshot: ContextSnapshot, _deps: SignalDeps): S
         label: `Line ${d.line + 1}: ${d.message}`,
         iconId: d.severity === 0 ? "error" : "warning",
         // Opens the lightbulb on that diagnostic, where the Nimbus actions are.
-        command: {
-          id: ROW_COMMAND_IDS.goToProblem,
-          args: [{ ref: path, line: d.line, character: d.character }],
-        },
+        // Only for a path the boundary will accept (validateInbound refuses a
+        // ref over 255 chars or with control characters): otherwise the row
+        // stays plain text rather than a button that does nothing.
+        ...(isValidRef(path)
+          ? {
+              command: {
+                id: ROW_COMMAND_IDS.goToProblem,
+                args: [{ ref: path, line: d.line, character: d.character }],
+              },
+            }
+          : {}),
       }),
     );
   if (rows.length === 0) return { ...base, rows, empty: "No errors or warnings in this file." };

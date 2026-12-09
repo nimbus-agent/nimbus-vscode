@@ -274,3 +274,17 @@ describe("the Your-branch row in the Git section", () => {
     expect(gitSection(snap, deps).rows.map((r) => r.label)).toEqual(["feat/x"]);
   });
 });
+
+describe("a problem row the boundary would refuse", () => {
+  test("renders as plain text rather than a button that does nothing", () => {
+    const longPath = `${"deep/".repeat(60)}a.ts`;
+    const snap = buildSnapshot({
+      generation: 99,
+      editor: { ...editor, path: longPath },
+      diagnostics: [{ message: "boom", severity: 0, line: 1, character: 0 }],
+    });
+    const row = problemsSection(snap, noDeps).rows[0];
+    expect(row?.label).toBe("Line 2: boom");
+    expect(row !== undefined && "command" in row).toBe(false);
+  });
+});
