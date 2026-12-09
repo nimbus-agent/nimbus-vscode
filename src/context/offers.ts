@@ -1,5 +1,5 @@
 import { BRIEF_CATALOG, type BriefId, type BriefSpec } from "../briefs/catalog.js";
-import type { EditorTarget } from "../briefs/params.js";
+import { isValidRef } from "./protocol.js";
 import type { ContextSnapshot } from "./snapshot.js";
 
 // Which briefs the panel can offer for the context it currently has, derived
@@ -12,8 +12,12 @@ export interface Offer {
   readonly label: string;
   readonly iconId: string;
   readonly command: string;
-  /** Present only for briefs whose command accepts an EditorTarget. */
-  readonly target?: EditorTarget;
+  /**
+   * What the command is run with, the same wire format a panel row uses:
+   * `[EditorTarget]` for the briefs that take one, `[{ ref }]` for Safe to
+   * deploy? on a named branch. Absent when the command runs bare.
+   */
+  readonly args?: readonly unknown[];
 }
 
 function offerFor(spec: BriefSpec, snapshot: ContextSnapshot): Offer | undefined {
@@ -25,14 +29,22 @@ function offerFor(spec: BriefSpec, snapshot: ContextSnapshot): Offer | undefined
       // line. Offering either without a path would hand the command nothing it
       // could not already work out from the active editor itself.
       if (snapshot.path === undefined || snapshot.line === undefined) return undefined;
-      return { ...base, target: { ref: snapshot.path, line: snapshot.line } };
+      return { ...base, args: [{ ref: snapshot.path, line: snapshot.line }] };
     }
     case "none":
-    case "prompted":
-      // Prompted briefs ask for a resource ref or a ref plus namespace, neither
-      // of which is an editor path. Pre-filling the branch was planned and did
-      // not ship — see docs/ROADMAP.md, Phase 1, "Context-panel rows that act".
       return base;
+    case "prompted": {
+      // Prompted briefs ask for a resource ref or a ref plus namespace, neither
+      // of which is an editor path. Safe to deploy? is the exception: its ref
+      // is a branch, and the current one is the likeliest answer, so the
+      // prompt starts with it — still shown, editable and confirmed. A name
+      // the boundary would refuse (a detached HEAD has none) leaves the
+      // button bare rather than broken.
+      const branch = snapshot.git?.branch;
+      if (spec.id === "preflight" && isValidRef(branch))
+        return { ...base, args: [{ ref: branch }] };
+      return base;
+    }
     default: {
       // A new BriefContext member fails the build here rather than silently
       // dropping that brief out of the panel: this repo has no

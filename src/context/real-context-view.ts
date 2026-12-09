@@ -8,8 +8,9 @@ import type { SidebarConnection } from "../sidebar/tree-view.js";
 import { renderWebviewDocument } from "../webview-document.js";
 import { createController } from "./controller.js";
 import { createDebouncer, DEBOUNCE_MS } from "./debounce.js";
+import { goToProblem, type ProblemEditorLike } from "./go-to-problem.js";
 import { validateInbound } from "./protocol.js";
-import { type ContextClientLike, SIGNAL_CATALOG } from "./signals.js";
+import { type BranchRowInput, type ContextClientLike, SIGNAL_CATALOG } from "./signals.js";
 import {
   buildSnapshot,
   type DiagnosticSummary,
@@ -40,7 +41,9 @@ export function registerContextView(deps: {
   contextEnabled: () => boolean;
   /** The mutable degraded-connector summary the status-bar poll maintains. */
   connectorHealth: () => ConnectorHealthSummary;
-}): vscode.Disposable & { recollect: () => void } {
+  /** The Your-branch row's inputs, from the branch watcher and handled marks. */
+  branch: () => BranchRowInput | undefined;
+}): vscode.Disposable & { recollect: () => void; branchChanged: () => void } {
   let view: vscode.WebviewView | undefined;
 
   const controller = createController({
@@ -50,6 +53,7 @@ export function registerContextView(deps: {
       now: () => Date.now(),
       searchLimit: deps.searchLimit,
       connectorHealth: deps.connectorHealth,
+      branch: deps.branch,
     },
     connection: deps.connection,
     post: (message) => {
@@ -76,11 +80,11 @@ export function registerContextView(deps: {
       // stagedPathsNow is index-vs-HEAD. Either alone makes the count fall as
       // the user stages, which is the opposite of what "changed files" means.
       const changedPaths = [...new Set([...repo.changedPathsNow(), ...repo.stagedPathsNow()])];
-      return { branch: repo.branch(), changedPaths };
+      return { branch: repo.branch(), changedPaths, repoRoot: repo.rootPath };
     } catch (e: unknown) {
       // A failed read must not cost the branch row, which is already in hand.
       deps.log.warn(`context panel could not read changed files: ${errMsg(e)}`);
-      return { branch: repo.branch(), changedPaths: undefined };
+      return { branch: repo.branch(), changedPaths: undefined, repoRoot: repo.rootPath };
     }
   };
 
@@ -104,6 +108,7 @@ export function registerContextView(deps: {
       message: d.message,
       severity: d.severity,
       line: d.range.start.line,
+      character: d.range.start.character,
     }));
 
   // A LOCAL ordering token — distinct from the controller's own generation
@@ -202,6 +207,13 @@ export function registerContextView(deps: {
     recollect();
   });
 
+  // The Your-branch watcher changed, or a review thread was marked handled.
+  // Only a recollect — no invalidation: the branch row is read by the git
+  // signal, which is never cached, so cached blame and related answers stay
+  // valid and the row costs no round trip. Debounced at the editor tier so a
+  // burst of watcher changes costs one collection.
+  const onBranch = createDebouncer(DEBOUNCE_MS.editor, recollect);
+
   const provider: vscode.WebviewViewProvider = {
     resolveWebviewView(webviewView) {
       view = webviewView;
@@ -291,8 +303,46 @@ export function registerContextView(deps: {
   };
   wireGit().catch((e: unknown) => deps.log.warn(`context panel git init failed: ${errMsg(e)}`));
 
+  // A Problems row's target. Every decision is in go-to-problem.ts; this only
+  // adapts the real editor to it.
+  const problemEditor = (editor: vscode.TextEditor): ProblemEditorLike => ({
+    scheme: editor.document.uri.scheme,
+    fileName: editor.document.fileName,
+    lineCount: editor.document.lineCount,
+    lineLength: (line) => editor.document.lineAt(line).text.length,
+    focus: async () => {
+      await vscode.window.showTextDocument(editor.document, {
+        preserveFocus: false,
+        ...(editor.viewColumn === undefined ? {} : { viewColumn: editor.viewColumn }),
+      });
+    },
+    select: (line, character) => {
+      const at = new vscode.Position(line, character);
+      editor.selection = new vscode.Selection(at, at);
+      editor.revealRange(
+        new vscode.Range(at, at),
+        vscode.TextEditorRevealType.InCenterIfOutsideViewport,
+      );
+    },
+  });
+
   const disposable = vscode.Disposable.from(
     vscode.window.registerWebviewViewProvider(VIEW_ID, provider),
+    vscode.commands.registerCommand("nimbus.context.goToProblem", (arg: unknown) =>
+      goToProblem(arg, {
+        activeEditor: () => {
+          const editor = vscode.window.activeTextEditor;
+          return editor === undefined ? undefined : problemEditor(editor);
+        },
+        relativeRef: (fileName) =>
+          toRelativeRef(
+            fileName,
+            (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+          ),
+        quickFix: () => vscode.commands.executeCommand("editor.action.quickFix"),
+        log: deps.log,
+      }),
+    ),
     vscode.window.onDidChangeActiveTextEditor(() => onEditor.trigger()),
     vscode.window.onDidChangeTextEditorSelection(() => onSelection.trigger()),
     vscode.languages.onDidChangeDiagnostics(() => onDiagnostics.trigger()),
@@ -307,6 +357,7 @@ export function registerContextView(deps: {
     { dispose: () => onEditor.dispose() },
     { dispose: () => onDiagnostics.dispose() },
     { dispose: () => onGit.dispose() },
+    { dispose: () => onBranch.dispose() },
     { dispose: () => controller.dispose() },
     {
       dispose: () => {
@@ -323,7 +374,7 @@ export function registerContextView(deps: {
   // exact same debounced/gated path every other trigger in this file already
   // goes through: `recollect()` still no-ops while hidden, disabled, or
   // disposed, exactly as it does for the events wired above.
-  return Object.assign(disposable, { recollect });
+  return Object.assign(disposable, { recollect, branchChanged: () => onBranch.trigger() });
 }
 
 // The panel's two mounts inside <main id="root">; webview/main.ts renders into

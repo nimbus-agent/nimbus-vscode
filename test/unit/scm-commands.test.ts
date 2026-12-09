@@ -487,6 +487,72 @@ describe("generateCommitMessage", () => {
 });
 
 describe("reviewChanges", () => {
+  test("given a file inside one of several repositories, reviews that one with no Quick Pick", async () => {
+    const a = fakeRepo({ rootPath: "/w/a" });
+    const b = fakeRepo({ rootPath: "/w/b" });
+    const reviewed: string[] = [];
+    const watch = (repo: GitRepositoryLike): GitRepositoryLike => ({
+      ...repo,
+      changedFiles: async (scope) => {
+        reviewed.push(repo.rootPath);
+        return repo.changedFiles(scope);
+      },
+    });
+    let picks = 0;
+    const invoked: string[] = [];
+    const h = harness(
+      {
+        window: {
+          showQuickPick: async () => {
+            picks += 1;
+            return undefined;
+          },
+        } as unknown as ScmCommandDeps["window"],
+        client: () => ({
+          agentInvoke: async (input: string) => {
+            invoked.push(input);
+            return { reply: "ok" };
+          },
+        }),
+      },
+      [watch(a), watch(b)],
+    );
+    await createScmCommands(h.deps).reviewChanges("/w/b/src/x.ts");
+    expect(picks).toBe(0);
+    expect(reviewed).toEqual(["/w/b"]);
+    expect(invoked).toHaveLength(1);
+  });
+
+  test.each([
+    ["a file in no repository", "/elsewhere/loose.ts"],
+    ["no file", undefined],
+  ])("given %s, several repositories still prompt for a pick", async (_name, file) => {
+    let picks = 0;
+    const h = harness(
+      {
+        window: {
+          showQuickPick: async () => {
+            picks += 1;
+            return undefined;
+          },
+        } as unknown as ScmCommandDeps["window"],
+      },
+      [fakeRepo({ rootPath: "/w/a" }), fakeRepo({ rootPath: "/w/b" })],
+    );
+    await createScmCommands(h.deps).reviewChanges(file);
+    expect(picks).toBe(1);
+  });
+
+  test("a git API that rejects is still reported when a file is given", async () => {
+    const h = harness({
+      git: async () => {
+        throw new Error("git gone");
+      },
+    });
+    await expect(createScmCommands(h.deps).reviewChanges("/w/a/x.ts")).resolves.toBeUndefined();
+    expect(h.errors[0]).toContain("git gone");
+  });
+
   test("opens findings in a read-only tab", async () => {
     const h = harness({ client: () => ({ agentInvoke: async () => ({ reply: "Looks fine." }) }) });
     await createScmCommands(h.deps).reviewChanges();

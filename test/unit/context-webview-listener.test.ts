@@ -42,7 +42,7 @@ const WITH_OFFER = {
       label: "Why is this here?",
       iconId: "history",
       command: "nimbus.brief.why",
-      target: { ref: "src/a.ts", line: 41 },
+      args: [{ ref: "src/a.ts", line: 41 }],
     },
   ],
 };
@@ -269,7 +269,7 @@ describe("clicking an offer", () => {
     // case anything else ever puts an offer-shaped button on the page.
     const stray = document.createElement("button");
     stray.className = "offer";
-    stray.dataset["target"] = JSON.stringify({ ref: "src/a.ts", line: 1 });
+    stray.dataset["args"] = JSON.stringify([{ ref: "src/a.ts", line: 1 }]);
     document.body.appendChild(stray);
     try {
       stray.click();
@@ -299,5 +299,58 @@ describe("a missing mount", () => {
     expect(offers.innerHTML).toBe("");
     dispatch("vscode-webview://abc", { ...WITH_OFFER, generation: 22 });
     expect(offers.querySelector("button.offer")?.textContent).toContain("Why is this here?");
+  });
+});
+
+describe("clicking a row", () => {
+  const WITH_ROWS = {
+    ...RENDER_MESSAGE,
+    generation: 7,
+    sections: [
+      {
+        id: "git",
+        title: "Git",
+        rows: [
+          { label: "feat/x", command: { id: "nimbus.branchView.focus" } },
+          { label: "plain" },
+          {
+            label: "Line 5: boom",
+            command: {
+              id: "nimbus.context.goToProblem",
+              args: [{ ref: "a", line: 4, character: 0 }],
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  test("posts the row's command with no arguments when it has none", () => {
+    dispatch("vscode-webview://abc", WITH_ROWS);
+    const buttons = document.querySelectorAll("#signals button.row-action");
+    (buttons[0] as HTMLElement).click();
+    expect(posted).toEqual([{ type: "run", command: "nimbus.branchView.focus", args: [] }]);
+  });
+
+  test("posts the row's arguments, parsed back from the data attribute", () => {
+    dispatch("vscode-webview://abc", WITH_ROWS);
+    const buttons = document.querySelectorAll("#signals button.row-action");
+    (buttons[1] as HTMLElement).click();
+    expect(posted).toEqual([
+      {
+        type: "run",
+        command: "nimbus.context.goToProblem",
+        args: [{ ref: "a", line: 4, character: 0 }],
+      },
+    ]);
+  });
+
+  test("a row without a command posts nothing", () => {
+    dispatch("vscode-webview://abc", WITH_ROWS);
+    const plainRow = [...document.querySelectorAll("#signals li.row")].find(
+      (li) => li.textContent === "plain",
+    );
+    (plainRow as HTMLElement).click();
+    expect(posted).toEqual([]);
   });
 });

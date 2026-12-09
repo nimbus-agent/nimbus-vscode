@@ -1,6 +1,6 @@
 import { escapeHtml } from "../../html-escape.js";
 import type { Offer } from "../offers.js";
-import type { SignalSection } from "../signals.js";
+import type { SignalRow, SignalSection } from "../signals.js";
 
 // Pure HTML-string rendering for the context panel.
 //
@@ -29,9 +29,21 @@ export { escapeHtml };
 // would render in a browser-default font matching nothing else here.
 export const DISABLED_NOTICE = `<p class="empty">Context panel is off — turn on nimbus.context.enabled to use it.</p>`;
 
-function renderRow(label: string, detail: string | undefined): string {
-  const sub = detail === undefined ? "" : `<span class="detail">${escapeHtml(detail)}</span>`;
-  return `<li class="row"><span class="label">${escapeHtml(label)}</span>${sub}</li>`;
+// The command and its arguments ride in data attributes, read back by main.ts
+// on click: the CSP allows no inline handler. Shared by offers and rows.
+function commandAttrs(command: string, args: readonly unknown[] | undefined): string {
+  const argsAttr = args === undefined ? "" : ` data-args="${escapeHtml(JSON.stringify(args))}"`;
+  return `data-command="${escapeHtml(command)}"${argsAttr}`;
+}
+
+function renderRow(row: SignalRow): string {
+  const sub =
+    row.detail === undefined ? "" : `<span class="detail">${escapeHtml(row.detail)}</span>`;
+  const body = `<span class="label">${escapeHtml(row.label)}</span>${sub}`;
+  if (row.command === undefined) return `<li class="row">${body}</li>`;
+  // A real <button>: reachable by Tab, announced as actionable, and run by
+  // Enter or Space with no key handling of our own.
+  return `<li class="row"><button class="row-action" ${commandAttrs(row.command.id, row.command.args)}>${body}</button></li>`;
 }
 
 // What a section with no rows says instead. A section still loading says so
@@ -44,7 +56,7 @@ function emptyTextOf(section: SignalSection): string {
 
 function renderSectionBody(section: SignalSection): string {
   if (section.rows.length > 0) {
-    const rows = section.rows.map((r) => renderRow(r.label, r.detail)).join("");
+    const rows = section.rows.map((r) => renderRow(r)).join("");
     return `<ul class="rows">${rows}</ul>`;
   }
   return `<p class="empty">${escapeHtml(emptyTextOf(section))}</p>`;
@@ -72,13 +84,7 @@ export function renderOffers(offers: readonly Offer[]): string {
   }
   const buttons = offers
     .map((offer) => {
-      // The target rides in a data attribute rather than an inline handler: the
-      // CSP allows no inline script, and main.ts reads it back on click.
-      const target =
-        offer.target === undefined
-          ? ""
-          : ` data-target="${escapeHtml(JSON.stringify(offer.target))}"`;
-      return `<button class="offer" data-command="${escapeHtml(offer.command)}"${target}>${escapeHtml(offer.label)}</button>`;
+      return `<button class="offer" ${commandAttrs(offer.command, offer.args)}>${escapeHtml(offer.label)}</button>`;
     })
     .join("");
   return `<section class="offers"><h2>Ask about this</h2>${buttons}</section>`;

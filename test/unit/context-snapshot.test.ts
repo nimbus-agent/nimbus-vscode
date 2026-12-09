@@ -73,10 +73,10 @@ describe("buildSnapshot", () => {
     const snap = buildSnapshot({
       generation: 6,
       editor,
-      git: { branch: "main", changedPaths: ["src/a.ts"] },
-      diagnostics: [{ message: "boom", severity: 0, line: 3 }],
+      git: { branch: "main", changedPaths: ["src/a.ts"], repoRoot: "/w" },
+      diagnostics: [{ message: "boom", severity: 0, line: 3, character: 0 }],
     });
-    expect(snap.git).toEqual({ branch: "main", changedPaths: ["src/a.ts"] });
+    expect(snap.git).toEqual({ branch: "main", changedPaths: ["src/a.ts"], repoRoot: "/w" });
     expect(snap.diagnostics).toHaveLength(1);
   });
 });

@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vitest";
 
 import { BRIEF_CATALOG, needsEditor } from "../../src/briefs/catalog.js";
-import { allowedCommandIds, validateInbound } from "../../src/context/protocol.js";
+import {
+  allowedCommandIds,
+  isValidRef,
+  parsePreflightPrefill,
+  parseProblemTarget,
+  ROW_COMMAND_IDS,
+  validateInbound,
+} from "../../src/context/protocol.js";
 
 describe("allowedCommandIds", () => {
   test("covers every brief command the panel can offer", () => {
@@ -128,5 +135,105 @@ describe("which commands may carry an editor target", () => {
     const editorBacked = BRIEF_CATALOG.filter((spec) => needsEditor(spec));
     expect(editorBacked.length).toBeGreaterThan(0);
     expect(editorBacked.length).toBeLessThan(BRIEF_CATALOG.length);
+  });
+});
+
+const run = (command: string, args?: unknown) =>
+  validateInbound({ type: "run", command, ...(args === undefined ? {} : { args }) });
+
+describe("row commands", () => {
+  const PROBLEM = "nimbus.context.goToProblem";
+
+  test("every row command id is allowlisted", () => {
+    for (const id of Object.values(ROW_COMMAND_IDS)) expect(allowedCommandIds().has(id)).toBe(true);
+  });
+
+  test("goToProblem accepts one well-formed target and rebuilds it", () => {
+    const arg = { ref: "src/a.ts", line: 3, character: 0 };
+    const result = run(PROBLEM, [arg]);
+    expect(result).toEqual({ kind: "run", command: PROBLEM, args: [arg] });
+    expect(result.kind === "run" && result.args[0]).not.toBe(arg);
+  });
+
+  test.each([
+    ["no argument", []],
+    [
+      "two arguments",
+      [
+        { ref: "a", line: 1, character: 0 },
+        { ref: "b", line: 1, character: 0 },
+      ],
+    ],
+    ["a negative line", [{ ref: "a", line: -1, character: 0 }]],
+    ["a fractional line", [{ ref: "a", line: 1.5, character: 0 }]],
+    ["a NaN line", [{ ref: "a", line: Number.NaN, character: 0 }]],
+    ["an infinite character", [{ ref: "a", line: 1, character: Number.POSITIVE_INFINITY }]],
+    ["a missing character", [{ ref: "a", line: 1 }]],
+    ["an extra key", [{ ref: "a", line: 1, character: 0, x: 1 }]],
+    ["an array in place of the object", [["a", 1, 0]]],
+    ["an empty ref", [{ ref: "", line: 1, character: 0 }]],
+  ])("goToProblem refuses %s", (_name, args) => {
+    expect(run(PROBLEM, args).kind).toBe("rejected");
+  });
+
+  test.each([
+    ROW_COMMAND_IDS.reviewChanges,
+    ROW_COMMAND_IDS.branchView,
+    ROW_COMMAND_IDS.connectorsView,
+  ])("%s takes no arguments", (id) => {
+    expect(run(id, [])).toEqual({ kind: "run", command: id, args: [] });
+    expect(run(id, [{}]).kind).toBe("rejected");
+  });
+});
+
+describe("Safe to deploy? prefill", () => {
+  const PREFLIGHT = "nimbus.brief.preflight";
+
+  test("accepts no argument, or one { ref }", () => {
+    expect(run(PREFLIGHT, []).kind).toBe("run");
+    expect(run(PREFLIGHT, [{ ref: "feat/x" }])).toEqual({
+      kind: "run",
+      command: PREFLIGHT,
+      args: [{ ref: "feat/x" }],
+    });
+  });
+
+  test.each([
+    ["an empty ref", { ref: "" }],
+    ["a blank ref", { ref: "  " }],
+    ["a ref with a newline", { ref: "a\nb" }],
+    ["a ref over 255 chars", { ref: "x".repeat(256) }],
+    ["a numeric ref", { ref: 5 }],
+    ["an editor target", { ref: "x", line: 1 }],
+    ["a __proto__ key", JSON.parse('{"__proto__":{"p":1},"ref":"x"}') as unknown],
+    ["a non-plain object", Object.create({ ref: "x" }) as unknown],
+  ])("refuses %s", (_name, arg) => {
+    expect(run(PREFLIGHT, [arg]).kind).toBe("rejected");
+  });
+
+  test("parsePreflightPrefill and isValidRef agree with the validator", () => {
+    expect(parsePreflightPrefill({ ref: "main" })).toEqual({ ref: "main" });
+    expect(parsePreflightPrefill({ ref: "" })).toBeUndefined();
+    expect(parsePreflightPrefill("main")).toBeUndefined();
+    expect(isValidRef("main")).toBe(true);
+    expect(isValidRef("a\u007fb")).toBe(false);
+  });
+});
+
+describe("editor targets, tightened", () => {
+  test("a NaN line is refused, with the existing wording", () => {
+    expect(run("nimbus.brief.why", [{ ref: "a", line: Number.NaN }])).toEqual({
+      kind: "rejected",
+      reason: "nimbus.brief.why needs { ref: string, line: number }",
+    });
+  });
+
+  test("parseProblemTarget rebuilds or refuses", () => {
+    expect(parseProblemTarget({ ref: "a", line: 0, character: 2 })).toEqual({
+      ref: "a",
+      line: 0,
+      character: 2,
+    });
+    expect(parseProblemTarget({ ref: "a", line: 0 })).toBeUndefined();
   });
 });

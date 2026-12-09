@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, test } from "vitest";
 
 import {
@@ -105,7 +106,7 @@ describe("renderOffers", () => {
         label: "Why is this here?",
         iconId: "history",
         command: "nimbus.brief.why",
-        target: { ref: "src/a.ts", line: 4 },
+        args: [{ ref: "src/a.ts", line: 4 }],
       },
     ]);
     expect(html).toContain("nimbus.brief.why");
@@ -142,5 +143,73 @@ describe("renderSignals", () => {
 
   test("carries no offer markup — the offers render into their own mount", () => {
     expect(renderSignals({ sections: [section], isDirty: false })).not.toContain("button");
+  });
+});
+
+describe("clickable rows", () => {
+  const plain = { id: "git", title: "Git", rows: [{ label: "main" }] } as const;
+
+  test("a row with no command renders exactly as before", () => {
+    expect(renderSections([plain])).toBe(
+      '<section class="signal" data-signal="git"><h2>Git</h2><ul class="rows"><li class="row"><span class="label">main</span></li></ul></section>',
+    );
+  });
+
+  test("a row with a command renders a button carrying the command and its arguments", () => {
+    const html = renderSections([
+      {
+        id: "problems",
+        title: "Problems",
+        rows: [
+          {
+            label: "Line 5: boom",
+            detail: "ts",
+            command: {
+              id: "nimbus.context.goToProblem",
+              args: [{ ref: "a", line: 4, character: 0 }],
+            },
+          },
+        ],
+      },
+    ]);
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const button = doc.querySelector("li.row > button.row-action");
+    expect(button?.getAttribute("data-command")).toBe("nimbus.context.goToProblem");
+    expect(JSON.parse(button?.getAttribute("data-args") ?? "")).toEqual([
+      { ref: "a", line: 4, character: 0 },
+    ]);
+    expect(button?.querySelector(".detail")?.textContent).toBe("ts");
+  });
+
+  test("a hostile label or argument stays inert text", () => {
+    const args = [{ ref: '"><script>alert(1)</script>', line: 0, character: 0 }];
+    const html = renderSections([
+      {
+        id: "problems",
+        title: "Problems",
+        rows: [{ label: "<img src=x onerror=alert(1)>", command: { id: "x", args } }],
+      },
+    ]);
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(doc.querySelector("img")).toBeNull();
+    expect(doc.querySelector("script")).toBeNull();
+    expect(JSON.parse(doc.querySelector("button")?.getAttribute("data-args") ?? "")).toEqual(args);
+  });
+});
+
+describe("an offer's arguments survive the data attribute", () => {
+  test('a branch named a"b<c&d round-trips exactly', () => {
+    const args = [{ ref: 'a"b<c&d' }];
+    const html = renderOffers([
+      {
+        briefId: "preflight",
+        label: "Safe to deploy?",
+        iconId: "rocket",
+        command: "nimbus.brief.preflight",
+        args,
+      },
+    ]);
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(JSON.parse(doc.querySelector("button")?.getAttribute("data-args") ?? "")).toEqual(args);
   });
 });

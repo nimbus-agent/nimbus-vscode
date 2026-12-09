@@ -16,6 +16,8 @@ export interface DiagnosticSummary {
   readonly severity: number;
   /** Zero-based, as VS Code reports it. */
   readonly line: number;
+  /** Zero-based start column, so a Problems row can put the cursor on it. */
+  readonly character: number;
 }
 
 export interface GitSummary {
@@ -28,6 +30,11 @@ export interface GitSummary {
    * async collection path fills this in.
    */
   readonly changedPaths: readonly string[] | undefined;
+  /**
+   * The containing repository's root. Never rendered: it exists so the
+   * Your-branch row can check it describes this same repository.
+   */
+  readonly repoRoot: string | undefined;
 }
 
 export interface EditorInput {

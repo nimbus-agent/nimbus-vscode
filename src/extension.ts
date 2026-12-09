@@ -12,6 +12,7 @@ import {
 import * as vscode from "vscode";
 import { looksBinaryFile } from "./branch/binary-file.js";
 import { createBranchView } from "./branch/branch-view.js";
+import { branchRowInput } from "./branch/context-row.js";
 import { createHandledStore, type HandledMarks, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
@@ -56,6 +57,7 @@ import { connectorStatusFingerprint, summarizeConnectorHealth } from "./connecto
 import { describeOutcome } from "./connectors/outcome.js";
 import { isUnconfigured } from "./connectors/rows.js";
 import { createDebouncer } from "./context/debounce.js";
+import { parsePreflightPrefill } from "./context/protocol.js";
 import { registerContextView } from "./context/real-context-view.js";
 import { DIAGNOSTIC_COMMANDS, diagnosticActionsFor } from "./diagnostics/actions.js";
 import { createDiagnosticCommands } from "./diagnostics/commands.js";
@@ -317,7 +319,9 @@ export function activateWithDeps(
   // later, so there is no window where reading it throws rather than reading
   // `undefined` — pollConnectorHealth's `?.` treats "not registered yet" the
   // same as "there is nothing to recollect".
-  let contextView: (vscode.Disposable & { recollect: () => void }) | undefined;
+  let contextView:
+    | (vscode.Disposable & { recollect: () => void; branchChanged: () => void })
+    | undefined;
 
   const autoStart =
     deps.autoStarter ??
@@ -1116,6 +1120,8 @@ export function activateWithDeps(
     if (handled) await handledStore.mark(found.prKey, key, found.thread.lastActivityAt);
     else await handledStore.unmark(found.prKey, key);
     branchView.refresh();
+    // The panel's "N comments left" counts the same marks.
+    contextView?.branchChanged();
     // Clicked in the card: show it again, updated — but only while the step
     // is still on that thread's line, or the hover would pop up elsewhere.
     const active = walk.active();
@@ -1276,6 +1282,7 @@ export function activateWithDeps(
     branchWatcher.onTick((s) => buildStatusBar.update(s, settings.branchShowStatusBarItem())),
     // A branch or PR change (or the thread vanishing) ends the step.
     branchWatcher.onChange((s) => walk.onStateChange(s)),
+    branchWatcher.onChange(() => contextView?.branchChanged()),
     branchWatcher.onChange((s) => {
       announceBuild(s).catch((e: unknown) =>
         log.warn(`Your branch: build notice failed: ${errMsg(e)}`),
@@ -1336,6 +1343,7 @@ export function activateWithDeps(
     searchLimit: () => settings.searchLimit(),
     contextEnabled: () => settings.contextEnabled(),
     connectorHealth: () => connectorHealth,
+    branch: () => branchRowInput(branchWatcher.current(), (prKey) => handledStore.marks(prKey)),
   });
   ctx.subscriptions.push(contextView);
 
@@ -2397,6 +2405,12 @@ export function activateWithDeps(
 
   register("nimbus.generateCommitMessage", () => scm.generateCommitMessage());
   register("nimbus.reviewChanges", () => scm.reviewChanges());
+  // The context panel's "N uncommitted files" row: review the repository that
+  // row counted — the one holding the active file — with no multi-repo pick.
+  // The webview sends no path; the host reads the active editor itself.
+  register("nimbus.context.reviewChanges", () =>
+    scm.reviewChanges(deps.window.activeTextEditor?.document.fileName),
+  );
   register("nimbus.generateTests", () => scm.generateTests());
   register("nimbus.generateDocstrings", () => scm.generateDocstrings());
 
@@ -2416,7 +2430,10 @@ export function activateWithDeps(
   register("nimbus.brief.conflicts", (args) => briefCommands.conflicts(briefArgs(args)));
   register("nimbus.brief.huddle", () => briefCommands.huddle());
   register("nimbus.brief.janitor", () => briefCommands.janitor());
-  register("nimbus.brief.preflight", () => briefCommands.preflight());
+  // Any extension or keybinding can call this, so the prefill is validated
+  // here too, not only at the context panel's boundary. Anything invalid is
+  // dropped and the command behaves as from the palette.
+  register("nimbus.brief.preflight", (arg) => briefCommands.preflight(parsePreflightPrefill(arg)));
 
   void connection.start();
 

@@ -51,3 +51,25 @@ h2 {
 .offer:hover {
   background: var(--vscode-button-secondaryHoverBackground);
 }
+/* A row that opens something: looks like the row it is, not a button. */
+.row-action {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.row-action:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+.row-action:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}

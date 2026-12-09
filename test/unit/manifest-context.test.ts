@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { configProperties, views } from "./helpers/manifest.js";
+import { commands, configProperties, palette, views } from "./helpers/manifest.js";
 
 describe("extension manifest: context setting", () => {
   test("contributes nimbus.context.enabled, defaulting to on", () => {
@@ -36,4 +36,16 @@ describe("extension manifest: context panel", () => {
       expect(ids).toContain(id);
     }
   });
+});
+
+// Both only work with what a panel row supplies (a diagnostic's position, or
+// the file the panel describes), so the palette must not offer them.
+describe("extension manifest: context panel row commands", () => {
+  test.each(["nimbus.context.goToProblem", "nimbus.context.reviewChanges"])(
+    "%s is declared and hidden from the palette",
+    (id) => {
+      expect(commands.some((c) => c.command === id)).toBe(true);
+      expect(palette.find((e) => e.command === id)?.when).toBe("false");
+    },
+  );
 });

@@ -394,6 +394,25 @@ describe("janitor", () => {
 });
 
 describe("preflight", () => {
+  test("a prefill puts the branch in the ref prompt", async () => {
+    const h = harness({}, undefined, ["feat/x", "billing"]);
+    await createBriefCommands(h.deps).preflight({ ref: "feat/x" });
+    expect(h.prefills[0]).toBe("feat/x");
+    expect(h.calls[0]?.params).toEqual({ ref: "feat/x", namespace: "billing" });
+  });
+
+  test("a prefill does not stop an emptied answer from cancelling", async () => {
+    const h = harness({}, undefined, [""]);
+    await createBriefCommands(h.deps).preflight({ ref: "feat/x" });
+    expect(h.calls).toEqual([]);
+  });
+
+  test("with no prefill the ref prompt starts empty", async () => {
+    const h = harness({}, undefined, ["release-1.4", "billing"]);
+    await createBriefCommands(h.deps).preflight();
+    expect(h.prefills[0]).toBeUndefined();
+  });
+
   test("sends the prompted ref and namespace", async () => {
     const h = harness({}, undefined, ["release-1.4", "billing"]);
     await createBriefCommands(h.deps).preflight();

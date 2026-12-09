@@ -3,7 +3,7 @@ import type { SignalSection } from "../signals.js";
 import { DISABLED_NOTICE, renderOffers, renderSignals } from "./render.js";
 
 // The browser half of the context panel. It decides nothing: it renders what
-// the host sends and posts back the command a clicked offer names.
+// the host sends and posts back the command a clicked offer or row names.
 
 interface VsCodeApi {
   postMessage(message: ContextViewToExtension): void;
@@ -38,12 +38,15 @@ function paint(id: string, html: string): void {
 function onClick(event: MouseEvent): void {
   const target = event.target;
   if (!(target instanceof Element)) return;
-  const button = target.closest("button.offer");
+  // Offers and clickable rows share one wire format; render.ts writes both.
+  const button = target.closest("button.offer, button.row-action");
   if (!(button instanceof HTMLElement)) return;
   const command = button.dataset["command"];
   if (command === undefined) return;
-  const raw = button.dataset["target"];
-  const args = raw === undefined ? [] : [JSON.parse(raw) as unknown];
+  // Whatever this parses to, the host's validateInbound decides whether it runs.
+  const raw = button.dataset["args"];
+  const parsed: unknown = raw === undefined ? [] : JSON.parse(raw);
+  const args = Array.isArray(parsed) ? (parsed as unknown[]) : [];
   vscode.postMessage({ type: "run", command, args });
 }
 

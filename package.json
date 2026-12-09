@@ -439,6 +439,16 @@
         "title": "Hide Handled Threads",
         "category": "Nimbus",
         "icon": "$(eye-closed)"
+      },
+      {
+        "command": "nimbus.context.goToProblem",
+        "title": "Go to Problem",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.context.reviewChanges",
+        "title": "Review Changes in This Repository",
+        "category": "Nimbus"
       }
     ],
     "chatParticipants": [
@@ -721,6 +731,14 @@
         {
           "command": "nimbus.branch.hideHandled",
           "when": "nimbus.branch.showingHandled"
+        },
+        {
+          "command": "nimbus.context.goToProblem",
+          "when": "false"
+        },
+        {
+          "command": "nimbus.context.reviewChanges",
+          "when": "false"
         }
       ],
       "view/title": [
