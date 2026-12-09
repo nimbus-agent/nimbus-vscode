@@ -280,7 +280,25 @@ dropped:
   registration, since any extension can call it. A focused row button loses
   focus when its section repaints with new content — accepted: rows live in the
   `aria-live` signals mount, which must repaint, and an identical repaint is
-  already skipped.
+  already skipped. Two alternatives were rejected: rows carrying only an
+  action *kind* the host maps to a command (a second dispatch path with its own
+  validation, for no safety the allowlist does not already give), and whole
+  sections clickable instead of rows (a section's rows want different targets,
+  and it cannot reach "this problem on this line"). `goToProblem` focuses the
+  editor **before** `editor.action.quickFix`, because the click left focus in
+  the webview and the lightbulb opens on the focused editor — the same order
+  `real-branch.ts` uses before `showHover`. *Safe to deploy?* on a detached
+  HEAD, or with a branch name the ref rule refuses, carries no argument rather
+  than one the boundary would refuse, so the button still works and prompts
+  empty; a problem row whose path the ref rule refuses stays plain text for the
+  same reason.
+- **The uncommitted row counts what Review Changes skips.** The count includes
+  untracked files (they are not committed), but *Review Changes* reviews the
+  git diff, where a brand-new file does not appear. With only untracked files
+  the command says so — *1 untracked file isn't in the diff. Stage it to make it
+  eligible for review* (a staged secret or binary file is still skipped, and
+  says so) — rather than the "no local changes" it said before the row made that
+  case one click away.
 - **The Your-branch row reads, never fetches.** `PR #142 · 5 comments left ·
   CI ✗` is built by `src/branch/context-row.ts` from the watcher's state and the
   handled marks through `leftCount`, the view's own count, and rides the
@@ -289,7 +307,17 @@ dropped:
   the watcher's tick is async, and right after a checkout it still holds the
   old branch's answer. A watcher change or a handled mark calls
   `branchChanged()`, a recollect debounced at the editor tier that invalidates
-  nothing.
+  nothing. The panel receives a pre-digested `BranchRowInput`, not
+  `BranchState`, so `src/context/` does not depend on the watcher's internals.
+- **Rows that act: the real-editor pass** (2026-12-09, v0.29.0, Gateway 12.3.0)
+  drove every row by mouse and keyboard: a problem row put the cursor on the
+  diagnostic's column and opened Quick Fix with the Nimbus entries first; the
+  branch, PR and Sources rows focused their views; the uncommitted row and *Safe
+  to deploy?* (pre-filled with the branch) reached the gate's modal; the PR row
+  read `PR #150 · 8 comments left · CI ✓` beside the view's *8 of 8 left*, and
+  marking a thread handled or unhandled moved it to 7 and back with no editor
+  change — the one trigger no unit test covers. It found the untracked-only
+  message above. Not driven: a multi-root window.
 - **Height is VS Code's decision, not the manifest's.** `initialSize` and
   `visibility: "collapsed"` were added and measured inert on clean
   `--user-data-dir` profiles, then reverted: a webview view placed first in its

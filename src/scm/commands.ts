@@ -501,7 +501,18 @@ export function createScmCommands(deps: ScmCommandDeps): {
       // bad first experience.
       const collected = await collectDiff(repo, "all", deps.skipSecretFiles());
       if (collected.empty) {
-        void deps.window.showInformationMessage("Nimbus: no local changes to review.", {});
+        // A brand-new file is in no diff, so it alone leaves this empty — yet the
+        // context panel counts it as uncommitted and offers this very command.
+        // Say why nothing ran rather than claim there are no changes.
+        const untracked = repo.untrackedPaths().length;
+        void deps.window.showInformationMessage(
+          untracked === 0
+            ? "Nimbus: no local changes to review."
+            : untracked === 1
+              ? "Nimbus: nothing to review — 1 untracked file isn't in the diff. Stage it to make it eligible for review."
+              : `Nimbus: nothing to review — ${untracked} untracked files aren't in the diff. Stage them to make them eligible for review.`,
+          {},
+        );
         return;
       }
       if (collected.reviewed.length === 0) {
