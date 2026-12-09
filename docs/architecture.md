@@ -259,6 +259,37 @@ dropped:
   (`packages/service-b/src/index.ts` against an open `src/index.ts`). An index
   holding several checkouts of one repository, git worktrees included,
   legitimately shows one row per checkout.
+- **Rows act through the same boundary as offers.** A `SignalRow` may carry a
+  `command` (`{ id, args? }`); it renders as a `<button class="row-action">`
+  with `data-command` / `data-args`, the wire format offers now share. The
+  webview decides nothing: `validateInbound` runs every posted command through
+  the allowlist (the brief commands plus `ROW_COMMAND_IDS`) and a per-command
+  argument rule that **rebuilds** the argument — a plain object with only the
+  named keys, safe non-negative integers, a ref of 1–255 trimmed chars with no
+  control characters — so nothing extra a webview attaches reaches
+  `executeCommand`. A drift guard (`test/unit/context-row-commands.test.ts`)
+  runs every row and offer a fixture can produce through that check. The
+  targets: a problem row runs `nimbus.context.goToProblem` (focus the editor,
+  select the diagnostic — clamped, since edits since the render can move it —
+  and open the lightbulb; nothing if the active file changed or is not a
+  `file` document); the uncommitted row runs `nimbus.context.reviewChanges`,
+  which reviews **the repository holding the active file** with no multi-repo
+  Quick Pick, the webview sending no path at all; the branch row and the Sources
+  rows focus the *Your branch* and Connectors views; *Safe to deploy?* carries
+  `[{ ref: branch }]`, which `nimbus.brief.preflight` re-validates at its own
+  registration, since any extension can call it. A focused row button loses
+  focus when its section repaints with new content — accepted: rows live in the
+  `aria-live` signals mount, which must repaint, and an identical repaint is
+  already skipped.
+- **The Your-branch row reads, never fetches.** `PR #142 · 5 comments left ·
+  CI ✗` is built by `src/branch/context-row.ts` from the watcher's state and the
+  handled marks through `leftCount`, the view's own count, and rides the
+  uncached git signal, so it costs no round trip. It is shown only when the
+  watcher's `repoRoot` and `branch` match the ones the Git section is showing:
+  the watcher's tick is async, and right after a checkout it still holds the
+  old branch's answer. A watcher change or a handled mark calls
+  `branchChanged()`, a recollect debounced at the editor tier that invalidates
+  nothing.
 - **Height is VS Code's decision, not the manifest's.** `initialSize` and
   `visibility: "collapsed"` were added and measured inert on clean
   `--user-data-dir` profiles, then reverted: a webview view placed first in its

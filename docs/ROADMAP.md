@@ -96,7 +96,7 @@ otherwise switch to.
 
 | Capability | CLI | Editor |
 | --- | --- | --- |
-| The current branch's pull request and latest build | — | ✅ Your branch; the deploy check and draft/ready state in [Phase 1](#phase-1--your-branch-and-your-code) |
+| The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel; the deploy check and draft/ready state in [Phase 1](#phase-1--your-branch-and-your-code) |
 | Why a build or test failed, and the change behind it | — | [Phase 1](#phase-1--your-branch-and-your-code) |
 | Reviews and comments you received | — | ✅ Your branch (walkthrough, Suggest a fix, Draft reply) |
 | Pre-review brief before you open a PR | `nimbus pre-review` | [Phase 6](#phase-6--before-you-merge) |
@@ -161,9 +161,6 @@ review and its build, and reading code you did not write.
     merge conflicts) and the PR's **draft or ready** state. The check needs a
     service: asked for, or read from a setting, until
     [Phase 5](#phase-5--know-the-code-youre-reading) maps file to service.
-  - **A context-panel row** (`PR #142 · 5 comments left · CI ✗`, click to open
-    the view), reading the watcher's state with no call of its own. Waits on
-    *Context-panel rows that act*, below, since `SignalRow` has no command.
   - **GitLab and Bitbucket confirmed.** The remote parsing and the
     `metadata.repo` forms were only ever checked against GitHub. Done when: on
     an indexed GitLab and Bitbucket repository the view shows the right PR,
@@ -187,10 +184,12 @@ review and its build, and reading code you did not write.
   branch's diff and its indexed context, into a buffer you copy. Behind the
   pre-flight gate, like every model-bound call. (Replies to review comments
   ship as *Draft reply* in *Your branch*.)
-- **Context-panel rows that act** · *reachable* — a problem row opens the
-  diagnostic actions, the git row the SCM trio, the Sources row the Connectors
-  view; *Safe to deploy?* gets the current branch pre-filled. Today `SignalRow`
-  has no `command` field, so only the brief offers are clickable.
+- **More context-panel rows that act** · *reachable* — the Problems, Git and
+  Sources rows act and *Safe to deploy?* is pre-filled with the branch; what is
+  left: the History rows (open the PR or ticket the line came from), the
+  Related rows (open the index item), and the Sources row revealing *its*
+  connector in the Connectors view rather than only focusing the view, which
+  needs a reveal API on that view.
 
 ### Phase 2 — Answers become edits
 
