@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.29.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.28.1...v0.29.0) (2026-12-09)
+
+
+### Features
+
+* **context:** context-panel rows that act, and a Your-branch row ([#159](https://github.com/nimbus-agent/nimbus-vscode/issues/159)) ([4fdb086](https://github.com/nimbus-agent/nimbus-vscode/commit/4fdb086ef9990668ea68e82c18bcd79b1fe07443))
+
+
+### Bug Fixes
+
+* **branch:** name a binary file as binary, and drop a running build's state from its title ([#157](https://github.com/nimbus-agent/nimbus-vscode/issues/157)) ([ff6b514](https://github.com/nimbus-agent/nimbus-vscode/commit/ff6b5142feb781b239c721660fbb902c7226fc6b))
+
 ## [0.28.1](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.28.0...v0.28.1) (2026-12-08)
 
 
