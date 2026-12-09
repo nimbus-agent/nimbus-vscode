@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { offersFor } from "../../src/context/offers.js";
 import { validateInbound } from "../../src/context/protocol.js";
 import { SIGNAL_CATALOG, type SignalDeps, type SignalRow } from "../../src/context/signals.js";
 import { buildSnapshot } from "../../src/context/snapshot.js";
@@ -67,5 +68,31 @@ describe("every clickable row's command passes the webview boundary", () => {
       const result = validateInbound({ type: "run", command: c.id, args: c.args ?? [] });
       expect(result, `${c.id} ${JSON.stringify(c.args)}`).toMatchObject({ kind: "run" });
     }
+  });
+});
+
+describe("every offer's command passes the webview boundary", () => {
+  const detached = buildSnapshot({
+    generation: 2,
+    git: { branch: undefined, changedPaths: [], repoRoot: "/w" },
+  });
+
+  test.each([
+    ["on a branch", snapshot],
+    ["on a detached HEAD", detached],
+  ])("%s", (_name, snap) => {
+    const offers = offersFor(snap);
+    const preflight = offers.find((o) => o.briefId === "preflight");
+    expect(preflight).toBeDefined();
+    for (const o of offers) {
+      const result = validateInbound({ type: "run", command: o.command, args: o.args ?? [] });
+      expect(result, `${o.command} ${JSON.stringify(o.args)}`).toMatchObject({ kind: "run" });
+    }
+  });
+
+  test("the branch fixture really does pre-fill Safe to deploy?", () => {
+    expect(offersFor(snapshot).find((o) => o.briefId === "preflight")?.args).toEqual([
+      { ref: "feat/x" },
+    ]);
   });
 });

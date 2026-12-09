@@ -24,7 +24,7 @@ describe("offersFor", () => {
 
   test("pre-fills the editor target for the briefs that take one", () => {
     const why = offersFor(withFile).find((o) => o.briefId === "why");
-    expect(why?.target).toEqual({ ref: "src/a.ts", line: 41 });
+    expect(why?.args).toEqual([{ ref: "src/a.ts", line: 41 }]);
     expect(why?.command).toBe("nimbus.brief.why");
   });
 
@@ -33,17 +33,18 @@ describe("offersFor", () => {
     expect(ids).toEqual(["huddle", "janitor", "preflight"]);
   });
 
-  test("leaves the prompted briefs without a target — they ask for their own input", () => {
+  test("leaves the prompted briefs without arguments — they ask for their own input", () => {
     const janitor = offersFor(withFile).find((o) => o.briefId === "janitor");
-    expect(janitor?.target).toBeUndefined();
+    expect(janitor !== undefined && "args" in janitor).toBe(false);
   });
 
   // The other half of protocol.ts's derived allowlist: a target is attached for
   // exactly the briefs needsEditor names, so the panel never posts an argument
   // the host validator refuses.
   test("attaches a target for exactly the briefs needsEditor names", () => {
+    // withFile has no git summary, so preflight carries no prefill here.
     const withTarget = offersFor(withFile)
-      .filter((o) => o.target !== undefined)
+      .filter((o) => o.args !== undefined)
       .map((o) => o.command);
     expect(withTarget).toEqual(BRIEF_CATALOG.filter((s) => needsEditor(s)).map((s) => s.command));
   });
@@ -55,5 +56,29 @@ describe("offersFor", () => {
 
   test("preserves catalog order so the panel is stable between renders", () => {
     expect(offersFor(withFile).map((o) => o.briefId)).toEqual(BRIEF_CATALOG.map((b) => b.id));
+  });
+});
+
+describe("Safe to deploy? is pre-filled with the current branch", () => {
+  const onBranch = (branch: string | undefined) =>
+    buildSnapshot({
+      generation: 3,
+      git: { branch, changedPaths: [], repoRoot: "/w" },
+    });
+  const preflight = (branch: string | undefined) =>
+    offersFor(onBranch(branch)).find((o) => o.briefId === "preflight");
+
+  test("carries the branch as its ref", () => {
+    expect(preflight("feat/x")?.args).toEqual([{ ref: "feat/x" }]);
+  });
+
+  test.each([
+    ["a detached HEAD", undefined],
+    ["a branch name over 255 chars", "x".repeat(256)],
+    ["a branch name with a newline", "a\nb"],
+  ])("carries nothing on %s, so the prompt starts empty", (_name, branch) => {
+    const offer = preflight(branch);
+    expect(offer).toBeDefined();
+    expect(offer !== undefined && "args" in offer).toBe(false);
   });
 });
