@@ -4,6 +4,7 @@ import { whyParams } from "../briefs/params.js";
 import { peekFields } from "../briefs/peek.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
 import { errMsg } from "../logging.js";
+import { ROW_COMMAND_IDS } from "./protocol.js";
 import type { ContextSnapshot } from "./snapshot.js";
 
 // The signals the panel reads, as DATA — the same shape BRIEF_CATALOG uses, so
@@ -55,10 +56,22 @@ export interface SignalDeps {
   readonly connectorHealth: () => ConnectorHealthSummary;
 }
 
+/**
+ * What clicking a row runs. It travels to the webview and back, where
+ * validateInbound (protocol.ts) checks it against the allowlist and the
+ * command's own argument rule, exactly as an offer's is. A row without one
+ * renders as plain text.
+ */
+export interface RowCommand {
+  readonly id: string;
+  readonly args?: readonly unknown[];
+}
+
 export interface SignalRow {
   readonly label: string;
   readonly detail?: string;
   readonly iconId?: string;
+  readonly command?: RowCommand;
 }
 
 export interface SignalSection {
@@ -91,17 +104,25 @@ const WARNING = 1;
 
 export function problemsSection(snapshot: ContextSnapshot, _deps: SignalDeps): SignalSection {
   const base = { id: "problems" as const, title: SECTION_TITLES.problems };
-  if (snapshot.path === undefined) return { ...base, rows: [], empty: "No file open." };
+  const path = snapshot.path;
+  if (path === undefined) return { ...base, rows: [], empty: "No file open." };
   const rows = snapshot.diagnostics
     .filter((d) => d.severity <= WARNING)
     .slice()
     .sort((a, b) => a.line - b.line)
     // Lines are zero-based inside the extension and one-based everywhere a
     // human reads them, gutters included.
-    .map((d) => ({
-      label: `Line ${d.line + 1}: ${d.message}`,
-      iconId: d.severity === 0 ? "error" : "warning",
-    }));
+    .map(
+      (d): SignalRow => ({
+        label: `Line ${d.line + 1}: ${d.message}`,
+        iconId: d.severity === 0 ? "error" : "warning",
+        // Opens the lightbulb on that diagnostic, where the Nimbus actions are.
+        command: {
+          id: ROW_COMMAND_IDS.goToProblem,
+          args: [{ ref: path, line: d.line, character: d.character }],
+        },
+      }),
+    );
   if (rows.length === 0) return { ...base, rows, empty: "No errors or warnings in this file." };
   return { ...base, rows };
 }
@@ -110,7 +131,14 @@ export function gitSection(snapshot: ContextSnapshot, _deps: SignalDeps): Signal
   const base = { id: "git" as const, title: SECTION_TITLES.git };
   const git = snapshot.git;
   if (git === undefined) return { ...base, rows: [], empty: "No git repository here." };
-  const rows: SignalRow[] = [{ label: git.branch ?? "Detached HEAD", iconId: "git-branch" }];
+  // A detached HEAD opens Your branch too: the view says why it has nothing.
+  const rows: SignalRow[] = [
+    {
+      label: git.branch ?? "Detached HEAD",
+      iconId: "git-branch",
+      command: { id: ROW_COMMAND_IDS.branchView },
+    },
+  ];
   // Only when the collector actually looked AND has something to report. An
   // unread changedPaths renders no row: "0 uncommitted files" beside a
   // correct branch name is a statement the panel has not earned. A read that
@@ -121,6 +149,9 @@ export function gitSection(snapshot: ContextSnapshot, _deps: SignalDeps): Signal
     rows.push({
       label: `${changed.length} uncommitted ${changed.length === 1 ? "file" : "files"}`,
       iconId: "diff",
+      // Reviews the repository these were counted in — see
+      // nimbus.context.reviewChanges in extension.ts.
+      command: { id: ROW_COMMAND_IDS.reviewChanges },
     });
   }
   return { ...base, rows };
@@ -280,7 +311,12 @@ export function connectorsSection(_snapshot: ContextSnapshot, deps: SignalDeps):
     id: "connectors",
     title: SECTION_TITLES.connectors,
     suppressWhenEmpty: true,
-    rows: names.map((name) => ({ label: name, detail: "sync failing", iconId: "warning" })),
+    rows: names.map((name) => ({
+      label: name,
+      detail: "sync failing",
+      iconId: "warning",
+      command: { id: ROW_COMMAND_IDS.connectorsView },
+    })),
   };
 }
 

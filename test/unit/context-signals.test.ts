@@ -25,8 +25,8 @@ describe("problemsSection", () => {
       generation: 1,
       editor,
       diagnostics: [
-        { message: "second", severity: 1, line: 9 },
-        { message: "first", severity: 0, line: 2 },
+        { message: "second", severity: 1, line: 9, character: 0 },
+        { message: "first", severity: 0, line: 2, character: 0 },
       ],
     });
     const section = problemsSection(snap, noDeps);
@@ -38,8 +38,8 @@ describe("problemsSection", () => {
       generation: 2,
       editor,
       diagnostics: [
-        { message: "fyi", severity: 2, line: 1 },
-        { message: "hint", severity: 3, line: 2 },
+        { message: "fyi", severity: 2, line: 1, character: 0 },
+        { message: "hint", severity: 3, line: 2, character: 0 },
       ],
     });
     expect(problemsSection(snap, noDeps).rows).toEqual([]);
@@ -56,7 +56,7 @@ describe("gitSection", () => {
     const snap = buildSnapshot({
       generation: 4,
       editor,
-      git: { branch: "feat/x", changedPaths: ["src/a.ts", "src/b.ts"] },
+      git: { branch: "feat/x", changedPaths: ["src/a.ts", "src/b.ts"], repoRoot: "/w" },
     });
     expect(gitSection(snap, noDeps).rows.map((r) => r.label)).toEqual([
       "feat/x",
@@ -68,7 +68,7 @@ describe("gitSection", () => {
     const snap = buildSnapshot({
       generation: 5,
       editor,
-      git: { branch: "main", changedPaths: ["src/a.ts"] },
+      git: { branch: "main", changedPaths: ["src/a.ts"], repoRoot: "/w" },
     });
     expect(gitSection(snap, noDeps).rows[1]?.label).toBe("1 uncommitted file");
   });
@@ -77,7 +77,7 @@ describe("gitSection", () => {
     const snap = buildSnapshot({
       generation: 41,
       editor,
-      git: { branch: "main", changedPaths: undefined },
+      git: { branch: "main", changedPaths: undefined, repoRoot: "/w" },
     });
     const rows = gitSection(snap, noDeps).rows;
     expect(rows.map((r) => r.label)).toEqual(["main"]);
@@ -88,7 +88,7 @@ describe("gitSection", () => {
     const snap = buildSnapshot({
       generation: 6,
       editor,
-      git: { branch: undefined, changedPaths: [] },
+      git: { branch: undefined, changedPaths: [], repoRoot: "/w" },
     });
     expect(gitSection(snap, noDeps).rows[0]?.label).toBe("Detached HEAD");
   });
@@ -106,7 +106,7 @@ describe("gitSection", () => {
     const section = gitSection(
       buildSnapshot({
         generation: 1,
-        git: { branch: "main", changedPaths: ["src/a.ts", "src/b.ts"] },
+        git: { branch: "main", changedPaths: ["src/a.ts", "src/b.ts"], repoRoot: "/w" },
       }),
       noDeps,
     );
@@ -115,7 +115,7 @@ describe("gitSection", () => {
 
   test("omits the count row entirely when nothing has changed", () => {
     const section = gitSection(
-      buildSnapshot({ generation: 2, git: { branch: "main", changedPaths: [] } }),
+      buildSnapshot({ generation: 2, git: { branch: "main", changedPaths: [], repoRoot: "/w" } }),
       noDeps,
     );
     expect(section.rows.map((r) => r.label)).toEqual(["main"]);
@@ -174,5 +174,42 @@ describe("SIGNAL_CATALOG", () => {
       editor: { ...editor, path: "src/b.ts", selection: "parseWidget" },
     });
     expect(related?.cacheKey(a)).not.toBe(related?.cacheKey(b));
+  });
+});
+
+describe("rows carry the command they open", () => {
+  const snap = buildSnapshot({
+    generation: 90,
+    editor,
+    git: { branch: "feat/x", changedPaths: ["src/a.ts"], repoRoot: "/w" },
+    diagnostics: [{ message: "boom", severity: 0, line: 4, character: 2 }],
+  });
+
+  test("a problem row goes to that diagnostic in this file", () => {
+    expect(problemsSection(snap, noDeps).rows[0]?.command).toEqual({
+      id: "nimbus.context.goToProblem",
+      args: [{ ref: "src/a.ts", line: 4, character: 2 }],
+    });
+  });
+
+  test("the branch row opens Your branch, with no arguments", () => {
+    expect(gitSection(snap, noDeps).rows[0]?.command).toEqual({ id: "nimbus.branchView.focus" });
+  });
+
+  test("a detached HEAD opens Your branch too, which explains itself", () => {
+    const detached = buildSnapshot({
+      generation: 91,
+      editor,
+      git: { branch: undefined, changedPaths: [], repoRoot: "/w" },
+    });
+    expect(gitSection(detached, noDeps).rows[0]?.command).toEqual({
+      id: "nimbus.branchView.focus",
+    });
+  });
+
+  test("the uncommitted row reviews this repository's changes", () => {
+    expect(gitSection(snap, noDeps).rows[1]?.command).toEqual({
+      id: "nimbus.context.reviewChanges",
+    });
   });
 });

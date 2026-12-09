@@ -77,11 +77,11 @@ export function registerContextView(deps: {
       // stagedPathsNow is index-vs-HEAD. Either alone makes the count fall as
       // the user stages, which is the opposite of what "changed files" means.
       const changedPaths = [...new Set([...repo.changedPathsNow(), ...repo.stagedPathsNow()])];
-      return { branch: repo.branch(), changedPaths };
+      return { branch: repo.branch(), changedPaths, repoRoot: repo.rootPath };
     } catch (e: unknown) {
       // A failed read must not cost the branch row, which is already in hand.
       deps.log.warn(`context panel could not read changed files: ${errMsg(e)}`);
-      return { branch: repo.branch(), changedPaths: undefined };
+      return { branch: repo.branch(), changedPaths: undefined, repoRoot: repo.rootPath };
     }
   };
 
@@ -105,6 +105,7 @@ export function registerContextView(deps: {
       message: d.message,
       severity: d.severity,
       line: d.range.start.line,
+      character: d.range.start.character,
     }));
 
   // A LOCAL ordering token — distinct from the controller's own generation
