@@ -419,14 +419,18 @@ dropped:
   not shown there. *Safe to deploy?* on a detached HEAD, or with a branch name
   the ref rule refuses, carries no argument, and prompts empty.
 - **Related lists only code in this repository.** An item with a file is kept
-  only when its `rawMeta.repoRoot`, if present, realpaths to the active
-  repository's root; its path passes `safeRepoPath`; it resolves inside the
+  only when its `rawMeta.repoRoot` realpaths to the active repository's root
+  (an item naming no `repoRoot` is listed without an action — joining its path
+  onto this repository would open whichever file here shares it); its path passes `safeRepoPath`; it resolves inside the
   root; and no directory between the root and the **resolved** target holds a
   `.git` — which drops the copies `.claude/worktrees/<name>/` checkouts leave in
   the index under this repository's root, a symlink into one included. A secret
   or unresolvable file is listed with no action and never falls back to its
   link; an item with no file opens `canonicalUrl ?? url`. `excerptStartLine` is
-  read as one-based. The cache key carries the repository root, since two
+  read as one-based. When every hit was dropped, the empty text says the
+  related items are in another checkout or repository rather than that nothing
+  is related — in a window opened on a worktree, whose items the index files
+  under the main repository, that is the common case. The cache key carries the repository root, since two
   roots in a multi-root window can share a relative path. This reverses an
   older rule that showed one row per checkout: a row in another checkout would
   open a file this window is not editing.

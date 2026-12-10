@@ -323,11 +323,13 @@ async function placeItem(
   if (root === undefined || fs === undefined) return {};
   const realRoot = await fs.realpath(root);
   if (realRoot === undefined) return {};
+  // An item that does not say which repository it came from is listed but
+  // never opened: joining its path onto this repository would open whatever
+  // file here happens to share that relative path.
   const itemRoot = i.rawMeta?.["repoRoot"];
-  if (typeof itemRoot === "string") {
-    const realItemRoot = await fs.realpath(itemRoot);
-    if (realItemRoot === undefined || !sameFile(realItemRoot, realRoot)) return "drop";
-  }
+  if (typeof itemRoot !== "string") return {};
+  const realItemRoot = await fs.realpath(itemRoot);
+  if (realItemRoot === undefined || !sameFile(realItemRoot, realRoot)) return "drop";
   const abs = safeRepoPath(root, file);
   if (abs === undefined) return "drop";
   const { where, target } = await resolveContained(fs.realpath, root, abs);
@@ -384,6 +386,7 @@ export async function relatedSection(
     // repository that contains the file — see real-context-view.ts.
     const seen = new Set<string>();
     const rows: SignalRow[] = [];
+    let dropped = 0;
     for (const i of items) {
       const file = fileOf(i);
       // Self-exclusion, the version that actually fires. An item's `name` is a
@@ -413,7 +416,10 @@ export async function relatedSection(
       const key = `${i.name}\u0000${file ?? i.service}`;
       if (seen.has(key)) continue;
       const place = await placeItem(i, file, snapshot, deps);
-      if (place === "drop") continue;
+      if (place === "drop") {
+        dropped += 1;
+        continue;
+      }
       seen.add(key);
       rows.push({
         label: i.name,
@@ -423,6 +429,17 @@ export async function relatedSection(
       });
     }
     if (rows.length === 0) {
+      // Hits that were all in another checkout (a worktree window, whose
+      // items the index files under the main repository) or another root are
+      // not "nothing related" — say why the list is empty.
+      if (dropped > 0) {
+        return {
+          ...base,
+          rows,
+          empty:
+            "The related items in the local index are in another checkout or repository, so they are not listed.",
+        };
+      }
       // Says what is true after the exclusion above: the index may well hold
       // this file, just nothing ELSE that ranks against it.
       return { ...base, rows, empty: "Nothing else in the local index looks related." };

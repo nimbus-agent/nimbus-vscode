@@ -316,6 +316,35 @@ describe("relatedSection row actions", () => {
     expect(s.rows).toEqual([]);
   });
 
+  test("a code item that does not name its repository is listed but never joined onto this one", async () => {
+    const bare = {
+      name: "a",
+      service: "filesystem",
+      indexPrimaryKey: "filesystem:a",
+      score: 1,
+      rawMeta: { file: "src/a.ts" },
+    } as unknown as Item;
+    const s = await relatedSection(
+      snapIn("/repo"),
+      withFiles([bare], files(["/repo", "/repo/src/a.ts"])),
+    );
+    expect(s.rows.map((r) => [r.label, r.action])).toEqual([["a", undefined]]);
+  });
+
+  test("when every hit is in another checkout, the empty text says so", async () => {
+    const s = await relatedSection(
+      snapIn("/repo"),
+      withFiles(
+        [code("a", "src/a.ts", { repoRoot: "/other" })],
+        files(["/repo", "/other", "/repo/src/a.ts"]),
+      ),
+    );
+    expect(s.rows).toEqual([]);
+    expect(s.empty).toBe(
+      "The related items in the local index are in another checkout or repository, so they are not listed.",
+    );
+  });
+
   test("an item from another repository is not listed", async () => {
     const s = await relatedSection(
       snapIn("/repo"),
