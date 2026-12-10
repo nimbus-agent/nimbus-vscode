@@ -68,6 +68,13 @@ describe("preselect", () => {
     );
   });
 
+  test("origin's main when the branch's own remote has no main, master or develop", () => {
+    // A branch pushed to a fork remote that holds only that branch: the
+    // first candidate is whatever getRefs returned first, often a feature.
+    const c = [cand("origin", "feat/other"), cand("origin", "main"), cand("fork", "x")];
+    expect(preselect(c, "fork")?.label).toBe("origin/main");
+  });
+
   test("origin when the branch has no upstream", () => {
     expect(preselect([cand("other", "main"), cand("origin", "main")], undefined)?.label).toBe(
       "origin/main",
