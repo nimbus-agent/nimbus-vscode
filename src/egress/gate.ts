@@ -19,6 +19,7 @@ export const SKIP_LABEL: Record<SkippableKind, string> = {
   workflow: "Workflow Runs",
   diagnostic: "Diagnostic Actions",
   review: "Review Actions",
+  prDescription: "PR Descriptions",
 };
 
 const SEND = "Send";
@@ -34,7 +35,9 @@ const CANCEL = "Cancel";
 // action prompts because the extension assembles the snippet from the editor,
 // not from a user keystroke. A review action (Suggest a fix, Draft reply on a
 // review thread) prompts for the same reason, and its thread is someone else's
-// text going into a prompt.
+// text going into a prompt. A drafted pull-request description prompts with its
+// own key: it sends a whole branch, its commit messages and a template, far more
+// than the staged diff a Source Control skip was given for.
 function skippableKind(kind: EgressKind): SkippableKind | undefined {
   if (
     kind === "quickAsk" ||
@@ -42,7 +45,8 @@ function skippableKind(kind: EgressKind): SkippableKind | undefined {
     kind === "brief" ||
     kind === "workflow" ||
     kind === "diagnostic" ||
-    kind === "review"
+    kind === "review" ||
+    kind === "prDescription"
   ) {
     return kind;
   }

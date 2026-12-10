@@ -13,6 +13,23 @@ export interface ChangedFile {
   // Repo-relative, as git reports it — safe to send (no username, no layout).
   readonly path: string;
   readonly status: string;
+  /**
+   * A rename's path before the rename. Present only when it differs from
+   * `path`, so a secret file renamed to an innocent name is still caught.
+   */
+  readonly originalPath?: string;
+}
+
+/**
+ * The host's git extension lacks a method a command needs. Thrown by the
+ * adapter at call time (a method absent at the `engines.vscode` floor), so
+ * the command can say so rather than report a generic failure.
+ */
+export class GitVerbMissing extends Error {
+  constructor(readonly method: string) {
+    super(`git extension API has no ${method}`);
+    this.name = "GitVerbMissing";
+  }
 }
 
 export interface RemoteLike {
@@ -56,6 +73,22 @@ export interface GitRepositoryLike {
   remotes(): readonly RemoteLike[];
   /** The remote the current branch tracks; undefined with no upstream (or detached HEAD). */
   upstreamRemote(): string | undefined;
+  /** The branch the current one tracks, remote and name apart; undefined with no upstream. */
+  upstream(): { remote: string; name: string } | undefined;
+  /** HEAD's commit hash, off already-materialised state. */
+  headCommit(): string | undefined;
+  /** One remote's branch names, without the "<remote>/" prefix and without HEAD. */
+  remoteBranches(remote: string): Promise<readonly string[]>;
+  /** Local branch names. */
+  localBranches(): Promise<readonly string[]>;
+  /** The merge base of `ref` (fully qualified) and HEAD; undefined when there is none. */
+  mergeBase(ref: string): Promise<string | undefined>;
+  /** Files changed between `mergeBase` and HEAD — what a pull request would contain. */
+  rangeFiles(mergeBase: string): Promise<readonly ChangedFile[]>;
+  /** One file's diff between `mergeBase` and HEAD. */
+  rangeFileDiff(mergeBase: string, path: string): Promise<string>;
+  /** Commits in git's own `mergeBase..HEAD` range, newest first, at most `max`. */
+  rangeLog(mergeBase: string, max: number): Promise<readonly { hash: string; message: string }[]>;
   /**
    * Fires when the repository's state changes — branch switch, stage, checkout.
    * Without it, a branch switch made while the user sits still leaves the

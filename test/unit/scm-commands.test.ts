@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-
 import { EgressCancelled } from "../../src/egress/gated-client.js";
 import type { Logger } from "../../src/logging.js";
 import {
@@ -15,6 +14,7 @@ import type {
   GitApiLike,
   GitRepositoryLike,
 } from "../../src/scm/git-types.js";
+import { NO_RANGE_VERBS } from "./helpers/range-verbs.js";
 
 const silentLog: Logger = {
   error: () => undefined,
@@ -45,6 +45,7 @@ function fakeRepo(opts: FakeRepoOpts = {}): GitRepositoryLike {
     stagedPathsNow: () => [],
     remotes: () => [],
     upstreamRemote: () => undefined,
+    ...NO_RANGE_VERBS,
     fileDiff: async (_scope: DiffScope, path: string) => diffs[path] ?? "",
     untrackedPaths: () => opts.untracked ?? [],
     log: async () => opts.log ?? ["feat: earlier change"],

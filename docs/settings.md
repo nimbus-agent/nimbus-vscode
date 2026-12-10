@@ -93,8 +93,9 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
 
 - **Type:** boolean · **Default:** `true`
 - Exclude likely-secret files — `.env*`, `*.pem`, `*.key`, `id_rsa*`, `*.p12`,
-  `*.pfx` — from the diffs that **Generate Commit Message** and **Review
-  Changes** send to the agent. Skipped files are reported, never dropped
+  `*.pfx` — from the diffs that **Generate Commit Message**, **Review
+  Changes** and **Draft Pull Request Description** send to the agent. A
+  renamed file is skipped when either its old or its new name looks secret. Skipped files are reported, never dropped
   silently. Turn this off only if you genuinely need those files reviewed.
 
 ### `nimbus.scm.egressProofTrailer`

@@ -89,6 +89,14 @@ describe("orderFiles", () => {
     expect(r.ordered.map((f) => f.path)).toEqual(["src/a.ts"]);
     expect(r.omitted).toEqual([{ path: ".env", reason: "secret" }]);
   });
+  test("orderFiles treats a rename from a secret path as secret", () => {
+    const r = orderFiles(
+      [changed("src/a.ts"), { path: "config.txt", status: "3", originalPath: ".env" }],
+      { skipSecrets: true },
+    );
+    expect(r.ordered.map((f) => f.path)).toEqual(["src/a.ts"]);
+    expect(r.omitted).toEqual([{ path: "config.txt", reason: "secret" }]);
+  });
   test("keeps secret files when skipSecrets is off", () => {
     const r = orderFiles([changed("src/a.ts"), changed(".env")], { skipSecrets: false });
     expect(r.ordered.map((f) => f.path)).toEqual(["src/a.ts", ".env"]);

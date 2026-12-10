@@ -29,6 +29,7 @@ import type {
   WindowApi,
   WorkspaceApi,
 } from "../../src/vscode-shim.js";
+import { NO_RANGE_VERBS } from "./helpers/range-verbs.js";
 // The same module instance "vscode" resolves to, imported by path for the
 // members the real API types do not declare (captured providers) or declare
 // read-only (activeTextEditor, workspaceFolders), which a test seeds.
@@ -4866,6 +4867,7 @@ describe("SCM command wiring", () => {
       stagedPathsNow: () => [],
       remotes: () => [],
       upstreamRemote: () => undefined,
+      ...NO_RANGE_VERBS,
       fileDiff: async (_scope, path) => diffs[path] ?? "",
       untrackedPaths: () => [],
       log: async () => ["feat: earlier change"],
@@ -4908,6 +4910,93 @@ describe("SCM command wiring", () => {
     expect(prompts[0]).toContain("API_URL=https://staging.example");
     expect(egressProveWindow).toHaveBeenCalledWith({ since: expect.any(Number), sign: true });
     expect(repo.inputBox.value).toBe("feat: add a\n\nNimbus-Egress-Proof: d1 sig=s1 pubkey=p1");
+  });
+
+  test("Draft Pull Request Description gates under its own kind, apart from the SCM trio's", async () => {
+    const repo: GitRepositoryLike = {
+      ...fakeGitRepo({}),
+      branch: () => "feat/x",
+      remotes: () => [{ name: "origin", fetchUrl: "https://github.com/o/r.git" }],
+      upstreamRemote: () => "origin",
+      upstream: () => ({ remote: "origin", name: "feat/x" }),
+      headCommit: () => "head",
+      remoteBranches: async () => ["main", "feat/x"],
+      mergeBase: async () => "mb",
+      rangeFiles: async () => [{ path: "src/a.ts", status: "5" }],
+      rangeFileDiff: async () => "@@ -1 +1 @@\n+const a = 2;\n",
+      rangeLog: async () => [{ hash: "c1", message: "feat: a" }],
+    };
+    const agentInvoke = vi.fn(async () => ({ reply: "Add a\n\nIt adds a." }));
+    const f = makeFixture({
+      openClient: makeFakeClient({ agentInvoke } as never),
+      warnMessageClicks: ["Always send PR Descriptions here"],
+    });
+    f.deps.git = gitWith(repo);
+    // The SCM trio's skip must not cover this command.
+    await f.ctx.workspaceState.update("nimbus.preflight.skip.scm", true);
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    const openTextDocument = vi.spyOn(vscodeWorkspace, "openTextDocument");
+    try {
+      await cmd(f, "nimbus.draftPrDescription")();
+      const warn = f.deps.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
+      expect(warn.mock.calls.some((c) => c.includes("Always send PR Descriptions here"))).toBe(
+        true,
+      );
+      expect(f.ctx.workspaceState.get("nimbus.preflight.skip.prDescription")).toBe(true);
+      expect(agentInvoke).toHaveBeenCalledTimes(1);
+      expect(openTextDocument).toHaveBeenCalled();
+    } finally {
+      openTextDocument.mockRestore();
+      teardown(f);
+    }
+  });
+
+  test("Draft Pull Request Description opens the compare URL as the exact string built", async () => {
+    // Uri.parse would decode %26 back to "&", and the opener re-encodes
+    // without it, cutting the title at the ampersand.
+    const repo: GitRepositoryLike = {
+      ...fakeGitRepo({}),
+      branch: () => "feat/x",
+      remotes: () => [{ name: "origin", fetchUrl: "https://github.com/o/r.git" }],
+      upstreamRemote: () => "origin",
+      upstream: () => ({ remote: "origin", name: "feat/x" }),
+      headCommit: () => "head",
+      remoteBranches: async () => ["main", "feat/x"],
+      mergeBase: async () => "mb",
+      rangeFiles: async () => [{ path: "src/a.ts", status: "5" }],
+      rangeFileDiff: async () => "@@ -1 +1 @@\n+const a = 2;\n",
+      rangeLog: async () => [{ hash: "c1", message: "feat: a" }],
+    };
+    const f = makeFixture({
+      openClient: makeFakeClient({
+        agentInvoke: async () => ({ reply: "Fix a & b #1 C++\n\nBody" }),
+      } as never),
+      infoMessageClicks: ["Copy and open on GitHub"],
+    });
+    f.deps.git = gitWith(repo);
+    const copied: string[] = [];
+    f.deps.writeClipboard = async (t) => {
+      copied.push(t);
+    };
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    const openExternal = vi.spyOn(env, "openExternal");
+    // The stub's document has no text; stand in the buffer as the user left it.
+    const openDoc = vi
+      .spyOn(vscodeWorkspace, "openTextDocument")
+      .mockResolvedValue({ getText: () => "Fix a & b #1 C++\n\nBody" } as never);
+    try {
+      await cmd(f, "nimbus.draftPrDescription")();
+      expect(openExternal).toHaveBeenCalledWith(
+        "https://github.com/o/r/compare/main...feat/x?expand=1&title=Fix+a+%26+b+%231+C%2B%2B",
+      );
+      expect(copied).toEqual(["Body"]);
+    } finally {
+      openExternal.mockRestore();
+      openDoc.mockRestore();
+      teardown(f);
+    }
   });
 
   test("the commit message while disconnected reports it before reading any diff", async () => {
@@ -5420,6 +5509,7 @@ describe("Your branch wiring", () => {
       branch: () => branch,
       remotes: () => [{ name: "origin", fetchUrl: "git@github.com:acme/widgets.git" }],
       upstreamRemote: () => "origin",
+      ...NO_RANGE_VERBS,
       onDidChange: (l) => {
         listeners.push(l);
         return { dispose: () => listeners.splice(listeners.indexOf(l), 1) };

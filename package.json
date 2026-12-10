@@ -242,6 +242,12 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.draftPrDescription",
+        "title": "Draft Pull Request Description",
+        "category": "Nimbus",
+        "icon": "$(git-pull-request-create)"
+      },
+      {
         "command": "nimbus.generateTests",
         "title": "Generate Tests",
         "category": "Nimbus"
@@ -783,6 +789,11 @@
           "group": "navigation@0"
         },
         {
+          "command": "nimbus.draftPrDescription",
+          "when": "view == nimbus.branchView",
+          "group": "navigation"
+        },
+        {
           "command": "nimbus.branch.syncNow",
           "when": "view == nimbus.branchView",
           "group": "navigation"
@@ -967,6 +978,11 @@
           "command": "nimbus.generateCommitMessage",
           "when": "scmProvider == git",
           "group": "navigation"
+        },
+        {
+          "command": "nimbus.draftPrDescription",
+          "when": "scmProvider == git",
+          "group": "navigation"
         }
       ]
     },
@@ -1129,7 +1145,7 @@
         "nimbus.scm.skipSecretFiles": {
           "type": "boolean",
           "default": true,
-          "description": "Exclude likely-secret files (.env*, *.pem, *.key, id_rsa*, *.p12, *.pfx) from diffs sent to the agent by the Generate Commit Message and Review Changes commands."
+          "description": "Exclude likely-secret files (.env*, *.pem, *.key, id_rsa*, *.p12, *.pfx) from diffs sent to the agent by the Generate Commit Message, Review Changes and Draft Pull Request Description commands."
         },
         "nimbus.scm.egressProofTrailer": {
           "type": "boolean",

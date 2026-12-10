@@ -11,7 +11,8 @@ export type EgressKind =
   | "brief"
   | "workflow"
   | "diagnostic"
-  | "review";
+  | "review"
+  | "prDescription";
 
 export interface EgressFile {
   /** ALREADY redacted by the call site — a basename or repo-relative path. */
@@ -29,6 +30,12 @@ export interface EgressPayload {
   files: readonly EgressFile[];
   /** What was deliberately left out: "2 files omitted (diff too large)." */
   omissions: readonly string[];
+  /**
+   * Non-file things sent ("12 commit messages (origin/main..feat/x)"). Shown as
+   * their own lines, never elided behind "… and N more" and never counted as
+   * files, so a long file list cannot hide them.
+   */
+  inputs?: readonly string[];
   /** Absolute paths held LOCALLY as leak-check needles. Never sent. */
   roots: readonly string[];
 }
@@ -92,7 +99,9 @@ function footerLines(p: EgressPayload): string[] {
     // must not quietly assert something nice about it.
     const absolute = (name: string): boolean =>
       name.startsWith("/") || name.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(name);
-    const names = p.files.map((f) => f.name);
+    // An input naming a directory (a template path) rules out the bare-name
+    // claim just as a file path would.
+    const names = [...p.files.map((f) => f.name), ...(p.inputs ?? [])];
     const bare = names.every((n) => !n.includes("/") && !n.includes("\\"));
     if (bare) lines.push(`  ${REDACTION_NOTE}`);
     else if (!names.some(absolute)) lines.push(`  ${RELATIVE_PATH_NOTE}`);
@@ -106,6 +115,11 @@ function render(p: EgressPayload, limit: number | undefined): string {
   const shown = limit === undefined ? p.files : p.files.slice(0, limit);
   const rest = p.files.length - shown.length;
   const lines: string[] = [headline(p)];
+  const inputs = p.inputs ?? [];
+  if (inputs.length > 0) {
+    lines.push("");
+    for (const input of inputs) lines.push(`  ${input}`);
+  }
   if (shown.length > 0) {
     lines.push("");
     for (const f of shown) lines.push(`  ${f.name} — ${f.note}`);

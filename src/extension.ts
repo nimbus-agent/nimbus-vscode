@@ -98,6 +98,8 @@ import { filePresetsFor, type QuickAskPreset, resolvePresets } from "./quick-ask
 import { createScmCommands } from "./scm/commands.js";
 import { isSecretPath } from "./scm/diff.js";
 import type { GitApiLike, GitRepositoryLike } from "./scm/git-types.js";
+import { createPrCommands } from "./scm/pr-commands.js";
+import { readRegularFile } from "./scm/read-regular-file.js";
 import { createRealGitApi } from "./scm/real-git.js";
 import { repoContaining } from "./scm/repo-select.js";
 import {
@@ -1447,6 +1449,56 @@ export function activateWithDeps(
     log,
   });
 
+  // Its own invoker, bound to "prDescription": the SCM trio's "Always send
+  // here" must not silently cover a command that sends more (commit messages
+  // and the template as well as the diff).
+  const prCommands = createPrCommands({
+    git: gitApi,
+    invoke: () => {
+      const client = nimbus();
+      return client === undefined
+        ? undefined
+        : gateRawAgentInvoke(client, egressGate, "prDescription", runWithProgress);
+    },
+    agent: () => settings.askAgent(),
+    skipSecretFiles: () => settings.scmSkipSecretFiles(),
+    forgeHosts: () => settings.branchForgeHosts(),
+    branchState: () => branchWatcher.current(),
+    templateFs: {
+      realpath: async (p) => {
+        try {
+          return await nodeRealpath(p);
+        } catch {
+          return undefined;
+        }
+      },
+      readRegularFile,
+    },
+    activeFile: branchActiveFile,
+    openUntitled:
+      injectedUntitled === undefined
+        ? realUntitled
+        : async (opts) => {
+            await injectedUntitled(opts);
+            return undefined;
+          },
+    copy: writeClipboard,
+    openExternal: async (url) => {
+      try {
+        // The string itself, not Uri.parse(url): parsing decodes the query's
+        // escapes and the opener re-encodes without them, so a title holding
+        // "&" or "+" would arrive cut or altered. The extension host's openUri
+        // accepts a string and opens it exactly as given.
+        return await vscode.env.openExternal(url as unknown as vscode.Uri);
+      } catch (e) {
+        log.warn(`openExternal failed: ${errMsg(e)}`);
+        return false;
+      }
+    },
+    window: deps.window,
+    log,
+  });
+
   const briefNamespaces = createNamespaceStore(ctx.workspaceState);
 
   // Briefs answer questions about a file in a repo. An untitled buffer, a
@@ -2411,6 +2463,7 @@ export function activateWithDeps(
   register("nimbus.context.reviewChanges", () =>
     scm.reviewChanges(deps.window.activeTextEditor?.document.fileName),
   );
+  register("nimbus.draftPrDescription", (arg) => prCommands.draftPrDescription(arg));
   register("nimbus.generateTests", () => scm.generateTests());
   register("nimbus.generateDocstrings", () => scm.generateDocstrings());
 

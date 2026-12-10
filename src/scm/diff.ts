@@ -91,7 +91,12 @@ export function orderFiles(
   const normal: ChangedFile[] = [];
   const deprioritized: ChangedFile[] = [];
   for (const file of files) {
-    if (opts.skipSecrets && isSecretPath(file.path)) {
+    // A rename carries its old name too: `.env` renamed to `config.txt` is still
+    // the secret file, and its diff would be its whole contents.
+    const secret =
+      isSecretPath(file.path) ||
+      (file.originalPath !== undefined && isSecretPath(file.originalPath));
+    if (opts.skipSecrets && secret) {
       omitted.push({ path: file.path, reason: "secret" });
       continue;
     }

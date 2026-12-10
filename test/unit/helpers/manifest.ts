@@ -61,6 +61,7 @@ interface Contributes {
     "editor/context"?: ManifestMenuEntry[];
     "view/title"?: ManifestMenuEntry[];
     "view/item/context"?: ManifestMenuEntry[];
+    "scm/title"?: ManifestMenuEntry[];
   };
   // VS Code accepts a single block or an array of them, and which one this
   // manifest uses is not a fact any test should have to know.
@@ -93,6 +94,7 @@ export const palette: ManifestMenuEntry[] = contributes.menus?.commandPalette ??
 export const editorContext: ManifestMenuEntry[] = contributes.menus?.["editor/context"] ?? [];
 export const viewTitle: ManifestMenuEntry[] = contributes.menus?.["view/title"] ?? [];
 export const itemContext: ManifestMenuEntry[] = contributes.menus?.["view/item/context"] ?? [];
+export const scmTitle: ManifestMenuEntry[] = contributes.menus?.["scm/title"] ?? [];
 export const lmTools: ManifestLmTool[] = contributes.languageModelTools ?? [];
 
 /** Every declared setting, flattened across however many configuration blocks. */

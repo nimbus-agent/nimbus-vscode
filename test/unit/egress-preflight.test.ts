@@ -131,3 +131,34 @@ describe("confirmationMessage", () => {
     expect(c.message).toContain(LEAK_WARNING);
   });
 });
+
+describe("non-file inputs", () => {
+  const sevenFiles = Array.from({ length: 7 }, (_, i) => ({ name: `f${i}.ts`, note: "branch" }));
+  const inputs = [
+    "12 commit messages (origin/main..feat/x)",
+    "pull-request template (.github/pull_request_template.md)",
+  ];
+
+  test("renders inputs as their own lines, never elided", () => {
+    const s = summarizeEgress(payload({ files: sevenFiles, inputs }));
+    expect(s).toContain("  12 commit messages (origin/main..feat/x)");
+    expect(s).toContain("  pull-request template (.github/pull_request_template.md)");
+    expect(s).toContain("… and 2 more");
+    expect(s.split("\n")[0]).toContain("7 files");
+  });
+
+  test("an input with a directory makes the footer relative, not bare", () => {
+    const s = summarizeEgress(payload({ files: [{ name: "README.md", note: "x" }], inputs }));
+    expect(s).toContain(RELATIVE_PATH_NOTE);
+    expect(s).not.toContain(REDACTION_NOTE);
+  });
+
+  test("no inputs renders exactly as before", () => {
+    const base = payload({ files: sevenFiles });
+    expect(summarizeEgress({ ...base, inputs: [] })).toBe(summarizeEgress(base));
+  });
+
+  test("the full text lists inputs too", () => {
+    expect(renderFullEgress(payload({ inputs }))).toContain("12 commit messages");
+  });
+});
