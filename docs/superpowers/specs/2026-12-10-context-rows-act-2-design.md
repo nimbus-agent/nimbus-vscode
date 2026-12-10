@@ -128,6 +128,10 @@ items carrying `rawMeta.file` are listed without an action **(review)**.
 
 For an item with `rawMeta.file`:
 
+- **Dropped** when its `rawMeta.repoRoot` is not the same directory as the
+  snapshot's repository root (compared after `realpath`, case-insensitively
+  where the platform is) — an item from another root in a multi-root window
+  must not be mapped onto this one by joining paths.
 - **Dropped** when the file lies in a nested git checkout — some directory
   between the repository root and the file holds a `.git` — which is how
   `.claude/worktrees/<name>/…` copies arrive (the live index gives them the
