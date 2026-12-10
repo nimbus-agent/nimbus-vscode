@@ -34,8 +34,8 @@ import {
   isWholeFileRewrite,
   spliceSelection,
 } from "./generate.js";
-import type { DiffScope, GitRepositoryLike } from "./git-types.js";
-import { classifyRepositories, findRepoByRoot, repoContaining, repoLabel } from "./repo-select.js";
+import type { ChangedFile, DiffScope, GitRepositoryLike } from "./git-types.js";
+import { findRepoByRoot, repoLabel, resolveRepository } from "./repo-select.js";
 import { buildReviewDocument, buildReviewPrompt, type ReviewCoverage } from "./review.js";
 
 export interface ScmClientLike {
@@ -165,14 +165,26 @@ export function collectedToOmissions(collected: CollectedDiff): readonly string[
   return out;
 }
 
+/** Where a diff comes from: the working tree or index, or a branch range. */
+export interface DiffSource {
+  list(): Promise<readonly ChangedFile[]>;
+  diff(path: string): Promise<string>;
+}
+
+export function scopeSource(repo: GitRepositoryLike, scope: DiffScope): DiffSource {
+  return {
+    list: () => repo.changedFiles(scope),
+    diff: (path) => repo.fileDiff(scope, path),
+  };
+}
+
 // List → classify/order → fetch each file's diff → budget-select → render.
 // Nothing here parses a unified diff: paths come from git, not from headers.
 export async function collectDiff(
-  repo: GitRepositoryLike,
-  scope: DiffScope,
+  source: DiffSource,
   skipSecrets: boolean,
 ): Promise<CollectedDiff> {
-  const changed = await repo.changedFiles(scope);
+  const changed = await source.list();
   if (changed.length === 0) {
     return {
       block: "",
@@ -186,7 +198,7 @@ export async function collectDiff(
   const { ordered, omitted } = orderFiles(changed, { skipSecrets });
   const entries: Array<{ path: string; diff: string }> = [];
   for (const file of ordered) {
-    entries.push({ path: file.path, diff: await repo.fileDiff(scope, file.path) }); // NOSONAR S9382: each fileDiff is a `git diff` subprocess on the same repository, up to SCM_MAX_FILES of them — one at a time, not all at once
+    entries.push({ path: file.path, diff: await source.diff(file.path) }); // NOSONAR S9382: each diff is a `git diff` subprocess on the same repository, up to SCM_MAX_FILES of them — one at a time, not all at once
   }
   const selection = selectWithinBudget(entries, SCM_MAX_DIFF_CHARS);
   const all: OmittedFile[] = [...omitted, ...selection.omitted];
@@ -208,9 +220,9 @@ export async function collectDiff(
 // all-secret .env dump is not "binary"), and non-textual only wins over
 // too-large when nothing was *also* dropped for size — a diff that is both
 // huge and contains a binary file is more actionably reported as "too large".
-type NothingReviewableReason = "secret" | "non-textual" | "too-large";
+export type NothingReviewableReason = "secret" | "non-textual" | "too-large";
 
-function selectNothingReviewableReason(collected: CollectedDiff): NothingReviewableReason {
+export function selectNothingReviewableReason(collected: CollectedDiff): NothingReviewableReason {
   if (collected.skippedSecret.length > 0) return "secret";
   if (collected.nonTextual.length > 0 && collected.omittedTooLarge.length === 0) {
     return "non-textual";
@@ -269,28 +281,8 @@ export function createScmCommands(deps: ScmCommandDeps): {
 } {
   // Resolve the git API and pick a repository, reporting each failure mode.
   // Returns undefined when the caller should stop.
-  const resolveRepo = async (preferFile?: string): Promise<GitRepositoryLike | undefined> => {
-    const api = await deps.git();
-    if (api === undefined) {
-      void deps.window.showErrorMessage(
-        "Nimbus: the built-in Git extension is disabled — enable it to use this command.",
-      );
-      return undefined;
-    }
-    const choice = classifyRepositories(api.repositories());
-    if (choice.kind === "none") {
-      void deps.window.showErrorMessage("Nimbus: no Git repository in this workspace.");
-      return undefined;
-    }
-    if (choice.kind === "one") return choice.repo;
-    const containing = repoContaining(api.repositories(), preferFile);
-    if (containing !== undefined) return containing;
-    const picked = await deps.window.showQuickPick(
-      choice.repos.map((repo) => ({ label: repoLabel(repo), repo })),
-      { placeHolder: "Pick a repository" },
-    );
-    return picked?.repo;
-  };
+  const resolveRepo = (preferFile?: string): Promise<GitRepositoryLike | undefined> =>
+    resolveRepository(deps, preferFile === undefined ? {} : { file: preferFile });
 
   // Connection is checked before any diff is read, so a disconnected Gateway
   // costs nothing and reports the real problem.
@@ -421,7 +413,7 @@ export function createScmCommands(deps: ScmCommandDeps): {
       if (repo === undefined) return;
       const client = requireClient();
       if (client === undefined) return;
-      const collected = await collectDiff(repo, "staged", deps.skipSecretFiles());
+      const collected = await collectDiff(scopeSource(repo, "staged"), deps.skipSecretFiles());
       if (collected.empty) {
         void deps.window.showErrorMessage("Nimbus: nothing staged to describe.");
         return;
@@ -499,7 +491,7 @@ export function createScmCommands(deps: ScmCommandDeps): {
       // Scope "all": staged and unstaged together. "Review my changes"
       // returning nothing because the user staged their work first would be a
       // bad first experience.
-      const collected = await collectDiff(repo, "all", deps.skipSecretFiles());
+      const collected = await collectDiff(scopeSource(repo, "all"), deps.skipSecretFiles());
       if (collected.empty) {
         // A brand-new file is in no diff, so it alone leaves this empty — yet the
         // context panel counts it as uncommitted and offers this very command.

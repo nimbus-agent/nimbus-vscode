@@ -1,8 +1,8 @@
-import { isAbsolute, relative, sep } from "node:path";
 import { reportCommandFailure } from "../command-failure.js";
 import type { GatedAgentInvoke } from "../egress/gated-client.js";
 import type { Logger } from "../logging.js";
 import { oneShotInvokeOptions, replyOrNotify } from "../quick-ask.js";
+import { type Containment, containPath } from "../scm/contain-path.js";
 import { isSecretPath } from "../scm/diff.js";
 import { spliceSelection } from "../scm/generate.js";
 import type { WindowApi } from "../vscode-shim.js";
@@ -78,7 +78,7 @@ interface Found {
  * symlink inside the repository can still lead out of it, or to a secret file
  * under an innocent name.
  */
-type Resolved = "ok" | "outside" | "secret" | "unresolved";
+type Resolved = Containment;
 
 function isBinary(text: string): boolean {
   return text.includes("\0");
@@ -120,15 +120,8 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
       }
     };
 
-  const resolve = async (repoRoot: string, absPath: string): Promise<Resolved> => {
-    const [root, target] = await Promise.all([deps.realpath(repoRoot), deps.realpath(absPath)]);
-    if (root === undefined || target === undefined) return "unresolved";
-    const rel = relative(root, target);
-    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-      return "outside";
-    }
-    return isSecretPath(rel.split(sep).join("/")) ? "secret" : "ok";
-  };
+  const resolve = (repoRoot: string, absPath: string): Promise<Resolved> =>
+    containPath(deps.realpath, repoRoot, absPath);
 
   // The thread, then the connection: both are checked before any file is read.
   const start = (key: string): { f: Found; send: GatedAgentInvoke<unknown> } | undefined => {

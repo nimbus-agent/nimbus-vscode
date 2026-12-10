@@ -5,7 +5,9 @@ import {
   findRepoByRoot,
   repoContaining,
   repoLabel,
+  resolveRepository,
 } from "../../src/scm/repo-select.js";
+import type { WindowApi } from "../../src/vscode-shim.js";
 import { NO_RANGE_VERBS } from "./helpers/range-verbs.js";
 
 function fakeRepo(rootPath: string): GitRepositoryLike {
@@ -98,5 +100,77 @@ describe("repoContaining", () => {
     const a = fakeRepo("/home/dev/a");
     const b = fakeRepo("/home/dev/b");
     expect(repoContaining([a, b], undefined)).toBeUndefined();
+  });
+});
+
+describe("resolveRepository", () => {
+  const api = (repos: GitRepositoryLike[]) => ({
+    repositories: () => repos,
+    onDidOpenRepository: () => ({ dispose: () => undefined }),
+  });
+  function deps(repos: GitRepositoryLike[], picked?: GitRepositoryLike) {
+    const errors: string[] = [];
+    const picks: unknown[] = [];
+    return {
+      errors,
+      picks,
+      deps: {
+        git: async () => api(repos),
+        window: {
+          showErrorMessage: async (m: string) => {
+            errors.push(m);
+            return undefined;
+          },
+          showQuickPick: async (items: readonly { repo: GitRepositoryLike }[]) => {
+            picks.push(items);
+            return items.find((i) => i.repo === picked);
+          },
+        } as unknown as WindowApi,
+      },
+    };
+  }
+
+  test("a root given by the caller wins over the active file, matched by sameFile", async () => {
+    const a = fakeRepo("C:\\gitrep\\a");
+    const b = fakeRepo("C:\\gitrep\\b");
+    const h = deps([a, b]);
+    expect(
+      await resolveRepository(h.deps, { root: "c:\\gitrep\\B", file: "C:\\gitrep\\a\\x.ts" }),
+    ).toBe(b);
+  });
+
+  test("else the repository containing the file", async () => {
+    const a = fakeRepo("/w/a");
+    const b = fakeRepo("/w/b");
+    expect(await resolveRepository(deps([a, b]).deps, { file: "/w/b/src/x.ts" })).toBe(b);
+  });
+
+  test("else the only repository, or a Quick Pick among several", async () => {
+    const a = fakeRepo("/w/a");
+    const b = fakeRepo("/w/b");
+    expect(await resolveRepository(deps([a]).deps)).toBe(a);
+    const h = deps([a, b], b);
+    expect(await resolveRepository(h.deps)).toBe(b);
+    expect(h.picks).toHaveLength(1);
+  });
+
+  test("no git extension and no repository report the existing messages", async () => {
+    const none = deps([]);
+    expect(await resolveRepository(none.deps)).toBeUndefined();
+    expect(none.errors).toEqual(["Nimbus: no Git repository in this workspace."]);
+    const errors: string[] = [];
+    const off = {
+      git: async () => undefined,
+      window: {
+        showErrorMessage: async (m: string) => {
+          errors.push(m);
+          return undefined;
+        },
+      } as unknown as WindowApi,
+    };
+    expect(await resolveRepository(off)).toBeUndefined();
+    expect(errors).toEqual([
+      "Nimbus: the built-in Git extension is disabled — enable it to use this command.",
+    ]);
   });
 });
