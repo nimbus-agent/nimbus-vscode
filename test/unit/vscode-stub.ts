@@ -41,9 +41,13 @@ export const window = {
     };
   },
   registerTreeDataProvider: (_viewId: string, _provider: unknown) => ({ dispose: () => undefined }),
-  registerWebviewViewProvider: (_viewId: string, _provider: unknown) => ({
-    dispose: () => undefined,
-  }),
+  // The last provider registered, so a test can resolve a WebviewView against
+  // it the way VS Code does when the view is first shown.
+  lastWebviewViewProvider: undefined as unknown,
+  registerWebviewViewProvider: (_viewId: string, provider: unknown) => {
+    window.lastWebviewViewProvider = provider;
+    return { dispose: () => undefined };
+  },
   // Assignable, so a test can seed it before driving a path that reads it —
   // mirrors workspace.workspaceFolders below. No test in this suite exercises
   // the context panel's live-editor path, so this stays undefined.
@@ -132,7 +136,12 @@ export const workspace = {
   registerTextDocumentContentProvider: (_scheme: string, _provider: unknown) => ({
     dispose: () => undefined,
   }),
-  openTextDocument: async (uri: unknown) => ({ uri }),
+  // lineCount: what a caller clamping a line reads; a test overrides the default.
+  defaultLineCount: 1,
+  openTextDocument: async (uri: unknown): Promise<{ uri: unknown; lineCount?: number }> => ({
+    uri,
+    lineCount: workspace.defaultLineCount,
+  }),
   onDidSaveTextDocument: (_h: (doc: unknown) => void) => ({ dispose: () => undefined }),
   isTrusted: true,
   workspaceFolders: undefined as Array<{ uri: { fsPath: string } }> | undefined,

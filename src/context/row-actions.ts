@@ -1,4 +1,5 @@
-import { safeExternalUrl } from "../branch/safety.js";
+import { safeExternalUrl, safeRepoPath } from "../branch/safety.js";
+import { resolveContained } from "../scm/contain-path.js";
 import type { SignalRow, SignalSection } from "./signals.js";
 
 // What a panel row does when clicked, decided by the HOST when it collects the
@@ -108,4 +109,59 @@ export function createActionTable(): ActionTable {
       return gen === generation ? map.get(key) : undefined;
     },
   };
+}
+
+export interface RowActionDeps {
+  executeCommand(id: string, ...args: unknown[]): Promise<unknown>;
+  openExternal(url: string): Promise<boolean>;
+  realpath(p: string): Promise<string | undefined>;
+  /** Opens a file at a zero-based line, clamped to the document. */
+  openFile(absPath: string, line: number): Promise<void>;
+  revealConnector(serviceId: string): Promise<void>;
+  warn(message: string): void;
+}
+
+const NOT_INSIDE = "Nimbus: that file is no longer inside this repository.";
+
+/**
+ * Runs an action the host built. Every check made when the row was built is
+ * made again here: the row may be a cached one, and a symlink can be swapped
+ * between the render and the click.
+ */
+export async function runRowAction(action: RowAction, deps: RowActionDeps): Promise<void> {
+  switch (action.kind) {
+    case "command":
+      await deps.executeCommand(action.id, ...(action.args ?? []));
+      return;
+    case "connector":
+      await deps.revealConnector(action.serviceId);
+      return;
+    case "url": {
+      const url = safeExternalUrl(action.url);
+      if (url === undefined) {
+        deps.warn("Nimbus: that link is not a web address — not opened.");
+        return;
+      }
+      if (!(await deps.openExternal(url))) deps.warn("Nimbus: the browser could not be opened.");
+      return;
+    }
+    case "file": {
+      const abs = safeRepoPath(action.root, action.relPath);
+      if (abs === undefined) {
+        deps.warn(NOT_INSIDE);
+        return;
+      }
+      const { where, target } = await resolveContained(deps.realpath, action.root, abs);
+      if (where === "secret") {
+        deps.warn("Nimbus: that file looks like a secret — not opened.");
+        return;
+      }
+      if (where !== "ok" || target === undefined) {
+        deps.warn(NOT_INSIDE);
+        return;
+      }
+      await deps.openFile(target, action.line);
+      return;
+    }
+  }
 }
