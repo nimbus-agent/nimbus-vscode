@@ -5,7 +5,7 @@ import { peekFields } from "../briefs/peek.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
 import { errMsg } from "../logging.js";
 import { isValidRef, ROW_COMMAND_IDS } from "./protocol.js";
-import type { RowAction } from "./row-actions.js";
+import { type RowAction, urlAction } from "./row-actions.js";
 import type { ContextSnapshot } from "./snapshot.js";
 
 // The signals the panel reads, as DATA — the same shape BRIEF_CATALOG uses, so
@@ -266,10 +266,15 @@ export async function blameSection(
     if (fields.commitSubject !== undefined) {
       rows.push({ label: fields.commitSubject, iconId: "git-commit" });
     }
-    // Labels only, no links: this panel's renderer emits text nodes, and adding
-    // anchors would widen what the webview may contain for one row.
-    if (fields.pr !== undefined) rows.push({ label: fields.pr.label, iconId: "git-pull-request" });
-    if (fields.ticket !== undefined) rows.push({ label: fields.ticket.label, iconId: "tag" });
+    // Text, never anchors: the link stays on the host as the row's action, and
+    // the webview only ever holds the row's key (see row-actions.ts). A link
+    // that is not http(s) leaves the row plain.
+    const linked = (field: { label: string; url?: string }, iconId: string): SignalRow => {
+      const action = urlAction(field.url);
+      return { label: field.label, iconId, ...(action === undefined ? {} : { action }) };
+    };
+    if (fields.pr !== undefined) rows.push(linked(fields.pr, "git-pull-request"));
+    if (fields.ticket !== undefined) rows.push(linked(fields.ticket, "tag"));
     return { ...base, rows };
   } catch (e: unknown) {
     // transient: a dropped RPC is worth retrying on the next visit to this
