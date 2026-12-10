@@ -43,6 +43,15 @@ describe("createPreflightSkipStore", () => {
     expect([...m.store.keys()]).toEqual(["nimbus.preflight.skip.scm"]);
   });
 
+  test("a PR description has its own key, cleared by clearAll", async () => {
+    const m = new FakeMemento();
+    const s = createPreflightSkipStore(m);
+    await s.setSkipped("prDescription");
+    expect([...m.store.keys()]).toEqual(["nimbus.preflight.skip.prDescription"]);
+    await s.clearAll();
+    expect(s.isSkipped("prDescription")).toBe(false);
+  });
+
   test("a non-boolean stored value does not count as skipped", () => {
     const m = new FakeMemento();
     m.store.set("nimbus.preflight.skip.scm", "yes");

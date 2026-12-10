@@ -124,6 +124,29 @@ describe("prompting kinds", () => {
   });
 });
 
+describe("prDescription", () => {
+  test("prompts and offers its own always-send", async () => {
+    const h = harness({ answers: ["Always send PR Descriptions here"] });
+    expect(await h.gate.check("prDescription", "branch diff", META)).toBe("send");
+    expect(h.shown[0]?.items).toContain("Always send PR Descriptions here");
+    expect(h.deps.skips.isSkipped("prDescription")).toBe(true);
+  });
+
+  test("a Source Control skip does not skip a PR description", async () => {
+    const h = harness({ answers: [undefined] });
+    await h.deps.skips.setSkipped("scm");
+    expect(await h.gate.check("prDescription", "branch diff", META)).toBe("cancel");
+    expect(h.shown).toHaveLength(1);
+  });
+
+  test("a PR-description skip does not skip Source Control", async () => {
+    const h = harness({ answers: [undefined] });
+    await h.deps.skips.setSkipped("prDescription");
+    expect(await h.gate.check("scm", "diff", META)).toBe("cancel");
+    expect(h.shown).toHaveLength(1);
+  });
+});
+
 describe("Show full text", () => {
   test("opens the tab, then re-asks with a NON-modal notification", async () => {
     const h = harness({ answers: ["Show full text", "Send"] });

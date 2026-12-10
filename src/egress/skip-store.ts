@@ -9,7 +9,14 @@ import type { MementoLike } from "../vscode-shim.js";
 // and a review action, whose thread and code excerpt the extension assembles
 // (the thread itself is third-party text). The other three never prompt, so
 // they have nothing to suppress.
-export type SkippableKind = "quickAsk" | "scm" | "brief" | "workflow" | "diagnostic" | "review";
+export type SkippableKind =
+  | "quickAsk"
+  | "scm"
+  | "brief"
+  | "workflow"
+  | "diagnostic"
+  | "review"
+  | "prDescription";
 
 // Workspace-scoped by construction (the caller passes ctx.workspaceState), so
 // trusting your own repo does not carry into a client repo opened next week.
@@ -20,6 +27,7 @@ const KEYS: Record<SkippableKind, string> = {
   workflow: "nimbus.preflight.skip.workflow",
   diagnostic: "nimbus.preflight.skip.diagnostic",
   review: "nimbus.preflight.skip.review",
+  prDescription: "nimbus.preflight.skip.prDescription",
 };
 
 export interface PreflightSkipStore {
