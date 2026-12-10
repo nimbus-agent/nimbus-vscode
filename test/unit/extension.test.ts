@@ -29,6 +29,7 @@ import type {
   WindowApi,
   WorkspaceApi,
 } from "../../src/vscode-shim.js";
+import { NO_RANGE_VERBS } from "./helpers/range-verbs.js";
 // The same module instance "vscode" resolves to, imported by path for the
 // members the real API types do not declare (captured providers) or declare
 // read-only (activeTextEditor, workspaceFolders), which a test seeds.
@@ -4866,6 +4867,7 @@ describe("SCM command wiring", () => {
       stagedPathsNow: () => [],
       remotes: () => [],
       upstreamRemote: () => undefined,
+      ...NO_RANGE_VERBS,
       fileDiff: async (_scope, path) => diffs[path] ?? "",
       untrackedPaths: () => [],
       log: async () => ["feat: earlier change"],
@@ -5420,6 +5422,7 @@ describe("Your branch wiring", () => {
       branch: () => branch,
       remotes: () => [{ name: "origin", fetchUrl: "git@github.com:acme/widgets.git" }],
       upstreamRemote: () => "origin",
+      ...NO_RANGE_VERBS,
       onDidChange: (l) => {
         listeners.push(l);
         return { dispose: () => listeners.splice(listeners.indexOf(l), 1) };

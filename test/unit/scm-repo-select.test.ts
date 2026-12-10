@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-
 import type { GitRepositoryLike } from "../../src/scm/git-types.js";
 import {
   classifyRepositories,
@@ -7,6 +6,7 @@ import {
   repoContaining,
   repoLabel,
 } from "../../src/scm/repo-select.js";
+import { NO_RANGE_VERBS } from "./helpers/range-verbs.js";
 
 function fakeRepo(rootPath: string): GitRepositoryLike {
   return {
@@ -16,6 +16,7 @@ function fakeRepo(rootPath: string): GitRepositoryLike {
     stagedPathsNow: () => [],
     remotes: () => [],
     upstreamRemote: () => undefined,
+    ...NO_RANGE_VERBS,
     fileDiff: async () => "",
     untrackedPaths: () => [],
     log: async () => [],

@@ -15,6 +15,7 @@ import {
   RUNNING_POLL_MS,
 } from "../../src/branch/watcher.js";
 import type { GitRepositoryLike, RemoteLike } from "../../src/scm/git-types.js";
+import { NO_RANGE_VERBS } from "./helpers/range-verbs.js";
 
 // ---- fakes -----------------------------------------------------------------
 
@@ -38,6 +39,7 @@ function repo(rootPath: string, branchName: string | undefined = "feat/x"): Fake
     branch: () => r.branchName,
     remotes: () => r.remoteList,
     upstreamRemote: () => undefined,
+    ...NO_RANGE_VERBS,
     onDidChange: () => ({ dispose: () => undefined }),
   };
   return r;
