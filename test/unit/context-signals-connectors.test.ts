@@ -32,9 +32,9 @@ describe("the Sources section", () => {
     expect(section.rows[0]?.detail).toBe("sync failing");
   });
 
-  test("each row opens the Connectors view", () => {
+  test("each row reveals its own connector", () => {
     const section = connectorsSection(snapshot, deps({ count: 1, names: ["github"] }));
-    expect(section.rows[0]?.action).toEqual({ kind: "command", id: "nimbus.connectorsView.focus" });
+    expect(section.rows[0]?.action).toEqual({ kind: "connector", serviceId: "github" });
   });
 
   // The collector is synchronous, so a client() call would throw straight out

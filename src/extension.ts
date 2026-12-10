@@ -55,6 +55,7 @@ import { createConnectorOps } from "./connectors/connector-client.js";
 import { createConnectorsView } from "./connectors/connectors-view.js";
 import { connectorStatusFingerprint, summarizeConnectorHealth } from "./connectors/health.js";
 import { describeOutcome } from "./connectors/outcome.js";
+import { createConnectorRevealer } from "./connectors/reveal.js";
 import { isUnconfigured } from "./connectors/rows.js";
 import { createDebouncer } from "./context/debounce.js";
 import { parsePreflightPrefill } from "./context/protocol.js";
@@ -1313,7 +1314,6 @@ export function activateWithDeps(
     ["nimbus.egressView", egressView],
     ["nimbus.agentsView", agentsView],
     ["nimbus.indexView", indexView],
-    ["nimbus.connectorsView", connectorsView],
     ["nimbus.branchView", branchView],
     ["nimbus.sessionsView", sessionsView],
     ["nimbus.workflowsView", workflowsView],
@@ -1327,8 +1327,20 @@ export function activateWithDeps(
       { dispose: () => view.dispose() },
     );
   }
+  // Created rather than registered: the context panel's Sources row reveals a
+  // connector's row in it, and only a TreeView can reveal.
+  const connectorsTree = deps.window.createTreeView("nimbus.connectorsView", {
+    treeDataProvider: applyThemeIcons(connectorsView, (id) => new vscode.ThemeIcon(id)),
+  });
+  ctx.subscriptions.push(connectorsTree, { dispose: () => connectorsView.dispose() });
+  const revealConnector = createConnectorRevealer({
+    executeCommand: (id) => Promise.resolve(deps.commands.executeCommand(id)),
+    rowFor: (serviceId) => connectorsView.rowFor(serviceId),
+    reveal: (item, options) => Promise.resolve(connectorsTree.reveal(item, options)),
+  });
   contextView = registerContextView({
     log,
+    revealConnector,
     git: gitApi,
     // The panel's two calls reach no model, so they take the RAW client —
     // routing them through the egress gate would be wrong, and the

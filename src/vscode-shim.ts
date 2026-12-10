@@ -83,9 +83,15 @@ export interface TreeItemLike {
   iconPath?: unknown;
 }
 
+export interface TreeViewLike<T> extends DisposableLike {
+  reveal(element: T, options?: { select?: boolean; focus?: boolean }): Thenable<void>;
+}
+
 export interface TreeDataProviderLike<T> {
   getTreeItem(element: T): TreeItemLike;
   getChildren(element?: T): T[] | Promise<T[]>;
+  /** Needed by TreeView.reveal: the row a child was loaded under; undefined at the root. */
+  getParent?(element: T): T | undefined;
   // Mirrors vscode.TreeDataProvider.onDidChangeTreeData — a vscode.Event<T | T[] |
   // undefined | null | void>. VS Code subscribes (calling with just the listener)
   // to learn when to refresh; the trailing Event args go unused here.
@@ -158,6 +164,11 @@ export interface WindowApi {
   ): Thenable<T | undefined>;
   createQuickPick<T extends QuickPickItemLike>(): QuickPickLike<T>;
   registerTreeDataProvider<T>(viewId: string, provider: TreeDataProviderLike<T>): DisposableLike;
+  /** As registerTreeDataProvider, keeping the view so a row can be revealed. */
+  createTreeView<T>(
+    viewId: string,
+    options: { treeDataProvider: TreeDataProviderLike<T> },
+  ): TreeViewLike<T>;
   activeTextEditor: TextEditorLike | undefined;
   /** Fires when focus moves to another editor (or to none). */
   onDidChangeActiveTextEditor(listener: () => void): DisposableLike;

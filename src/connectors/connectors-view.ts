@@ -6,7 +6,22 @@ import {
   type SidebarView,
 } from "../sidebar/tree-view.js";
 import type { ConnectorOps } from "./connector-client.js";
-import { connectorPayloadOf, connectorRows, healthEntryToItem, telemetryToItem } from "./rows.js";
+import {
+  connectorPayloadOf,
+  connectorRowId,
+  connectorRows,
+  healthEntryToItem,
+  telemetryToItem,
+} from "./rows.js";
+
+export interface ConnectorsView extends SidebarView {
+  /**
+   * The row VS Code holds for this connector, so it can be revealed. Loads the
+   * rows once if the view never has; undefined while disconnected, or when
+   * the view does not show that connector.
+   */
+  rowFor(serviceId: string): Promise<SidebarItem | undefined>;
+}
 
 const ADD_MCP_ROW: SidebarItem = {
   label: "Add an MCP connector…",
@@ -27,9 +42,13 @@ export function createConnectorsView(deps: {
   now?: () => number;
   /** `nimbus.connectors.showUnconfigured`; read per load, so a toggle takes on refresh. */
   showUnconfigured?: () => boolean;
-}): SidebarView {
+}): ConnectorsView {
   const now = (): number => (deps.now ?? Date.now)();
-  return createDataView({
+  // The root rows last handed to VS Code: reveal needs those very objects.
+  // Dropped on refresh and on any connection change, so a stale row is never
+  // revealed in a tree that has moved on.
+  let roots: SidebarItem[] | undefined;
+  const view = createDataView({
     connection: deps.connection,
     loadData: async () => {
       try {
@@ -40,6 +59,7 @@ export function createConnectorsView(deps: {
         const rows = connectorRows(statuses, now(), {
           showUnconfigured: deps.showUnconfigured?.() ?? false,
         });
+        roots = rows;
         // Every row was an unconfigured service. Saying so beats an empty view,
         // which would read as "the Gateway returned nothing".
         if (rows.length === 0) {
@@ -91,4 +111,23 @@ export function createConnectorsView(deps: {
       }
     },
   });
+  const sub = deps.connection.onState(() => {
+    roots = undefined;
+  });
+  return {
+    ...view,
+    refresh: () => {
+      roots = undefined;
+      view.refresh();
+    },
+    dispose: () => {
+      sub.dispose();
+      view.dispose();
+    },
+    rowFor: async (serviceId) => {
+      if (deps.connection.current().kind !== "connected") return undefined;
+      const rows = roots ?? (await view.getChildren());
+      return rows.find((r) => r.id === connectorRowId(serviceId));
+    },
+  };
 }

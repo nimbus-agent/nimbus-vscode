@@ -97,6 +97,10 @@ function tooltipFor(s: ConnectorSyncStatus, now: number): string {
   return lines.join("\n");
 }
 
+export function connectorRowId(serviceId: string): string {
+  return `connector:${serviceId}`;
+}
+
 export function connectorToItem(s: ConnectorSyncStatus, now: number): SidebarItem {
   const synced =
     s.lastSyncAt === null ? "never synced" : `synced ${formatRelativeTime(now, s.lastSyncAt)}`;
@@ -108,6 +112,8 @@ export function connectorToItem(s: ConnectorSyncStatus, now: number): SidebarIte
     ? "not configured"
     : `${s.itemCount.toLocaleString("en-US")} items · ${synced}`;
   return {
+    // Stable, and what the context panel's Sources row reveals by.
+    id: connectorRowId(s.serviceId),
     label: s.serviceId,
     description,
     tooltip: tooltipFor(s, now),

@@ -193,3 +193,38 @@ describe("unconfigured services", () => {
     expect(labels).toContain("Add an MCP connector…");
   });
 });
+
+describe("finding a connector's row", () => {
+  test("a connector row carries a stable id", async () => {
+    const view = createConnectorsView({ connection, ops: ops(), now: () => NOW });
+    expect((await view.getChildren())[0]?.id).toBe("connector:github");
+  });
+
+  test("rowFor finds the row by service id, loading the view once if it never was", async () => {
+    const o = ops();
+    const view = createConnectorsView({ connection, ops: o, now: () => NOW });
+    const row = await view.rowFor("github");
+    expect(row?.id).toBe("connector:github");
+    await view.rowFor("github");
+    expect(o.list).toHaveBeenCalledTimes(1);
+    expect(await view.rowFor("absent")).toBeUndefined();
+  });
+
+  test("rowFor reloads after a refresh", async () => {
+    const o = ops();
+    const view = createConnectorsView({ connection, ops: o, now: () => NOW });
+    await view.rowFor("github");
+    view.refresh();
+    await view.rowFor("github");
+    expect(o.list).toHaveBeenCalledTimes(2);
+  });
+
+  test("rowFor finds nothing while disconnected", async () => {
+    const offline = {
+      current: () => ({ kind: "disconnected", socketPath: "/s", reason: "x" }) as never,
+      onState: () => ({ dispose: () => {} }),
+    };
+    const view = createConnectorsView({ connection: offline, ops: ops(), now: () => NOW });
+    expect(await view.rowFor("github")).toBeUndefined();
+  });
+});

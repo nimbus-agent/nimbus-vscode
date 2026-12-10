@@ -452,7 +452,7 @@ export function connectorsSection(_snapshot: ContextSnapshot, deps: SignalDeps):
       label: name,
       detail: "sync failing",
       iconId: "warning",
-      action: { kind: "command", id: ROW_COMMAND_IDS.connectorsView },
+      action: { kind: "connector", serviceId: name },
     })),
   };
 }

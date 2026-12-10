@@ -41,6 +41,14 @@ export const window = {
     };
   },
   registerTreeDataProvider: (_viewId: string, _provider: unknown) => ({ dispose: () => undefined }),
+  // Every reveal a created TreeView is asked for, for a test to assert on.
+  revealed: [] as Array<{ viewId: string; element: unknown; options: unknown }>,
+  createTreeView: (viewId: string, _options: unknown) => ({
+    reveal: async (element: unknown, options?: unknown) => {
+      window.revealed.push({ viewId, element, options });
+    },
+    dispose: () => undefined,
+  }),
   // The last provider registered, so a test can resolve a WebviewView against
   // it the way VS Code does when the view is first shown.
   lastWebviewViewProvider: undefined as unknown,

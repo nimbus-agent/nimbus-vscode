@@ -47,6 +47,7 @@ export interface SidebarItem {
 }
 
 export interface SidebarView extends TreeDataProviderLike<SidebarItem> {
+  getParent?(item: SidebarItem): SidebarItem | undefined;
   /** Force a re-render (fires onDidChangeTreeData). */
   refresh(): void;
   dispose(): void;
@@ -150,6 +151,7 @@ export function applyThemeIcons(
   if (view.onDidChangeTreeData !== undefined) {
     provider.onDidChangeTreeData = view.onDidChangeTreeData;
   }
+  if (view.getParent !== undefined) provider.getParent = view.getParent;
   return provider;
 }
 
@@ -181,15 +183,21 @@ export function createDataView(deps: {
     const placeholder = connectionPlaceholder(deps.connection.current());
     return placeholder ?? (await deps.loadData());
   };
+  // The row each child was loaded under, recorded as children load, so
+  // TreeView.reveal can walk back to the root. Weak: a refresh drops old rows.
+  const parents = new WeakMap<SidebarItem, SidebarItem>();
   const childrenOf = async (element: SidebarItem): Promise<SidebarItem[]> => {
-    if (deps.loadChildren !== undefined) return await deps.loadChildren(element);
-    return element.children ?? [];
+    const children =
+      deps.loadChildren !== undefined ? await deps.loadChildren(element) : (element.children ?? []);
+    for (const child of children) parents.set(child, element);
+    return children;
   };
   return {
     onDidChangeTreeData: emitter.event,
     getTreeItem: (item) => toTreeItem(item),
     getChildren: async (element) =>
       element === undefined ? await loadRows() : await childrenOf(element),
+    getParent: (item) => parents.get(item),
     refresh: () => emitter.fire(undefined),
     dispose: () => {
       sub.dispose();

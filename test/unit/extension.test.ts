@@ -436,6 +436,10 @@ function makeFixture(opts: {
       treeProviders.set(viewId, provider as RegisteredProvider);
       return { dispose: () => undefined };
     }),
+    createTreeView: vi.fn((viewId: string, options: { treeDataProvider: unknown }) => {
+      treeProviders.set(viewId, options.treeDataProvider as RegisteredProvider);
+      return { reveal: vi.fn(async () => undefined), dispose: () => undefined };
+    }) as unknown as WindowApi["createTreeView"],
     onDidChangeActiveTextEditor: vi.fn((_listener: () => void) => ({ dispose: () => undefined })),
     activeTextEditor:
       opts.activeEditor === undefined
@@ -808,11 +812,23 @@ describe("activateWithDeps", () => {
       "nimbus.egressView",
       "nimbus.agentsView",
       "nimbus.indexView",
-      "nimbus.connectorsView",
       "nimbus.branchView",
       "nimbus.sessionsView",
       "nimbus.workflowsView",
     ]);
+    // The eighth is created, not registered, so its rows can be revealed.
+    const created = f.deps.window.createTreeView as unknown as ReturnType<typeof vi.fn>;
+    expect(created.mock.calls.map((c) => c[0])).toEqual(["nimbus.connectorsView"]);
+  });
+
+  test("the Connectors view's provider can walk back to the root, which reveal needs", async () => {
+    const f = makeFixture({});
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    const provider = f.treeProviders.get("nimbus.connectorsView") as unknown as {
+      getParent?: unknown;
+    };
+    expect(typeof provider.getParent).toBe("function");
   });
 
   test("nimbus.quickActions runs the picked action's command", async () => {

@@ -358,3 +358,31 @@ describe("lazily loaded children", () => {
     ).toBe(0);
   });
 });
+
+describe("createDataView parents", () => {
+  test("each loaded child names the row it was loaded under, at every level", async () => {
+    const c = makeConnection({ kind: "connected", socketPath: "/s" });
+    const leaf = { label: "leaf" };
+    const group = { label: "group", children: [leaf] };
+    const view = createDataView({
+      connection: c.connection,
+      loadData: () => [{ id: "connector:github", label: "github", children: [] }],
+      loadChildren: async (item) => (item.label === "github" ? [group] : (item.children ?? [])),
+    });
+    const [root] = await view.getChildren();
+    if (root === undefined) throw new Error("no root row");
+    const [g] = await view.getChildren(root);
+    if (g === undefined) throw new Error("no group row");
+    const [l] = await view.getChildren(g);
+    if (l === undefined) throw new Error("no leaf row");
+    expect(view.getParent?.(root)).toBeUndefined();
+    expect(view.getParent?.(g)).toBe(root);
+    expect(view.getParent?.(l)).toBe(g);
+  });
+
+  test("applyThemeIcons hands VS Code the same getParent", async () => {
+    const c = makeConnection({ kind: "connected", socketPath: "/s" });
+    const view = createDataView({ connection: c.connection, loadData: () => [] });
+    expect(applyThemeIcons(view, (id) => id).getParent).toBe(view.getParent);
+  });
+});

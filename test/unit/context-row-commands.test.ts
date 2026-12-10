@@ -74,6 +74,9 @@ describe("every clickable row's command passes the webview boundary", () => {
       .flatMap((r) => (r.action === undefined ? [] : [r.action]));
     expect(actions.length).toBeGreaterThanOrEqual(6);
     const known: readonly string[] = Object.values(ROW_COMMAND_IDS);
+    expect(actions.filter((a) => a.kind === "connector")).toEqual([
+      { kind: "connector", serviceId: "github" },
+    ]);
     for (const a of actions) {
       if (a.kind !== "command") continue;
       expect(known, a.id).toContain(a.id);
