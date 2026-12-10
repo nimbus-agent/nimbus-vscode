@@ -165,7 +165,13 @@ describe("SIGNAL_CATALOG", () => {
     expect(problems?.cacheKey(snap)).toBeUndefined();
     expect(git?.cacheKey(snap)).toBeUndefined();
     expect(blame?.cacheKey(snap)).toBe("src/a.ts:0");
-    expect(related?.cacheKey(snap)).toBe("src/a.ts:");
+    expect(related?.cacheKey(snap)).toBe("\u0000src/a.ts:");
+    const other = buildSnapshot({
+      generation: 9,
+      editor,
+      git: { branch: "main", changedPaths: [], repoRoot: "/r2" },
+    });
+    expect(related?.cacheKey(other)).not.toBe(related?.cacheKey(snap));
   });
 
   test("related's cache key includes the path, so two files sharing a selection do not collide", () => {

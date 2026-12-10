@@ -1,11 +1,14 @@
+import { join, relative, sep } from "node:path";
 import type { RankedSearchItem, WhyPeek } from "@nimbus-dev/client";
 import type { CiConclusion } from "../branch/ci.js";
-import { whyParams } from "../briefs/params.js";
+import { safeRepoPath } from "../branch/safety.js";
+import { sameFile, whyParams } from "../briefs/params.js";
 import { peekFields } from "../briefs/peek.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
 import { errMsg } from "../logging.js";
+import { resolveContained } from "../scm/contain-path.js";
 import { isValidRef, ROW_COMMAND_IDS } from "./protocol.js";
-import { type RowAction, urlAction } from "./row-actions.js";
+import { lineFromIndex, type RowAction, urlAction } from "./row-actions.js";
 import type { ContextSnapshot } from "./snapshot.js";
 
 // The signals the panel reads, as DATA — the same shape BRIEF_CATALOG uses, so
@@ -61,6 +64,15 @@ export interface SignalDeps {
    * means no row.
    */
   readonly branch?: () => BranchRowInput | undefined;
+  /**
+   * The filesystem reads Related needs to decide whether a code item is in
+   * this repository. Absent, code items are listed without an action.
+   */
+  readonly files?: {
+    realpath(p: string): Promise<string | undefined>;
+    /** Whether `dir` holds a `.git` (a directory, or a worktree's file). */
+    hasGitDir(dir: string): Promise<boolean>;
+  };
 }
 
 /**
@@ -287,6 +299,56 @@ export async function blameSection(
   }
 }
 
+/**
+ * Where a Related item leads, or "drop" when it should not be listed at all.
+ * An item with a file is code: it is listed only when the file is in THIS
+ * repository — not another root in a multi-root window, and not a nested
+ * checkout inside it, which is how `.claude/worktrees/<name>/…` copies arrive
+ * (the index gives them this repository's root and a path beneath it). A
+ * secret or unresolvable file is listed but never opened, and never falls back
+ * to its link. An item without a file opens its link, if it is http(s).
+ */
+async function placeItem(
+  i: RankedSearchItem,
+  file: string | undefined,
+  snapshot: ContextSnapshot,
+  deps: SignalDeps,
+): Promise<"drop" | { action?: RowAction }> {
+  if (file === undefined) {
+    const action = urlAction(i.canonicalUrl ?? i.url);
+    return action === undefined ? {} : { action };
+  }
+  const root = snapshot.git?.repoRoot;
+  const fs = deps.files;
+  if (root === undefined || fs === undefined) return {};
+  const realRoot = await fs.realpath(root);
+  if (realRoot === undefined) return {};
+  const itemRoot = i.rawMeta?.["repoRoot"];
+  if (typeof itemRoot === "string") {
+    const realItemRoot = await fs.realpath(itemRoot);
+    if (realItemRoot === undefined || !sameFile(realItemRoot, realRoot)) return "drop";
+  }
+  const abs = safeRepoPath(root, file);
+  if (abs === undefined) return "drop";
+  const { where, target } = await resolveContained(fs.realpath, root, abs);
+  if (where === "outside") return "drop";
+  if (where !== "ok" || target === undefined) return {};
+  // Checked on the resolved target, so a symlink into a nested checkout is
+  // caught as surely as a direct path.
+  const segments = relative(realRoot, target).split(sep);
+  for (let k = 1; k < segments.length; k++) {
+    if (await fs.hasGitDir(join(realRoot, ...segments.slice(0, k)))) return "drop";
+  }
+  return {
+    action: {
+      kind: "file",
+      root,
+      relPath: file,
+      line: lineFromIndex(i.rawMeta?.["excerptStartLine"]),
+    },
+  };
+}
+
 // Ranked neighbours from the LOCAL index. Reaches no model, exactly as Find
 // related and the diagnostics' prior-occurrences search do; it still needs the
 // Gateway socket, and is only ever as good as what has been indexed.
@@ -350,11 +412,14 @@ export async function relatedSection(
       // a different (name, file) pair.
       const key = `${i.name}\u0000${file ?? i.service}`;
       if (seen.has(key)) continue;
+      const place = await placeItem(i, file, snapshot, deps);
+      if (place === "drop") continue;
       seen.add(key);
       rows.push({
         label: i.name,
         ...(i.service.length > 0 ? { detail: i.service } : {}),
         iconId: "file",
+        ...(place.action === undefined ? {} : { action: place.action }),
       });
     }
     if (rows.length === 0) {
@@ -442,7 +507,12 @@ export const SIGNAL_CATALOG: readonly SignalSpec[] = [
     // to 300 chars in the snapshot, so this key is bounded. No path at all
     // (no file open) leaves this uncached: cheap, and there is nothing to key
     // it on.
-    cacheKey: (s) => (s.path === undefined ? undefined : `${s.path}:${s.selection ?? ""}`),
+    // The repository root leads the key: two roots in a multi-root window can
+    // hold the same relative path, and Related's actions depend on the root.
+    cacheKey: (s) =>
+      s.path === undefined
+        ? undefined
+        : `${s.git?.repoRoot ?? ""}\u0000${s.path}:${s.selection ?? ""}`,
   },
   { id: "connectors", needsGateway: false, collect: connectorsSection, cacheKey: () => undefined },
 ];

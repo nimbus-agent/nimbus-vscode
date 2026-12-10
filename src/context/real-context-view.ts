@@ -1,4 +1,5 @@
-import { realpath as nodeRealpath } from "node:fs/promises";
+import { realpath as nodeRealpath, stat } from "node:fs/promises";
+import { join } from "node:path";
 import * as vscode from "vscode";
 import { toRelativeRef } from "../briefs/params.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
@@ -82,6 +83,7 @@ export function registerContextView(deps: {
       searchLimit: deps.searchLimit,
       connectorHealth: deps.connectorHealth,
       branch: deps.branch,
+      files: { realpath: realpathOrUndefined, hasGitDir },
     },
     connection: deps.connection,
     post: (message) => {
@@ -249,13 +251,7 @@ export function registerContextView(deps: {
     // the opener re-encodes it, which mangles `&` and `+` (see extension.ts's
     // pull-request hand-off). The extension host opens a string as given.
     openExternal: (url) => Promise.resolve(vscode.env.openExternal(url as unknown as vscode.Uri)),
-    realpath: async (p) => {
-      try {
-        return await nodeRealpath(p);
-      } catch {
-        return undefined;
-      }
-    },
+    realpath: realpathOrUndefined,
     openFile: openFileAt,
     revealConnector:
       deps.revealConnector ??
@@ -452,6 +448,24 @@ export function registerContextView(deps: {
   // goes through: `recollect()` still no-ops while hidden, disabled, or
   // disposed, exactly as it does for the events wired above.
   return Object.assign(disposable, { recollect, branchChanged: () => onBranch.trigger() });
+}
+
+async function realpathOrUndefined(p: string): Promise<string | undefined> {
+  try {
+    return await nodeRealpath(p);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A `.git` directory, or the `.git` file a worktree has, marks a checkout. */
+async function hasGitDir(dir: string): Promise<boolean> {
+  try {
+    await stat(join(dir, ".git"));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Opens a file at a zero-based line, clamped to the document so a stale index line cannot throw. */

@@ -241,3 +241,145 @@ describe("relatedSection", () => {
     expect(section.empty).toBe("Nothing else in the local index looks related.");
   });
 });
+
+describe("relatedSection row actions", () => {
+  const norm = (p: string) => p.replaceAll("\\", "/");
+  // Identity realpath over a set of paths that exist; gitDirs are the
+  // directories holding a `.git` (a nested checkout).
+  const files = (exists: string[], gitDirs: string[] = [], links: Record<string, string> = {}) => ({
+    realpath: async (p: string) => {
+      const n = norm(p);
+      if (links[n] !== undefined) return links[n];
+      return exists.includes(n) ? p : undefined;
+    },
+    hasGitDir: async (dir: string) => gitDirs.includes(norm(dir)),
+  });
+  const withFiles = (
+    items: readonly Item[],
+    f: ReturnType<typeof files> | undefined,
+  ): SignalDeps => ({ ...deps(stub(items)), ...(f === undefined ? {} : { files: f }) });
+  const snapIn = (repoRoot: string | undefined) =>
+    buildSnapshot({
+      generation: 1,
+      editor: { ...editor, path: "src/open.ts", repoPath: "src/open.ts" },
+      ...(repoRoot === undefined ? {} : { git: { branch: "main", changedPaths: [], repoRoot } }),
+    });
+  const code = (name: string, file: string, extra: Record<string, unknown> = {}): Item =>
+    ({
+      name,
+      service: "filesystem",
+      indexPrimaryKey: `filesystem:${name}`,
+      score: 1,
+      rawMeta: { file, repoRoot: "/repo", ...extra },
+    }) as unknown as Item;
+
+  test("a code item opens in this repository at its one-based line", async () => {
+    const s = await relatedSection(
+      snapIn("/repo"),
+      withFiles(
+        [code("a", "src/a.ts", { excerptStartLine: 12 })],
+        files(["/repo", "/repo/src/a.ts"]),
+      ),
+    );
+    expect(s.rows[0]?.action).toEqual({
+      kind: "file",
+      root: "/repo",
+      relPath: "src/a.ts",
+      line: 11,
+    });
+  });
+
+  test("another worktree's copy is not listed", async () => {
+    const s = await relatedSection(
+      snapIn("/repo"),
+      withFiles(
+        [code("a", ".claude/worktrees/wt/src/a.ts"), code("b", "src/b.ts")],
+        files(
+          ["/repo", "/repo/.claude/worktrees/wt/src/a.ts", "/repo/src/b.ts"],
+          ["/repo/.claude/worktrees/wt"],
+        ),
+      ),
+    );
+    expect(s.rows.map((r) => r.label)).toEqual(["b"]);
+  });
+
+  test("a symlink into a nested checkout is not listed", async () => {
+    const s = await relatedSection(
+      snapIn("/repo"),
+      withFiles(
+        [code("a", "link/a.ts")],
+        files(["/repo"], ["/repo/.claude/worktrees/wt"], {
+          "/repo/link/a.ts": "/repo/.claude/worktrees/wt/a.ts",
+        }),
+      ),
+    );
+    expect(s.rows).toEqual([]);
+  });
+
+  test("an item from another repository is not listed", async () => {
+    const s = await relatedSection(
+      snapIn("/repo"),
+      withFiles(
+        [code("a", "src/a.ts", { repoRoot: "/other" })],
+        files(["/repo", "/other", "/repo/src/a.ts"]),
+      ),
+    );
+    expect(s.rows).toEqual([]);
+  });
+
+  test("the same repository in another case is still this one", async () => {
+    const item = code("a", "src/a.ts", { repoRoot: "C:\\Repo" });
+    const s = await relatedSection(
+      snapIn("c:\\repo"),
+      withFiles([item], files(["C:/Repo", "c:/repo", "c:/repo/src/a.ts"])),
+    );
+    expect(s.rows[0]?.action).toMatchObject({ kind: "file", relPath: "src/a.ts" });
+  });
+
+  test("a path escaping the repository is not listed", async () => {
+    const s = await relatedSection(
+      snapIn("/repo"),
+      withFiles(
+        [code("a", "../etc/passwd"), code("b", "src/b.ts")],
+        files(["/repo", "/repo/src/b.ts"], [], { "/repo/src/b.ts": "/outside/b.ts" }),
+      ),
+    );
+    expect(s.rows).toEqual([]);
+  });
+
+  test("a secret file is listed without an action, never falling back to its link", async () => {
+    const item = code("env", ".env", { url: "https://example.test/env" });
+    const s = await relatedSection(
+      snapIn("/repo"),
+      withFiles([item], files(["/repo", "/repo/.env"])),
+    );
+    expect(s.rows.map((r) => r.label)).toEqual(["env"]);
+    expect(s.rows[0]?.action).toBeUndefined();
+  });
+
+  test("an item with no file opens its canonical link, else its link", async () => {
+    const pr = {
+      ...item("PR #3", "github"),
+      canonicalUrl: "https://github.com/o/r/pull/3",
+      url: "https://x.test",
+    } as unknown as Item;
+    const issue = { ...item("Issue", "jira"), url: "https://jira.test/1" } as unknown as Item;
+    const bad = { ...item("Bad", "slack"), url: "javascript:alert(1)" } as unknown as Item;
+    const s = await relatedSection(snapIn("/repo"), withFiles([pr, issue, bad], files(["/repo"])));
+    expect(s.rows.map((r) => r.action)).toEqual([
+      { kind: "url", url: "https://github.com/o/r/pull/3" },
+      { kind: "url", url: "https://jira.test/1" },
+      undefined,
+    ]);
+  });
+
+  test("without the filesystem or a repository, a code item is listed with no action", async () => {
+    const a = await relatedSection(snapIn("/repo"), withFiles([code("a", "src/a.ts")], undefined));
+    const b = await relatedSection(
+      snapIn(undefined),
+      withFiles([code("a", "src/a.ts")], files(["/repo"])),
+    );
+    expect(a.rows.map((r) => [r.label, r.action])).toEqual([["a", undefined]]);
+    expect(b.rows.map((r) => [r.label, r.action])).toEqual([["a", undefined]]);
+  });
+});
