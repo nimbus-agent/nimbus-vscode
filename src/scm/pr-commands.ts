@@ -11,15 +11,18 @@ import { oneShotInvokeOptions, replyOrNotify } from "../quick-ask.js";
 import type { WindowApi } from "../vscode-shim.js";
 import { type BaseCandidate, baseCandidates, preselect } from "./base-branch.js";
 import {
+  type CollectedDiff,
   collectDiff,
   collectedToFiles,
   collectedToOmissions,
   type NothingReviewableReason,
   selectNothingReviewableReason,
+  warnCollectedOmissions,
 } from "./commands.js";
 import { type GitApiLike, type GitRepositoryLike, GitVerbMissing } from "./git-types.js";
 import {
   buildPrDescriptionPrompt,
+  type CommitWindow,
   commitWindow,
   type Draft,
   draftText,
@@ -28,7 +31,7 @@ import {
 } from "./pr-description.js";
 import { type PrSide, prCompareUrl } from "./pr-url.js";
 import { resolveRepository } from "./repo-select.js";
-import { findTemplate, PR_TEMPLATE_MAX_CHARS, type TemplateFs } from "./template.js";
+import { findTemplate, PR_TEMPLATE_MAX_CHARS, type Template, type TemplateFs } from "./template.js";
 
 // Draft Pull Request Description: the branch's diff against a base, its commit
 // messages and the repository's template, sent behind the pre-flight gate; the
@@ -55,6 +58,11 @@ export interface PrCommandDeps {
 export const PR_BUFFER_NAME = "Pull request description.md";
 const UNCOMMITTED_NOTE = "Uncommitted changes not included.";
 const PUSH_FIRST = "Push the branch first — the forge doesn't know it yet.";
+const HEAD_MOVED = "Nimbus: the branch changed while drafting — run the command again.";
+// A GitLab new-MR page carries no target project the extension can name (that
+// needs a numeric id), and in a fork GitLab may default to the parent.
+const GITLAB_TARGET =
+  "GitLab chooses where the request goes — check the target project before creating it.";
 
 const NOTHING_TO_DESCRIBE: Record<NothingReviewableReason, string> = {
   secret: "one or more changed files were skipped as possibly secret-bearing",
@@ -103,9 +111,50 @@ function openPr(state: BranchState, root: string, branch: string): HandOff | und
   return { kind: "pr", label, url };
 }
 
+/** Everything gathered for one draft, before anything is sent. */
+interface Gathered {
+  readonly collected: CollectedDiff;
+  readonly commits: CommitWindow;
+  readonly template: Template | undefined;
+  readonly uncommitted: boolean;
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function egressMeta(g: Gathered, branch: string, base: string) {
+  const inputs: string[] = [];
+  if (g.commits.messages.length > 0) {
+    inputs.push(`${plural(g.commits.messages.length, "commit message")} (${base}..${branch})`);
+  }
+  if (g.template !== undefined) inputs.push(`pull-request template (${g.template.path})`);
+  const omissions = [...collectedToOmissions(g.collected)];
+  if (g.commits.note !== undefined) omissions.push(g.commits.note);
+  if (g.template?.clamped) {
+    omissions.push(
+      `Pull-request template clamped to ${PR_TEMPLATE_MAX_CHARS.toLocaleString("en-US")} characters.`,
+    );
+  }
+  if (g.uncommitted) omissions.push(UNCOMMITTED_NOTE);
+  return {
+    action: "Draft PR Description",
+    files: collectedToFiles(g.collected, `branch vs ${base}`),
+    omissions,
+    inputs,
+  };
+}
+
 export function createPrCommands(deps: PrCommandDeps): {
   draftPrDescription(arg?: unknown): Promise<void>;
 } {
+  const copyOnly = (notes: string[] = []): { mode: HandOff; notes: string[] } => ({
+    mode: { kind: "copy" },
+    notes,
+  });
+
+  // Decided before the request is sent, from the branch being drafted: a
+  // checkout while the model works must not retarget the link.
   const handOff = (
     repo: GitRepositoryLike,
     branch: string,
@@ -114,23 +163,18 @@ export function createPrCommands(deps: PrCommandDeps): {
     const pr = openPr(deps.branchState(), repo.rootPath, branch);
     if (pr !== undefined) return { mode: pr, notes: [] };
     const upstream = repo.upstream();
-    if (upstream === undefined) return { mode: { kind: "copy" }, notes: [PUSH_FIRST] };
+    if (upstream === undefined) return copyOnly([PUSH_FIRST]);
     const hosts = deps.forgeHosts();
     const baseForge = forgeOf(repo, base.remote, hosts);
     const headForge = forgeOf(repo, upstream.remote, hosts);
-    if (baseForge === undefined || headForge === undefined) {
-      return { mode: { kind: "copy" }, notes: [] };
-    }
+    if (baseForge === undefined || headForge === undefined) return copyOnly();
     const baseSide = { forge: baseForge, branch: base.name };
     const headSide = { forge: headForge, branch: upstream.name };
     // A probe with a placeholder title: does this pair produce a link at all?
-    const probe = prCompareUrl({ base: baseSide, head: headSide, title: "x" });
-    if (probe === undefined) return { mode: { kind: "copy" }, notes: [] };
+    if (prCompareUrl({ base: baseSide, head: headSide, title: "x" }) === undefined) {
+      return copyOnly();
+    }
     const service = baseForge.service;
-    const notes =
-      probe.fork && service === "gitlab"
-        ? ["GitLab opens the request on your fork — check the target project before creating it."]
-        : [];
     return {
       mode: {
         kind: "compare",
@@ -139,7 +183,7 @@ export function createPrCommands(deps: PrCommandDeps): {
         head: headSide,
         titleInUrl: service !== "bitbucket",
       },
-      notes,
+      notes: service === "gitlab" ? [GITLAB_TARGET] : [],
     };
   };
 
@@ -155,15 +199,81 @@ export function createPrCommands(deps: PrCommandDeps): {
       url = mode.url;
     } else if (mode.kind === "compare") {
       url = prCompareUrl({ base: mode.base, head: mode.head, title: draft.title })?.url;
-      if (mode.titleInUrl && draft.body !== "") text = draft.body;
+      if (url !== undefined && mode.titleInUrl && draft.body !== "") text = draft.body;
     }
     await deps.copy(text);
     if (url === undefined) return;
     if (!(await deps.openExternal(url))) {
+      // The page that would have carried the title never opened.
+      await deps.copy(draftText(draft));
       void deps.window.showWarningMessage(
         "Nimbus: the draft is on the clipboard, but the browser could not be opened.",
       );
     }
+  };
+
+  const candidates = async (repo: GitRepositoryLike, current: string): Promise<BaseCandidate[]> => {
+    const upstream = repo.upstream();
+    const remotes: { remote: string; branches: readonly string[] }[] = [];
+    for (const r of repo.remotes()) {
+      remotes.push({ remote: r.name, branches: await repo.remoteBranches(r.name) }); // NOSONAR S9382: one getRefs per remote, a handful at most
+    }
+    const input = { remotes, current, ...(upstream === undefined ? {} : { upstream }) };
+    // Local branches only when no remote one is left once the branch's own
+    // upstream is excluded — a fresh repo may have pushed nothing else.
+    const remote = baseCandidates({ ...input, local: [] });
+    return remote.length > 0
+      ? remote
+      : baseCandidates({ ...input, local: await repo.localBranches() });
+  };
+
+  const pickBase = async (
+    repo: GitRepositoryLike,
+    current: string,
+    branch: string,
+  ): Promise<BaseCandidate | undefined> => {
+    const cands = await candidates(repo, current);
+    if (cands.length === 0) {
+      void deps.window.showErrorMessage("Nimbus: no branch to compare against.");
+      return undefined;
+    }
+    if (cands.length === 1) return cands[0];
+    const first = preselect(cands, repo.upstream()?.remote);
+    const ordered = first === undefined ? cands : [first, ...cands.filter((c) => c !== first)];
+    const picked = await deps.window.showQuickPick(
+      ordered.map((c) => ({ label: c.label, cand: c })),
+      { placeHolder: `Compare ${branch} against…` },
+    );
+    return picked?.cand;
+  };
+
+  /** The branch's diff, commits and template; undefined once a message was shown. */
+  const gather = async (
+    repo: GitRepositoryLike,
+    mergeBase: string,
+    branch: string,
+    base: string,
+  ): Promise<Gathered | undefined> => {
+    const commits = commitWindow(await repo.rangeLog(mergeBase, PR_COMMITS_MAX + 1), mergeBase);
+    const collected = await collectDiff(
+      { list: () => repo.rangeFiles(mergeBase), diff: (p) => repo.rangeFileDiff(mergeBase, p) },
+      deps.skipSecretFiles(),
+    );
+    if (collected.empty) {
+      void deps.window.showInformationMessage(
+        `Nimbus: ${branch} changes no files relative to ${base}.`,
+        {},
+      );
+      return undefined;
+    }
+    if (collected.reviewed.length === 0) {
+      const detail = NOTHING_TO_DESCRIBE[selectNothingReviewableReason(collected)];
+      void deps.window.showErrorMessage(`Nimbus: nothing to describe — ${detail}.`);
+      return undefined;
+    }
+    const template = await findTemplate(deps.templateFs, repo.rootPath);
+    const uncommitted = repo.changedPathsNow().length > 0 || repo.stagedPathsNow().length > 0;
+    return { collected, commits, template, uncommitted };
   };
 
   const run = async (arg?: unknown): Promise<void> => {
@@ -184,37 +294,10 @@ export function createPrCommands(deps: PrCommandDeps): {
       void deps.window.showErrorMessage("Nimbus: check out a branch to draft its pull request.");
       return;
     }
+    // Every range read is against the live HEAD; this pins which one.
+    const head = repo.headCommit();
     const branch = headerSafe(rawBranch);
-    const upstream = repo.upstream();
-    const remotes: { remote: string; branches: readonly string[] }[] = [];
-    for (const r of repo.remotes()) {
-      remotes.push({ remote: r.name, branches: await repo.remoteBranches(r.name) }); // NOSONAR S9382: one getRefs per remote, a handful at most
-    }
-    const candidateInput = {
-      remotes,
-      current: rawBranch,
-      ...(upstream === undefined ? {} : { upstream }),
-    };
-    // Local branches only when no remote one is left once the branch's own
-    // upstream is excluded — a fresh repo may have pushed nothing else.
-    let cands = baseCandidates({ ...candidateInput, local: [] });
-    if (cands.length === 0) {
-      cands = baseCandidates({ ...candidateInput, local: await repo.localBranches() });
-    }
-    if (cands.length === 0) {
-      void deps.window.showErrorMessage("Nimbus: no branch to compare against.");
-      return;
-    }
-    let chosen = cands[0];
-    if (cands.length > 1) {
-      const first = preselect(cands, upstream?.remote);
-      const ordered = first === undefined ? cands : [first, ...cands.filter((c) => c !== first)];
-      const picked = await deps.window.showQuickPick(
-        ordered.map((c, i) => ({ label: c.label, picked: i === 0, cand: c })),
-        { placeHolder: `Compare ${branch} against…` },
-      );
-      chosen = picked?.cand;
-    }
+    const chosen = await pickBase(repo, rawBranch, branch);
     if (chosen === undefined) return;
     const base = headerSafe(chosen.label);
     const mergeBase = await repo.mergeBase(chosen.ref);
@@ -222,66 +305,34 @@ export function createPrCommands(deps: PrCommandDeps): {
       void deps.window.showErrorMessage(`Nimbus: ${branch} shares no history with ${base}.`);
       return;
     }
-    if (mergeBase === repo.headCommit()) {
+    if (mergeBase === head) {
       void deps.window.showInformationMessage(
         `Nimbus: ${branch} has no commits ahead of ${base}.`,
         {},
       );
       return;
     }
-    const commits = commitWindow(await repo.rangeLog(mergeBase, PR_COMMITS_MAX + 1), mergeBase);
-    const collected = await collectDiff(
-      { list: () => repo.rangeFiles(mergeBase), diff: (p) => repo.rangeFileDiff(mergeBase, p) },
-      deps.skipSecretFiles(),
-    );
-    if (collected.empty) {
-      void deps.window.showInformationMessage(
-        `Nimbus: ${branch} changes no files relative to ${base}.`,
-        {},
-      );
+    const g = await gather(repo, mergeBase, branch, base);
+    if (g === undefined) return;
+    if (repo.headCommit() !== head || repo.branch() !== rawBranch) {
+      void deps.window.showErrorMessage(HEAD_MOVED);
       return;
     }
-    if (collected.reviewed.length === 0) {
-      const detail = NOTHING_TO_DESCRIBE[selectNothingReviewableReason(collected)];
-      void deps.window.showErrorMessage(`Nimbus: nothing to describe — ${detail}.`);
-      return;
-    }
-    const template = await findTemplate(deps.templateFs, repo.rootPath);
-    const uncommitted = repo.changedPathsNow().length > 0 || repo.stagedPathsNow().length > 0;
-    const inputs: string[] = [];
-    if (commits.messages.length > 0) {
-      const n = commits.messages.length;
-      inputs.push(`${n} commit message${n === 1 ? "" : "s"} (${base}..${branch})`);
-    }
-    if (template !== undefined) inputs.push(`pull-request template (${template.path})`);
-    const omissions = [
-      ...collectedToOmissions(collected),
-      ...(commits.note === undefined ? [] : [commits.note]),
-      ...(template?.clamped
-        ? [
-            `Pull-request template clamped to ${PR_TEMPLATE_MAX_CHARS.toLocaleString("en-US")} characters.`,
-          ]
-        : []),
-      ...(uncommitted ? [UNCOMMITTED_NOTE] : []),
-    ];
+    warnCollectedOmissions(deps.window, g.collected);
+    const { mode, notes } = handOff(repo, rawBranch, chosen);
     const prompt = buildPrDescriptionPrompt({
       branch,
       base,
-      diffBlock: collected.block,
-      commits,
-      ...(template === undefined ? {} : { template: template.text }),
+      diffBlock: g.collected.block,
+      commits: g.commits,
+      ...(g.template === undefined ? {} : { template: g.template.text }),
     });
     deps.log.debug(`Draft PR Description: sending ${prompt.length} chars`);
     const reply = replyOrNotify(
       await send(
         prompt,
         oneShotInvokeOptions(deps.agent()),
-        {
-          action: "Draft PR Description",
-          files: collectedToFiles(collected, `branch vs ${base}`),
-          omissions,
-          inputs,
-        },
+        egressMeta(g, branch, base),
         "Nimbus: drafting the pull-request description…",
       ),
       deps.window,
@@ -290,11 +341,10 @@ export function createPrCommands(deps: PrCommandDeps): {
     const draft = splitDraft(reply, rawBranch) ?? { title: reply, body: "" };
     const read = await deps.openUntitled({ fileName: PR_BUFFER_NAME, content: draftText(draft) });
     if (read === undefined) return;
-    const { mode, notes } = handOff(repo, rawBranch, chosen);
     const message = [
       "Nimbus: drafted — edit the description, then hand it off.",
       ...notes,
-      ...(uncommitted ? [UNCOMMITTED_NOTE] : []),
+      ...(g.uncommitted ? [UNCOMMITTED_NOTE] : []),
     ].join(" ");
     const label = mode.kind === "copy" ? "Copy" : mode.label;
     const clicked = await deps.window.showInformationMessage(message, {}, label);

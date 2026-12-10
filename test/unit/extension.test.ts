@@ -4937,13 +4937,19 @@ describe("SCM command wiring", () => {
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
     const openTextDocument = vi.spyOn(vscodeWorkspace, "openTextDocument");
-    await cmd(f, "nimbus.draftPrDescription")();
-    const warn = f.deps.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
-    expect(warn.mock.calls.some((c) => c.includes("Always send PR Descriptions here"))).toBe(true);
-    expect(f.ctx.workspaceState.get("nimbus.preflight.skip.prDescription")).toBe(true);
-    expect(agentInvoke).toHaveBeenCalledTimes(1);
-    expect(openTextDocument).toHaveBeenCalled();
-    openTextDocument.mockRestore();
+    try {
+      await cmd(f, "nimbus.draftPrDescription")();
+      const warn = f.deps.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
+      expect(warn.mock.calls.some((c) => c.includes("Always send PR Descriptions here"))).toBe(
+        true,
+      );
+      expect(f.ctx.workspaceState.get("nimbus.preflight.skip.prDescription")).toBe(true);
+      expect(agentInvoke).toHaveBeenCalledTimes(1);
+      expect(openTextDocument).toHaveBeenCalled();
+    } finally {
+      openTextDocument.mockRestore();
+      teardown(f);
+    }
   });
 
   test("Draft Pull Request Description opens the compare URL as the exact string built", async () => {
@@ -4980,13 +4986,17 @@ describe("SCM command wiring", () => {
     const openDoc = vi
       .spyOn(vscodeWorkspace, "openTextDocument")
       .mockResolvedValue({ getText: () => "Fix a & b #1 C++\n\nBody" } as never);
-    await cmd(f, "nimbus.draftPrDescription")();
-    expect(openExternal).toHaveBeenCalledWith(
-      "https://github.com/o/r/compare/main...feat/x?expand=1&title=Fix+a+%26+b+%231+C%2B%2B",
-    );
-    expect(copied).toEqual(["Body"]);
-    openExternal.mockRestore();
-    openDoc.mockRestore();
+    try {
+      await cmd(f, "nimbus.draftPrDescription")();
+      expect(openExternal).toHaveBeenCalledWith(
+        "https://github.com/o/r/compare/main...feat/x?expand=1&title=Fix+a+%26+b+%231+C%2B%2B",
+      );
+      expect(copied).toEqual(["Body"]);
+    } finally {
+      openExternal.mockRestore();
+      openDoc.mockRestore();
+      teardown(f);
+    }
   });
 
   test("the commit message while disconnected reports it before reading any diff", async () => {

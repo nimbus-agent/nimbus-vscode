@@ -14,6 +14,9 @@ import { createPrCommands, type PrCommandDeps } from "../../src/scm/pr-commands.
 import type { TemplateFs } from "../../src/scm/template.js";
 import type { WindowApi } from "../../src/vscode-shim.js";
 
+// A right-to-left override, written as a code point so no bidi character sits in the source.
+const RLO = String.fromCodePoint(0x202e);
+
 const ROOT = "/w/repo";
 const log: Logger = {
   error: () => undefined,
@@ -96,6 +99,8 @@ interface HarnessOpts {
   openOk?: boolean;
   activeFile?: string;
   skipSecrets?: boolean;
+  /** Runs while the model request is in flight. */
+  onSend?: () => void;
 }
 
 function harness(o: HarnessOpts = {}) {
@@ -148,6 +153,7 @@ function harness(o: HarnessOpts = {}) {
         ? undefined
         : async (prompt, _opts, meta) => {
             sent.push({ prompt, meta });
+            o.onSend?.();
             return { reply: o.reply ?? "Add a thing\n\nIt adds a thing." };
           },
     agent: () => "",
@@ -256,6 +262,64 @@ describe("choosing the base", () => {
     await h.run();
     expect(h.picks[0]?.[0]?.label).toBe("upstream/main");
     expect(h.sent).toEqual([]);
+  });
+});
+
+describe("review fixes", () => {
+  test("skipped files are reported outside the preview too, as the other SCM commands do", async () => {
+    const h = harness({
+      repo: repoWith({
+        files: [
+          { path: "src/a.ts", status: "5" },
+          { path: ".env", status: "5" },
+        ],
+      }).repo,
+    });
+    await h.run();
+    expect(h.sent).toHaveLength(1);
+    expect(h.warns).toContain("Nimbus: skipped 1 possible secret file(s): .env.");
+  });
+
+  test("a browser that would not open leaves the whole draft on the clipboard", async () => {
+    const h = harness({ answers: ["Copy and open on GitHub"], openOk: false });
+    await h.run();
+    expect(h.copied.at(-1)).toBe("Add a thing\n\nIt adds a thing.");
+  });
+
+  test("HEAD moving while the diff is collected stops before anything is sent", async () => {
+    const { repo } = repoWith();
+    let n = 0;
+    repo.headCommit = () => (n++ === 0 ? "head" : "other");
+    const h = harness({ repo });
+    await h.run();
+    expect(h.sent).toEqual([]);
+    expect(h.errors).toEqual([
+      "Nimbus: the branch changed while drafting — run the command again.",
+    ]);
+  });
+
+  test("a checkout during the model request does not retarget the hand-off", async () => {
+    const { repo } = repoWith({
+      remoteBranches: { origin: ["main", "feat/x", "other"] },
+    });
+    const h = harness({
+      repo,
+      answers: ["Copy and open on GitHub"],
+      onSend: () => {
+        repo.upstream = () => ({ remote: "origin", name: "other" });
+      },
+    });
+    await h.run();
+    expect(h.externals[0]).toContain("main...feat/x?");
+  });
+
+  test("every GitLab link says to check the target project, not only a fork's", async () => {
+    const h = harness({
+      repo: repoWith({ remotes: [{ name: "origin", fetchUrl: "https://gitlab.com/me/r.git" }] })
+        .repo,
+    });
+    await h.run();
+    expect(h.infos.at(-1)?.msg).toContain("check the target project");
   });
 });
 
@@ -389,10 +453,13 @@ describe("what is sent", () => {
 
   test("branch and base reach the preview only header-safe", async () => {
     const h = harness({
-      repo: repoWith({ branch: "feat/‮x", upstream: { remote: "origin", name: "feat/‮x" } }).repo,
+      repo: repoWith({
+        branch: `feat/${RLO}x`,
+        upstream: { remote: "origin", name: `feat/${RLO}x` },
+      }).repo,
     });
     await h.run();
-    expect(JSON.stringify(h.sent[0]?.meta)).not.toContain("‮");
+    expect(JSON.stringify(h.sent[0]?.meta)).not.toContain(RLO);
   });
 });
 

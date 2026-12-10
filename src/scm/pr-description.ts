@@ -127,11 +127,9 @@ function stripOuterFence(text: string): string {
 }
 
 function humanise(branch: string): string {
-  const last =
-    branch
-      .split("/")
-      .filter((s) => s !== "")
-      .at(-1) ?? "";
+  let end = branch.length;
+  while (end > 0 && branch[end - 1] === "/") end -= 1;
+  const last = branch.slice(0, end).split("/").at(-1) ?? "";
   const words = last.replace(/[-_]+/g, " ").trim();
   return words === "" ? "Update" : `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}`;
 }

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { containPath } from "./contain-path.js";
+import { resolveContained } from "./contain-path.js";
 
 // The repository's pull-request template, which a drafted description follows.
 // Read only after a containment check: a committed symlink must not pull in a
@@ -43,11 +43,13 @@ function clampAtLine(text: string, max: number): { text: string; clamped: boolea
 export async function findTemplate(fs: TemplateFs, root: string): Promise<Template | undefined> {
   for (const path of PR_TEMPLATE_PATHS) {
     const abs = join(root, path);
-    if ((await containPath(fs.realpath, root, abs)) !== "ok") continue;
-    const target = await fs.realpath(abs);
-    if (target === undefined) continue;
+    const { where, target } = await resolveContained(fs.realpath, root, abs);
+    if (where !== "ok" || target === undefined) continue;
+    // The resolved path that was checked, never the link again; and re-resolved
+    // after the read, so a link retargeted in between is not trusted.
     const bytes = await fs.readRegularFile(target, READ_WINDOW_BYTES);
     if (bytes === undefined || bytes === "not-file") continue;
+    if ((await fs.realpath(abs)) !== target) continue;
     const text = new TextDecoder().decode(bytes);
     if (text.includes("\0")) continue;
     return { path, ...clampAtLine(text, PR_TEMPLATE_MAX_CHARS) };

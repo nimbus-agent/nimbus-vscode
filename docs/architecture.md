@@ -233,8 +233,14 @@ symbolic-ref target to follow `<remote>/HEAD`.
 Decisions worth keeping:
 
 - **Commits come from git's own range**, `rangeLog(mergeBase, 51)` over
-  `log({ range: "<mergeBase>..HEAD" })`, so a branch that merged `main` into
-  itself lists only its own commits. A git extension that ignores `range`
+  `log({ range: "<mergeBase>..HEAD" })`: the commits reachable from the
+  branch and not from the selected base. A branch that merged `main` into
+  itself does not list the history the base already has — but a `main`
+  commit newer than the selected base, merged in, is in that range and is
+  sent like any of the branch's own. The VS Code 1.95 git extension ignores
+  `maxEntries` when a `range` is given, so the whole range is read and
+  `commitWindow` caps what is sent; the API offers no bounded range query to
+  use instead. A git extension that ignores `range`
   returns plain history; the guard is the merge base's hash appearing among
   the entries, and then **no** commit is sent (*"Commit messages unavailable
   with this Git extension."*) rather than `main`'s history.
@@ -245,11 +251,18 @@ Decisions worth keeping:
 - **The template is read behind `containPath`** (`contain-path.ts`, extracted
   from the review actions' symlink check): a committed symlink named
   `pull_request_template.md` that leads out of the repository, or to a secret
-  file inside it, is never read. The read itself is an `fstat`-checked regular
-  file, opened non-blocking so a FIFO cannot hang it, 32 KiB at most, refused on
-  a NUL byte, clamped to 8,000 characters at a line boundary.
-- **The hand-off is decided once and read twice.** When the buffer opens, the
-  button is fixed from the state then: an open PR the watcher knows for this
+  file inside it, is never read. The path read is the one the check resolved,
+  never the link again, and the link is re-resolved after the read: a symlink
+  retargeted in between is discarded. The read itself is an `fstat`-checked
+  regular file, opened non-blocking (a FIFO cannot hang it) and, where the
+  platform has it, `O_NOFOLLOW`; 32 KiB at most, refused on a NUL byte, clamped
+  to 8,000 characters at a line boundary.
+- **The revision is pinned.** `HEAD` is read once before the base pick; if it
+  or the branch has moved by the time the diff, commits and template are
+  collected, nothing is sent (*"the branch changed while drafting"*).
+- **The hand-off is decided once and read twice.** Before the request is
+  sent, the button is fixed from the drafted branch's state, so a checkout
+  while the model works cannot retarget it: an open PR the watcher knows for this
   repository and branch (*Copy and open pull request #N*), else a compare link
   (*Copy and open on GitHub/GitLab/Bitbucket*), else *Copy* — with *"Push the
   branch first"* when there is no upstream. At the click, the live buffer is
@@ -266,7 +279,9 @@ Decisions worth keeping:
 - **Forks.** GitHub opens on the base repository with
   `<owner>:<name>:<branch>` as the head. GitLab opens on the fork, since a
   cross-project target needs a numeric project id the extension does not
-  have, and the notification says to check the target project. Bitbucket's
+  have. Every GitLab link — a fork's or not — says to check the target
+  project, since a fork's new-request page may default to its parent.
+  Bitbucket's
   cross-repository `dest` form could not be confirmed (2026-12-09), so a
   Bitbucket fork gets *Copy* only.
 

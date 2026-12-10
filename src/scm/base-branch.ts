@@ -22,7 +22,7 @@ export function baseCandidates(input: {
   const remote: BaseCandidate[] = [];
   for (const r of input.remotes) {
     for (const name of r.branches) {
-      if (upstream !== undefined && upstream.remote === r.remote && upstream.name === name) {
+      if (upstream?.remote === r.remote && upstream.name === name) {
         continue;
       }
       remote.push({

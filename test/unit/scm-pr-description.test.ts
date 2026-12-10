@@ -11,6 +11,9 @@ import {
   usesConventionalCommits,
 } from "../../src/scm/pr-description.js";
 
+// A right-to-left override, written as a code point so no bidi character sits in the source.
+const RLO = String.fromCodePoint(0x202e);
+
 const entry = (hash: string, message: string) => ({ hash, message });
 
 describe("commitWindow", () => {
@@ -91,8 +94,8 @@ describe("buildPrDescriptionPrompt", () => {
   });
 
   test("branch and base are made header-safe", () => {
-    const p = buildPrDescriptionPrompt({ ...base, branch: "feat/‮evil" });
-    expect(p).not.toContain("‮");
+    const p = buildPrDescriptionPrompt({ ...base, branch: `feat/${RLO}evil` });
+    expect(p).not.toContain(RLO);
   });
 
   test("the template appears only when given, fenced, without its path", () => {

@@ -180,8 +180,10 @@ through the same budget **(review)**.
 ### Commits
 
 `rangeLog(mergeBase, PR_COMMITS_MAX + 1)`: git's own `mergeBase..HEAD` range,
-so a branch that has merged `main` into itself lists only its own commits and
-the merges, never `main`'s **(review 2)**.
+the commits reachable from the branch and not from the selected base, so a
+branch that has merged `main` into itself does not list the history the base
+already has **(review 2)**. A `main` commit newer than the selected base,
+merged into the branch, is in that range and is sent (PR #162 review).
 
 - **Guard:** if the merge base's own hash is among the entries, the host
   ignored `range`. The commits are then **dropped**, not sent, and the

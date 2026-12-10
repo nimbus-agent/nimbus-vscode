@@ -220,6 +220,32 @@ export async function collectDiff(
 // all-secret .env dump is not "binary"), and non-textual only wins over
 // too-large when nothing was *also* dropped for size — a diff that is both
 // huge and contains a binary file is more actionably reported as "too large".
+// Outside the preview too: with "Always send here" the preview never shows, and
+// what was left out must still be said.
+export function warnCollectedOmissions(
+  window: Pick<WindowApi, "showWarningMessage">,
+  collected: CollectedDiff,
+): void {
+  if (collected.omittedTooLarge.length > 0) {
+    // Every changed file this command considered — not just reviewed +
+    // too-large — so the count is not an understatement of what was left
+    // out (a secret-skipped or non-textual file is still an omission).
+    const total =
+      collected.reviewed.length +
+      collected.omittedTooLarge.length +
+      collected.skippedSecret.length +
+      collected.nonTextual.length;
+    void window.showWarningMessage(
+      `Nimbus: ${collected.omittedTooLarge.length} of ${total} files omitted — diff too large.`,
+    );
+  }
+  if (collected.skippedSecret.length > 0) {
+    void window.showWarningMessage(
+      `Nimbus: skipped ${collected.skippedSecret.length} possible secret file(s): ${collected.skippedSecret.join(", ")}.`,
+    );
+  }
+}
+
 export type NothingReviewableReason = "secret" | "non-textual" | "too-large";
 
 export function selectNothingReviewableReason(collected: CollectedDiff): NothingReviewableReason {
@@ -294,26 +320,8 @@ export function createScmCommands(deps: ScmCommandDeps): {
     return client;
   };
 
-  const warnOmissions = (collected: CollectedDiff): void => {
-    if (collected.omittedTooLarge.length > 0) {
-      // Every changed file this command considered — not just reviewed +
-      // too-large — so the count is not an understatement of what was left
-      // out (a secret-skipped or non-textual file is still an omission).
-      const total =
-        collected.reviewed.length +
-        collected.omittedTooLarge.length +
-        collected.skippedSecret.length +
-        collected.nonTextual.length;
-      void deps.window.showWarningMessage(
-        `Nimbus: ${collected.omittedTooLarge.length} of ${total} files omitted — diff too large.`,
-      );
-    }
-    if (collected.skippedSecret.length > 0) {
-      void deps.window.showWarningMessage(
-        `Nimbus: skipped ${collected.skippedSecret.length} possible secret file(s): ${collected.skippedSecret.join(", ")}.`,
-      );
-    }
-  };
+  const warnOmissions = (collected: CollectedDiff): void =>
+    warnCollectedOmissions(deps.window, collected);
 
   // Runs a handler body under one shared try/catch so a throw anywhere inside
   // it — including repo/client resolution, which call injected deps whose

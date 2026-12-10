@@ -86,6 +86,27 @@ describe("findTemplate", () => {
     expect(fs.reads).toEqual([]);
   });
 
+  test("a symlink retargeted between the check and the read is never trusted", async () => {
+    const tpl = `${ROOT}/.github/pull_request_template.md`;
+    let calls = 0;
+    const reads: string[] = [];
+    const fs: TemplateFs = {
+      realpath: async (p) => {
+        const n = p.replaceAll("\\", "/");
+        if (n === ROOT) return ROOT;
+        if (n !== tpl) return undefined;
+        calls += 1;
+        return calls === 1 ? tpl : "/home/me/.ssh/id_rsa";
+      },
+      readRegularFile: async (p) => {
+        reads.push(p.replaceAll("\\", "/"));
+        return enc("## from somewhere");
+      },
+    };
+    expect(await findTemplate(fs, ROOT)).toBeUndefined();
+    expect(reads).not.toContain("/home/me/.ssh/id_rsa");
+  });
+
   test("a file with a NUL byte is skipped", async () => {
     const fs = fakeFs({ [`${ROOT}/.github/pull_request_template.md`]: "## a\0b" });
     expect(await findTemplate(fs, ROOT)).toBeUndefined();

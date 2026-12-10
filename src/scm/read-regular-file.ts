@@ -3,7 +3,9 @@ import { open } from "node:fs/promises";
 
 // A FIFO opened for reading blocks until a writer appears; non-blocking open
 // returns at once, and the isFile check then refuses it. Absent on Windows.
-const FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
+// O_NOFOLLOW refuses a final-component symlink planted after the caller
+// resolved and checked the path, where the platform has it.
+const FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
 
 /**
  * At most `maxBytes` of a regular file; "not-file" for a directory, FIFO or
