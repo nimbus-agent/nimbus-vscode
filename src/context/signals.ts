@@ -1,11 +1,11 @@
 import type { RankedSearchItem, WhyPeek } from "@nimbus-dev/client";
 import type { CiConclusion } from "../branch/ci.js";
-
 import { whyParams } from "../briefs/params.js";
 import { peekFields } from "../briefs/peek.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
 import { errMsg } from "../logging.js";
 import { isValidRef, ROW_COMMAND_IDS } from "./protocol.js";
+import type { RowAction } from "./row-actions.js";
 import type { ContextSnapshot } from "./snapshot.js";
 
 // The signals the panel reads, as DATA — the same shape BRIEF_CATALOG uses, so
@@ -120,6 +120,8 @@ export interface SignalRow {
   readonly detail?: string;
   readonly iconId?: string;
   readonly command?: RowCommand;
+  /** What a click does, kept on the host; the webview sees only a key. */
+  readonly action?: RowAction;
 }
 
 export interface SignalSection {
