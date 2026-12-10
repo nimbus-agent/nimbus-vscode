@@ -1485,7 +1485,11 @@ export function activateWithDeps(
     copy: writeClipboard,
     openExternal: async (url) => {
       try {
-        return await vscode.env.openExternal(vscode.Uri.parse(url));
+        // The string itself, not Uri.parse(url): parsing decodes the query's
+        // escapes and the opener re-encodes without them, so a title holding
+        // "&" or "+" would arrive cut or altered. The extension host's openUri
+        // accepts a string and opens it exactly as given.
+        return await vscode.env.openExternal(url as unknown as vscode.Uri);
       } catch (e) {
         log.warn(`openExternal failed: ${errMsg(e)}`);
         return false;

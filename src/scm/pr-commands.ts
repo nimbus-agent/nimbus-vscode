@@ -190,12 +190,17 @@ export function createPrCommands(deps: PrCommandDeps): {
     for (const r of repo.remotes()) {
       remotes.push({ remote: r.name, branches: await repo.remoteBranches(r.name) }); // NOSONAR S9382: one getRefs per remote, a handful at most
     }
-    const cands = baseCandidates({
+    const candidateInput = {
       remotes,
-      local: remotes.some((r) => r.branches.length > 0) ? [] : await repo.localBranches(),
       current: rawBranch,
       ...(upstream === undefined ? {} : { upstream }),
-    });
+    };
+    // Local branches only when no remote one is left once the branch's own
+    // upstream is excluded — a fresh repo may have pushed nothing else.
+    let cands = baseCandidates({ ...candidateInput, local: [] });
+    if (cands.length === 0) {
+      cands = baseCandidates({ ...candidateInput, local: await repo.localBranches() });
+    }
     if (cands.length === 0) {
       void deps.window.showErrorMessage("Nimbus: no branch to compare against.");
       return;

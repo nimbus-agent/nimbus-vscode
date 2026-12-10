@@ -4946,6 +4946,49 @@ describe("SCM command wiring", () => {
     openTextDocument.mockRestore();
   });
 
+  test("Draft Pull Request Description opens the compare URL as the exact string built", async () => {
+    // Uri.parse would decode %26 back to "&", and the opener re-encodes
+    // without it, cutting the title at the ampersand.
+    const repo: GitRepositoryLike = {
+      ...fakeGitRepo({}),
+      branch: () => "feat/x",
+      remotes: () => [{ name: "origin", fetchUrl: "https://github.com/o/r.git" }],
+      upstreamRemote: () => "origin",
+      upstream: () => ({ remote: "origin", name: "feat/x" }),
+      headCommit: () => "head",
+      remoteBranches: async () => ["main", "feat/x"],
+      mergeBase: async () => "mb",
+      rangeFiles: async () => [{ path: "src/a.ts", status: "5" }],
+      rangeFileDiff: async () => "@@ -1 +1 @@\n+const a = 2;\n",
+      rangeLog: async () => [{ hash: "c1", message: "feat: a" }],
+    };
+    const f = makeFixture({
+      openClient: makeFakeClient({
+        agentInvoke: async () => ({ reply: "Fix a & b #1 C++\n\nBody" }),
+      } as never),
+      infoMessageClicks: ["Copy and open on GitHub"],
+    });
+    f.deps.git = gitWith(repo);
+    const copied: string[] = [];
+    f.deps.writeClipboard = async (t) => {
+      copied.push(t);
+    };
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    const openExternal = vi.spyOn(env, "openExternal");
+    // The stub's document has no text; stand in the buffer as the user left it.
+    const openDoc = vi
+      .spyOn(vscodeWorkspace, "openTextDocument")
+      .mockResolvedValue({ getText: () => "Fix a & b #1 C++\n\nBody" } as never);
+    await cmd(f, "nimbus.draftPrDescription")();
+    expect(openExternal).toHaveBeenCalledWith(
+      "https://github.com/o/r/compare/main...feat/x?expand=1&title=Fix+a+%26+b+%231+C%2B%2B",
+    );
+    expect(copied).toEqual(["Body"]);
+    openExternal.mockRestore();
+    openDoc.mockRestore();
+  });
+
   test("the commit message while disconnected reports it before reading any diff", async () => {
     const repo = fakeGitRepo({ "src/a.ts": "@@ -1 +1 @@\n+a\n" });
     const changedFiles = vi.spyOn(repo, "changedFiles");

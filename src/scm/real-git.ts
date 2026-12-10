@@ -85,12 +85,21 @@ function adaptRepository(raw: RawRepository): GitRepositoryLike {
   // gets passed to `diffIndexWithHEAD`/`diffWithHEAD` too, which git will not
   // resolve to the real file. In practice this yields an empty diff, so the
   // file is reported (harmlessly) as non-textual rather than by its real path.
+  // A rename keeps its old name too, so the secret check sees both: renaming
+  // .env to config.txt must not carry its contents out under the new name.
+  const toChangedFile = (c: RawChange): ChangedFile => {
+    const path = relativeOrBasename(root, (c.renameUri ?? c.uri).fsPath);
+    const before =
+      c.originalUri === undefined ? undefined : relativeOrBasename(root, c.originalUri.fsPath);
+    return {
+      path,
+      status: String(c.status),
+      ...(before === undefined || before === path ? {} : { originalPath: before }),
+    };
+  };
   const listing = async (scope: DiffScope): Promise<readonly ChangedFile[]> => {
     const changes = scope === "staged" ? await raw.diffIndexWithHEAD() : await raw.diffWithHEAD();
-    return changes.map((c) => ({
-      path: relativeOrBasename(root, c.uri.fsPath),
-      status: String(c.status),
-    }));
+    return changes.map(toChangedFile);
   };
   return {
     rootPath: root,
@@ -153,17 +162,7 @@ function adaptRepository(raw: RawRepository): GitRepositoryLike {
     rangeFiles: async (mergeBase) => {
       const changes = await need(raw, "diffBetween")(mergeBase, "HEAD");
       if (!Array.isArray(changes)) return [];
-      return changes.map((c) => {
-        const now = (c.renameUri ?? c.uri).fsPath;
-        const path = relativeOrBasename(root, now);
-        const before =
-          c.originalUri === undefined ? undefined : relativeOrBasename(root, c.originalUri.fsPath);
-        return {
-          path,
-          status: String(c.status),
-          ...(before === undefined || before === path ? {} : { originalPath: before }),
-        };
-      });
+      return changes.map(toChangedFile);
     },
     rangeFileDiff: async (mergeBase, path) => {
       const diff = await need(raw, "diffBetween")(mergeBase, "HEAD", path);

@@ -239,8 +239,9 @@ Decisions worth keeping:
   the entries, and then **no** commit is sent (*"Commit messages unavailable
   with this Git extension."*) rather than `main`'s history.
 - **A rename is secret if either name is.** `ChangedFile.originalPath` carries
-  the old path, so renaming `.env` to `config.txt` cannot carry its contents
-  out.
+  the old path — for the branch range and for the trio's staged and working-tree
+  listings alike — so renaming `.env` to `config.txt` cannot carry its contents
+  out, as long as git reports it as a rename.
 - **The template is read behind `containPath`** (`contain-path.ts`, extracted
   from the review actions' symlink check): a committed symlink named
   `pull_request_template.md` that leads out of the repository, or to a secret
@@ -259,6 +260,9 @@ Decisions worth keeping:
   exactly `owner/name` with no `:`; the result's hostname is checked again
   and it passes `safeExternalUrl`. The head is the **upstream's** name, which
   can differ from the local branch's.
+  The URL reaches `openExternal` as the **string** built, not through
+  `Uri.parse`: parsing decodes the query and the opener re-encodes it without
+  `&` or `+`, which cut a title like *Fix a & b* at the ampersand.
 - **Forks.** GitHub opens on the base repository with
   `<owner>:<name>:<branch>` as the head. GitLab opens on the fork, since a
   cross-project target needs a numeric project id the extension does not

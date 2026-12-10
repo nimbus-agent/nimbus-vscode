@@ -355,6 +355,24 @@ describe("branch-range verbs", () => {
     expect(queries).toEqual([{ pattern: "refs/remotes/origin/" }]);
   });
 
+  test("a staged rename keeps its old name, so the secret check sees both", async () => {
+    const renamed = {
+      uri: { fsPath: "/home/dev/proj/config.txt" },
+      originalUri: { fsPath: "/home/dev/proj/.env" },
+      renameUri: { fsPath: "/home/dev/proj/config.txt" },
+      status: 3,
+    };
+    const { repo } = await adapted({
+      diffIndexWithHEAD: async (path?: string) => (path === undefined ? [renamed] : ""),
+      diffWithHEAD: async (path?: string) => (path === undefined ? [renamed] : ""),
+    });
+    for (const scope of ["staged", "all"] as const) {
+      expect(await repo.changedFiles(scope)).toEqual([
+        { path: "config.txt", status: "3", originalPath: ".env" },
+      ]);
+    }
+  });
+
   test("localBranches lists heads only", async () => {
     const queries: unknown[] = [];
     const { repo } = await adapted({

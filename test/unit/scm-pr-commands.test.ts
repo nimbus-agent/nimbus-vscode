@@ -259,6 +259,16 @@ describe("choosing the base", () => {
   });
 });
 
+describe("local fallback", () => {
+  test("when the only pushed branch is the upstream, local branches are offered", async () => {
+    const h = harness({
+      repo: repoWith({ remoteBranches: { origin: ["feat/x"] }, local: ["feat/x", "main"] }).repo,
+    });
+    await h.run();
+    expect(h.sent[0]?.meta.files).toEqual([{ name: "src/a.ts", note: "branch vs main" }]);
+  });
+});
+
 describe("refusals", () => {
   test("disconnected → error before any git read", async () => {
     const r = repoWith();
