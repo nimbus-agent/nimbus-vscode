@@ -110,7 +110,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/html-escape.ts` | `escapeHtml`, the one HTML escaper behind every webview surface — the chat webview, the context panel and the consent-details page. It imports nothing, so all three bundles can inline it; the two webview renderers re-export it rather than keeping a copy each. |
 | `src/webview-document.ts` | `renderWebviewDocument`: the HTML shell, and the Content-Security-Policy, that both bundled webviews are served in — nothing loads by default, and the bundle's one script is admitted by a nonce minted per render. The `real-*` adapters supply only their URIs, title and root markup. |
 | `src/settings.ts` | Typed accessors over `nimbus.*` configuration. |
-| `src/scm/` | Dev-workflow trio (Generate Commit Message, Review Changes, Generate Tests, Generate Docstrings): pure diff/commit-message/review/generate modules behind a `GitApiLike` seam, plus `commands.ts` and `real-git.ts` (see below). |
+| `src/scm/` | Dev-workflow trio (Generate Commit Message, Review Changes, Generate Tests, Generate Docstrings) and Draft Pull Request Description: pure diff/commit-message/review/generate modules plus `pr-description.ts`, `pr-url.ts`, `base-branch.ts`, `template.ts` and `contain-path.ts`, behind a `GitApiLike` seam, plus `commands.ts`, `pr-commands.ts`, `read-regular-file.ts` and `real-git.ts` (see below). |
 | `src/egress/` | The pre-flight gate: every agent-bound call routes through `gated-client.ts` (see below). Pure `leak-check.ts` / `preflight.ts`, the `gate.ts` decision table, and the `skip-store.ts` memento wrapper. |
 | `src/diagnostics/` | The lightbulb actions on an error or warning diagnostic. Pure core — `normalize.ts` (diagnostic message → index query: prepend the code, strip paths and positions, apply a per-`source` keep/drop policy to quoted tokens, reject anything too short to search on), `context.ts` (diagnostic + document → the payload, ±20 lines clamped by `clampContext`), `prompts.ts`, `actions.ts` (which actions to offer, and the single diagnostic they are offered for — one per lightbulb, by a total order, so several squiggles on a line cannot multiply the entries) — plus `commands.ts` over injected deps and `real-provider.ts`, the only file here touching `vscode`. Every action carries a `command` and no `edit`, and none sets `isPreferred`: selecting one must show a suggestion, and *Auto Fix* must never fire a model call. Explain and fix route through `gated-client.ts` under the `"diagnostic"` kind; prior-occurrences is a `searchRanked` read that reaches no model and is deliberately ungated. The fix reply is spliced back over **whole lines** — `context.ts` expands the diagnostic's range to line boundaries because `prompts.ts` asks the model for whole lines, and the two granularities must agree or a sub-token range (which is what tsserver and ESLint actually report) leaves the rest of the line behind. |
 | `src/briefs/` | The built-in agent briefs (`agentsWhy` / `agentsGhost` / `agentsConflicts` / `agentsHuddle` / `agentsJanitor` / `agentsPreflight`). Pure core — `catalog.ts` (the briefs as data), `render.ts` (brief → markdown, shared with the chat participant), `params.ts` (editor context → params, and the one place guaranteeing no **editor-derived** absolute path becomes a parameter — the prompted briefs pass user-typed refs verbatim and rely on the gate's leak warning), `namespace-store.ts` (per-workspace-folder memory of the last preflight namespace) — plus `commands.ts`. Every call routes through `gated-client.ts` under the `"brief"` egress kind, which prompts and is skippable per workspace. The chat participant's three ops briefs (`agentsCatchup` / `agentsExpert` / `agentsImpact`) route through the same seam but under the `"participant"` kind, which records rather than prompts — a modal must not interrupt a chat turn. Also `peek.ts` / `peek-hover.ts` — the `whyPeek` hover: a pure renderer plus the settle/supersede controller — behind `real-hover.ts`, which alongside `commands.ts` is the only `vscode`-touching code here. `agentsWhyPeek` is deliberately **not** gated: it takes no `timeoutMs`, returns synchronously, and carries no `brief` string or `AgentBriefBase`, so it never reaches a model. `test/unit/egress-choke-point.test.ts` discovers every `agents*` call shape in `src/` and asserts this is the only such exemption. |
@@ -122,8 +122,8 @@ what would leave — paths already redacted — and refuse to send it. That rend
 is the exact outbound text for every kind but `workflow`, whose preview is a
 manifest (see the table). The gate is the point; the transparency is the payoff.
 
-**Nine** outbound paths route through it — one per `EgressKind` in
-`src/egress/preflight.ts`. The **six where the extension assembles the context**
+**Ten** outbound paths route through it — one per `EgressKind` in
+`src/egress/preflight.ts`. The **seven where the extension assembles the context**
 prompt by default; the three where the payload is text the user just typed, or is
 confirmed by someone else's UI, route and record without a modal. The prompting
 set is exactly `skippableKind()` in `src/egress/gate.ts`, which is the
@@ -134,6 +134,7 @@ truth:
 | --- | --- | --- | --- |
 | Quick Ask | `quickAsk` | `agentInvoke` | **prompts** — extension picks the context (a whole file, when there is no selection) |
 | SCM trio (4 commands) | `scm` | `agentInvoke` | **prompts** — extension picks the context (diffs of up to 100 files) |
+| Draft Pull Request Description | `prDescription` | `agentInvoke` | **prompts** — extension picks the context (the branch's diff against a base, its commit messages, the repository's pull-request template). A kind of its own, not `scm`: it sends more than the trio does, so an *Always send here* granted to the trio must not silently cover it. Its commit messages and template are listed in the preview as **inputs** (`EgressMeta.inputs`) — non-file lines after the headline, never elided or counted as files |
 | Built-in briefs (6 commands) | `brief` | `agents*` | **prompts** — extension derives the parameters from the editor |
 | Workflow run / dry run | `workflow` | `workflowRunStream` | **prompts** — and its preview is a **manifest**, not the literal bytes: the extension sends a workflow name and the Gateway expands the saved steps, so `buildRunManifest` states that in its omissions rather than implying byte-exactness |
 | Diagnostic actions (explain, fix) | `diagnostic` | `agentInvoke` | **prompts** — extension assembles the snippet around the squiggle |
@@ -214,6 +215,56 @@ of a combined diff — there is no unified-diff parser anywhere in `src/scm/`.
 Output is always a suggestion (the SCM input box, an untitled buffer, a
 read-only tab, or a diff view); the extension never writes to disk and never
 applies a `WorkspaceEdit`.
+
+### Draft Pull Request Description
+
+`collectDiff` takes a **`DiffSource`** (`list()` + `diff(path)`), not a repo and
+a scope: `scopeSource(repo, scope)` keeps the trio on the working tree and
+index, and the pull-request command passes a branch range — `rangeFiles` /
+`rangeFileDiff` over `diffBetween(mergeBase, "HEAD")`. Repository choice is
+`resolveRepository` in `repo-select.ts`, shared by both command modules: the
+`scm/title` argument's root, then the repository holding the active file, then
+the only one or a Quick Pick. `base-branch.ts` offers every remote's branches
+(minus the branch's own upstream), falling back to local ones, and pre-selects
+by name — `upstream/main`/`master`, then the upstream remote's (else
+`origin`'s) `main`/`master`/`develop` — since the git API exposes no
+symbolic-ref target to follow `<remote>/HEAD`.
+
+Decisions worth keeping:
+
+- **Commits come from git's own range**, `rangeLog(mergeBase, 51)` over
+  `log({ range: "<mergeBase>..HEAD" })`, so a branch that merged `main` into
+  itself lists only its own commits. A git extension that ignores `range`
+  returns plain history; the guard is the merge base's hash appearing among
+  the entries, and then **no** commit is sent (*"Commit messages unavailable
+  with this Git extension."*) rather than `main`'s history.
+- **A rename is secret if either name is.** `ChangedFile.originalPath` carries
+  the old path, so renaming `.env` to `config.txt` cannot carry its contents
+  out.
+- **The template is read behind `containPath`** (`contain-path.ts`, extracted
+  from the review actions' symlink check): a committed symlink named
+  `pull_request_template.md` that leads out of the repository, or to a secret
+  file inside it, is never read. The read itself is an `fstat`-checked regular
+  file, opened non-blocking so a FIFO cannot hang it, 32 KiB at most, refused on
+  a NUL byte, clamped to 8,000 characters at a line boundary.
+- **The hand-off is decided once and read twice.** When the buffer opens, the
+  button is fixed from the state then: an open PR the watcher knows for this
+  repository and branch (*Copy and open pull request #N*), else a compare link
+  (*Copy and open on GitHub/GitLab/Bitbucket*), else *Copy* — with *"Push the
+  branch first"* when there is no upstream. At the click, the live buffer is
+  re-read, so the copied text and the URL's title are what the user edited.
+- **`prCompareUrl` trusts nothing from a remote.** The host must match
+  `^[a-z0-9.-]+$`; every segment of both repos and both branches must be
+  non-empty and not `.`/`..`, and is encoded; GitHub and Bitbucket repos are
+  exactly `owner/name` with no `:`; the result's hostname is checked again
+  and it passes `safeExternalUrl`. The head is the **upstream's** name, which
+  can differ from the local branch's.
+- **Forks.** GitHub opens on the base repository with
+  `<owner>:<name>:<branch>` as the head. GitLab opens on the fork, since a
+  cross-project target needs a numeric project id the extension does not
+  have, and the notification says to check the target project. Bitbucket's
+  cross-repository `dest` form could not be confirmed (2026-12-09), so a
+  Bitbucket fork gets *Copy* only.
 
 ## The `src/context/` cadence
 

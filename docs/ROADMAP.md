@@ -180,10 +180,6 @@ review and its build, and reading code you did not write.
   the incident a line answered and what breaks if it changes
   (`agentsWhy`, `agentsWhyPeek`). The gateway's roadmap names this as the
   editor's open item.
-- **A drafted pull-request description** · *reachable* — drafted from the
-  branch's diff and its indexed context, into a buffer you copy. Behind the
-  pre-flight gate, like every model-bound call. (Replies to review comments
-  ship as *Draft reply* in *Your branch*.)
 - **More context-panel rows that act** · *reachable* — the Problems, Git and
   Sources rows act and *Safe to deploy?* is pre-filled with the branch; what is
   left: the History rows (open the PR or ticket the line came from), the

@@ -4912,6 +4912,40 @@ describe("SCM command wiring", () => {
     expect(repo.inputBox.value).toBe("feat: add a\n\nNimbus-Egress-Proof: d1 sig=s1 pubkey=p1");
   });
 
+  test("Draft Pull Request Description gates under its own kind, apart from the SCM trio's", async () => {
+    const repo: GitRepositoryLike = {
+      ...fakeGitRepo({}),
+      branch: () => "feat/x",
+      remotes: () => [{ name: "origin", fetchUrl: "https://github.com/o/r.git" }],
+      upstreamRemote: () => "origin",
+      upstream: () => ({ remote: "origin", name: "feat/x" }),
+      headCommit: () => "head",
+      remoteBranches: async () => ["main", "feat/x"],
+      mergeBase: async () => "mb",
+      rangeFiles: async () => [{ path: "src/a.ts", status: "5" }],
+      rangeFileDiff: async () => "@@ -1 +1 @@\n+const a = 2;\n",
+      rangeLog: async () => [{ hash: "c1", message: "feat: a" }],
+    };
+    const agentInvoke = vi.fn(async () => ({ reply: "Add a\n\nIt adds a." }));
+    const f = makeFixture({
+      openClient: makeFakeClient({ agentInvoke } as never),
+      warnMessageClicks: ["Always send PR Descriptions here"],
+    });
+    f.deps.git = gitWith(repo);
+    // The SCM trio's skip must not cover this command.
+    await f.ctx.workspaceState.update("nimbus.preflight.skip.scm", true);
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    const openTextDocument = vi.spyOn(vscodeWorkspace, "openTextDocument");
+    await cmd(f, "nimbus.draftPrDescription")();
+    const warn = f.deps.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
+    expect(warn.mock.calls.some((c) => c.includes("Always send PR Descriptions here"))).toBe(true);
+    expect(f.ctx.workspaceState.get("nimbus.preflight.skip.prDescription")).toBe(true);
+    expect(agentInvoke).toHaveBeenCalledTimes(1);
+    expect(openTextDocument).toHaveBeenCalled();
+    openTextDocument.mockRestore();
+  });
+
   test("the commit message while disconnected reports it before reading any diff", async () => {
     const repo = fakeGitRepo({ "src/a.ts": "@@ -1 +1 @@\n+a\n" });
     const changedFiles = vi.spyOn(repo, "changedFiles");
