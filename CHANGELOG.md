@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.30.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.29.0...v0.30.0) (2026-12-10)
+
+
+### Features
+
+* **scm:** Draft Pull Request Description ([#162](https://github.com/nimbus-agent/nimbus-vscode/issues/162)) ([64bf10e](https://github.com/nimbus-agent/nimbus-vscode/commit/64bf10e8671309e5407395b048890f69c4b632a2))
+
+
+### Bug Fixes
+
+* **scm:** preselect origin's main for a fork-remote branch; retire PR-description spec ([#163](https://github.com/nimbus-agent/nimbus-vscode/issues/163)) ([e30441f](https://github.com/nimbus-agent/nimbus-vscode/commit/e30441f9e3a6d16ad2c2e849274450aa36d7f074))
+* **scm:** say why Review Changes did nothing when only untracked files changed ([#160](https://github.com/nimbus-agent/nimbus-vscode/issues/160)) ([d1138fe](https://github.com/nimbus-agent/nimbus-vscode/commit/d1138feeb55d90b9c0cb063ecc97b1e04301d183))
+
 ## [0.29.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.28.1...v0.29.0) (2026-12-09)
 
 
