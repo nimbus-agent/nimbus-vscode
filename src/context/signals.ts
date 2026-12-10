@@ -1,11 +1,14 @@
+import { join, relative, sep } from "node:path";
 import type { RankedSearchItem, WhyPeek } from "@nimbus-dev/client";
 import type { CiConclusion } from "../branch/ci.js";
-
-import { whyParams } from "../briefs/params.js";
+import { safeRepoPath } from "../branch/safety.js";
+import { sameFile, whyParams } from "../briefs/params.js";
 import { peekFields } from "../briefs/peek.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
 import { errMsg } from "../logging.js";
+import { resolveContained } from "../scm/contain-path.js";
 import { isValidRef, ROW_COMMAND_IDS } from "./protocol.js";
+import { lineFromIndex, type RowAction, urlAction } from "./row-actions.js";
 import type { ContextSnapshot } from "./snapshot.js";
 
 // The signals the panel reads, as DATA — the same shape BRIEF_CATALOG uses, so
@@ -61,6 +64,15 @@ export interface SignalDeps {
    * means no row.
    */
   readonly branch?: () => BranchRowInput | undefined;
+  /**
+   * The filesystem reads Related needs to decide whether a code item is in
+   * this repository. Absent, code items are listed without an action.
+   */
+  readonly files?: {
+    realpath(p: string): Promise<string | undefined>;
+    /** Whether `dir` holds a `.git` (a directory, or a worktree's file). */
+    hasGitDir(dir: string): Promise<boolean>;
+  };
 }
 
 /**
@@ -104,22 +116,15 @@ export function branchRowLabel(b: BranchRowInput): string | undefined {
   return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
-/**
- * What clicking a row runs. It travels to the webview and back, where
- * validateInbound (protocol.ts) checks it against the allowlist and the
- * command's own argument rule, exactly as an offer's is. A row without one
- * renders as plain text.
- */
-export interface RowCommand {
-  readonly id: string;
-  readonly args?: readonly unknown[];
-}
-
 export interface SignalRow {
   readonly label: string;
   readonly detail?: string;
   readonly iconId?: string;
-  readonly command?: RowCommand;
+  /**
+   * What a click does. Kept on the host: the webview sees only the row's slot
+   * key (row-actions.ts) and posts it back. A row without one is plain text.
+   */
+  readonly action?: RowAction;
 }
 
 export interface SignalSection {
@@ -165,12 +170,13 @@ export function problemsSection(snapshot: ContextSnapshot, _deps: SignalDeps): S
         label: `Line ${d.line + 1}: ${d.message}`,
         iconId: d.severity === 0 ? "error" : "warning",
         // Opens the lightbulb on that diagnostic, where the Nimbus actions are.
-        // Only for a path the boundary will accept (validateInbound refuses a
-        // ref over 255 chars or with control characters): otherwise the row
+        // Only for a path goToProblem will accept (parseProblemTarget refuses
+        // a ref over 255 chars or with control characters): otherwise the row
         // stays plain text rather than a button that does nothing.
         ...(isValidRef(path)
           ? {
-              command: {
+              action: {
+                kind: "command",
                 id: ROW_COMMAND_IDS.goToProblem,
                 args: [{ ref: path, line: d.line, character: d.character }],
               },
@@ -191,7 +197,7 @@ export function gitSection(snapshot: ContextSnapshot, deps: SignalDeps): SignalS
     {
       label: git.branch ?? "Detached HEAD",
       iconId: "git-branch",
-      command: { id: ROW_COMMAND_IDS.branchView },
+      action: { kind: "command", id: ROW_COMMAND_IDS.branchView },
     },
   ];
   // Only when the collector actually looked AND has something to report. An
@@ -206,7 +212,7 @@ export function gitSection(snapshot: ContextSnapshot, deps: SignalDeps): SignalS
       iconId: "diff",
       // Reviews the repository these were counted in — see
       // nimbus.context.reviewChanges in extension.ts.
-      command: { id: ROW_COMMAND_IDS.reviewChanges },
+      action: { kind: "command", id: ROW_COMMAND_IDS.reviewChanges },
     });
   }
   // Only when the watcher describes the same repository AND branch this
@@ -221,7 +227,11 @@ export function gitSection(snapshot: ContextSnapshot, deps: SignalDeps): SignalS
     b.repoRoot === git.repoRoot &&
     b.branch === git.branch
   ) {
-    rows.push({ label, iconId: "git-pull-request", command: { id: ROW_COMMAND_IDS.branchView } });
+    rows.push({
+      label,
+      iconId: "git-pull-request",
+      action: { kind: "command", id: ROW_COMMAND_IDS.branchView },
+    });
   }
   return { ...base, rows };
 }
@@ -268,10 +278,15 @@ export async function blameSection(
     if (fields.commitSubject !== undefined) {
       rows.push({ label: fields.commitSubject, iconId: "git-commit" });
     }
-    // Labels only, no links: this panel's renderer emits text nodes, and adding
-    // anchors would widen what the webview may contain for one row.
-    if (fields.pr !== undefined) rows.push({ label: fields.pr.label, iconId: "git-pull-request" });
-    if (fields.ticket !== undefined) rows.push({ label: fields.ticket.label, iconId: "tag" });
+    // Text, never anchors: the link stays on the host as the row's action, and
+    // the webview only ever holds the row's key (see row-actions.ts). A link
+    // that is not http(s) leaves the row plain.
+    const linked = (field: { label: string; url?: string }, iconId: string): SignalRow => {
+      const action = urlAction(field.url);
+      return { label: field.label, iconId, ...(action === undefined ? {} : { action }) };
+    };
+    if (fields.pr !== undefined) rows.push(linked(fields.pr, "git-pull-request"));
+    if (fields.ticket !== undefined) rows.push(linked(fields.ticket, "tag"));
     return { ...base, rows };
   } catch (e: unknown) {
     // transient: a dropped RPC is worth retrying on the next visit to this
@@ -282,6 +297,58 @@ export async function blameSection(
       transient: true,
     };
   }
+}
+
+/**
+ * Where a Related item leads, or "drop" when it should not be listed at all.
+ * An item with a file is code: it is listed only when the file is in THIS
+ * repository — not another root in a multi-root window, and not a nested
+ * checkout inside it, which is how `.claude/worktrees/<name>/…` copies arrive
+ * (the index gives them this repository's root and a path beneath it). A
+ * secret or unresolvable file is listed but never opened, and never falls back
+ * to its link. An item without a file opens its link, if it is http(s).
+ */
+async function placeItem(
+  i: RankedSearchItem,
+  file: string | undefined,
+  snapshot: ContextSnapshot,
+  deps: SignalDeps,
+): Promise<"drop" | { action?: RowAction }> {
+  if (file === undefined) {
+    const action = urlAction(i.canonicalUrl ?? i.url);
+    return action === undefined ? {} : { action };
+  }
+  const root = snapshot.git?.repoRoot;
+  const fs = deps.files;
+  if (root === undefined || fs === undefined) return {};
+  const realRoot = await fs.realpath(root);
+  if (realRoot === undefined) return {};
+  // An item that does not say which repository it came from is listed but
+  // never opened: joining its path onto this repository would open whatever
+  // file here happens to share that relative path.
+  const itemRoot = i.rawMeta?.["repoRoot"];
+  if (typeof itemRoot !== "string") return {};
+  const realItemRoot = await fs.realpath(itemRoot);
+  if (realItemRoot === undefined || !sameFile(realItemRoot, realRoot)) return "drop";
+  const abs = safeRepoPath(root, file);
+  if (abs === undefined) return "drop";
+  const { where, target } = await resolveContained(fs.realpath, root, abs);
+  if (where === "outside") return "drop";
+  if (where !== "ok" || target === undefined) return {};
+  // Checked on the resolved target, so a symlink into a nested checkout is
+  // caught as surely as a direct path.
+  const segments = relative(realRoot, target).split(sep);
+  for (let k = 1; k < segments.length; k++) {
+    if (await fs.hasGitDir(join(realRoot, ...segments.slice(0, k)))) return "drop";
+  }
+  return {
+    action: {
+      kind: "file",
+      root,
+      relPath: file,
+      line: lineFromIndex(i.rawMeta?.["excerptStartLine"]),
+    },
+  };
 }
 
 // Ranked neighbours from the LOCAL index. Reaches no model, exactly as Find
@@ -319,6 +386,7 @@ export async function relatedSection(
     // repository that contains the file — see real-context-view.ts.
     const seen = new Set<string>();
     const rows: SignalRow[] = [];
+    let dropped = 0;
     for (const i of items) {
       const file = fileOf(i);
       // Self-exclusion, the version that actually fires. An item's `name` is a
@@ -347,14 +415,31 @@ export async function relatedSection(
       // a different (name, file) pair.
       const key = `${i.name}\u0000${file ?? i.service}`;
       if (seen.has(key)) continue;
+      const place = await placeItem(i, file, snapshot, deps);
+      if (place === "drop") {
+        dropped += 1;
+        continue;
+      }
       seen.add(key);
       rows.push({
         label: i.name,
         ...(i.service.length > 0 ? { detail: i.service } : {}),
         iconId: "file",
+        ...(place.action === undefined ? {} : { action: place.action }),
       });
     }
     if (rows.length === 0) {
+      // Hits that were all in another checkout (a worktree window, whose
+      // items the index files under the main repository) or another root are
+      // not "nothing related" — say why the list is empty.
+      if (dropped > 0) {
+        return {
+          ...base,
+          rows,
+          empty:
+            "The related items in the local index are in another checkout or repository, so they are not listed.",
+        };
+      }
       // Says what is true after the exclusion above: the index may well hold
       // this file, just nothing ELSE that ranks against it.
       return { ...base, rows, empty: "Nothing else in the local index looks related." };
@@ -384,7 +469,7 @@ export function connectorsSection(_snapshot: ContextSnapshot, deps: SignalDeps):
       label: name,
       detail: "sync failing",
       iconId: "warning",
-      command: { id: ROW_COMMAND_IDS.connectorsView },
+      action: { kind: "connector", serviceId: name },
     })),
   };
 }
@@ -439,7 +524,12 @@ export const SIGNAL_CATALOG: readonly SignalSpec[] = [
     // to 300 chars in the snapshot, so this key is bounded. No path at all
     // (no file open) leaves this uncached: cheap, and there is nothing to key
     // it on.
-    cacheKey: (s) => (s.path === undefined ? undefined : `${s.path}:${s.selection ?? ""}`),
+    // The repository root leads the key: two roots in a multi-root window can
+    // hold the same relative path, and Related's actions depend on the root.
+    cacheKey: (s) =>
+      s.path === undefined
+        ? undefined
+        : `${s.git?.repoRoot ?? ""}\u0000${s.path}:${s.selection ?? ""}`,
   },
   { id: "connectors", needsGateway: false, collect: connectorsSection, cacheKey: () => undefined },
 ];

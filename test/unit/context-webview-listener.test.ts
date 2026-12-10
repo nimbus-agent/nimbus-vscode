@@ -311,41 +311,29 @@ describe("clicking a row", () => {
         id: "git",
         title: "Git",
         rows: [
-          { label: "feat/x", command: { id: "nimbus.branchView.focus" } },
+          { label: "feat/x", actionKey: "git:0" },
           { label: "plain" },
-          {
-            label: "Line 5: boom",
-            command: {
-              id: "nimbus.context.goToProblem",
-              args: [{ ref: "a", line: 4, character: 0 }],
-            },
-          },
+          { label: "Line 5: boom", actionKey: "git:2" },
         ],
       },
     ],
   };
 
-  test("posts the row's command with no arguments when it has none", () => {
-    dispatch("vscode-webview://abc", WITH_ROWS);
-    const buttons = document.querySelectorAll("#signals button.row-action");
-    (buttons[0] as HTMLElement).click();
-    expect(posted).toEqual([{ type: "run", command: "nimbus.branchView.focus", args: [] }]);
-  });
-
-  test("posts the row's arguments, parsed back from the data attribute", () => {
+  test("posts the row's key with the generation it was painted in", () => {
     dispatch("vscode-webview://abc", WITH_ROWS);
     const buttons = document.querySelectorAll("#signals button.row-action");
     (buttons[1] as HTMLElement).click();
-    expect(posted).toEqual([
-      {
-        type: "run",
-        command: "nimbus.context.goToProblem",
-        args: [{ ref: "a", line: 4, character: 0 }],
-      },
-    ]);
+    expect(posted).toEqual([{ type: "act", generation: 7, key: "git:2" }]);
   });
 
-  test("a row without a command posts nothing", () => {
+  test("a row never posts a command or arguments of its own", () => {
+    dispatch("vscode-webview://abc", WITH_ROWS);
+    const buttons = document.querySelectorAll("#signals button.row-action");
+    (buttons[0] as HTMLElement).click();
+    expect(posted).toEqual([{ type: "act", generation: 7, key: "git:0" }]);
+  });
+
+  test("a row without an action posts nothing", () => {
     dispatch("vscode-webview://abc", WITH_ROWS);
     const plainRow = [...document.querySelectorAll("#signals li.row")].find(
       (li) => li.textContent === "plain",

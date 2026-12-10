@@ -141,48 +141,48 @@ describe("which commands may carry an editor target", () => {
 const run = (command: string, args?: unknown) =>
   validateInbound({ type: "run", command, ...(args === undefined ? {} : { args }) });
 
-describe("row commands", () => {
-  const PROBLEM = "nimbus.context.goToProblem";
-
-  test("every row command id is allowlisted", () => {
-    for (const id of Object.values(ROW_COMMAND_IDS)) expect(allowedCommandIds().has(id)).toBe(true);
+describe("row actions", () => {
+  test("a row command is no longer runnable from the webview", () => {
+    for (const id of Object.values(ROW_COMMAND_IDS)) {
+      expect(allowedCommandIds().has(id)).toBe(false);
+      expect(run(id, [])).toEqual({ kind: "rejected", reason: `command not allowlisted: ${id}` });
+    }
+    expect(
+      run("nimbus.context.goToProblem", [{ ref: "src/a.ts", line: 3, character: 0 }]).kind,
+    ).toBe("rejected");
   });
 
-  test("goToProblem accepts one well-formed target and rebuilds it", () => {
-    const arg = { ref: "src/a.ts", line: 3, character: 0 };
-    const result = run(PROBLEM, [arg]);
-    expect(result).toEqual({ kind: "run", command: PROBLEM, args: [arg] });
-    expect(result.kind === "run" && result.args[0]).not.toBe(arg);
-  });
-
-  test.each([
-    ["no argument", []],
-    [
-      "two arguments",
-      [
-        { ref: "a", line: 1, character: 0 },
-        { ref: "b", line: 1, character: 0 },
-      ],
-    ],
-    ["a negative line", [{ ref: "a", line: -1, character: 0 }]],
-    ["a fractional line", [{ ref: "a", line: 1.5, character: 0 }]],
-    ["a NaN line", [{ ref: "a", line: Number.NaN, character: 0 }]],
-    ["an infinite character", [{ ref: "a", line: 1, character: Number.POSITIVE_INFINITY }]],
-    ["a missing character", [{ ref: "a", line: 1 }]],
-    ["an extra key", [{ ref: "a", line: 1, character: 0, x: 1 }]],
-    ["an array in place of the object", [["a", 1, 0]]],
-    ["an empty ref", [{ ref: "", line: 1, character: 0 }]],
-  ])("goToProblem refuses %s", (_name, args) => {
-    expect(run(PROBLEM, args).kind).toBe("rejected");
+  test("an act names a generation and a slot key, nothing else", () => {
+    expect(validateInbound({ type: "act", generation: 3, key: "related:0" })).toEqual({
+      kind: "act",
+      generation: 3,
+      key: "related:0",
+    });
   });
 
   test.each([
-    ROW_COMMAND_IDS.reviewChanges,
-    ROW_COMMAND_IDS.branchView,
-    ROW_COMMAND_IDS.connectorsView,
-  ])("%s takes no arguments", (id) => {
-    expect(run(id, [])).toEqual({ kind: "run", command: id, args: [] });
-    expect(run(id, [{}]).kind).toBe("rejected");
+    ["a numeric key", { key: 5 }],
+    ["an empty key", { key: "" }],
+    ["a key with a newline", { key: "related:0\nforged" }],
+    ["a path for a key", { key: "../x" }],
+    ["a key with no slot", { key: "related" }],
+    ["a string generation", { generation: "3" }],
+    ["a negative generation", { generation: -1 }],
+    ["a fractional generation", { generation: 1.5 }],
+    ["an extra url", { url: "https://evil.test" }],
+  ])("refuses an act with %s", (_name, patch) => {
+    expect(validateInbound({ type: "act", generation: 3, key: "related:0", ...patch }).kind).toBe(
+      "rejected",
+    );
+  });
+
+  test("refuses an act built over another prototype", () => {
+    const forged = Object.assign(Object.create({ inherited: 1 }), {
+      type: "act",
+      generation: 3,
+      key: "related:0",
+    });
+    expect(validateInbound(forged).kind).toBe("rejected");
   });
 });
 

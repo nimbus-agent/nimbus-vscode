@@ -51,6 +51,34 @@ describe("blameSection", () => {
     expect(labels).toContain("PR #42");
   });
 
+  test("the PR and ticket rows open their links; author and commit rows do not act", async () => {
+    const peek = {
+      ...PEEK,
+      pr: { number: 42, title: "t", url: "https://github.com/o/r/pull/42" },
+      ticket: { key: "ABC-1", url: "https://jira.example/browse/ABC-1" },
+    };
+    const rows = (await blameSection(buildSnapshot({ generation: 3, editor }), deps(stub(peek))))
+      .rows;
+    const byLabel = (l: string) => rows.find((r) => r.label === l);
+    expect(byLabel("PR #42")?.action).toEqual({
+      kind: "url",
+      url: "https://github.com/o/r/pull/42",
+    });
+    expect(byLabel("ABC-1")?.action).toEqual({
+      kind: "url",
+      url: "https://jira.example/browse/ABC-1",
+    });
+    expect(byLabel("fix: the thing")?.action).toBeUndefined();
+    expect(rows[0]?.action).toBeUndefined();
+  });
+
+  test("a link that is not http(s) leaves its row plain", async () => {
+    const peek = { ...PEEK, pr: null, ticket: { key: "ABC-1", url: "javascript:alert(1)" } };
+    const rows = (await blameSection(buildSnapshot({ generation: 4, editor }), deps(stub(peek))))
+      .rows;
+    expect(rows.find((r) => r.label === "ABC-1")?.action).toBeUndefined();
+  });
+
   test("never renders the author email", async () => {
     const section = await blameSection(buildSnapshot({ generation: 2, editor }), deps(stub(PEEK)));
     expect(JSON.stringify(section)).not.toContain("ada@example.test");

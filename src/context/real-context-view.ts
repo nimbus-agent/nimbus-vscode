@@ -1,3 +1,5 @@
+import { realpath as nodeRealpath, stat } from "node:fs/promises";
+import { join } from "node:path";
 import * as vscode from "vscode";
 import { toRelativeRef } from "../briefs/params.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
@@ -9,7 +11,13 @@ import { renderWebviewDocument } from "../webview-document.js";
 import { createController } from "./controller.js";
 import { createDebouncer, DEBOUNCE_MS } from "./debounce.js";
 import { goToProblem, type ProblemEditorLike } from "./go-to-problem.js";
-import { validateInbound } from "./protocol.js";
+import { type HostToContextView, validateInbound } from "./protocol.js";
+import {
+  createActionTable,
+  type RowActionDeps,
+  runRowAction,
+  toWireSection,
+} from "./row-actions.js";
 import { type BranchRowInput, type ContextClientLike, SIGNAL_CATALOG } from "./signals.js";
 import {
   buildSnapshot,
@@ -43,8 +51,29 @@ export function registerContextView(deps: {
   connectorHealth: () => ConnectorHealthSummary;
   /** The Your-branch row's inputs, from the branch watcher and handled marks. */
   branch: () => BranchRowInput | undefined;
+  /** Reveals a connector's row in the Connectors view; absent, that view is focused. */
+  revealConnector?: (serviceId: string) => Promise<void>;
 }): vscode.Disposable & { recollect: () => void; branchChanged: () => void } {
   let view: vscode.WebviewView | undefined;
+  // What each painted row does, for the generation on screen. Cleared whenever
+  // the panel stops showing what was painted: a click on a button the user can
+  // no longer see must not run anything.
+  const actions = createActionTable();
+
+  // The post boundary: the controller's sections still carry their actions;
+  // the webview is sent slot keys only.
+  const toWebview = (message: HostToContextView): unknown => {
+    if (message.type === "render") {
+      actions.render(message.generation, message.sections);
+      return { ...message, sections: message.sections.map(toWireSection) };
+    }
+    if (message.type === "section") {
+      actions.section(message.generation, message.section);
+      return { ...message, section: toWireSection(message.section) };
+    }
+    actions.clear();
+    return message;
+  };
 
   const controller = createController({
     signals: SIGNAL_CATALOG,
@@ -54,11 +83,12 @@ export function registerContextView(deps: {
       searchLimit: deps.searchLimit,
       connectorHealth: deps.connectorHealth,
       branch: deps.branch,
+      files: { realpath: realpathOrUndefined, hasGitDir },
     },
     connection: deps.connection,
     post: (message) => {
       if (view === undefined) return;
-      void view.webview.postMessage(message);
+      void view.webview.postMessage(toWebview(message));
     },
     isVisible: () => view?.visible === true,
     log: deps.log,
@@ -135,6 +165,7 @@ export function registerContextView(deps: {
       // "Context panel is off" notice this branch is about to post.
       collectSeq += 1;
       controller.invalidateAll();
+      actions.clear();
       view.webview.postMessage({ type: "paused", reason: "disabled" }).then(undefined, () => {});
       return;
     }
@@ -214,6 +245,39 @@ export function registerContextView(deps: {
   // burst of watcher changes costs one collection.
   const onBranch = createDebouncer(DEBOUNCE_MS.editor, recollect);
 
+  const actionDeps: RowActionDeps = {
+    executeCommand: (id, ...args) => Promise.resolve(vscode.commands.executeCommand(id, ...args)),
+    // The string as checked, not Uri.parse(url): parsing decodes the query and
+    // the opener re-encodes it, which mangles `&` and `+` (see extension.ts's
+    // pull-request hand-off). The extension host opens a string as given.
+    openExternal: (url) => Promise.resolve(vscode.env.openExternal(url as unknown as vscode.Uri)),
+    realpath: realpathOrUndefined,
+    openFile: openFileAt,
+    revealConnector:
+      deps.revealConnector ??
+      (async () => {
+        await vscode.commands.executeCommand("nimbus.connectorsView.focus");
+      }),
+    warn: (message) => void vscode.window.showWarningMessage(message),
+  };
+
+  // A clicked row. Only a key the host itself attached, for the generation on
+  // screen, while the panel is visible and on, runs anything.
+  const act = (generation: number, key: string): void => {
+    if (view?.visible !== true || !deps.contextEnabled()) {
+      deps.log.debug(`context panel: ignored ${key} while the panel is not showing`);
+      return;
+    }
+    const action = actions.resolve(generation, key);
+    if (action === undefined) {
+      deps.log.warn(`context panel: no action for ${key} at generation ${generation}`);
+      return;
+    }
+    void runRowAction(action, actionDeps).catch((e: unknown) => {
+      deps.log.error(`context panel row action failed: ${errMsg(e)}`);
+    });
+  };
+
   const provider: vscode.WebviewViewProvider = {
     resolveWebviewView(webviewView) {
       view = webviewView;
@@ -230,6 +294,10 @@ export function registerContextView(deps: {
           recollect();
           return;
         }
+        if (result.kind === "act") {
+          act(result.generation, result.key);
+          return;
+        }
         void vscode.commands
           .executeCommand(result.command, ...result.args)
           .then(undefined, (e: unknown) => {
@@ -238,11 +306,15 @@ export function registerContextView(deps: {
       });
       // Collection is suspended entirely while the view is hidden; becoming
       // visible collects once for the current context.
-      webviewView.onDidChangeVisibility(() => recollect());
+      webviewView.onDidChangeVisibility(() => {
+        if (!webviewView.visible) actions.clear();
+        recollect();
+      });
       // Drop the reference when the view goes away: a debounced collection can
       // still fire after disposal, and collect() gates on `view` being set.
       webviewView.onDidDispose(() => {
         view = undefined;
+        actions.clear();
       });
     },
   };
@@ -359,6 +431,7 @@ export function registerContextView(deps: {
     { dispose: () => onGit.dispose() },
     { dispose: () => onBranch.dispose() },
     { dispose: () => controller.dispose() },
+    { dispose: () => actions.clear() },
     {
       dispose: () => {
         gitWiringDisposed = true;
@@ -375,6 +448,31 @@ export function registerContextView(deps: {
   // goes through: `recollect()` still no-ops while hidden, disabled, or
   // disposed, exactly as it does for the events wired above.
   return Object.assign(disposable, { recollect, branchChanged: () => onBranch.trigger() });
+}
+
+async function realpathOrUndefined(p: string): Promise<string | undefined> {
+  try {
+    return await nodeRealpath(p);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A `.git` directory, or the `.git` file a worktree has, marks a checkout. */
+async function hasGitDir(dir: string): Promise<boolean> {
+  try {
+    await stat(join(dir, ".git"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Opens a file at a zero-based line, clamped to the document so a stale index line cannot throw. */
+export async function openFileAt(absPath: string, line: number): Promise<void> {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(absPath));
+  const at = new vscode.Position(Math.min(line, Math.max(0, doc.lineCount - 1)), 0);
+  await vscode.window.showTextDocument(doc, { selection: new vscode.Range(at, at) });
 }
 
 // The panel's two mounts inside <main id="root">; webview/main.ts renders into

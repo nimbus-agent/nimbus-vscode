@@ -382,42 +382,58 @@ dropped:
   `rawMeta.file` against the file's repo-relative path (and its
   workspace-relative one), then de-duplicates. A suffix match was tried and
   rejected: it also drops a different file sharing a directory-aligned tail
-  (`packages/service-b/src/index.ts` against an open `src/index.ts`). An index
-  holding several checkouts of one repository, git worktrees included,
-  legitimately shows one row per checkout.
-- **Rows act through the same boundary as offers.** A `SignalRow` may carry a
-  `command` (`{ id, args? }`); it renders as a `<button class="row-action">`
-  with `data-command` / `data-args`, the wire format offers now share. The
-  webview decides nothing: `validateInbound` runs every posted command through
-  the allowlist (the brief commands plus `ROW_COMMAND_IDS`) and a per-command
-  argument rule that **rebuilds** the argument — a plain object with only the
-  named keys, safe non-negative integers, a ref of 1–255 trimmed chars with no
-  control characters — so nothing extra a webview attaches reaches
-  `executeCommand`. A drift guard (`test/unit/context-row-commands.test.ts`)
-  runs every row and offer a fixture can produce through that check. The
-  targets: a problem row runs `nimbus.context.goToProblem` (focus the editor,
-  select the diagnostic — clamped, since edits since the render can move it —
-  and open the lightbulb; nothing if the active file changed or is not a
-  `file` document); the uncommitted row runs `nimbus.context.reviewChanges`,
-  which reviews **the repository holding the active file** with no multi-repo
-  Quick Pick, the webview sending no path at all; the branch row and the Sources
-  rows focus the *Your branch* and Connectors views; *Safe to deploy?* carries
-  `[{ ref: branch }]`, which `nimbus.brief.preflight` re-validates at its own
-  registration, since any extension can call it. A focused row button loses
-  focus when its section repaints with new content — accepted: rows live in the
-  `aria-live` signals mount, which must repaint, and an identical repaint is
-  already skipped. Two alternatives were rejected: rows carrying only an
-  action *kind* the host maps to a command (a second dispatch path with its own
-  validation, for no safety the allowlist does not already give), and whole
-  sections clickable instead of rows (a section's rows want different targets,
-  and it cannot reach "this problem on this line"). `goToProblem` focuses the
-  editor **before** `editor.action.quickFix`, because the click left focus in
-  the webview and the lightbulb opens on the focused editor — the same order
-  `real-branch.ts` uses before `showHover`. *Safe to deploy?* on a detached
-  HEAD, or with a branch name the ref rule refuses, carries no argument rather
-  than one the boundary would refuse, so the button still works and prompts
-  empty; a problem row whose path the ref rule refuses stays plain text for the
-  same reason.
+  (`packages/service-b/src/index.ts` against an open `src/index.ts`). Other checkouts are
+  dropped earlier, by the rule below.
+- **Rows name a host-held action by key.** A `SignalRow` may carry an
+  `action` (`src/context/row-actions.ts`): `url`, `file` (a repository root, a
+  repo-relative path and a zero-based line), `connector` (a service id) or
+  `command` (an id and arguments). The action never crosses into the webview:
+  at the post boundary in `real-context-view.ts` each row is reduced to an
+  `actionKey` of `<sectionId>:<rowIndex>`, rendered as a
+  `<button class="row-action" data-key>`, and a click posts
+  `{ type: "act", generation, key }`. The host keeps an action table per
+  generation — a `render` replaces it, a `section` fills only that section's
+  slots and only for the generation on screen, and pausing, hiding, disposing
+  or turning the panel off clears it — so the webview can name only a slot
+  the host itself filled, for what is painted now; an `act` while the view is
+  hidden or off runs nothing. Keys are positional and deterministic, so the
+  webview's identical-repaint skip still keeps focus. The `run` allowlist now
+  covers brief offers only. This replaced rows carrying a command id plus
+  arguments rebuilt by per-command rules: links and file paths would each have
+  needed a validator in the webview's reach, where a key needs only a regex.
+  At the click every action is re-checked, not trusted from the build: a URL
+  passes `safeExternalUrl` again and is opened as the string checked (not
+  `Uri.parse`, which mangles `&` and `+`); a file passes `safeRepoPath` and
+  `resolveContained` again — a secret or a path that has left the repository
+  warns and opens nothing — and opens the resolved target with its line
+  clamped to the document, since the index's line can be stale. The targets: a
+  problem row runs `nimbus.context.goToProblem` (focus the editor first, then
+  the lightbulb — the click left focus in the webview); the uncommitted row
+  runs `nimbus.context.reviewChanges` on the repository holding the active
+  file; the branch and PR rows focus *Your branch*; History's PR and ticket
+  rows open their links (http(s) only, else the row is plain); a Sources row
+  reveals and selects **its** connector in the Connectors view, which is
+  therefore created with `createTreeView` and given `getParent` (every
+  `createDataView` now records the row each child loaded under) and stable
+  `connector:<serviceId>` ids, focusing the view alone when the connector is
+  not shown there. *Safe to deploy?* on a detached HEAD, or with a branch name
+  the ref rule refuses, carries no argument, and prompts empty.
+- **Related lists only code in this repository.** An item with a file is kept
+  only when its `rawMeta.repoRoot` realpaths to the active repository's root
+  (an item naming no `repoRoot` is listed without an action — joining its path
+  onto this repository would open whichever file here shares it); its path passes `safeRepoPath`; it resolves inside the
+  root; and no directory between the root and the **resolved** target holds a
+  `.git` — which drops the copies `.claude/worktrees/<name>/` checkouts leave in
+  the index under this repository's root, a symlink into one included. A secret
+  or unresolvable file is listed with no action and never falls back to its
+  link; an item with no file opens `canonicalUrl ?? url`. `excerptStartLine` is
+  read as one-based. When every hit was dropped, the empty text says the
+  related items are in another checkout or repository rather than that nothing
+  is related — in a window opened on a worktree, whose items the index files
+  under the main repository, that is the common case. The cache key carries the repository root, since two
+  roots in a multi-root window can share a relative path. This reverses an
+  older rule that showed one row per checkout: a row in another checkout would
+  open a file this window is not editing.
 - **The uncommitted row counts what Review Changes skips.** The count includes
   untracked files (they are not committed), but *Review Changes* reviews the
   git diff, where a brand-new file does not appear. With only untracked files

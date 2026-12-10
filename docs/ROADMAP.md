@@ -184,12 +184,6 @@ review and its build, and reading code you did not write.
   the incident a line answered and what breaks if it changes
   (`agentsWhy`, `agentsWhyPeek`). The gateway's roadmap names this as the
   editor's open item.
-- **More context-panel rows that act** · *reachable* — the Problems, Git and
-  Sources rows act and *Safe to deploy?* is pre-filled with the branch; what is
-  left: the History rows (open the PR or ticket the line came from), the
-  Related rows (open the index item), and the Sources row revealing *its*
-  connector in the Connectors view rather than only focusing the view, which
-  needs a reveal API on that view.
 
 ### Phase 2 — Answers become edits
 
