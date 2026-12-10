@@ -49,7 +49,7 @@
   - skip-store: the key for `"prDescription"` is `nimbus.preflight.skip.prDescription`; `clearAll` clears it.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/egress-preflight.test.ts test/unit/egress-gate.test.ts test/unit/egress-skip-store.test.ts` — Expected: FAIL (type errors surface at typecheck; the new assertions fail).
 - [ ] **Step 3: Implement.** Inputs render after the headline and before the file list, each as `  <input>`, outside the `limit` slice. `footerLines`' `bare` is false if any input contains `/` or `\`. Add the kind to every table; *Reset Egress Preview Prompts* needs nothing (it calls `clearAll`).
-- [ ] **Step 4: Run** the same command, then `bun run typecheck` — Expected: PASS; no type errors (every `Record<SkippableKind, …>` is complete).
+- [ ] **Step 4: Run** the same command, then `bun run typecheck` and `bun run lint` — Expected: PASS; no type errors (every `Record<SkippableKind, …>` is complete).
 - [ ] **Step 5: Commit** `feat(egress): a prDescription gate kind and non-file inputs in the preview`.
 
 ### Task 2: Git verbs, renames, and the branch-candidate helper
@@ -57,7 +57,7 @@
 **Files:**
 - Modify: `src/scm/git-types.ts`, `src/scm/real-git.ts`, `src/scm/diff.ts` (`orderFiles`)
 - Create: `src/scm/base-branch.ts` (pure)
-- Test: `test/unit/scm-real-git.test.ts`, `test/unit/scm-diff.test.ts` (or the file that tests `orderFiles` today), `test/unit/scm-base-branch.test.ts`; update the fake repos in `test/unit/scm-commands.test.ts`, `test/unit/branch-watcher.test.ts`, `test/unit/extension.test.ts` (typecheck will list them)
+- Test: `test/unit/scm-real-git.test.ts`, `test/unit/scm-diff.test.ts` (or the file that tests `orderFiles` today), `test/unit/scm-base-branch.test.ts`; update the fake repos in `test/unit/scm-commands.test.ts`, `test/unit/scm-repo-select.test.ts`, `test/unit/branch-watcher.test.ts`, `test/unit/extension.test.ts` (typecheck will list them)
 
 **Interfaces:**
 - Produces on `GitRepositoryLike`:
@@ -66,7 +66,7 @@
   remoteBranches(remote: string): Promise<readonly string[]>;   // names without "<remote>/", excluding HEAD
   localBranches(): Promise<readonly string[]>;
   mergeBase(ref: string): Promise<string | undefined>;           // ref fully qualified; vs "HEAD"
-  headCommit(): Promise<string | undefined>;                     // state.HEAD.commit
+  headCommit(): string | undefined;                              // state.HEAD.commit, synchronous like branch()
   rangeFiles(mergeBase: string): Promise<readonly ChangedFile[]>;
   rangeFileDiff(mergeBase: string, path: string): Promise<string>;
   rangeLog(mergeBase: string, max: number): Promise<readonly { hash: string; message: string }[]>;
@@ -80,12 +80,12 @@
   ```
 
 - [ ] **Step 1: Failing tests**
-  - real-git: `remoteBranches("origin")` calls `getRefs` with the remote pattern and strips exactly `origin/`, keeping `feat/a/b` intact, dropping `HEAD`; `mergeBase("refs/remotes/origin/main")` calls `getMergeBase("refs/remotes/origin/main","HEAD")`; `rangeFiles` maps `diffBetween(mb,"HEAD")` changes, a rename to `{ path: new, originalPath: old }`; `rangeFileDiff` calls `diffBetween(mb,"HEAD",path)`; `rangeLog` calls `log({ range: "<mb>..HEAD", maxEntries })` and maps `hash`/`message`; `upstream()` reads `state.HEAD.upstream`; a raw repo without `getMergeBase` makes `mergeBase` reject with `GitVerbMissing` naming it.
-  - diff: `"orderFiles treats a rename from a secret path as secret"` — `{ path: "config.txt", originalPath: ".env" }` lands in `omitted` with reason `"secret"`.
+  - real-git: `remoteBranches("origin")` calls `getRefs` with the remote pattern and strips exactly `origin/`, keeping `feat/a/b` intact, dropping `HEAD`; `mergeBase("refs/remotes/origin/main")` calls `getMergeBase("refs/remotes/origin/main","HEAD")`; `rangeFiles` maps `diffBetween(mb,"HEAD")` changes, a rename to `{ path: new, originalPath: old }`; `rangeFileDiff` calls `diffBetween(mb,"HEAD",path)`; `rangeLog` calls `log({ range: "<mb>..HEAD", maxEntries })` and maps `hash`/`message`; `upstream()` reads `state.HEAD.upstream`; `headCommit()` reads `state.HEAD.commit`; `localBranches()` lists local branch names from `getRefs` (heads only); a non-rename change whose `originalUri` equals `uri` gets no `originalPath`; a rename (`renameUri` set, or `originalUri` ≠ `uri`) maps to `{ path: <new>, originalPath: <old> }`; a raw repo without `getMergeBase` makes `mergeBase` reject with `GitVerbMissing` naming it.
+  - diff: `"orderFiles treats a rename from a secret path as secret"` — `{ path: "config.txt", originalPath: ".env" }` lands in `omitted` with reason `"secret"` and `path: "config.txt"` (the name the user sees in the range).
   - base-branch: candidates list every remote's branches as `<remote>/<name>` with `ref: refs/remotes/<remote>/<name>`, minus the current branch's upstream; no remote branches at all → local branches minus `current`, `ref: refs/heads/<name>`; `preselect` order: `upstream/main`, `upstream/master`, then `<upstreamRemote ?? "origin">/main`, `/master`, `/develop`, else first.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/scm-real-git.test.ts test/unit/scm-base-branch.test.ts` plus the `orderFiles` test file — Expected: FAIL.
 - [ ] **Step 3: Implement.** Extend `RawRepository` with optional `getRefs`, `getMergeBase`, `diffBetween`, `state.HEAD.commit`, `RawChange.originalUri`; each verb checks `typeof raw.X === "function"` and throws `GitVerbMissing` otherwise. `getRefs` query: the builder confirms the 1.95 `RefQuery` shape and records it in a comment. Update every fake repo with the new members (empty defaults).
-- [ ] **Step 4: Run** the step-2 command, `bun run test`, `bun run typecheck` — Expected: all PASS.
+- [ ] **Step 4: Run** the step-2 command, `bun run test`, `bun run typecheck`, `bun run lint` — Expected: all PASS.
 - [ ] **Step 5: Commit** `feat(scm): branch-range git verbs, rename-aware secret skipping, base candidates`.
 
 ### Task 3: Shared plumbing — diff source, repo resolution, path containment, template reader
@@ -93,7 +93,7 @@
 **Files:**
 - Modify: `src/scm/commands.ts` (`collectDiff`, `resolveRepo`), `src/scm/repo-select.ts`, `src/branch/review-commands.ts` (use the extracted helper)
 - Create: `src/scm/contain-path.ts` (pure), `src/scm/template.ts` (pure, over injected fs-like deps)
-- Test: `test/unit/scm-contain-path.test.ts`, `test/unit/scm-template.test.ts`; existing `scm-commands.test.ts` and `branch-review-commands.test.ts` must pass unchanged
+- Test: `test/unit/scm-contain-path.test.ts`, `test/unit/scm-template.test.ts`, `test/unit/scm-repo-select.test.ts`; existing `scm-commands.test.ts` and `branch-review-commands.test.ts` must pass unchanged
 
 **Interfaces:**
 - Produces:
@@ -102,6 +102,7 @@
   interface DiffSource { list(): Promise<readonly ChangedFile[]>; diff(path: string): Promise<string> }
   function collectDiff(source: DiffSource, skipSecrets: boolean): Promise<CollectedDiff>;
   function scopeSource(repo: GitRepositoryLike, scope: DiffScope): DiffSource;
+  export type NothingReviewableReason; export function selectNothingReviewableReason(c: CollectedDiff): NothingReviewableReason; // now exported
   // repo-select.ts
   function resolveRepository(deps: { git(): Promise<GitApiLike | undefined>; window: WindowApi }, prefer?: { root?: string; file?: string }): Promise<GitRepositoryLike | undefined>;
   // contain-path.ts
@@ -116,11 +117,11 @@
 
 - [ ] **Step 1: Failing tests**
   - contain-path: inside → `"ok"`; a target resolving under `..` → `"outside"`; resolving to `.env` inside → `"secret"`; realpath undefined → `"unresolved"`.
-  - template: picks the first existing path in order; skips a `"not-file"` (directory) and continues; a symlink resolving outside the root is skipped; a NUL byte is skipped; 9,000 chars of lines → clamped at a line boundary ≤ 8,000 and `clamped: true`; none → `undefined`. `readRegularFile` is called with `32 * 1024`.
+  - template: picks the first existing path in order; skips a `"not-file"` (directory) and continues; a symlink resolving outside the root is skipped; a template path that is a symlink to `.env` inside the root is skipped (containment `"secret"`); a NUL byte is skipped; 9,000 chars of lines → clamped at a line boundary ≤ 8,000 and `clamped: true`; none → `undefined`. `readRegularFile` is called with `32 * 1024`.
   - resolveRepository: `prefer.root` matching a repo's `rootPath` (by `sameFile`) wins over `prefer.file`; then `repoContaining`; then the existing one/Quick Pick behaviour.
-- [ ] **Step 2: Run** `bunx vitest run test/unit/scm-contain-path.test.ts test/unit/scm-template.test.ts` — Expected: FAIL.
+- [ ] **Step 2: Run** `bunx vitest run test/unit/scm-contain-path.test.ts test/unit/scm-template.test.ts test/unit/scm-repo-select.test.ts` — Expected: FAIL.
 - [ ] **Step 3: Implement**; move `createReviewCommands`' private `resolve` body into `containPath` and call it there; `createScmCommands`' `resolveRepo(preferFile)` becomes a call to `resolveRepository(deps, { file: preferFile })` with identical messages; `collectDiff` call sites use `scopeSource(repo, "staged" | "all")`.
-- [ ] **Step 4: Run** `bun run test` and `bun run typecheck` — Expected: PASS, including every existing scm and review-commands test unchanged.
+- [ ] **Step 4: Run** `bun run test`, `bun run typecheck` and `bun run lint` — Expected: PASS, including every existing scm and review-commands test unchanged.
 - [ ] **Step 5: Commit** `refactor(scm): diff sources, shared repo resolution and path containment; template reader`.
 
 ### Task 4: Forge URLs (`src/scm/pr-url.ts`, pure)
@@ -142,13 +143,13 @@
   - GitHub same repo, base `main`, head `feat/x`, title `a & b #1` → `https://github.com/o/r/compare/main...feat/x?expand=1&title=a+%26+b+%231`, `fork: false`.
   - GitHub fork, base `up/r`, head `me/r` → `https://github.com/up/r/compare/main...me:r:feat/x?expand=1&title=…`, `fork: true`.
   - GitLab same repo → path `/g/sub/r/-/merge_requests/new`, query keys `merge_request[source_branch]`, `merge_request[target_branch]`, `merge_request[title]`; GitLab fork → on the head repo with the same keys.
-  - Bitbucket same repo → `/w/r/pull-requests/new?source=feat%2Fx&dest=main` (no title); fork → `dest=w2/r::main` on the head repo.
+  - Bitbucket same repo → `/w/r/pull-requests/new?source=feat%2Fx&dest=main` (no title); fork → on the head repo, `new URL(url).searchParams.get("dest") === "w2/r::main"` (encoded in the string by `URLSearchParams`). Step 3 also records, in a comment, the Bitbucket Cloud reference confirming this `dest` form; if none can be found, a Bitbucket fork returns `undefined` (Copy only) and this test asserts that instead.
   - `Org/Repo` vs `org/repo` → same-repo URL.
   - Refusals → `undefined`: host `github.com@evil.com`; host with `:`; repo segment `..`; branch `a/../../x`; GitHub repo of three segments; repo containing `:` on GitHub; base and head on different hosts; different services.
   - A 300-char title is clamped to 200 in the URL.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/scm-pr-url.test.ts` — Expected: FAIL (module missing).
 - [ ] **Step 3: Implement** with `URLSearchParams`; branch segments encoded one by one and joined with `/`; after building, require `new URL(url).hostname === forge.host` (the side the URL is built on) and `safeExternalUrl(url) !== undefined`.
-- [ ] **Step 4: Run** the same command — Expected: PASS.
+- [ ] **Step 4: Run** the same command, `bun run typecheck`, `bun run lint` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(scm): forge compare URLs for a drafted pull request, forks included`.
 
 ### Task 5: Prompt and reply (`src/scm/pr-description.ts`, pure)
@@ -173,12 +174,12 @@
 
 - [ ] **Step 1: Failing tests**
   - `commitWindow`: entries containing the merge-base hash → `{ messages: [], unavailable: true, note: "Commit messages unavailable with this Git extension." }`; 51 entries → 50 kept, note `"Older commits omitted (showing the latest 50)."`; a 3,000-char message clamped to 2,000; ten 2,000-char messages → kept newest-first until 12,000, note states the actual count kept.
-  - `usesConventionalCommits`: 3 of 4 non-automation subjects `feat(x): …` → true; mostly plain → false; `chore(main): release 1.0` ignored as automation.
-  - prompt: contains `headerSafe(branch)`/`headerSafe(base)`, the diff block, every kept message inside a fence; a message containing ```` ``` ```` cannot close its fence (`fenceFor` picks a longer one); template text appears only when given; the template's path never appears; Conventional style instruction present iff detected.
+  - `usesConventionalCommits`: 3 of 4 non-automation subjects `feat(x): …` → true; mostly plain → false; `chore(release): 1.0` ignored as automation (what `filterStyleExamples` already drops).
+  - prompt: contains `headerSafe(branch)`/`headerSafe(base)`, the diff block, every kept message inside a fence; a message containing ```` ``` ```` cannot close its fence (`fenceFor` picks a longer one); template text appears only when given; a template containing ```` ``` ```` cannot close its fence; the template's path never appears; `commits.note` (e.g. the unavailable note) appears in the prompt; Conventional style instruction present iff detected.
   - `splitDraft`: plain `Title\n\nBody` ; `# Title` ; `Title: X` ; `Here's a PR description:\n\n```markdown\n# T\n\nBody with\n```ts\ncode\n```\n```` → title `T`, body keeps the inner block; `## Summary\n…` first → title from branch `feat/add-thing` = `Add thing`, body starts with `## Summary`; whitespace-only → `undefined`.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/scm-pr-description.test.ts` — Expected: FAIL.
 - [ ] **Step 3: Implement.** Branch humanising: last `/` segment, `-`/`_` → space, first letter upper-cased.
-- [ ] **Step 4: Run** the same command — Expected: PASS.
+- [ ] **Step 4: Run** the same command, `bun run typecheck`, `bun run lint` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(scm): the pull-request description prompt and reply parsing`.
 
 ### Task 6: The command (`src/scm/pr-commands.ts`)
@@ -188,7 +189,7 @@
 - Test: `test/unit/scm-pr-commands.test.ts`
 
 **Interfaces:**
-- Consumes: Tasks 1–5 (`GatedAgentInvoke` type from `src/egress/gated-client.ts`, `collectDiff`, `collectedToFiles`, `collectedToOmissions`, `resolveRepository`, `baseCandidates`, `preselect`, `findTemplate`, `prCompareUrl`, `commitWindow`, `buildPrDescriptionPrompt`, `splitDraft`, `draftText`), `parseRemote`/`chooseRemote` from `src/branch/remote.ts`, `sameFile`, `BranchState`.
+- Consumes: Tasks 1–5 (`GatedAgentInvoke` type from `src/egress/gated-client.ts`, `collectDiff`, `collectedToFiles`, `collectedToOmissions`, `resolveRepository`, `baseCandidates`, `preselect`, `findTemplate`, `prCompareUrl`, `commitWindow`, `buildPrDescriptionPrompt`, `splitDraft`, `draftText`), `parseRemote` from `src/branch/remote.ts` (each side's remote is found by **exact name** in `repo.remotes()`; a missing remote or empty `fetchUrl` → Copy only — never `chooseRemote`, which falls back to `origin`), `sameFile`, `BranchState`.
 - Produces:
   ```ts
   interface PrCommandDeps {
@@ -221,25 +222,29 @@
   - a `.env`→`config.txt` rename in the range is named under skipped secrets and its diff absent from the prompt.
   - staged-only and unstaged-only working changes each add *"Uncommitted changes not included."*
   - template clamped → its omission note.
+  - `commitWindow` unavailable → no commit entry in `inputs`, the unavailable note in omissions.
+  - `branch`/`base` with a bidi-override character reach `inputs` and file notes only through `headerSafe`.
+  - the uncommitted note appears in the omissions **and** in the result notification text.
+  - local `feat/x` tracking `origin/feat-x-remote`: the compare URL's head is `feat-x-remote`.
   - every range file excluded (one secret, one binary) → *"Nimbus: nothing to describe — one or more changed files were skipped as possibly secret-bearing."* (the shared cascade, prefixed "nothing to describe — "), nothing invoked.
-  - action rows (each with the buffer **edited** to `New title\n\nNew body` before the click): open PR → label `Copy and open pull request #7`, copies `New title\n\nNew body`, opens the PR URL; merged PR state `MERGED` → ignored; watcher state for another branch → ignored; same-repo GitHub → label `Copy and open on GitHub`, URL title `New+title`, copies `New body`; fork GitHub → URL on the base repo; no upstream → label `Copy`, message includes *"Push the branch first — the forge doesn't know it yet."*; local base → `Copy`; Bitbucket same repo → copies title and body; buffer emptied → *"Nimbus: the draft is empty."*, nothing copied; `openExternal` false → warning that the draft is on the clipboard.
+  - action rows (each with the buffer **edited** to `New title\n\nNew body` before the click): open PR → label `Copy and open pull request #7`, copies `New title\n\nNew body`, opens the PR URL; merged PR state `MERGED` → ignored; watcher state for another branch → ignored; an open PR with no number → label `Copy and open the pull request`; an open PR whose URL fails `safeExternalUrl` → falls to the compare row; GitLab fork → notification includes *"check the target project"*; buffer edited to a title only on GitHub → copies the title (never an empty string); same-repo GitHub → label `Copy and open on GitHub`, URL title `New+title`, copies `New body`; fork GitHub → URL on the base repo; no upstream → label `Copy`, message includes *"Push the branch first — the forge doesn't know it yet."*; local base → `Copy`; Bitbucket same repo → copies title and body; buffer emptied → *"Nimbus: the draft is empty."*, nothing copied; `openExternal` false → warning that the draft is on the clipboard.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/scm-pr-commands.test.ts` — Expected: FAIL.
 - [ ] **Step 3: Implement** in the spec's order (repo → client → branch → candidates/pick → merge base → head check → commits → collect → template → invoke → buffer → mode → notification → click). Wrap the body like `contain` in `commands.ts` so a throw becomes `reportCommandFailure`, except `GitVerbMissing`, which gets its own message. Every message, label and note string is the spec's.
-- [ ] **Step 4: Run** the same command and `bun run typecheck` — Expected: PASS.
+- [ ] **Step 4: Run** the same command, `bun run test`, `bun run typecheck`, `bun run lint` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(scm): Draft Pull Request Description`.
 
 ### Task 7: Wiring, manifest and docs
 
 **Files:**
 - Modify: `src/extension.ts`, `package.json`, `README.md`, `CLAUDE.md`, `docs/architecture.md`, `docs/settings.md`, `docs/ROADMAP.md`
-- Test: `test/unit/extension.test.ts`, new `test/unit/manifest-pr-description.test.ts`
+- Test: `test/unit/extension.test.ts`, new `test/unit/manifest-pr-description.test.ts`; `test/unit/helpers/manifest.ts` gains `"scm/title"` in its `menus` type and a `scmTitle` export
 
 **Interfaces:**
 - Consumes: `createPrCommands` (Task 6), `gateRawAgentInvoke(client, egressGate, "prDescription", runWithProgress)`.
 
 - [ ] **Step 1: Failing tests**
   - manifest: `nimbus.draftPrDescription` declared with the title, category and icon; not hidden in `commandPalette`; present in `scm/title` with `when: "scmProvider == git"`, `group: "navigation"`, and in `view/title` with `when: "view == nimbus.branchView"`, `group: "navigation"`; the `nimbus.scm.skipSecretFiles` description names *Draft Pull Request Description*.
-  - extension: executing `nimbus.draftPrDescription` against the test harness's fake git and client reaches the gate with kind `"prDescription"` (assert via the recorded payload's kind) and, after Send, opens an untitled buffer; with `"scm"` skipped, the modal still appears.
+  - extension: executing `nimbus.draftPrDescription` against the test harness's fake git and client shows the gate modal offering `Always send PR Descriptions here`; choosing it writes `nimbus.preflight.skip.prDescription = true` to `ctx.workspaceState`, and the call proceeds to open an untitled buffer; with `nimbus.preflight.skip.scm` already true, the modal still appears.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/manifest-pr-description.test.ts test/unit/extension.test.ts` — Expected: FAIL.
 - [ ] **Step 3: Implement.** Register the command; deps from `gitApi`, `nimbus()`, `settings.askAgent()`, `settings.scmSkipSecretFiles()`, the forge-hosts setting the watcher uses (Restricted Mode rules unchanged), `branchWatcher.current()`, a `templateFs` over node `fs/promises` (`realpath`; `open`→`fstat().isFile()`→`read` ≤ maxBytes), the active editor's `file` path, `realUntitled` (injected opener wrapped to return `undefined`, as `reviewCommands` does), `writeClipboard`, the `openExternal` that returns a boolean. Update `docs/settings.md` and the README settings row for `skipSecretFiles`; `CLAUDE.md` (the SCM trio paragraph gains the command; the layout line gains `pr-description.ts`, `pr-url.ts`, `pr-commands.ts`, `base-branch.ts`, `template.ts`, `contain-path.ts`); README features; `docs/architecture.md` (diff sources, `EgressMeta.inputs`, the `"prDescription"` kind and why it is separate, the commit-range guard, the URL rules); `docs/ROADMAP.md` (remove *A drafted pull-request description*).
 - [ ] **Step 4: Run** the full gate: `bun run test && bun run typecheck && bun run lint && bun run build && bun run check-bundle && bun run check-vsix-contents && bun run check-settings-docs` — Expected: all pass.
