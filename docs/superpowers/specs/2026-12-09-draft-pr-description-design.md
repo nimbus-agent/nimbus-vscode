@@ -21,7 +21,7 @@ content.
 
 The owner chose this item and handed the how to Claude ("do it your way").
 Everything below marked **(Claude's call)** is open to correction. A fresh
-builder check and an Antigravity review were folded in; **(review)** marks a
+builder check and two Antigravity reviews were folded in; **(review)** and **(review 2)** mark a
 rule that came from them.
 
 ## Goals
@@ -94,9 +94,12 @@ rule that came from them.
   `diffBetween(ref1, ref2, path)` and `getRefs(query)` against the 1.95
   `git.d.ts`. These are **required**: a missing one (`typeof … !== "function"`
   at call time) refuses the command with *"Nimbus: this needs a newer VS Code
-  Git extension."*, logging the method name. The ranged `log` is **not** used
-  (it cannot be feature-detected: an ignored `range` key silently returns all
-  history) **(review)**.
+  Git extension."*, logging the method name. `log({ range })` (in `git.d.ts`
+  since 1.85, builder confirms) is used for the commits, guarded as *Commits*
+  says, because an ignored `range` key cannot be detected up front **(review)**.
+- Refs passed to git are fully qualified (`refs/remotes/<remote>/<name>`,
+  `refs/heads/<name>`), never bare names, so a tag of the same name or a
+  leading `-` cannot change what git reads **(review 2)**.
 - `exactOptionalPropertyTypes`, no `any`, Biome, as everywhere.
 - Command Palette rule: this command needs no row, so it stays visible.
 
@@ -128,8 +131,10 @@ existing `resolveRepo` (one repository, or a Quick Pick).
 - Branch: `repo.branch()`. Detached HEAD → *"Nimbus: check out a branch to
   draft its pull request."*
 - New `repo.upstream(): { remote: string; name: string } | undefined`, read from
-  `state.HEAD.upstream`, replacing `upstreamRemote()` (its callers adapt)
-  **(review)**.
+  `state.HEAD.upstream`. `upstreamRemote()` stays, so the watcher and
+  `extension.ts` are untouched **(review)**. The head side of every forge URL
+  is `upstream.name`, never `repo.branch()`: a local branch may track a remote
+  branch of another name **(review 2)**.
 - Base candidates **(Claude's call, revised by review)**:
   - For every remote, its remote-tracking branches from
     `getRefs({ pattern: "refs/remotes/<remote>/" })` (builder confirms the
@@ -155,32 +160,40 @@ existing `resolveRepo` (one repository, or a Quick Pick).
 ```ts
 interface BranchRef { readonly remote?: string; readonly name: string } // remote absent = local
 // on GitRepositoryLike:
-upstream(): { remote: string; name: string } | undefined;       // replaces upstreamRemote()
 remoteBranches(remote: string): Promise<readonly string[]>;      // names without the prefix
 localBranches(): Promise<readonly string[]>;
 mergeBase(ref: string): Promise<string | undefined>;             // vs HEAD
 rangeFiles(mergeBase: string): Promise<readonly ChangedFile[]>;  // diffBetween(mergeBase, "HEAD")
 rangeFileDiff(mergeBase: string, path: string): Promise<string>; // diffBetween(mergeBase, "HEAD", path)
-logEntries(max: number): Promise<readonly { hash: string; message: string }[]>; // log({ maxEntries }) from HEAD
+rangeLog(mergeBase: string, max: number): Promise<readonly { hash: string; message: string }[]>; // log({ range: `${mergeBase}..HEAD`, maxEntries: max })
+upstream(): { remote: string; name: string } | undefined;        // state.HEAD.upstream; upstreamRemote() stays for its callers
 ```
 
 Names are the builder's to adjust. Paths are repo-relative through
-`relativeOrBasename`. For a rename, the **new** path is the file's path; a
-deleted file is listed and its diff (all removals) goes through the same
-budget **(review)**.
+`relativeOrBasename`. For a rename, the **new** path is the file's path and
+`ChangedFile` gains `originalPath?: string` from the change's `originalUri`;
+`orderFiles` treats the file as secret when **either** path fails
+`isSecretPath`, so renaming `.env` to `config.txt` cannot carry its contents
+out **(review 2)**. A deleted file is listed and its diff (all removals) goes
+through the same budget **(review)**.
 
 ### Commits
 
-`logEntries(PR_COMMITS_MAX + 1)` from `HEAD`, kept up to (not including) the
-entry whose hash equals the merge base **(review)**:
+`rangeLog(mergeBase, PR_COMMITS_MAX + 1)`: git's own `mergeBase..HEAD` range,
+so a branch that has merged `main` into itself lists only its own commits and
+the merges, never `main`'s **(review 2)**.
 
-- The merge base reached → those are the branch's commits.
-- Not reached within the window → the first `PR_COMMITS_MAX`, and the prompt
-  and manifest say *"older commits omitted (showing the latest 50)"*.
+- **Guard:** if the merge base's own hash is among the entries, the host
+  ignored `range`. The commits are then **dropped**, not sent, and the
+  manifest and prompt say *"Commit messages unavailable with this Git
+  extension."* The diff is still drafted.
+- More than `PR_COMMITS_MAX` entries → the newest `PR_COMMITS_MAX` are kept.
 - `PR_COMMITS_MAX = 50`, each message clamped to 2,000 chars, and the whole
   commit block to `PR_COMMITS_MAX_CHARS = 12,000`, newest kept **(review)**.
-- Zero commits (merge base = `HEAD`) → *"Nimbus: <branch> has no commits ahead
-  of <base>."*
+  Whenever anything is dropped, the note states the **actual** count kept:
+  *"Older commits omitted (showing the latest N)."* **(review 2)**.
+- Zero commits (merge base = `HEAD`, checked by hash) → *"Nimbus: <branch> has
+  no commits ahead of <base>."*
 
 ### Shared collection (`commands.ts`)
 
@@ -203,10 +216,15 @@ template **directory** is not read **(Claude's call)**.
 
 Read through an injected `readRepoFile(root, relPath)` that **(review)**:
 resolves `realpath(root)` and `realpath(join(root, relPath))`, refuses a target
-outside the root or one whose resolved relative path fails `isSecretPath`,
-refuses a file with a NUL byte, and returns the text clamped to
-`PR_TEMPLATE_MAX_CHARS = 8,000` at a line boundary. It reuses the containment
-helper *Suggest a fix* already uses rather than a copy.
+outside the root or one whose resolved relative path fails `isSecretPath`;
+opens it and requires a regular file (`fstat().isFile()`, so a directory of
+that name is skipped, not an error); reads at most 32 KiB; refuses a NUL byte;
+and returns the text clamped to `PR_TEMPLATE_MAX_CHARS = 8,000` at a line
+boundary, with a `clamped` flag that adds *"Pull-request template clamped to
+8,000 characters."* to the omissions **(review 2)**. The containment check is
+extracted from `createReviewCommands`' private `resolve` into a shared pure
+helper over an injected `realpath`, used by both **(review 2)**. The template's
+path is not put in the prompt, only its contents.
 
 ### Prompt (`src/scm/pr-description.ts`, pure)
 
@@ -220,14 +238,16 @@ helper *Suggest a fix* already uses rather than a copy.
 
 ### Parsing the reply: `splitDraft(reply)` **(review)**
 
-- Strip an outer fence only when line 1 opens a fence of N backticks and the
-  last non-empty line closes one of ≥ N, so a code block inside the body
-  survives.
-- Drop a leading preamble line (`Here's…`/`Here is…` ending in `:`), as
-  `sanitizeCommitMessage` does.
+- In a bounded loop (at most three passes), drop a leading preamble line
+  (`Here's…`/`Here is…` ending in `:`) **then** strip an outer fence, where an
+  outer fence is line 1 opening N backticks and the last non-empty line
+  closing ≥ N, so a code block inside the body survives and
+  "preamble + fenced reply" is handled **(review 2)**.
 - Title: the first non-empty line, with only a leading `^#\s+` (one `#`) or
-  `^Title:\s*` removed. A first line that is a `##`-or-deeper heading means the
-  model gave no title: the title becomes the branch name, humanised.
+  `^Title:\s*` removed.
+- A first line that is a `##`-or-deeper heading means the model gave no
+  title: the title becomes the branch name, humanised, and that heading stays
+  as the body's first line **(review 2)**.
 - Body: the rest, trimmed. Empty title and empty body → `NO_REPLY_NOTICE`.
 - The buffer is always `title + "\n\n" + body`, so the same split re-parses an
   edited buffer at click time.
@@ -238,15 +258,26 @@ helper *Suggest a fix* already uses rather than a copy.
 (`Promise<(() => string) | undefined>`), as `ReviewCommandDeps.openUntitled`
 does; `extension.ts` wires the same adapter.
 
-At click time the handler re-reads the buffer, splits it, then:
+Two moments **(review 2)**:
+
+- **When the buffer opens,** the mode is decided once from the state then:
+  which row below applies, the button label, the notification text, and the
+  target (the PR URL, or the compare target's `{ base, head }`). The watcher is
+  not consulted again.
+- **At click time,** the handler re-reads the live buffer and re-runs
+  `splitDraft`; for a compare target it builds the URL from the **edited**
+  title; then it copies and opens. A buffer emptied by the user copies nothing
+  and opens nothing, and warns *"Nimbus: the draft is empty."*
+
+The modes:
 
 | Situation | Button | Opens | Copies |
 |---|---|---|---|
-| An **open** PR for this repo and branch (watcher state `ready`, `repoRoot` and `branch` equal to the drafted ones at click time, `state` neither closed nor merged), URL passes `safeExternalUrl` | *Copy and open pull request #N* (*…the pull request* without a number) | that PR | title, blank line, body |
+| An **open** PR for this repo and branch (watcher state `ready`, `repoRoot` equal to the drafted one by `sameFile` and `branch` equal, `pr.state?.toLowerCase()` not one of `closed`, `merged`, `declined`, `superseded`), URL passes `safeExternalUrl` **(review 2)** | *Copy and open pull request #N* (*…the pull request* without a number) | that PR | title, blank line, body |
 | Upstream exists, base and upstream on the **same** forge repository, forge recognised | *Copy and open on GitHub/GitLab/Bitbucket* | the compare/new-PR URL | body only where the URL carries the title (GitHub, GitLab); title + body on Bitbucket |
 | No upstream (not pushed) | *Copy* | nothing; the notification adds *"Push the branch first — the forge doesn't know it yet."* | title, blank line, body |
 | Upstream exists and the base is on a **different** repository of the same forge service and host (a fork) | *Copy and open on GitHub/GitLab/Bitbucket* | the cross-repository URL (below) **(owner)** | as the same-repository row |
-| Base and upstream on different hosts or services, or no recognised forge | *Copy* | nothing | title, blank line, body |
+| Base and upstream on different hosts or services, no recognised forge, or a **local** base branch (no remote, so no forge to target) **(review 2)** | *Copy* | nothing | title, blank line, body |
 
 The clipboard is never overwritten with an empty string: an empty body copies
 the title. If `openExternal` reports failure, warn that the draft is on the
@@ -254,15 +285,20 @@ clipboard, as *Draft reply* does.
 
 `prCompareUrl(forge, base, head, title)`, pure **(review)**:
 
-- `forge.host` must match `^[a-z0-9.-]+$` (no `@`, `:`, `/`, whitespace); each
-  `forge.repo` segment must be non-empty, not `.`/`..`, and is
-  `encodeURIComponent`-ed. Anything else → no URL (Copy only).
+- `forge.host` must match `^[a-z0-9.-]+$` (no `@`, `:`, `/`, whitespace).
+- Every `/`-separated segment of **both** repos **and both branch names** must
+  be non-empty and not `.`/`..`, and is `encodeURIComponent`-ed, so a branch
+  named `a/../../x` cannot walk out of the compare path **(review 2)**.
+- On GitHub and Bitbucket both repos must be exactly two segments with no `:`
+  (the delimiter their fork syntax uses) **(review 2)**.
+- Anything else → no URL (Copy only).
 - Query built with `URLSearchParams`; `title` clamped to 200 chars.
 - Signature: `prCompareUrl({ base: { forge, branch }, head: { forge, branch }, title })`,
   where each `forge` is the `ForgeRepo` parsed from that side's remote (base:
   the remote the base candidate came from; head: the upstream remote). Same
   `service` and `host` on both sides is required, else no URL.
-- Same repository (`base.forge.repo === head.forge.repo`): GitHub
+- Same repository (repos equal **case-insensitively**, since `parseRemote`
+  keeps the repo's case **(review 2)**): GitHub
   `/<repo>/compare/<base>...<head>` + `expand=1&title=`; GitLab
   `/<repo>/-/merge_requests/new` + `merge_request[source_branch]`,
   `merge_request[target_branch]`, `merge_request[title]`; Bitbucket
@@ -273,8 +309,8 @@ clipboard, as *Draft reply* does.
     where `<headOwner>/<headName>` is the head repo (GitHub repos are exactly
     two segments; anything else → no URL).
   - GitLab: on the **head** (fork) repository,
-    `/<headRepo>/-/merge_requests/new` + `source_branch`, `target_branch`,
-    `title`. A cross-project target needs a numeric project id the extension
+    `/<headRepo>/-/merge_requests/new` + `merge_request[source_branch]`,
+    `merge_request[target_branch]`, `merge_request[title]` **(review 2)**. A cross-project target needs a numeric project id the extension
     does not have, so it relies on GitLab pre-selecting the fork's parent as
     the target project; the result notification says *"check the target
     project"*.
@@ -299,9 +335,17 @@ clipboard, as *Draft reply* does.
   included."* when `changedPathsNow()` or `stagedPathsNow()` is non-empty.
 - **New `EgressMeta.inputs?: readonly string[]`** **(review)**: non-file things
   sent, rendered by `preflight.ts` as their own lines after the headline and
-  never elided or counted as files. Here: `"<n> commit messages
+  never elided or counted as files. `footerLines` counts an input containing
+  `/` as non-bare, so the modal never claims "file names only — no
+  directories" beside a template path **(review 2)**. Here: `"<n> commit messages
   (<base>..<branch>)"` and `"pull-request template (<path>)"`. Only this
   command sets it; every other surface renders as before.
+- Wiring **(review 2)**: the command lives in its own module with its own deps,
+  including an invoker bound to `"prDescription"` at wiring time (the shape
+  `ReviewCommandDeps.invoke` has), so `ScmCommandDeps`' `"scm"`-bound client is
+  untouched; `openUntitled` here returns the live-buffer reader, wired from
+  `extension.ts`'s `realUntitled` as `reviewCommands` is. The untitled file
+  name is fixed (`Pull request description.md`), never derived from a branch.
 - Order: repo → client check (before any read, as the SCM commands do) →
   branch → base pick → merge base → commits → collect → template → gate →
   invoke → buffer → action.
