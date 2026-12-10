@@ -226,9 +226,11 @@ index, and the pull-request command passes a branch range — `rangeFiles` /
 `scm/title` argument's root, then the repository holding the active file, then
 the only one or a Quick Pick. `base-branch.ts` offers every remote's branches
 (minus the branch's own upstream), falling back to local ones, and pre-selects
-by name — `upstream/main`/`master`, then the upstream remote's (else
-`origin`'s) `main`/`master`/`develop` — since the git API exposes no
-symbolic-ref target to follow `<remote>/HEAD`.
+by name — `upstream/main`/`master`, then the upstream remote's
+`main`/`master`/`develop`, then `origin`'s — since the git API exposes no
+symbolic-ref target to follow `<remote>/HEAD`. The `origin` step matters for a
+branch pushed to a fork remote that holds nothing else: without it the first
+ref `getRefs` returned was pre-selected, often a feature branch.
 
 Decisions worth keeping:
 
@@ -284,6 +286,60 @@ Decisions worth keeping:
   Bitbucket's
   cross-repository `dest` form could not be confirmed (2026-12-09), so a
   Bitbucket fork gets *Copy* only.
+
+What it deliberately does not do:
+
+- **No index lookups of its own.** "Its indexed context" is the Nimbus agent's
+  own retrieval behind `agentInvoke`; the extension adds no `searchRanked`
+  neighbours, since the context panel's Related section showed how noisy a raw
+  neighbour list is, and noise pasted into a pull request is worse.
+- **No fetch, no push, no posting.** The base is the branch as the local
+  repository knows it — a stale `origin/main` gives a larger diff — and the
+  hand-off is copy-and-open, as for *Draft reply*.
+- **Uncommitted work is not described**: a pull request holds commits. The
+  preview and the result notification say when there were local changes.
+- **Its own gate kind** (owner, 2026-12-09): a tick given for a staged diff in
+  Source Control must never silently send a whole branch, up to 50 commit
+  messages — possibly other people's — and the template.
+
+Rejected: commit messages without the diff (the draft could only restate
+them), and the body in the URL (`?body=`), which breaks URL limits and only
+some forges accept — the **title** goes in the URL where the forge takes it.
+
+Known limits, judged minor at review:
+
+- A rename git does not detect (`diff.renames=false`, or a heavy edit) is a
+  delete plus an add, so the new file's contents are sent even if the old
+  name was secret; a detected rename's diff is the whole file, spending
+  budget.
+- The commit guard relies on a date-ordered log; a future-dated ancestor
+  could defeat it.
+- A title over 200 characters is cut in the URL while the clipboard holds only
+  the body.
+- *Save As* closes the untitled draft; the button then copies the text as of
+  the save.
+- The preview does not say that a commit message was clamped at 2,000
+  characters, nor why a template was skipped.
+
+#### The real-editor pass
+
+Driven 2026-12-10 on `main` 64bf10e against Gateway 12.3.0, over CDP in a
+throwaway profile, on a fixture worktree whose remotes and tracking refs were
+faked with `git update-ref` — nothing was pushed. `workbench.externalBrowser`
+pointed at a script logging its arguments, so the exact string `openExternal`
+received was captured. Passed: the preview listing the commit and template
+inputs; a branch with no upstream (*Copy*, *Push the branch first*); an
+`origin` compare link with the body alone on the clipboard; the title
+`Fix a & b #1 C++` arriving as `title=Fix+a+%26+b+%231+C%2B%2B`, and an edit
+to the buffer reaching both URL and clipboard; an open PR (*Copy and open pull
+request #161*, full draft copied); a GitHub fork with a different repository
+name (`main...owner:repo:branch`); a GitLab fork (a new merge request on the
+fork, with the target-project note — gitlab.com also raises the editor's own
+trusted-domain prompt); *Always send* skipping the next preview; and a
+checkout while the model worked leaving the button on the drafted branch. It
+found one defect, the fork-remote pre-selection above. Not driven: a
+Bitbucket remote, and whether GitHub's three-part fork head resolves on a real
+fork.
 
 ## The `src/context/` cadence
 

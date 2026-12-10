@@ -165,6 +165,10 @@ review and its build, and reading code you did not write.
     `metadata.repo` forms were only ever checked against GitHub. Done when: on
     an indexed GitLab and Bitbucket repository the view shows the right PR,
     build and comments.
+  - **A Bitbucket fork link for the drafted PR description.** A Bitbucket
+    fork gets *Copy* only, because the cross-repository `dest` form of its
+    new-pull-request URL could not be confirmed. Done when: that form is
+    confirmed against a real Bitbucket fork and `pr-url.ts` builds it.
   - **Handled marks that never miss a reply.** A reply indexed after the mark
     but timestamped before the thread's newest entry at marking stays hidden,
     as does one that lands between the card rendering and the click. Closing
