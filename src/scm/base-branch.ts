@@ -54,10 +54,13 @@ export function preselect(
     const hit = find(UPSTREAM_REMOTE, name);
     if (hit !== undefined) return hit;
   }
-  const own = upstreamRemote ?? "origin";
-  for (const name of OWN_NAMES) {
-    const hit = find(own, name);
-    if (hit !== undefined) return hit;
+  // The branch's own remote first, then origin: a branch pushed to a fork
+  // remote that holds nothing else still has its base on origin.
+  for (const remote of new Set([upstreamRemote ?? "origin", "origin"])) {
+    for (const name of OWN_NAMES) {
+      const hit = find(remote, name);
+      if (hit !== undefined) return hit;
+    }
   }
   return cands[0];
 }
