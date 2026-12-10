@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-10-context-rows-act-2-design.md`
 
+Reviewed by Antigravity 2026-12-10; its fixes are marked *(plan review N)*.
+
 ## Global Constraints
 
 - `vscode` is imported only by `src/extension.ts` and `src/*/real-*.ts`; new logic lives in pure modules with injected deps.
@@ -35,6 +37,7 @@
 
 **Files:**
 - Create: `src/context/row-actions.ts`
+- Modify: `src/context/signals.ts` (`SignalRow.action`)
 - Test: `test/unit/context-row-actions.test.ts`
 
 **Interfaces:**
@@ -59,7 +62,7 @@
   }
   export function createActionTable(): ActionTable;
   ```
-- `SignalRow` (in `signals.ts`) gains `readonly action?: RowAction` in Task 2; until then the test builds sections by casting a literal through `SignalSection` with an `action` field — Task 2 removes `command`.
+- Task 1 adds `readonly action?: RowAction` to `SignalRow` in `signals.ts` (type-only import from `row-actions.ts`), leaving `command?` until Task 2 removes it. `toWireSection` builds each wire row by destructuring `{ action, command, ...rest }` — never copying an optional key as `undefined` (`exactOptionalPropertyTypes`). (Plan review 8.)
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -80,7 +83,7 @@
 ### Task 2: Protocol, signals, render and webview move onto `act`
 
 **Files:**
-- Modify: `src/context/protocol.ts`, `src/context/signals.ts` (rows at :164-224 and :387), `src/context/webview/render.ts` (:32-46), `src/context/webview/main.ts` (onClick), `src/context/controller.ts` (only the `post` message types)
+- Modify: `src/context/protocol.ts`, `src/context/signals.ts` (rows at :164-224 and :387), `src/context/webview/render.ts`, `src/context/webview/main.ts`, `src/context/controller.ts` (only the `post` message types), `src/context/real-context-view.ts` (the temporary guard)
 - Test: `test/unit/context-protocol.test.ts`, `test/unit/context-row-commands.test.ts`, `test/unit/context-render.test.ts`, `test/unit/context-webview-listener.test.ts`, signal tests that assert `command`
 
 **Interfaces:**
@@ -91,10 +94,12 @@
   - `ContextViewToExtension` gains `{ type: "act"; generation: number; key: string }`.
   - `InboundResult` gains `{ kind: "act"; generation: number; key: string }`.
   - `allowedCommandIds()` returns brief commands only; `ROW_COMMAND_IDS` stays exported (signals uses it), but `checkArgs` no longer handles row commands.
-  - `render.ts` writes `<button class="row-action" data-key="<escaped key>">` for a row with `actionKey`.
+  - `render.ts` writes `<button class="row-action" data-key="<escaped key>">` for a row with `actionKey`; every `SignalRow`/`SignalSection` in `render.ts` (`renderRow`, `emptyTextOf`, `renderSectionBody`, `renderSections`, `renderSignals`) and `main.ts`'s `sections` becomes `WireSignalRow`/`WireSignalSection`. (Plan review 1.)
+  - `act` is validated with `plainRecord(raw, ["type", "generation", "key"])`, so an extra field **rejects** the message, as the spec says; `key` must match `/^[a-z]+:\d{1,4}$/` (no control characters reach the log). (Plan review 4.)
+  - `real-context-view.ts` gets a temporary `if (result.kind === "act") return;` before it reads `result.command`, so Task 2 typechecks; Task 3 replaces it. (Plan review 1.)
 
 - [ ] **Step 1: Write the failing tests**
-  - Protocol: `validateInbound({ type: "act", generation: 3, key: "related:0" })` → `{ kind: "act", generation: 3, key: "related:0" }`; rejected: `key: 5`, `key: ""`, key over 64 chars, `generation: "3"`, `generation: -1`, `generation: 1.5`, an extra `url` field (ignored and not copied — the result has exactly three keys), and `{ type: "run", command: "nimbus.context.goToProblem", args: [...] }` → rejected `command not allowlisted`.
+  - Protocol: `validateInbound({ type: "act", generation: 3, key: "related:0" })` → `{ kind: "act", generation: 3, key: "related:0" }`; rejected: `key: 5`, `key: ""`, `key: "related:0\nforged"`, `key: "../x"`, `generation: "3"`, `generation: -1`, `generation: 1.5`, an extra `url` field, and `{ type: "run", command: "nimbus.context.goToProblem", args: [...] }` → rejected `command not allowlisted`.
   - Row commands test: rewrite `test/unit/context-row-commands.test.ts`'s "every clickable row" describe to assert every actionable row in the fixture yields a `command` action whose `id` is one of `ROW_COMMAND_IDS` and whose `goToProblem` arg passes `parseProblemTarget`; keep the vacuity guard (`>= 6` actionable rows).
   - Render: a wire row with `actionKey: "git:0"` renders `data-key="git:0"` and no `data-command`/`data-args`; a key containing `"` is escaped.
   - Webview listener: clicking a `button.row-action[data-key]` posts `{ type: "act", generation: <current render generation>, key }`; an offer button still posts `{ type: "run", command, args }`.
@@ -109,7 +114,8 @@
 
 **Files:**
 - Modify: `src/context/row-actions.ts` (executor), `src/context/real-context-view.ts` (post boundary, message handling, paused/dispose)
-- Test: `test/unit/context-row-actions.test.ts` (executor), `test/unit/context-real-view.test.ts` (new: `registerContextView` against the aliased `vscode` stub — no test drives it today, `extension.test.ts` only wires it)
+- Modify: `test/unit/vscode-stub.ts` — `registerWebviewViewProvider` records the provider (`lastWebviewViewProvider`), `openTextDocument` returns a `lineCount` (default 1, overridable), plain functions only, no `vitest` import (plan review 5, 7)
+- Test: `test/unit/context-row-actions.test.ts` (executor), `test/unit/context-real-view.test.ts` (new: `registerContextView` against the aliased `vscode` stub, driving the recorded provider with a fake `WebviewView`)
 
 **Interfaces:**
 - Consumes: Tasks 1–2.
@@ -129,12 +135,13 @@
   - `file`: `safeRepoPath(root, relPath)`, then `resolveContained(realpath, root, abs)`; only `ok` opens `target`; `secret` → `warn("Nimbus: that file looks like a secret — not opened.")`; `outside`/`unresolved`/unsafe → `warn("Nimbus: that file is no longer inside this repository.")`.
   - `connector`: `revealConnector(serviceId)`.
   - `command`: `executeCommand(id, ...(args ?? []))`.
-- `real-context-view.ts`: one `createActionTable()`; the controller's `post` callback records `render`/`section` into the table and posts `toWireSection` versions; the `paused` post and `onDidDispose` call `table.clear()`; an `act` message resolves through the table — `undefined` → `log.warn("context panel: no action for <key> at generation <n>")`; otherwise `runRowAction`, errors logged. `openFile` is `vscode.open` on `Uri.file(target)` with `selection` at `min(line, doc.lineCount - 1)`; `revealConnector` is injected from `extension.ts` (Task 6), defaulting to focusing `nimbus.connectorsView`.
+- `real-context-view.ts`: one `createActionTable()`; the controller's `post` callback records `render`/`section` into the table and posts `toWireSection` versions; `table.clear()` runs at the `disabled` branch of `collect()` (which posts `paused` itself, not through the controller), when `onDidChangeVisibility` finds the view hidden, in `onDidDispose`, and in the returned `dispose()`; an `act` is also ignored while `view?.visible !== true || !deps.contextEnabled()` (plan review 3); an `act` message resolves through the table — `undefined` → `log.warn("context panel: no action for <key> at generation <n>")`; otherwise `runRowAction`, errors logged. `openFile` opens the document with `workspace.openTextDocument(Uri.file(target))`, clamps `Math.min(line, Math.max(0, doc.lineCount - 1))`, and shows it with `window.showTextDocument(doc, { selection: new Range(pos, pos) })` built from one `Position` (the stub's `Range` takes two `Position`s) (plan review 5); `revealConnector` is injected from `extension.ts` (Task 6), defaulting to focusing `nimbus.connectorsView`.
 
 - [ ] **Step 1: Write the failing tests**
   - Executor: `javascript:` url action (forged past the builder) → no `openExternal`, warns; `file` where `realpath` maps the path to `/outside/x` → no `openFile`, warns "no longer inside"; to `/repo/.env` → warns "secret"; `relPath: "../x"` and `"/etc/passwd"` → no `realpath` call at all; `ok` → `openFile("/repo/src/a.ts", 183)`; `openExternal` → `false` warns.
   - **Review Focus 1:** the real `openFile` given line 10,000 on a 3-line document selects line 2 (stub document `lineCount: 3`).
-  - **Review Focus 3:** after the view posts `paused`, an `act` for a key that was valid before → no `executeCommand`, one `warn` log; after `onDidDispose`, same.
+  - **Review Focus 3:** after the view posts `paused` (setting off), after it is hidden, and after `onDidDispose`, an `act` for a key that was valid before → no `executeCommand`.
+  - A 0-line document clamps to line 0, not -1.
   - Every message the view posts to the webview, serialised, contains no `"kind":"file"`, `"kind":"url"` or the repository root.
 - [ ] **Step 2: Run** the two test files — Expected: FAIL.
 - [ ] **Step 3: Implement** the executor and the wiring.
@@ -163,30 +170,31 @@
 
 **Files:**
 - Modify: `src/context/signals.ts` (`SignalDeps`, `relatedSection`, the `related` `cacheKey`), `src/context/real-context-view.ts` (inject the new deps)
-- Test: `test/unit/context-signals-related.test.ts`
+- Test: `test/unit/context-signals-related.test.ts`, `test/unit/context-signals.test.ts` (its `related` cacheKey assertion at :168 changes)
 
 **Interfaces:**
 - Consumes: Task 1's `urlAction`, `lineFromIndex`; `resolveContained`, `safeRepoPath`, `sameFile` (`src/briefs/params.ts`).
 - Produces: `SignalDeps.files?: { realpath(p: string): Promise<string | undefined>; hasGitDir(dir: string): Promise<boolean> }` — absent means items with `rawMeta.file` are listed without an action. Real: `fs.promises.realpath` (undefined on error) and `stat(join(dir, ".git"))` succeeding (file or directory — a worktree's `.git` is a file).
 
 Rules, applied to an item with a string `rawMeta.file` when `snapshot.git.repoRoot` and `files` are present:
-1. If `rawMeta.repoRoot` is a string and `sameFile(realpath(it), realpath(snapshot root))` is false → **drop**.
+1. If `rawMeta.repoRoot` is a string: realpath both it and the snapshot root; either `undefined`, or `!sameFile(a, b)` → **drop**. (Plan review 6.)
 2. If `safeRepoPath(root, file)` is undefined → **drop**.
-3. If any directory strictly between the root and the file has `hasGitDir` true → **drop** (nested checkout).
-4. `resolveContained`: `outside` → **drop**; `secret` or `unresolved` → **keep, no action** (no URL fallback); `ok` → `{ kind: "file", root, relPath: file, line: lineFromIndex(rawMeta.excerptStartLine) }`.
+3. `resolveContained`: `outside` → **drop**; `secret` or `unresolved` → **keep, no action** (no URL fallback).
+4. On `ok`: if any directory strictly between the real root and the resolved `target` has `hasGitDir` true → **drop** (a nested checkout, reached directly or through a symlink — plan review 6); else `{ kind: "file", root, relPath: file, line: lineFromIndex(rawMeta.excerptStartLine) }`.
 
 An item without `rawMeta.file`: `urlAction(i.canonicalUrl ?? i.url)`. Self-exclusion and the `(name, file|service)` dedupe stay as they are. The `related` cache key becomes `` `${s.git?.repoRoot ?? ""}\u0000${s.path}:${s.selection ?? ""}` ``.
 
 - [ ] **Step 1: Write the failing tests** (fake `files` over an in-memory map; root `/repo`)
   - An item `file: ".claude/worktrees/wt/src/a.ts"` where `hasGitDir("/repo/.claude/worktrees/wt")` is true → not listed.
   - **Review Focus 5:** an item with `repoRoot: "/other"` → not listed.
-  - **Review Focus 2:** `repoRoot: "C:\\Repo"` against a snapshot root `c:\\repo` whose realpaths differ only in case → listed (use `sameFile`).
+  - **Review Focus 2:** an item `repoRoot` whose fake realpath differs from the snapshot root's only in case → listed **with a `file` action** (assert the action, so an `unresolved` fallthrough cannot pass vacuously). The fake realpath maps `join(root, file)` to a path under the same real root string, so POSIX `path.relative` works on Ubuntu CI; only the item-root lookup differs in case. `sameFile` folds case only on win32 — check `src/briefs/params.ts:37` and stub the platform the same way existing `sameFile` tests do.
+  - A symlink `link/a.ts` resolving to `/repo/.claude/worktrees/wt/a.ts` with `hasGitDir("/repo/.claude/worktrees/wt")` → dropped.
   - `file: "src/a.ts"`, `excerptStartLine: 12` → `action: { kind: "file", root: "/repo", relPath: "src/a.ts", line: 11 }`.
   - A symlink resolving outside → not listed; to `.env` → listed with no action, even with a `url` present.
   - No `rawMeta.file`, `canonicalUrl: "https://github.com/o/r/pull/3"` and `url: "https://x"` → url action uses `canonicalUrl`; `javascript:` both → no action.
   - `files` absent → the file item listed with no action.
   - Two snapshots, same path and selection, different `git.repoRoot` → different `cacheKey`.
-- [ ] **Step 2: Run** `bunx vitest run test/unit/context-signals-related.test.ts` — Expected: FAIL.
+- [ ] **Step 2: Run** `bunx vitest run test/unit/context-signals-related.test.ts test/unit/context-signals.test.ts` — Expected: FAIL.
 - [ ] **Step 3: Implement** the rules and inject `files` from `real-context-view.ts`.
 - [ ] **Step 4: Run** the test and `bun run typecheck` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(context): Related rows open the code in this repository, or the item's link`
@@ -197,20 +205,21 @@ An item without `rawMeta.file`: `urlAction(i.canonicalUrl ?? i.url)`. Self-exclu
 
 **Files:**
 - Modify: `src/vscode-shim.ts` (`TreeDataProviderLike.getParent?`, `TreeViewLike`, `WindowApi.createTreeView`), `test/unit/vscode-stub.ts`, `src/sidebar/tree-view.ts` (`createDataView` parent map, `applyThemeIcons` forwards `getParent`), `src/connectors/rows.ts` (`id: "connector:<serviceId>"`), `src/connectors/connectors-view.ts` (keep last root rows; `rowFor(serviceId)`), `src/context/signals.ts` (`connectorsSection` action), `src/extension.ts` (create the Connectors view with `createTreeView`, out of the `sidebarViews` loop; pass `revealConnector` to `registerContextView`)
-- Test: `test/unit/sidebar-views.test.ts`, `test/unit/connectors-view.test.ts`, `test/unit/context-signals-connectors.test.ts`, `test/unit/extension.test.ts`
+- Test: `test/unit/sidebar-views.test.ts`, `test/unit/connectors-view.test.ts`, `test/unit/context-signals-connectors.test.ts`, `test/unit/context-row-commands.test.ts` (the Sources row now carries a `connector` action — plan review 2), `test/unit/extension.test.ts` (its own `makeFixture` builds a `WindowApi`: add `createTreeView` there, recording the provider into `treeProviders` and exposing the `reveal` calls — plan review 7)
 
 **Interfaces:**
-- Produces: `SidebarView.getParent?(item: SidebarItem): SidebarItem | undefined`; `ConnectorsView.rowFor(serviceId: string): Promise<SidebarItem | undefined>` (loads the root once if never loaded); `revealConnector(serviceId)` in `extension.ts`: `executeCommand("nimbus.connectorsView.focus")`, then `treeView.reveal(row, { select: true, focus: true })` when `rowFor` finds one.
+- Produces: `SidebarView.getParent?(item: SidebarItem): SidebarItem | undefined` (`applyThemeIcons` attaches it only when defined — `exactOptionalPropertyTypes`); `createConnectorsView` returns `ConnectorsView extends SidebarView` with `rowFor(serviceId: string): Promise<SidebarItem | undefined>` — undefined unless connected; its cached root rows are dropped on `refresh()` and on every connection-state change, and reloaded through `getChildren()` when absent (plan review 9); `extension.ts` keeps `connectorsView.dispose()` in `ctx.subscriptions` next to the `TreeView`'s; `revealConnector(serviceId)` in `extension.ts`: `executeCommand("nimbus.connectorsView.focus")`, then `treeView.reveal(row, { select: true, focus: true })` when `rowFor` finds one.
 - `connectorsSection` rows: `action: { kind: "connector", serviceId: name }`.
 
 - [ ] **Step 1: Write the failing tests**
   - `createDataView` with `loadChildren`: after loading root → connector → group, `getParent(group) === connector`, `getParent(leaf) === group`, `getParent(connector) === undefined`; `applyThemeIcons(view).getParent` is the same function.
   - `connectorToItem` gives `id: "connector:github"`.
   - `rowFor("github")` returns the row with that id; `rowFor("absent")` → undefined; called before any `getChildren`, it loads the root once.
-  - `connectorsSection` with `names: ["github"]` → row action `{ kind: "connector", serviceId: "github" }`.
+  - `connectorsSection` with `names: ["github"]` → row action `{ kind: "connector", serviceId: "github" }`; `context-row-commands.test.ts` keeps its `>= 6` actionable-row guard, validating `command` rows against `ROW_COMMAND_IDS` and the Sources row as a `connector` action.
+  - `rowFor` after `refresh()` reloads; while disconnected it returns undefined.
   - Extension: `revealConnector("github")` focuses the view and calls the stub `TreeView.reveal` with the `connector:github` row; for an absent id it focuses only.
-- [ ] **Step 2: Run** the four test files — Expected: FAIL.
-- [ ] **Step 3: Implement.** The stub's `createTreeView` returns `{ reveal: vi.fn(), dispose }`-shaped object recorded for assertions.
+- [ ] **Step 2: Run** the five test files — Expected: FAIL.
+- [ ] **Step 3: Implement.** `vscode-stub.ts`'s `createTreeView` is a plain function returning `{ reveal, dispose }` that records reveal calls in an exported array.
 - [ ] **Step 4: Run** them and `bun run typecheck` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(context): Sources rows reveal their connector in the Connectors view`
 
