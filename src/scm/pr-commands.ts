@@ -212,6 +212,25 @@ export function createPrCommands(deps: PrCommandDeps): {
     }
   };
 
+  /** Opens the draft, then offers the hand-off fixed before the request. */
+  const present = async (
+    reply: string,
+    branch: string,
+    mode: HandOff,
+    notes: readonly string[],
+  ): Promise<void> => {
+    const draft = splitDraft(reply, branch) ?? { title: reply, body: "" };
+    const read = await deps.openUntitled({ fileName: PR_BUFFER_NAME, content: draftText(draft) });
+    if (read === undefined) return;
+    const message = ["Nimbus: drafted — edit the description, then hand it off.", ...notes].join(
+      " ",
+    );
+    const label = mode.kind === "copy" ? "Copy" : mode.label;
+    const clicked = await deps.window.showInformationMessage(message, {}, label);
+    if (clicked !== label) return;
+    await act(mode, read, branch);
+  };
+
   const candidates = async (repo: GitRepositoryLike, current: string): Promise<BaseCandidate[]> => {
     const upstream = repo.upstream();
     const remotes: { remote: string; branches: readonly string[] }[] = [];
@@ -338,18 +357,8 @@ export function createPrCommands(deps: PrCommandDeps): {
       deps.window,
     );
     if (reply === undefined) return;
-    const draft = splitDraft(reply, rawBranch) ?? { title: reply, body: "" };
-    const read = await deps.openUntitled({ fileName: PR_BUFFER_NAME, content: draftText(draft) });
-    if (read === undefined) return;
-    const message = [
-      "Nimbus: drafted — edit the description, then hand it off.",
-      ...notes,
-      ...(g.uncommitted ? [UNCOMMITTED_NOTE] : []),
-    ].join(" ");
-    const label = mode.kind === "copy" ? "Copy" : mode.label;
-    const clicked = await deps.window.showInformationMessage(message, {}, label);
-    if (clicked !== label) return;
-    await act(mode, read, rawBranch);
+    if (g.uncommitted) notes.push(UNCOMMITTED_NOTE);
+    await present(reply, rawBranch, mode, notes);
   };
 
   return {
