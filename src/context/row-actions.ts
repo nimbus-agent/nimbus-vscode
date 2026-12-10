@@ -43,7 +43,7 @@ export function actionKey(sectionId: string, rowIndex: number): string {
 function toWireRow(row: SignalRow, key: string): WireSignalRow {
   // Destructured, never copied field by field: an absent optional must stay an
   // absent key (exactOptionalPropertyTypes), and `action` must not ride along.
-  const { action, command: _command, ...rest } = row;
+  const { action, ...rest } = row;
   return action === undefined ? rest : { ...rest, actionKey: key };
 }
 

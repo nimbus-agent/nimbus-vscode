@@ -230,6 +230,9 @@ export function registerContextView(deps: {
           recollect();
           return;
         }
+        // Task 3 of docs/superpowers/plans/2026-12-10-context-rows-act-2.md
+        // resolves acts through the action table; until then a row does nothing.
+        if (result.kind === "act") return;
         void vscode.commands
           .executeCommand(result.command, ...result.args)
           .then(undefined, (e: unknown) => {

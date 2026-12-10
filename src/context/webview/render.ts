@@ -1,6 +1,6 @@
 import { escapeHtml } from "../../html-escape.js";
 import type { Offer } from "../offers.js";
-import type { SignalRow, SignalSection } from "../signals.js";
+import type { WireSignalRow, WireSignalSection } from "../row-actions.js";
 
 // Pure HTML-string rendering for the context panel.
 //
@@ -29,32 +29,33 @@ export { escapeHtml };
 // would render in a browser-default font matching nothing else here.
 export const DISABLED_NOTICE = `<p class="empty">Context panel is off — turn on nimbus.context.enabled to use it.</p>`;
 
-// The command and its arguments ride in data attributes, read back by main.ts
-// on click: the CSP allows no inline handler. Shared by offers and rows.
+// An offer's command and its arguments ride in data attributes, read back by
+// main.ts on click: the CSP allows no inline handler. A row carries only its
+// slot key (data-key); what the key does stays on the host.
 function commandAttrs(command: string, args: readonly unknown[] | undefined): string {
   const argsAttr = args === undefined ? "" : ` data-args="${escapeHtml(JSON.stringify(args))}"`;
   return `data-command="${escapeHtml(command)}"${argsAttr}`;
 }
 
-function renderRow(row: SignalRow): string {
+function renderRow(row: WireSignalRow): string {
   const sub =
     row.detail === undefined ? "" : `<span class="detail">${escapeHtml(row.detail)}</span>`;
   const body = `<span class="label">${escapeHtml(row.label)}</span>${sub}`;
-  if (row.command === undefined) return `<li class="row">${body}</li>`;
+  if (row.actionKey === undefined) return `<li class="row">${body}</li>`;
   // A real <button>: reachable by Tab, announced as actionable, and run by
   // Enter or Space with no key handling of our own.
-  return `<li class="row"><button class="row-action" ${commandAttrs(row.command.id, row.command.args)}>${body}</button></li>`;
+  return `<li class="row"><button class="row-action" data-key="${escapeHtml(row.actionKey)}">${body}</button></li>`;
 }
 
 // What a section with no rows says instead. A section still loading says so
 // rather than claiming emptiness it has not established yet; one that has
 // finished falls back to its own wording, then to the generic line.
-function emptyTextOf(section: SignalSection): string {
+function emptyTextOf(section: WireSignalSection): string {
   if (section.loading === true) return "Loading…";
   return section.empty ?? "Nothing to show.";
 }
 
-function renderSectionBody(section: SignalSection): string {
+function renderSectionBody(section: WireSignalSection): string {
   if (section.rows.length > 0) {
     const rows = section.rows.map((r) => renderRow(r)).join("");
     return `<ul class="rows">${rows}</ul>`;
@@ -62,7 +63,7 @@ function renderSectionBody(section: SignalSection): string {
   return `<p class="empty">${escapeHtml(emptyTextOf(section))}</p>`;
 }
 
-export function renderSections(sections: readonly SignalSection[]): string {
+export function renderSections(sections: readonly WireSignalSection[]): string {
   return (
     sections
       // A suppressed section with nothing to say renders nothing — not a heading
@@ -96,7 +97,7 @@ export function renderOffers(offers: readonly Offer[]): string {
  * different mounts — see main.ts, and the shell in real-context-view.ts.
  */
 export function renderSignals(input: {
-  sections: readonly SignalSection[];
+  sections: readonly WireSignalSection[];
   isDirty: boolean;
 }): string {
   const dirty = input.isDirty

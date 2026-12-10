@@ -160,40 +160,30 @@ describe("clickable rows", () => {
       {
         id: "problems",
         title: "Problems",
-        rows: [
-          {
-            label: "Line 5: boom",
-            detail: "ts",
-            command: {
-              id: "nimbus.context.goToProblem",
-              args: [{ ref: "a", line: 4, character: 0 }],
-            },
-          },
-        ],
+        rows: [{ label: "Line 5: boom", detail: "ts", actionKey: "problems:0" }],
       },
     ]);
     const doc = new DOMParser().parseFromString(html, "text/html");
     const button = doc.querySelector("li.row > button.row-action");
-    expect(button?.getAttribute("data-command")).toBe("nimbus.context.goToProblem");
-    expect(JSON.parse(button?.getAttribute("data-args") ?? "")).toEqual([
-      { ref: "a", line: 4, character: 0 },
-    ]);
+    expect(button?.getAttribute("data-key")).toBe("problems:0");
+    expect(button?.hasAttribute("data-command")).toBe(false);
+    expect(button?.hasAttribute("data-args")).toBe(false);
     expect(button?.querySelector(".detail")?.textContent).toBe("ts");
   });
 
-  test("a hostile label or argument stays inert text", () => {
-    const args = [{ ref: '"><script>alert(1)</script>', line: 0, character: 0 }];
+  test("a hostile label or key stays inert text", () => {
+    const key = '"><script>alert(1)</script>';
     const html = renderSections([
       {
         id: "problems",
         title: "Problems",
-        rows: [{ label: "<img src=x onerror=alert(1)>", command: { id: "x", args } }],
+        rows: [{ label: "<img src=x onerror=alert(1)>", actionKey: key }],
       },
     ]);
     const doc = new DOMParser().parseFromString(html, "text/html");
     expect(doc.querySelector("img")).toBeNull();
     expect(doc.querySelector("script")).toBeNull();
-    expect(JSON.parse(doc.querySelector("button")?.getAttribute("data-args") ?? "")).toEqual(args);
+    expect(doc.querySelector("button")?.getAttribute("data-key")).toBe(key);
   });
 });
 

@@ -104,23 +104,14 @@ export function branchRowLabel(b: BranchRowInput): string | undefined {
   return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
-/**
- * What clicking a row runs. It travels to the webview and back, where
- * validateInbound (protocol.ts) checks it against the allowlist and the
- * command's own argument rule, exactly as an offer's is. A row without one
- * renders as plain text.
- */
-export interface RowCommand {
-  readonly id: string;
-  readonly args?: readonly unknown[];
-}
-
 export interface SignalRow {
   readonly label: string;
   readonly detail?: string;
   readonly iconId?: string;
-  readonly command?: RowCommand;
-  /** What a click does, kept on the host; the webview sees only a key. */
+  /**
+   * What a click does. Kept on the host: the webview sees only the row's slot
+   * key (row-actions.ts) and posts it back. A row without one is plain text.
+   */
   readonly action?: RowAction;
 }
 
@@ -167,12 +158,13 @@ export function problemsSection(snapshot: ContextSnapshot, _deps: SignalDeps): S
         label: `Line ${d.line + 1}: ${d.message}`,
         iconId: d.severity === 0 ? "error" : "warning",
         // Opens the lightbulb on that diagnostic, where the Nimbus actions are.
-        // Only for a path the boundary will accept (validateInbound refuses a
-        // ref over 255 chars or with control characters): otherwise the row
+        // Only for a path goToProblem will accept (parseProblemTarget refuses
+        // a ref over 255 chars or with control characters): otherwise the row
         // stays plain text rather than a button that does nothing.
         ...(isValidRef(path)
           ? {
-              command: {
+              action: {
+                kind: "command",
                 id: ROW_COMMAND_IDS.goToProblem,
                 args: [{ ref: path, line: d.line, character: d.character }],
               },
@@ -193,7 +185,7 @@ export function gitSection(snapshot: ContextSnapshot, deps: SignalDeps): SignalS
     {
       label: git.branch ?? "Detached HEAD",
       iconId: "git-branch",
-      command: { id: ROW_COMMAND_IDS.branchView },
+      action: { kind: "command", id: ROW_COMMAND_IDS.branchView },
     },
   ];
   // Only when the collector actually looked AND has something to report. An
@@ -208,7 +200,7 @@ export function gitSection(snapshot: ContextSnapshot, deps: SignalDeps): SignalS
       iconId: "diff",
       // Reviews the repository these were counted in — see
       // nimbus.context.reviewChanges in extension.ts.
-      command: { id: ROW_COMMAND_IDS.reviewChanges },
+      action: { kind: "command", id: ROW_COMMAND_IDS.reviewChanges },
     });
   }
   // Only when the watcher describes the same repository AND branch this
@@ -223,7 +215,11 @@ export function gitSection(snapshot: ContextSnapshot, deps: SignalDeps): SignalS
     b.repoRoot === git.repoRoot &&
     b.branch === git.branch
   ) {
-    rows.push({ label, iconId: "git-pull-request", command: { id: ROW_COMMAND_IDS.branchView } });
+    rows.push({
+      label,
+      iconId: "git-pull-request",
+      action: { kind: "command", id: ROW_COMMAND_IDS.branchView },
+    });
   }
   return { ...base, rows };
 }
@@ -386,7 +382,7 @@ export function connectorsSection(_snapshot: ContextSnapshot, deps: SignalDeps):
       label: name,
       detail: "sync failing",
       iconId: "warning",
-      command: { id: ROW_COMMAND_IDS.connectorsView },
+      action: { kind: "command", id: ROW_COMMAND_IDS.connectorsView },
     })),
   };
 }

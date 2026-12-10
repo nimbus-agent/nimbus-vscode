@@ -2,7 +2,7 @@ import type { Logger } from "../logging.js";
 import { errMsg } from "../logging.js";
 import type { SidebarConnection } from "../sidebar/tree-view.js";
 import { offersFor } from "./offers.js";
-import type { ExtensionToContextView } from "./protocol.js";
+import type { HostToContextView } from "./protocol.js";
 import {
   NEEDS_GATEWAY,
   SECTION_TITLES,
@@ -28,7 +28,7 @@ export interface ControllerDeps {
   readonly signals: readonly SignalSpec[];
   readonly signalDeps: SignalDeps;
   readonly connection: SidebarConnection;
-  readonly post: (message: ExtensionToContextView) => void;
+  readonly post: (message: HostToContextView) => void;
   readonly isVisible: () => boolean;
   readonly log: Logger;
   readonly cacheLimit?: number;
@@ -163,7 +163,7 @@ export function createController(deps: ControllerDeps): ContextController {
     loading: true,
   });
 
-  const post = (message: ExtensionToContextView): void => {
+  const post = (message: HostToContextView): void => {
     // Nothing should reach a torn-down view: dispose() does not touch
     // `generation`, so the ordinary fence below cannot catch this on its own.
     if (disposed) return;

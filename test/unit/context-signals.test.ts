@@ -191,14 +191,18 @@ describe("rows carry the command they open", () => {
   });
 
   test("a problem row goes to that diagnostic in this file", () => {
-    expect(problemsSection(snap, noDeps).rows[0]?.command).toEqual({
+    expect(problemsSection(snap, noDeps).rows[0]?.action).toEqual({
+      kind: "command",
       id: "nimbus.context.goToProblem",
       args: [{ ref: "src/a.ts", line: 4, character: 2 }],
     });
   });
 
   test("the branch row opens Your branch, with no arguments", () => {
-    expect(gitSection(snap, noDeps).rows[0]?.command).toEqual({ id: "nimbus.branchView.focus" });
+    expect(gitSection(snap, noDeps).rows[0]?.action).toEqual({
+      kind: "command",
+      id: "nimbus.branchView.focus",
+    });
   });
 
   test("a detached HEAD opens Your branch too, which explains itself", () => {
@@ -207,13 +211,15 @@ describe("rows carry the command they open", () => {
       editor,
       git: { branch: undefined, changedPaths: [], repoRoot: "/w" },
     });
-    expect(gitSection(detached, noDeps).rows[0]?.command).toEqual({
+    expect(gitSection(detached, noDeps).rows[0]?.action).toEqual({
+      kind: "command",
       id: "nimbus.branchView.focus",
     });
   });
 
   test("the uncommitted row reviews this repository's changes", () => {
-    expect(gitSection(snap, noDeps).rows[1]?.command).toEqual({
+    expect(gitSection(snap, noDeps).rows[1]?.action).toEqual({
+      kind: "command",
       id: "nimbus.context.reviewChanges",
     });
   });
@@ -261,7 +267,7 @@ describe("the Your-branch row in the Git section", () => {
   test("follows the branch row and opens Your branch", () => {
     const rows = gitSection(snap, withBranch(READY)).rows;
     expect(rows.map((r) => r.label)).toEqual(["feat/x", "PR #7 · CI ✓"]);
-    expect(rows[1]?.command).toEqual({ id: "nimbus.branchView.focus" });
+    expect(rows[1]?.action).toEqual({ kind: "command", id: "nimbus.branchView.focus" });
   });
 
   test.each<[string, SignalDeps]>([

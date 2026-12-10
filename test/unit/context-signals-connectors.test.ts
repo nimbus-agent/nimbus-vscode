@@ -34,7 +34,7 @@ describe("the Sources section", () => {
 
   test("each row opens the Connectors view", () => {
     const section = connectorsSection(snapshot, deps({ count: 1, names: ["github"] }));
-    expect(section.rows[0]?.command).toEqual({ id: "nimbus.connectorsView.focus" });
+    expect(section.rows[0]?.action).toEqual({ kind: "command", id: "nimbus.connectorsView.focus" });
   });
 
   // The collector is synchronous, so a client() call would throw straight out

@@ -1,12 +1,14 @@
 import { BRIEF_CATALOG, needsEditor } from "../briefs/catalog.js";
 import type { Offer } from "./offers.js";
+import type { WireSignalSection } from "./row-actions.js";
 import type { SignalSection } from "./signals.js";
 
 // The host↔webview contract, mirroring chat-protocol.ts — plus the validation
 // that makes it safe. A webview is untrusted input: nothing it posts may reach
 // executeCommand without passing both the id allowlist and an argument check.
 
-export type ExtensionToContextView =
+/** What the host's collection produces: sections still carrying their actions. */
+export type HostToContextView =
   | {
       type: "render";
       generation: number;
@@ -17,20 +19,33 @@ export type ExtensionToContextView =
   | { type: "section"; generation: number; section: SignalSection }
   | { type: "paused"; reason: "hidden" | "disabled" };
 
+/** What the webview receives: the same, with every action reduced to a key. */
+export type ExtensionToContextView =
+  | {
+      type: "render";
+      generation: number;
+      sections: readonly WireSignalSection[];
+      offers: readonly Offer[];
+      isDirty: boolean;
+    }
+  | { type: "section"; generation: number; section: WireSignalSection }
+  | { type: "paused"; reason: "hidden" | "disabled" };
+
 export type ContextViewToExtension =
   | { type: "ready" }
-  | { type: "run"; command: string; args?: readonly unknown[] };
+  | { type: "run"; command: string; args?: readonly unknown[] }
+  | { type: "act"; generation: number; key: string };
 
 export type InboundResult =
   | { kind: "ready" }
   | { kind: "run"; command: string; args: readonly unknown[] }
+  | { kind: "act"; generation: number; key: string }
   | { kind: "rejected"; reason: string };
 
 /**
- * The commands a panel ROW may run, beside the brief commands an offer may run.
- * Each has its own argument rule in COMMAND_ARGS below; a row command with no
- * rule there would be refused, which the drift guard in
- * test/unit/context-row-commands.test.ts catches.
+ * The commands a panel ROW runs. They are host-side `command` actions now
+ * (see row-actions.ts): a row reaches one only through its slot key, so none
+ * of these is on the webview's `run` allowlist.
  */
 export const ROW_COMMAND_IDS = {
   goToProblem: "nimbus.context.goToProblem",
@@ -40,7 +55,7 @@ export const ROW_COMMAND_IDS = {
 } as const;
 
 export function allowedCommandIds(): ReadonlySet<string> {
-  return new Set([...BRIEF_CATALOG.map((spec) => spec.command), ...Object.values(ROW_COMMAND_IDS)]);
+  return new Set(BRIEF_CATALOG.map((spec) => spec.command));
 }
 
 // Briefs whose command signature accepts one optional EditorTarget. Every other
@@ -148,11 +163,6 @@ function checkArgs(command: string, args: readonly unknown[]): ArgCheck {
   if (command === PREFLIGHT_COMMAND) {
     return optionalOne(command, args, parsePreflightPrefill, "{ ref: string }");
   }
-  if (command === ROW_COMMAND_IDS.goToProblem) {
-    // Exactly one: without a target there is nothing to go to.
-    if (args.length !== 1) return { ok: false, reason: `${command} takes exactly one argument` };
-    return optionalOne(command, args, parseProblemTarget, "{ ref, line, character }");
-  }
   return noArgs(command, args);
 }
 
@@ -160,9 +170,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+// A slot key as row-actions.ts makes it: a section id, a colon, a row index.
+// Nothing else is accepted, so no control character or path reaches a log line.
+const ACTION_KEY = /^[a-z]+:\d{1,4}$/;
+
+function validateAct(raw: unknown): InboundResult {
+  const rec = plainRecord(raw, ["type", "generation", "key"]);
+  if (rec === undefined) return { kind: "rejected", reason: "act has unexpected fields" };
+  const { generation, key } = rec;
+  if (!isIndex(generation)) return { kind: "rejected", reason: "act generation is not an index" };
+  if (typeof key !== "string" || !ACTION_KEY.test(key)) {
+    return { kind: "rejected", reason: "act key is malformed" };
+  }
+  return { kind: "act", generation, key };
+}
+
 export function validateInbound(raw: unknown): InboundResult {
   if (!isRecord(raw)) return { kind: "rejected", reason: "message is not an object" };
   if (raw["type"] === "ready") return { kind: "ready" };
+  if (raw["type"] === "act") return validateAct(raw);
   if (raw["type"] !== "run") return { kind: "rejected", reason: "unknown message type" };
 
   const command = raw["command"];

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
 
 import { offersFor } from "../../src/context/offers.js";
-import { validateInbound } from "../../src/context/protocol.js";
+import {
+  parseProblemTarget,
+  ROW_COMMAND_IDS,
+  validateInbound,
+} from "../../src/context/protocol.js";
 import { SIGNAL_CATALOG, type SignalDeps, type SignalRow } from "../../src/context/signals.js";
 import { buildSnapshot } from "../../src/context/snapshot.js";
 
@@ -64,14 +68,21 @@ describe("every clickable row's command passes the webview boundary", () => {
     expect(rows.get("connectors")?.map((r) => r.label)).toEqual(["github"]);
   });
 
-  test("each command is allowlisted and its arguments accepted", async () => {
-    const commands = [...(await allRows()).values()]
+  test("each actionable row runs a known row command with arguments it accepts", async () => {
+    const actions = [...(await allRows()).values()]
       .flat()
-      .flatMap((r) => (r.command === undefined ? [] : [r.command]));
-    expect(commands.length).toBeGreaterThanOrEqual(6);
-    for (const c of commands) {
-      const result = validateInbound({ type: "run", command: c.id, args: c.args ?? [] });
-      expect(result, `${c.id} ${JSON.stringify(c.args)}`).toMatchObject({ kind: "run" });
+      .flatMap((r) => (r.action === undefined ? [] : [r.action]));
+    expect(actions.length).toBeGreaterThanOrEqual(6);
+    const known: readonly string[] = Object.values(ROW_COMMAND_IDS);
+    for (const a of actions) {
+      if (a.kind !== "command") continue;
+      expect(known, a.id).toContain(a.id);
+      if (a.id === ROW_COMMAND_IDS.goToProblem) {
+        expect(a.args).toHaveLength(1);
+        expect(parseProblemTarget(a.args?.[0])).toBeDefined();
+      } else {
+        expect(a.args ?? []).toEqual([]);
+      }
     }
   });
 });

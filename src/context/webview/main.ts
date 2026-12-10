@@ -1,5 +1,5 @@
 import type { ContextViewToExtension, ExtensionToContextView } from "../protocol.js";
-import type { SignalSection } from "../signals.js";
+import type { WireSignalSection } from "../row-actions.js";
 import { DISABLED_NOTICE, renderOffers, renderSignals } from "./render.js";
 
 // The browser half of the context panel. It decides nothing: it renders what
@@ -23,7 +23,7 @@ const painted: Record<string, string | undefined> = {};
 // Sections arrive independently: the local ones ride the first render, and each
 // Gateway-backed one lands when its RPC resolves. Keeping them by id means a
 // late blame answer repaints one section rather than the whole panel.
-let sections: SignalSection[] = [];
+let sections: WireSignalSection[] = [];
 let currentGeneration = -1;
 let currentIsDirty = false;
 
@@ -38,9 +38,16 @@ function paint(id: string, html: string): void {
 function onClick(event: MouseEvent): void {
   const target = event.target;
   if (!(target instanceof Element)) return;
-  // Offers and clickable rows share one wire format; render.ts writes both.
+  // Offers carry a command; acting rows carry a key. render.ts writes both.
   const button = target.closest("button.offer, button.row-action");
   if (!(button instanceof HTMLElement)) return;
+  // A row names its slot and the generation it was painted in; the host
+  // decides what, if anything, that slot does.
+  const key = button.dataset["key"];
+  if (key !== undefined) {
+    vscode.postMessage({ type: "act", generation: currentGeneration, key });
+    return;
+  }
   const command = button.dataset["command"];
   if (command === undefined) return;
   // Whatever this parses to, the host's validateInbound decides whether it runs.
