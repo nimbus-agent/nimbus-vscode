@@ -24,6 +24,7 @@ function st(
     branch: o.branch ?? "main",
     forge: { service: "github", repo: "a/b", host: "github.com" } as never,
     pr: undefined,
+    prDraft: undefined,
     run: conclusion ? { candidate, conclusion } : undefined,
     reviews: undefined,
     error: undefined,

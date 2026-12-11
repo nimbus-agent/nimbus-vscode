@@ -40,6 +40,7 @@ function ready(o: Partial<Extract<BranchState, { kind: "ready" }>> = {}): Branch
     branch: "feat/x",
     forge: { service: "github", repo: "o/r", host: "github.com" },
     pr: PR,
+    prDraft: undefined,
     run: undefined,
     reviews: undefined,
     error: undefined,

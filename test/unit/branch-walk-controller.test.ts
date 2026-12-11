@@ -40,6 +40,7 @@ function ready(
     branch: over.branch ?? "feat",
     forge: { service: "github", repo: "o/r", host: "github.com" },
     pr: "pr" in over ? over.pr : PR,
+    prDraft: undefined,
     run: undefined,
     reviews: { reviews: [], reviewsTruncated: false, threads, truncated: false },
     error: undefined,

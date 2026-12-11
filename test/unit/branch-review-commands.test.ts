@@ -54,6 +54,7 @@ function state(threads: ReviewThread[]): BranchState {
       url: "https://github.com/o/r/pull/7",
       modified_at: 1,
     },
+    prDraft: undefined,
     run: undefined,
     reviews: { reviews: [], reviewsTruncated: false, threads, truncated: false },
     error: undefined,
