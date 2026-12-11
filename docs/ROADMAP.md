@@ -85,7 +85,7 @@ otherwise switch to.
 | Capability | CLI | Editor |
 | --- | --- | --- |
 | Why a line exists, who knew it, who else is touching it | `nimbus why` / `ghost` / `conflicts` | ✅ commands, blame hover, context panel offers |
-| The rest of the `why` lens (the incident a line answered, what breaks if it changes) | `nimbus why` | [Phase 1](#phase-1--your-branch-and-your-code) |
+| The rest of the `why` lens (incidents near a line's commit, what depends on it), in the hover | `nimbus why` | ✅ in the *Why is this here?* tab; in the hover, [Part 3](#an-ask-of-the-gateway) |
 | Who owns this file, and its service | `nimbus owners`, `nimbus services` | [Phase 5](#phase-5--know-the-code-youre-reading) |
 | Decisions, a term's meaning, what changed lately | `nimbus decisions` / `glossary` / `changelog` | [Phase 5](#phase-5--know-the-code-youre-reading) |
 | A feature flag's state and staleness | `nimbus flags` | [Phase 5](#phase-5--know-the-code-youre-reading) |
@@ -97,7 +97,7 @@ otherwise switch to.
 | Capability | CLI | Editor |
 | --- | --- | --- |
 | The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel; the draft/ready state in [Phase 1](#phase-1--your-branch-and-your-code) |
-| Why a build or test failed, and the change behind it | — | [Phase 1](#phase-1--your-branch-and-your-code) |
+| Why a build or test failed, and the change behind it | — | Not for the editor, for now — the forges' own extensions ([Non-goals](#non-goals)) |
 | Reviews and comments you received | — | ✅ Your branch (walkthrough, Suggest a fix, Draft reply) |
 | Pre-review brief before you open a PR | `nimbus pre-review` | [Phase 6](#phase-6--before-you-merge) |
 | Commit message, change review, tests, docstrings | — | ✅ SCM trio |
@@ -174,13 +174,6 @@ review and its build, and reading code you did not write.
     card says the line may have moved when the buffer has unsaved edits; the
     payload *Suggest a fix* and *Draft reply* send says so only for git changes
     or a clamped line.
-- **Failure context** · *reachable* — from a failing test or a stack frame to the
-  indexed CI run and the change that touched those files (`searchRanked`,
-  `queryItems`, `agentsImpact`).
-- **The rest of the `why` lens** · *reachable* — the hover ships; the lens adds
-  the incident a line answered and what breaks if it changes
-  (`agentsWhy`, `agentsWhyPeek`). The gateway's roadmap names this as the
-  editor's open item.
 
 ### Phase 2 — Answers become edits
 
@@ -325,8 +318,22 @@ connection; only the typed client lacks them. Each phase is one client release's
 
 ## Part 3 — Needs gateway work
 
-In the gateway's build order. Each item also needs a client release once the
-gateway side ships.
+In the gateway's build order, after the one item that waits on an ask from here.
+Each item also needs a client release once the gateway side ships.
+
+### An ask of the gateway
+
+- **The rest of the `why` lens, in the hover** — the blame hover gains the two
+  lanes it lacks: incidents in the 48 hours before the line's commit (the
+  gateway's `driver` lane — temporal, never causal, and the hover must say so)
+  and the code that depends on the file (`downstream`, which needs `code_index`
+  on the root). The *Why is this here?* tab already shows both, but only through
+  `agents.why`, whose markdown synthesis may reach a model, so it sits behind the
+  pre-flight gate and cannot run ambiently. The ask: those two lanes as counts
+  on a model-free read — `agents.whyPeek` or a sibling. A stack frame (a terminal
+  link or a selection) is the lens's second entry point once it exists. Pinning
+  the gated brief inline instead was considered and dropped on 2026-12-11: it
+  adds a surface without adding information.
 
 ### Phase N7 — The Cost Pack
 
@@ -370,12 +377,14 @@ already serves over IPC.
 
 ## Gateway asks
 
-None open. Every ask this extension made — Nimbus
+| Ask | For |
+| --- | --- |
+| The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
+
+Every earlier ask — Nimbus
 [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual
 Surfaces — shipped by 2026-12-06 and is typed by `@nimbus-dev/client` 0.24.0, so
-its items now sit in [Part 1](#part-1--no-new-gateway-and-no-new-client). What
-[Part 3](#part-3--needs-gateway-work) still waits on is the gateway's own phases
-(N7, N12, N19), not an ask from here.
+its items now sit in [Part 1](#part-1--no-new-gateway-and-no-new-client).
 
 ## How items move
 
