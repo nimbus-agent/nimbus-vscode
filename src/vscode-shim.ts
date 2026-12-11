@@ -115,11 +115,13 @@ export interface TextEditorLike {
   // `start`/`end` are the ordered range endpoints — zero-based too — that the
   // attach-selection command needs to stamp a selection Attachment's
   // startLine/endLine (`active` alone is just the cursor end, not the range).
+  // `character` (zero-based) lets Quick Ask widen a selection to whole lines and
+  // tell a selection ending at column 0 of a line from one that includes it.
   selection: {
     isEmpty: boolean;
     active: { line: number };
-    start: { line: number };
-    end: { line: number };
+    start: { line: number; character: number };
+    end: { line: number; character: number };
   };
 }
 

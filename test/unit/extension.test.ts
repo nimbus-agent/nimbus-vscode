@@ -19,6 +19,7 @@ import type { ParticipantDeps } from "../../src/chat-participant/participant-typ
 import type { AutoStarter, AutoStartResult } from "../../src/connection/auto-start.js";
 import { describeOutcome } from "../../src/connectors/outcome.js";
 import { DIAGNOSTIC_COMMANDS } from "../../src/diagnostics/actions.js";
+import { REDACTION_NOTE } from "../../src/egress/preflight.js";
 import {
   activate,
   activateWithDeps,
@@ -307,6 +308,10 @@ function makeFixture(opts: {
     /** Zero-based selection range endpoints. Default to `line` when omitted. */
     startLine?: number;
     endLine?: number;
+    /** Zero-based selection columns. Start defaults to 0; end defaults to past
+     *  the end of its line, which clamps to the line end. */
+    startCharacter?: number;
+    endCharacter?: number;
     /** document.uri.scheme. Defaults to "file"; set to e.g. "untitled" or a
      *  virtual scheme to exercise the brief commands' real-file filter. */
     scheme?: string;
@@ -317,7 +322,7 @@ function makeFixture(opts: {
   realAuditDetail?: boolean;
   realProofSave?: boolean;
   quickPickAnswers?: Array<
-    | { label: string; preset?: { label: string; prompt: string } }
+    | { label: string; preset?: { label: string; prompt: string; edit?: true } }
     | { label: string; kind: "file"; path: string }
     | { label: string; description?: string; kind: "index"; item: IndexItem; snippet: string }
     | { label: string; kind: "status" }
@@ -460,8 +465,14 @@ function makeFixture(opts: {
             selection: {
               isEmpty: opts.activeEditor.empty ?? false,
               active: { line: opts.activeEditor.line ?? 0 },
-              start: { line: opts.activeEditor.startLine ?? opts.activeEditor.line ?? 0 },
-              end: { line: opts.activeEditor.endLine ?? opts.activeEditor.line ?? 0 },
+              start: {
+                line: opts.activeEditor.startLine ?? opts.activeEditor.line ?? 0,
+                character: opts.activeEditor.startCharacter ?? 0,
+              },
+              end: {
+                line: opts.activeEditor.endLine ?? opts.activeEditor.line ?? 0,
+                character: opts.activeEditor.endCharacter ?? 1_000_000,
+              },
             },
             document: {
               getText: (range?: unknown) =>
@@ -1803,7 +1814,8 @@ describe("activateWithDeps", () => {
     const calls: Array<{ input: string; options?: unknown }> = [];
     const f = makeFixture({
       activeEditor: {
-        text: "whole",
+        // The selection is cut from the text by line, so the text holds it.
+        text: "const x = 1\nother",
         selectionText: "const x = 1",
         fileName: "/p/a.ts",
         languageId: "typescript",
@@ -1824,6 +1836,99 @@ describe("activateWithDeps", () => {
     expect(calls[0]?.input).toContain("what is this?");
     expect(calls[0]?.input).toContain("const x = 1");
     expect(f.openedDocs.at(-1)).toEqual({ title: "Nimbus reply.md", content: "It declares x." });
+  });
+
+  describe("quick ask edit presets", () => {
+    const FIX = {
+      label: "Fix",
+      preset: { label: "Fix", prompt: "Fix this.", edit: true as const },
+    };
+    const EXPLAIN = { label: "Explain", preset: { label: "Explain", prompt: "Explain this." } };
+    const line2 = (text = "a\nb\nc\n") => ({
+      text,
+      startLine: 1,
+      endLine: 1,
+      fileName: "/p/a.ts",
+      languageId: "typescript",
+    });
+    const asking = (calls: string[], reply = "ok") =>
+      makeFakeClient({
+        agentInvoke: async (input: string) => {
+          calls.push(input);
+          return { reply };
+        },
+      } as unknown as Partial<ClientLike>);
+
+    test("an edit preset sends the edit instruction for the selected lines", async () => {
+      const calls: string[] = [];
+      const f = makeFixture({
+        activeEditor: line2(),
+        quickPickAnswers: [FIX],
+        inputBoxAnswers: ["fix it"],
+        openClient: asking(calls),
+      });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.quickAsk")();
+      const input = calls[0] ?? "";
+      expect(input).toContain(
+        "fix it\n\nReply with the replacement for the whole of line 2, as a single fenced code block",
+      );
+      expect(input.indexOf("Reply with the replacement")).toBeLessThan(input.indexOf("```"));
+      expect(input).toContain("```typescript\nb\n```");
+    });
+
+    test("an edit preset's preview says it asks for an edit", async () => {
+      const f = makeFixture({
+        activeEditor: line2(),
+        quickPickAnswers: [FIX],
+        inputBoxAnswers: ["fix it"],
+        openClient: asking([]),
+      });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.quickAsk")();
+      const detail = vi
+        .mocked(f.deps.window.showWarningMessage)
+        .mock.calls.map((c) => (c[1] as { detail?: string } | undefined)?.detail ?? "")
+        .find((d) => d.includes("Quick Ask"));
+      expect(detail).toContain("The reply is requested as a code edit of line 2.");
+      expect(detail).toContain("a.ts — line 2");
+      expect(detail).toContain(REDACTION_NOTE);
+    });
+
+    test("the context is captured after the input box", async () => {
+      const calls: string[] = [];
+      const editor = { ...line2("old\n"), empty: true };
+      const f = makeFixture({
+        activeEditor: editor,
+        quickPickAnswers: [EXPLAIN],
+        openClient: asking(calls),
+      });
+      f.deps.window.showInputBox = vi.fn(async () => {
+        editor.text = "new\n";
+        return "q";
+      });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.quickAsk")();
+      expect(calls[0]).toContain("new");
+      expect(calls[0]).not.toContain("old");
+    });
+
+    test("a plain preset sends no edit instruction", async () => {
+      const calls: string[] = [];
+      const f = makeFixture({
+        activeEditor: line2(),
+        quickPickAnswers: [EXPLAIN],
+        inputBoxAnswers: ["explain"],
+        openClient: asking(calls),
+      });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.quickAsk")();
+      expect(calls[0]).not.toContain("Reply with the replacement");
+    });
   });
 
   test("quick ask with no selection sends the whole file", async () => {

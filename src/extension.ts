@@ -97,6 +97,7 @@ import {
   replyOrNotify,
   validateQuestion,
 } from "./quick-ask.js";
+import { captureQuickAsk, editInstruction, editOmission } from "./quick-ask-edit.js";
 import { filePresetsFor, type QuickAskPreset, resolvePresets } from "./quick-ask-presets.js";
 import { createScmCommands } from "./scm/commands.js";
 import { isSecretPath } from "./scm/diff.js";
@@ -2088,12 +2089,14 @@ export function activateWithDeps(
       void deps.window.showErrorMessage("Nimbus: open a file first.");
       return;
     }
+    // The document is held now; its text and selection are captured only once
+    // the question is final (below), so an edit made while the picker or the
+    // input box is open is what gets sent — and what a diff is checked against.
+    const doc = editor.document;
     // A whitespace-only selection is treated as no selection → whole-file context.
-    const selectionText = editor.selection.isEmpty ? "" : editor.document.getText(editor.selection);
-    const hasSelection = selectionText.trim().length > 0;
-    const rawContext = hasSelection ? selectionText : editor.document.getText();
+    const hasSelection =
+      !editor.selection.isEmpty && doc.getText(editor.selection).trim().length > 0;
     const scope = hasSelection ? "selected code" : "active file";
-    const { code, truncated } = clampContext(rawContext, QUICK_ASK_MAX_CONTEXT_CHARS);
     const client = nimbus();
     if (client === undefined) {
       void deps.window.showErrorMessage("Nimbus: not connected to Gateway.");
@@ -2131,13 +2134,25 @@ export function activateWithDeps(
       validateInput: validateQuestion,
     });
     if (question === undefined || validateQuestion(question) !== undefined) return;
+    const capture = captureQuickAsk({
+      fullText: doc.getText(),
+      scheme: doc.uri.scheme,
+      path: doc.fileName,
+      selection: editor.selection,
+      max: QUICK_ASK_MAX_CONTEXT_CHARS,
+    });
+    const { code, truncated, target } = capture;
+    // An edit preset with a target asks for the replacement of exactly the
+    // lines sent; without one it is sent as a plain question.
+    const editTarget = pick.preset?.edit === true ? target : undefined;
     if (truncated) {
       void deps.window.showWarningMessage(
         `Nimbus: context truncated to ${QUICK_ASK_MAX_CONTEXT_CHARS} characters.`,
       );
     }
     const prompt = buildQuickAskPrompt({
-      question,
+      question:
+        editTarget === undefined ? question : `${question}\n\n${editInstruction(editTarget)}`,
       code,
       filePath: redactPath(editor.document.fileName),
       languageId: editor.document.languageId,
@@ -2154,12 +2169,15 @@ export function activateWithDeps(
           files: [
             {
               name: redactPath(editor.document.fileName),
-              note: hasSelection ? "selected code" : "whole file",
+              note: capture.note,
             },
           ],
-          omissions: truncated
-            ? [`Context truncated at ${QUICK_ASK_MAX_CONTEXT_CHARS} characters.`]
-            : [],
+          omissions: [
+            ...(truncated
+              ? [`Context truncated at ${QUICK_ASK_MAX_CONTEXT_CHARS} characters.`]
+              : []),
+            ...(editTarget === undefined ? [] : [editOmission(editTarget)]),
+          ],
         },
         "Nimbus: asking…",
       );
