@@ -96,7 +96,7 @@ otherwise switch to.
 
 | Capability | CLI | Editor |
 | --- | --- | --- |
-| The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel; the deploy check and draft/ready state in [Phase 1](#phase-1--your-branch-and-your-code) |
+| The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel; the draft/ready state in [Phase 1](#phase-1--your-branch-and-your-code) |
 | Why a build or test failed, and the change behind it | — | [Phase 1](#phase-1--your-branch-and-your-code) |
 | Reviews and comments you received | — | ✅ Your branch (walkthrough, Suggest a fix, Draft reply) |
 | Pre-review brief before you open a PR | `nimbus pre-review` | [Phase 6](#phase-6--before-you-merge) |
@@ -108,7 +108,7 @@ otherwise switch to.
 | Capability | CLI | Editor |
 | --- | --- | --- |
 | *Safe to deploy?* (the agent brief) | `nimbus preflight` | ✅ |
-| The fast deploy check (open incidents, failing CI, conflicts) | `nimbus deploy preflight` | [Phase 1](#phase-1--your-branch-and-your-code) |
+| The fast deploy check (open incidents, failing CI, conflicts) | `nimbus deploy preflight` | [Phase 5](#phase-5--know-the-code-youre-reading) |
 | Deploy-risk block | `nimbus deploy preflight` | [Phase 6](#phase-6--before-you-merge) |
 | DORA metrics | `nimbus metrics dora` | ✅ `@nimbus /deploys` |
 | Who is on call; the handoff brief | `nimbus oncall` | [Phase 7](#phase-7--on-call-from-the-editor) |
@@ -157,10 +157,7 @@ review and its build, and reading code you did not write.
 - **The rest of Your branch** · *reachable* — the view, the build status-bar
   item and its notification, the review walkthrough and its two actions have
   shipped; what is left:
-  - **The fast deploy check** (`deployPreflight`: open incidents, failing CI,
-    merge conflicts) and the PR's **draft or ready** state. The check needs a
-    service: asked for, or read from a setting, until
-    [Phase 5](#phase-5--know-the-code-youre-reading) maps file to service.
+  - **The PR's draft or ready state**, read from the indexed pull request.
   - **GitLab and Bitbucket confirmed.** The remote parsing and the
     `metadata.repo` forms were only ever checked against GitHub. Done when: on
     an indexed GitLab and Bitbucket repository the view shows the right PR,
@@ -261,7 +258,12 @@ connection; only the typed client lacks them. Each phase is one client release's
 
 - **File → service → owner** — `services.list` / `services.show` (the service
   catalog Phase 8 shipped) and the `ownership` agent: "who owns this file?" in
-  the panel and the hover. It also fills in the deploy check's service.
+  the panel and the hover.
+- **The fast deploy check** — `deployPreflight` (open P1 incidents, failing CI,
+  merge conflicts) for the current branch, in *Your branch* and the panel. The
+  client already types the call; what it waits on is the service it takes,
+  which the file → service map above supplies. No service picker or setting in
+  the meantime: *Safe to deploy?* covers the question until then.
 - **Decisions, glossary, changelog** — the `decisions`, `glossary` and
   `changelog` agents beside the `why` lens: the decision behind this code, what a
   selected term means, what changed here lately.
