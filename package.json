@@ -1122,7 +1122,7 @@
         "nimbus.quickAsk.presets": {
           "type": "array",
           "default": [],
-          "description": "Preset actions offered in a picker before the Quick Ask input box. Each item: { \"label\": string, \"prompt\": string, \"description\"?: string }. Empty uses the built-in defaults (Explain, Fix, Review, Docstring, Write tests); a non-empty list replaces them.",
+          "description": "Preset actions offered in a picker before the Quick Ask input box. Each item: { \"label\": string, \"prompt\": string, \"description\"?: string, \"edit\"?: true }; \"edit\": true opens the reply as a diff against the file. Empty uses the built-in defaults (Explain, Fix, Review, Docstring, Write tests); a non-empty list replaces them.",
           "items": {
             "type": "object",
             "required": [
@@ -1138,6 +1138,10 @@
               },
               "description": {
                 "type": "string"
+              },
+              "edit": {
+                "type": "boolean",
+                "description": "Open the reply as a diff against the file (the reply's first code block replaces the selection or file)."
               }
             }
           }

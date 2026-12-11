@@ -9,6 +9,8 @@ import {
   resolvePresets,
 } from "../../src/quick-ask-presets.js";
 
+const DOCSTRING_PROMPT =
+  "Add a docstring / doc comment to this code, keeping the code itself unchanged.";
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 describe("resolvePresets", () => {
@@ -135,14 +137,49 @@ describe("DEFAULT_QUICK_ASK_PRESETS", () => {
     expect(missing).toEqual([]);
   });
 
-  test("docs/settings.md's copy-this-block example carries every default", () => {
+  test("docs/settings.md's copy-this-block example carries every default, edit flags included", () => {
     // The block is offered as a starting point that preserves the defaults, so a
-    // missing entry silently removes a preset for anyone who follows it.
+    // missing entry — or a missing "edit": true — silently changes a preset for
+    // anyone who follows it.
     const src = readFileSync(join(REPO_ROOT, "docs/settings.md"), "utf8");
     const block = /```jsonc\s*\n\s*"nimbus\.quickAsk\.presets":([\s\S]*?)```/.exec(src);
     expect(block, "the nimbus.quickAsk.presets jsonc block moved or was removed").not.toBeNull();
-    const body = block?.[1] ?? "";
-    const missing = DEFAULT_QUICK_ASK_PRESETS.filter((p) => !body.includes(`"${p.label}"`));
-    expect(missing.map((p) => p.label)).toEqual([]);
+    const body = (block?.[1] ?? "").replaceAll(/^\s*\/\/.*$/gm, "").replace(/,(\s*)\]\s*$/, "$1]");
+    const entries = JSON.parse(body) as Array<{ label: string; prompt: string; edit?: unknown }>;
+    expect(entries.map((e) => e.label)).toEqual(DEFAULT_QUICK_ASK_PRESETS.map((p) => p.label));
+    expect(entries.filter((e) => e.edit === true).map((e) => e.label)).toEqual([
+      "Fix",
+      "Docstring",
+    ]);
+    expect(entries.find((e) => e.label === "Docstring")?.prompt).toBe(DOCSTRING_PROMPT);
+  });
+
+  test("Fix and Docstring are the edit presets", () => {
+    expect(DEFAULT_QUICK_ASK_PRESETS.filter((p) => p.edit === true).map((p) => p.label)).toEqual([
+      "Fix",
+      "Docstring",
+    ]);
+  });
+
+  test("Docstring keeps the code", () => {
+    expect(DEFAULT_QUICK_ASK_PRESETS.find((p) => p.label === "Docstring")?.prompt).toBe(
+      DOCSTRING_PROMPT,
+    );
+  });
+});
+
+describe("resolvePresets: edit", () => {
+  test("keeps edit only when it is exactly true", () => {
+    expect(resolvePresets([{ label: "a", prompt: "p", edit: true }])[0]).toEqual({
+      label: "a",
+      prompt: "p",
+      edit: true,
+    });
+    for (const edit of ["true", 1, false, null]) {
+      const p = resolvePresets([{ label: "a", prompt: "p", edit }])[0];
+      expect(p !== undefined && "edit" in p, `edit: ${String(edit)}`).toBe(false);
+    }
+    const missing = resolvePresets([{ label: "a", prompt: "p" }])[0];
+    expect(missing !== undefined && "edit" in missing).toBe(false);
   });
 });

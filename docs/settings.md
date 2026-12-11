@@ -82,9 +82,9 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
   ```jsonc
   "nimbus.quickAsk.presets": [
     { "label": "Explain", "prompt": "Explain what this code does, step by step." },
-    { "label": "Fix", "prompt": "Identify and fix any bugs or issues in this code. Show the corrected code and explain the changes." },
+    { "label": "Fix", "prompt": "Identify and fix any bugs or issues in this code. Show the corrected code and explain the changes.", "edit": true },
     { "label": "Review", "prompt": "Review this code for correctness, clarity, and potential improvements." },
-    { "label": "Docstring", "prompt": "Write a docstring / doc comment for this code." },
+    { "label": "Docstring", "prompt": "Add a docstring / doc comment to this code, keeping the code itself unchanged.", "edit": true },
     { "label": "Write tests", "prompt": "Write focused unit tests for this code, following the project's existing test framework and conventions." }
   ]
   ```
