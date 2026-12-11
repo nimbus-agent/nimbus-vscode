@@ -66,11 +66,15 @@ export function isWholeFileRewrite(
   end: number,
 ): boolean {
   const outside = [fullText.slice(0, start), fullText.slice(end)];
+  const inside = fullText.slice(start, end);
   for (const region of outside) {
     for (const line of region.split("\n")) {
       const trimmed = line.trim();
       // Short lines ("}", ")") recur everywhere and would false-positive.
       if (trimmed.length < 12) continue;
+      // A line the selection itself holds proves nothing: a reply rewriting
+      // only the selection repeats it too.
+      if (inside.includes(trimmed)) continue;
       if (rewritten.includes(trimmed)) return true;
     }
   }

@@ -113,6 +113,20 @@ describe("captureQuickAsk", () => {
     expect(c.target).toMatchObject({ start: 0, end: 3, scope: "file", firstLine: 1, lastLine: 2 });
   });
 
+  test("a selection ending on a blank line ends on its last content line", () => {
+    // The reply's trailing blank lines are dropped, so a target ending on one
+    // would show that line removed in every diff.
+    const c = cap("a\nb\n\nc\n", sel(0, 0, 3, 0));
+    expect(c.code).toBe("a\nb");
+    expect(c.note).toBe("lines 1–2");
+    expect(c.target).toMatchObject({ start: 0, end: 3, lastLine: 2 });
+  });
+
+  test("a whole file ending in blank lines ends on its last content line", () => {
+    expect(cap("x\ny\n\n\n").target).toMatchObject({ start: 0, end: 3, lastLine: 2 });
+    expect(cap("x\r\n\r\n").target).toMatchObject({ end: 1, lastLine: 1 });
+  });
+
   test("a whitespace-only selection is no selection", () => {
     expect(cap("a\n  \nb", sel(1, 0, 1, 2)).scope).toBe("file");
   });
@@ -270,6 +284,22 @@ describe("planEditReply", () => {
     const p = plan("```\nN1\nN2\n```", full, lineTarget(full, 3, 6, 2));
     expect(p).toMatchObject({ kind: "diff", right: "a\r\nN1\r\nN2\r\nc\r\n" });
     expect(p.kind === "diff" && p.right.includes("\r\r")).toBe(false);
+  });
+
+  test("a faithful echo of a target with blank lines after it changes nothing", () => {
+    const full = "a\nb\n\nc\n";
+    const t = captureQuickAsk({
+      fullText: full,
+      scheme: "file",
+      path: PATH,
+      selection: sel(0, 0, 3, 0),
+      max: 50_000,
+    }).target;
+    if (t === undefined) throw new Error("expected a target");
+    expect(planEditReply({ reply: "```\na\nb\n\n```", target: t, live: full })).toEqual({
+      kind: "text",
+      note: "Nimbus: the reply's code matches the file — nothing to change.",
+    });
   });
 
   test("no prose is empty prose", () => {

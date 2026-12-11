@@ -153,6 +153,16 @@ export function captureQuickAsk(input: {
     source = fullText.slice(start, end);
   }
 
+  // End on the last content line: the reply's trailing blank lines are
+  // dropped (splitFirstFence), so a target ending on a blank line would show
+  // that line removed in every diff, and an unchanged echo would never read as
+  // unchanged. A whole file keeps those lines outside the target too.
+  while (end > start && fullText[end - 1] === "\n") {
+    end -= fullText[end - 2] === "\r" ? 2 : 1;
+  }
+  lastLine = Math.max(firstLine, lineOf(end) + 1);
+  if (!wholeFile) source = fullText.slice(start, end);
+
   const { code, truncated } = clampContext(source, input.max);
   const scope = wholeFile ? "file" : "selection";
   const note = wholeFile

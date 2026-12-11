@@ -94,6 +94,21 @@ describe("isWholeFileRewrite", () => {
     const whole = "// doc\nconst selected = 1;\nexport default selected;";
     expect(isWholeFileRewrite(whole, full, start, end)).toBe(true);
   });
+  test("ignores an outside line the selection itself also holds", () => {
+    // Two functions sharing a line: a reply rewriting only the selected one
+    // repeats it because the selection holds it, not because it echoes the file.
+    const twin =
+      "function a() {\n  const result = compute();\n}\nfunction b() {\n  const result = compute();\n}\n";
+    const s = twin.indexOf("function b");
+    expect(
+      isWholeFileRewrite(
+        "function b() {\n  const result = compute();\n  return result;\n}",
+        twin,
+        s,
+        twin.length - 1,
+      ),
+    ).toBe(false);
+  });
   test("ignores short lines that recur everywhere", () => {
     const braces = "function f() {\n}\nconst selected = 1;\n}\n";
     const s = braces.indexOf("const selected");
