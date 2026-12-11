@@ -97,7 +97,18 @@ import {
   replyOrNotify,
   validateQuestion,
 } from "./quick-ask.js";
-import { captureQuickAsk, editInstruction, editOmission } from "./quick-ask-edit.js";
+import {
+  captureQuickAsk,
+  editInstruction,
+  editOmission,
+  liveTextOf,
+  noTargetNote,
+  planEditReply,
+  type QuickAskTarget,
+  SHOW_AS_DIFF,
+  showAsDiffPrompt,
+  splitFirstFence,
+} from "./quick-ask-edit.js";
 import { filePresetsFor, type QuickAskPreset, resolvePresets } from "./quick-ask-presets.js";
 import { createScmCommands } from "./scm/commands.js";
 import { isSecretPath } from "./scm/diff.js";
@@ -2183,7 +2194,56 @@ export function activateWithDeps(
       );
       const reply = replyOrNotify(result, deps.window);
       if (reply === undefined) return;
+      // The file is re-read by path, never through the focused editor, and only
+      // now: an edit made while the reply was in flight must refuse the diff.
+      const planFor = (t: QuickAskTarget) =>
+        planEditReply({ reply, target: t, live: liveTextOf(deps.workspace.textDocuments, t.path) });
+      const diffTitle = (t: QuickAskTarget) => `${redactPath(t.path)} ↔ Nimbus quick ask`;
+      if (editTarget !== undefined) {
+        const plan = planFor(editTarget);
+        if (plan.kind === "text") {
+          await openReadonlyJson("Nimbus reply.md", reply);
+          void deps.window.showWarningMessage(plan.note);
+          return;
+        }
+        // Prose first, so the diff is the tab left in focus.
+        if (plan.prose.length > 0) await openReadonlyJson("Nimbus reply.md", plan.prose);
+        await openDiff({
+          title: diffTitle(editTarget),
+          left: plan.left,
+          right: plan.right,
+          fileName: redactPath(editTarget.path),
+        });
+        return;
+      }
       await openReadonlyJson("Nimbus reply.md", reply);
+      if (pick.preset?.edit === true && capture.target === undefined) {
+        void deps.window.showWarningMessage(noTargetNote(capture.noTarget));
+        return;
+      }
+      const offerTarget = capture.target;
+      if (offerTarget === undefined || splitFirstFence(reply) === undefined) return;
+      // Never awaited: an unanswered offer must not hold the command open. The
+      // file is re-checked at the click, against the text captured at send.
+      void deps.window
+        .showInformationMessage(showAsDiffPrompt(offerTarget), {}, SHOW_AS_DIFF)
+        .then(async (clicked) => {
+          if (clicked !== SHOW_AS_DIFF) return;
+          const plan = planFor(offerTarget);
+          if (plan.kind === "text") {
+            void deps.window.showWarningMessage(plan.note);
+            return;
+          }
+          await openDiff({
+            title: diffTitle(offerTarget),
+            left: plan.left,
+            right: plan.right,
+            fileName: redactPath(offerTarget.path),
+          });
+        })
+        .then(undefined, (e: unknown) =>
+          log.error(`nimbus.quickAsk: Show as diff failed: ${errMsg(e)}`),
+        );
     } catch (e) {
       // Cancelling at the preview is a normal outcome, like dismissing the
       // Quick Pick above — say nothing.
