@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.30.0...v0.31.0) (2026-12-11)
+
+
+### Features
+
+* **context:** History, Related and Sources rows act ([#164](https://github.com/nimbus-agent/nimbus-vscode/issues/164)) ([8d07858](https://github.com/nimbus-agent/nimbus-vscode/commit/8d07858f519bd9efb38a1e06e589eb8ae3933f6e))
+
 ## [0.30.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.29.0...v0.30.0) (2026-12-10)
 
 
