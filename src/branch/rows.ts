@@ -207,6 +207,15 @@ function commentRows(
   } satisfies SidebarItem;
 }
 
+/**
+ * Whether to say "draft": GitHub keeps `draft: true` on a closed draft, and
+ * calling a closed or merged PR a draft would mislead. An absent state is not
+ * closed.
+ */
+export function showsDraft(prDraft: boolean | undefined, state: string | undefined): boolean {
+  return prDraft === true && state !== "closed" && state !== "merged";
+}
+
 function prRows(s: Extract<BranchState, { kind: "ready" }>, age: string): SidebarItem[] {
   const pr = s.pr;
   if (pr === undefined) {
@@ -225,7 +234,12 @@ function prRows(s: Extract<BranchState, { kind: "ready" }>, age: string): Sideba
     ];
   }
   const label = pr.number === undefined ? pr.title : `#${pr.number} ${pr.title}`;
-  const description = pr.state === undefined ? `checked ${age}` : `${pr.state} · checked ${age}`;
+  const parts = [
+    ...(showsDraft(s.prDraft, pr.state) ? ["draft"] : []),
+    ...(pr.state === undefined ? [] : [pr.state]),
+    `checked ${age}`,
+  ];
+  const description = parts.join(" · ");
   const url = safeExternalUrl(pr.url);
   return [
     {

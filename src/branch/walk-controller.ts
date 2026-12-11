@@ -9,6 +9,7 @@ import {
 } from "./card.js";
 import { type HandledMarks, handledState, prKeyOf } from "./handled.js";
 import { safeExternalUrl } from "./safety.js";
+import type { ShownThread } from "./shown.js";
 import type { BranchState } from "./state.js";
 import type { ReviewThread } from "./threads.js";
 import { step, visibleThreads, walkTarget } from "./walkthrough.js";
@@ -56,6 +57,8 @@ export interface WalkController {
   active(): ActiveStep | undefined;
   card(absPath: string, line0: number): { text: string[]; actions: string } | undefined;
   onStateChange(s: BranchState): void;
+  /** The thread as a card or fallback document last showed it, while its PR is current. */
+  shown(key: string): ShownThread | undefined;
 }
 
 const NO_PR = "Nimbus: no pull request with comments for this branch.";
@@ -96,6 +99,12 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
   // The step a present() is still revealing, before it commits to `active`:
   // a state change that removes it must stop it landing, just as for `active`.
   let pending: { key: string; target: string } | undefined;
+  // What each thread looked like when last shown, for Mark handled (shown.ts).
+  const shownByKey = new Map<string, ShownThread>();
+  const remember = (w: Walk, t: ReviewThread): void => {
+    if (w.s.pr === undefined) return;
+    shownByKey.set(t.key, { prKey: prKeyOf(w.s.forge.service, w.s.pr.id), thread: t });
+  };
 
   const cardInput = (w: Walk, t: ReviewThread, drift: boolean): CardInput => {
     const visible = visibleThreads(w.threads, w.marks, deps.showHandled());
@@ -138,6 +147,7 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
   const fallback = async (w: Walk, t: ReviewThread, ticket: number): Promise<void> => {
     deps.presenter.clear();
     setActive({ key: t.key, drift: false, target: w.target });
+    remember(w, t);
     const input = cardInput(w, t, false);
     await deps.presenter.showDocument(DOC_TITLE, conversationDocument(input));
     if (ticket !== seq) return;
@@ -229,9 +239,16 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
       if (w?.target !== a.target) return undefined;
       const t = w.threads.find((x) => x.key === a.key);
       if (t === undefined) return undefined;
+      remember(w, t);
       return renderCard(cardInput(w, t, a.drift));
     },
+    shown: (key) => shownByKey.get(key),
     onStateChange: (s) => {
+      // Before any early return: a snapshot of another PR (or of none) is
+      // never what a later click on this one means.
+      const prKey =
+        s.kind === "ready" && s.pr !== undefined ? prKeyOf(s.forge.service, s.pr.id) : undefined;
+      for (const [k, v] of shownByKey) if (v.prKey !== prKey) shownByKey.delete(k);
       const survives = (x: { key: string; target: string }): boolean =>
         walkTarget(s) === x.target &&
         s.kind === "ready" &&

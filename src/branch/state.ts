@@ -34,6 +34,8 @@ export type BranchState =
       branch: string;
       forge: ForgeRepo;
       pr: RefCandidate | undefined;
+      /** GitHub only: true or false from the PR's indexed item; undefined when unknown. */
+      prDraft: boolean | undefined;
       run: BranchRun | undefined;
       reviews: BranchReviews | undefined;
       error: string | undefined;

@@ -13,12 +13,14 @@ import * as vscode from "vscode";
 import { looksBinaryFile } from "./branch/binary-file.js";
 import { createBranchView } from "./branch/branch-view.js";
 import { branchRowInput } from "./branch/context-row.js";
-import { createHandledStore, type HandledMarks, prKeyOf } from "./branch/handled.js";
+import { isFileDirty } from "./branch/dirty.js";
+import { createHandledStore, type HandledMarks, markOf, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
 import { chooseRemote } from "./branch/remote.js";
 import { createReviewCommands } from "./branch/review-commands.js";
 import { safeExternalUrl } from "./branch/safety.js";
+import { markSource, newerShown, threadToMark } from "./branch/shown.js";
 import type { BranchState } from "./branch/state.js";
 import { createBuildStatusBarController } from "./branch/status-bar.js";
 import { servicesToSync, syncNow } from "./branch/sync-now.js";
@@ -1112,9 +1114,28 @@ export function activateWithDeps(
     return { prKey: prKeyOf(s.forge.service, s.pr.id), thread, prUrl: s.pr.url };
   };
   const NO_THREAD = "Nimbus: no review thread selected — step to one with Next Review Comment.";
-  const setThreadHandled = async (key: string, handled: boolean, reshow: boolean) => {
-    const found = findThread(key);
-    if (found === undefined) {
+  const setThreadHandled = async (
+    key: string,
+    handled: boolean,
+    reshow: boolean,
+    source: "walk" | "view" | "either",
+  ) => {
+    const current = findThread(key);
+    // Marking records the thread as the clicked surface last showed it, so a
+    // reply that landed after the render still re-opens it (shown.ts). A
+    // snapshot from a PR that is no longer current marks nothing.
+    const found = handled
+      ? threadToMark(
+          source === "walk"
+            ? walk.shown(key)
+            : source === "view"
+              ? branchView.shown(key)
+              : newerShown(walk.shown(key), branchView.shown(key)),
+          branchWatcher.current(),
+          key,
+        )
+      : current;
+    if (current === undefined || found === undefined) {
       const s = branchWatcher.current();
       if (s.kind !== "ready" || s.pr === undefined) {
         // The branch moved on (or lost its PR) since the thread was shown.
@@ -1124,10 +1145,9 @@ export function activateWithDeps(
       log.debug("Your branch: no review thread on this branch has that key; nothing marked");
       return;
     }
-    // The mark is the thread's last activity as of the snapshot acted on, not
-    // the clock: a reply the index picks up later re-opens it, however late
-    // it lands and whatever its timestamp says about the local clock.
-    if (handled) await handledStore.mark(found.prKey, key, found.thread.lastActivityAt);
+    // The mark is the thread's entry ids as shown: any other entry re-opens it,
+    // however late the index picks it up and whatever its timestamp says.
+    if (handled) await handledStore.mark(found.prKey, key, markOf(found.thread));
     else await handledStore.unmark(found.prKey, key);
     branchView.refresh();
     // The panel's "N comments left" counts the same marks.
@@ -1176,7 +1196,7 @@ export function activateWithDeps(
       // Built further down, after the openers it needs; only ever called later,
       // from a Quick Pick the user answers.
       if (action === "draft") return reviewCommands.draftReply(key);
-      return setThreadHandled(key, action === "mark", false);
+      return setThreadHandled(key, action === "mark", false, "walk");
     },
     // The view's arrow-right row follows the step.
     onActiveChange: () => branchView.refresh(),
@@ -1409,6 +1429,7 @@ export function activateWithDeps(
       }
     },
     fileChanged: branchFileChanged,
+    fileDirty: (root, p) => isFileDirty(deps.workspace.textDocuments, root, p),
     openDiff,
     // The real opener hands back a reader of the live buffer, so Copy and open
     // takes the draft as the user edited it; an injected one cannot.
@@ -1678,11 +1699,17 @@ export function activateWithDeps(
   // A string argument came from the card's link: that is where to re-show it.
   register(
     "nimbus.branch.markHandled",
-    threadCommand((key, raw) => setThreadHandled(key, true, typeof raw === "string"), sayNoThread),
+    threadCommand(
+      (key, raw) => setThreadHandled(key, true, typeof raw === "string", markSource(raw)),
+      sayNoThread,
+    ),
   );
   register(
     "nimbus.branch.markUnhandled",
-    threadCommand((key, raw) => setThreadHandled(key, false, typeof raw === "string"), sayNoThread),
+    threadCommand(
+      (key, raw) => setThreadHandled(key, false, typeof raw === "string", markSource(raw)),
+      sayNoThread,
+    ),
   );
   register(
     "nimbus.branch.openOnForge",

@@ -26,8 +26,8 @@ const keys = (xs: readonly ReviewThread[]) => xs.map((x) => x.key);
 
 describe("visibleThreads", () => {
   const marks = new Map([
-    ["b", 5],
-    ["c", 0],
+    ["b", { at: 5 }],
+    ["c", { at: 0 }],
   ]); // b handled (activity 1 <= 5); c reopened (1 > 0)
   it("drops handled, keeps reopened, preserves order", () => {
     expect(keys(visibleThreads(all, marks, false))).toEqual(["a", "c", "d"]);
@@ -36,7 +36,7 @@ describe("visibleThreads", () => {
     expect(keys(visibleThreads(all, marks, true))).toEqual(["a", "b", "c", "d"]);
   });
   it("is empty when everything is handled", () => {
-    const m = new Map(all.map((x) => [x.key, 5] as const));
+    const m = new Map(all.map((x) => [x.key, { at: 5 }] as const));
     expect(visibleThreads(all, m, false)).toEqual([]);
   });
 });
@@ -100,8 +100,8 @@ describe("walkTarget", () => {
 describe("leftCount", () => {
   it("counts open and reopened as left", () => {
     const marks = new Map([
-      ["b", 5],
-      ["c", 0],
+      ["b", { at: 5 }],
+      ["c", { at: 0 }],
     ]);
     expect(leftCount(all, marks)).toEqual({ left: 3, total: 4 });
   });

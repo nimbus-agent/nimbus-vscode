@@ -15,6 +15,7 @@ import type {
 import type { GitRepositoryLike } from "../scm/git-types.js";
 import { findRepoByRoot, repoContaining, repoLabel } from "../scm/repo-select.js";
 import { type CiQueryLike, chooseRun } from "./ci.js";
+import { readPrDraft } from "./draft.js";
 import { chooseRemote, type ForgeRepo, parseRemote } from "./remote.js";
 import type { BranchIdle, BranchReviews, BranchRun, BranchState } from "./state.js";
 import { buildThreads } from "./threads.js";
@@ -80,6 +81,7 @@ type Target =
 
 interface Fetched {
   readonly pr: RefCandidate | undefined;
+  readonly prDraft: boolean | undefined;
   readonly run: BranchRun | undefined;
   readonly reviews: BranchReviews | undefined;
 }
@@ -138,6 +140,9 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
   // The last repository resolved, kept when focus moves to an untitled,
   // virtual or diff editor (repoContaining cannot choose among several then).
   let lastRepoRoot: string | undefined;
+  // One entry: there is one current PR at a time. Converting a draft to ready
+  // updates the PR, so a changed modified_at reads again.
+  let draftCache: { id: string; modifiedAt: number; value: boolean | undefined } | undefined;
 
   // A subscriber's failure is its own: it must not be reported as a Gateway
   // error, stop the timer, or keep the other subscribers from hearing.
@@ -224,21 +229,48 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     };
   }
 
+  // Its own failure is not the tick's: logged, unknown for this tick, and not
+  // cached, so the next tick asks again.
+  async function draftOf(
+    client: BranchClientLike,
+    pr: RefCandidate | undefined,
+    forge: ForgeRepo,
+    gen: number,
+  ): Promise<boolean | undefined> {
+    if (pr === undefined || forge.service !== "github") return undefined;
+    if (draftCache?.id === pr.id && draftCache.modifiedAt === pr.modified_at) {
+      return draftCache.value;
+    }
+    try {
+      const value = await readPrDraft(client, pr);
+      // Fenced by the tick's generation: a tick that reset() (or a newer tick)
+      // superseded must not refill the cache — its read may even have started
+      // after the reset, on the old connection.
+      if (gen === generation) draftCache = { id: pr.id, modifiedAt: pr.modified_at, value };
+      return value;
+    } catch (e) {
+      deps.log.debug(`Branch: draft read failed: ${errorText(e)}`);
+      return undefined;
+    }
+  }
+
   async function fetchBranch(
     client: BranchClientLike,
     branch: string,
     forge: ForgeRepo,
+    gen: number,
   ): Promise<Fetched> {
     const [prRes, runRes] = await Promise.all([
       client.itemsResolveRef({ branch, repo: forge.repo, service: forge.service, type: "pr" }),
       client.itemsResolveRef({ branch, repo: forge.repo, type: "ci_run" }),
     ]);
     const pr = prRes.found ? prRes.match : undefined;
-    const [run, reviews] = await Promise.all([
+    const [run, reviews, prDraft] = await Promise.all([
       runRes.found ? chooseRun(client, runRes.candidates) : undefined,
       pr === undefined ? undefined : loadReviews(client, pr),
+      draftOf(client, pr, forge, gen),
     ]);
-    return { pr, run, reviews };
+    return { pr, prDraft, run, reviews };
   }
 
   function latch(reason: Latch, message: string): void {
@@ -267,27 +299,28 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     // a subscriber, arm) must never be mistaken for a Gateway failure.
     let fetched: Fetched;
     try {
-      fetched = await fetchBranch(client, branch, forge);
+      fetched = await fetchBranch(client, branch, forge, gen);
     } catch (e) {
       if (isStale()) return;
       onFailure(target, label, e);
       return;
     }
     if (isStale()) return;
-    const { pr, run, reviews } = fetched;
+    const { pr, prDraft, run, reviews } = fetched;
     publish({
       kind: "ready",
       repoRoot: repo.rootPath,
       branch,
       forge,
       pr,
+      prDraft,
       run,
       reviews,
       error: undefined,
       checkedAt: deps.now(),
     });
     deps.log.debug(
-      `Branch: ${label} pr=${pr === undefined ? "none" : pr.id} run=${run?.conclusion ?? "none"} threads=${reviews?.threads.length ?? "-"}`,
+      `Branch: ${label} pr=${pr === undefined ? "none" : pr.id} draft=${prDraft ?? "-"} run=${run?.conclusion ?? "none"} threads=${reviews?.threads.length ?? "-"}`,
     );
     arm(run?.conclusion === "running" ? RUNNING_POLL_MS : IDLE_POLL_MS);
     ticked();
@@ -334,6 +367,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       branch,
       forge,
       pr: prev?.pr,
+      prDraft: prev?.prDraft,
       run: prev?.run,
       reviews: prev?.reviews,
       error: message,
@@ -384,6 +418,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       // re-latch on) what the dead connection said.
       generation++;
       inflight = undefined;
+      draftCache = undefined;
     },
     dispose() {
       disposed = true;

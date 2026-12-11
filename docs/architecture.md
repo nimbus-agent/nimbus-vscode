@@ -525,6 +525,15 @@ The decisions it rests on:
   from `@nimbus-dev/client` 0.24.1: 0.24.0's validator dropped it, so every
   real run read `unknown` while the unit tests, whose fake returned `rawMeta`,
   passed.
+- **Draft state is GitHub's, read like a run's conclusion.** `RefCandidate` has
+  no draft flag, so `draft.ts` reads the PR's own item with one
+  `index.queryItems` at exactly its `modified_at` and takes `rawMeta.draft` —
+  only the Gateway's GitHub connector stores it, so the read runs only for a
+  GitHub remote. A missing flag is unknown, never *ready*. The watcher caches one
+  entry, keyed on the PR's id and `modified_at` (converting a draft updates the
+  PR), cleared on reconnect; a failed draft read is logged, not cached, and
+  never fails the tick. *draft* is not shown on a closed or merged PR, since
+  GitHub keeps the flag on a closed draft.
 - **No automatic sync.** `connectorSync` runs only from *Sync Branch Now*. It
   resolves when a sync *starts*, so the command polls `connectorStatus` every
   2 s, for at most 60 s, until the connector stops syncing or its `lastSyncAt`
@@ -599,14 +608,22 @@ shows the thread. The decisions:
 - **Handled is local.** *Mark handled* writes to `workspaceState`, keyed by
   service, PR and thread root; it is never sent anywhere and never claims the
   forge's resolved state — the word is *handled*. The mark stores the thread's
-  last activity in the snapshot current when the command runs — not the time of
-  marking, as the design's wording had it — so an entry newer than that re-opens
-  the thread, shown as *new reply since you handled it*, even when the index
-  picks it up late or its timestamp sits behind the local clock. Two cases stay
-  hidden: an entry indexed after the mark whose timestamp is *older* than the
-  thread's newest entry at marking, and one that lands in the snapshot between
-  the card rendering and the click. Closing them needs the set of entry ids seen
-  at marking; not done in this release.
+  entry ids (root and replies) and its last activity, both as **the clicked
+  surface last showed it**: the walkthrough's card or fallback document, or the
+  view's rows (`shown.ts`, looked up on the host by key — a card link carries no
+  ids, since a forged partial list would hide a reply). The palette names no
+  surface, so it takes whichever of the two showed the thread with the later
+  activity: a reply already read in the tree must not re-open the thread the
+  moment it is marked. Any entry not in that
+  set re-opens the thread, shown as *new reply since you handled it*, however
+  late the index picks it up and whatever its timestamp says — including one
+  that lands between the card rendering and the click. A snapshot from a PR that
+  is no longer current marks nothing. A deleted entry does not re-open. Marks
+  stored before the id set existed hold only the last activity and keep the
+  timestamp rule (newer re-opens); they are written back as the bare number
+  they were, since every mark and unmark rewrites the PR's whole map. A stored
+  entry that does not parse — an empty or over-long id list included — is
+  dropped, so that thread reads as unmarked.
 - **Show handled is workspace state, not a setting.** It is a view toggle, kept
   per workspace like the marks and mirrored to the `nimbus.branch.showingHandled`
   context key for the title-bar button.
@@ -615,7 +632,11 @@ shows the thread. The decisions:
 - **No HEAD-SHA drift check.** A comment's line is from the PR's version of the
   file; `RefCandidate` carries no head SHA to compare against the checkout. The
   card says the line may have moved when the line was clamped, the buffer is
-  dirty, or the file has staged or unstaged changes.
+  dirty, or the file has staged or unstaged changes. The review actions' payload
+  carries the same note on the same conditions — an unsaved edit is read off
+  `workspace.textDocuments` (`dirty.ts`: `file`-scheme documents only, never a
+  `git:` or diff side), never the disk — except the clamp, which the code
+  excerpt reports for itself.
 - **Conversation threads open as read-only source.** A thread with no file (or
   whose path is refused, or missing from the checkout) opens as a read-only
   plain-text document (`Review thread.txt`), never markdown — no rendered
