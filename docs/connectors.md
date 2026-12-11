@@ -218,8 +218,10 @@ of implying the action was called off.
 
 Against **Gateway 7.1.0 with `@nimbus-dev/client` 0.17.0, the consent request
 never reaches the editor at all**, so none of the three gated calls can be
-approved or denied from VS Code. The client pinned today, 0.18.0, has not
-changed this: its `subscribeHitl` still registers on `agent.hitlBatch`.
+approved or denied from VS Code. Client 0.18.0, the pin when this was written, did not
+change this: its `subscribeHitl` still registered on `agent.hitlBatch`. Client
+0.19.0 and later also listen to `consent.request`, and the extension now pins
+0.24.1.
 Established on the wire during the F5 pass of 2026-09-01:
 
 - The Gateway emits the consent request as a `consent.request` notification.
