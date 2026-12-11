@@ -6933,6 +6933,53 @@ describe("Your branch wiring", () => {
           );
         });
 
+        test("with no run on the branch, the CI companion is synced only when it is configured", async () => {
+          const synced: string[] = [];
+          const noRun = (list: unknown[]) =>
+            syncClient({
+              itemsResolveRef: async (p: { type: string }) => {
+                if (p.type === "ci_run") return { found: false };
+                const match = {
+                  id: "github:pr-1",
+                  service: "github",
+                  type: "pr",
+                  title: "Add widgets",
+                  url: "https://github.com/acme/widgets/pull/1",
+                  modified_at: Date.now(),
+                };
+                return { found: true, match, candidates: [match] };
+              },
+              connectorListStatus: async () => list,
+              connectorStatus: async () => ({ status: "ok", lastSyncAt: 1 }),
+              connectorSync: async (p: { serviceId: string }) => {
+                synced.push(p.serviceId);
+                return { ok: false };
+              },
+            });
+          const off = setup({
+            client: noRun([
+              { serviceId: "github", healthState: "healthy" },
+              { serviceId: "github_actions", healthState: "not_configured" },
+            ]),
+          });
+          await settle();
+          await cmd(off.f, "nimbus.branch.syncNow")();
+          expect(synced).toEqual(["github"]);
+          teardown(off.f);
+
+          synced.length = 0;
+          const on = setup({
+            client: noRun([
+              { serviceId: "github", healthState: "healthy" },
+              { serviceId: "github_actions", healthState: "healthy" },
+            ]),
+          });
+          await settle();
+          await cmd(on.f, "nimbus.branch.syncNow")();
+          expect(synced.sort()).toEqual(["github", "github_actions"]);
+          teardown(on.f);
+        });
+
         test("a connector still syncing after the wait is named, and the branch is re-read when it finishes", async () => {
           const state = { conclusion: "running", resolveCalls: 0 };
           const { f } = setup({
@@ -6954,9 +7001,10 @@ describe("Your branch wiring", () => {
           } finally {
             vi.useRealTimers();
           }
-          expect(f.infoMessages).toContain(
+          // Only the still-syncing line: a sync that started cleanly says nothing of its own.
+          expect(f.infoMessages).toEqual([
             "github, github_actions still syncing — Your branch will update when it finishes",
-          );
+          ]);
           expect(state.resolveCalls).toBeGreaterThan(before);
         }, 20_000);
       });
