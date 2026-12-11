@@ -394,6 +394,26 @@ describe("createBranchView", () => {
     expect(rows[0]?.label).toBe("#7 Fix it");
     view.dispose();
   });
+
+  it("remembers the threads it rendered, by key", async () => {
+    const threads = buildThreads([entry({ id: "1", path: "src/a.ts", line: 3 })]);
+    let state = ready({
+      reviews: { reviews: [], reviewsTruncated: false, threads, truncated: false },
+    });
+    const view = createBranchView({
+      connection: {
+        current: () => ({ kind: "connected" }) as never,
+        onState: () => ({ dispose() {} }),
+      },
+      watcher: { current: () => state },
+      now: () => NOW,
+    });
+    expect(view.shown("1")).toBeUndefined();
+    await view.getChildren(undefined);
+    state = ready({ pr: undefined });
+    expect(view.shown("1")).toEqual({ prKey: "github:p1", thread: threads[0] });
+    view.dispose();
+  });
 });
 
 describe("F5 findings", () => {

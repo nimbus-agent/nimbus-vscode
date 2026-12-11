@@ -616,3 +616,49 @@ describe("onStateChange", () => {
     expect(h.calls).toEqual([]);
   });
 });
+
+describe("shown snapshot", () => {
+  const withReply = (t: ReviewThread): ReviewThread => ({
+    ...t,
+    replies: [{ ...t.root, id: `${t.key}-late`, inReplyTo: t.key } as ReviewEntry],
+  });
+
+  it("records the thread a card rendered", async () => {
+    const h = harness(ready([T1]));
+    await h.c.goTo("t1");
+    h.c.card(abs("src/a.ts"), 41);
+    h.setState(ready([withReply(T1)]));
+    expect(h.c.shown("t1")).toEqual({ prKey: "github:pr1", thread: T1 });
+  });
+
+  it("records the thread a fallback document showed", async () => {
+    const bare = thread("t9", null, null);
+    const h = harness(ready([bare]));
+    await h.c.goTo("t9");
+    expect(h.c.shown("t9")?.thread).toEqual(bare);
+  });
+
+  it.each([
+    ["idle", { kind: "idle", reason: { kind: "no-repo" }, checkedAt: 0 } as BranchState],
+    ["no PR", ready([T1], { pr: undefined })],
+    ["another PR", ready([T1], { pr: { id: "pr2" } as RefCandidate })],
+  ])("onStateChange to %s clears it, with no active step too", async (_n, next) => {
+    const h = harness(ready([T1]));
+    await h.c.goTo("t1");
+    h.c.card(abs("src/a.ts"), 41);
+    h.setState(next);
+    h.c.onStateChange(next);
+    expect(h.c.active()).toBeUndefined();
+    expect(h.c.shown("t1")).toBeUndefined();
+  });
+
+  it("onStateChange on the same PR keeps it", async () => {
+    const h = harness(ready([T1]));
+    await h.c.goTo("t1");
+    h.c.card(abs("src/a.ts"), 41);
+    const next = ready([withReply(T1)]);
+    h.setState(next);
+    h.c.onStateChange(next);
+    expect(h.c.shown("t1")?.thread).toEqual(T1);
+  });
+});

@@ -6282,6 +6282,29 @@ describe("Your branch wiring", () => {
       expect(stored).toEqual({ c2: { at: 1_000, ids: ["c2"] } });
     });
 
+    test("a reply that lands between the card rendering and the click stays unseen", async () => {
+      const comments = [...TWO];
+      const { f, hover } = setup({ client: reviewClient(comments) });
+      await settle();
+      await cmd(f, "nimbus.branch.nextComment")();
+      expect(hover.card?.(A, 2)).toBeDefined();
+      // The reply is indexed after the card was drawn, before the click.
+      comments.push(comment("r1", "src/a.ts", 3, { inReplyTo: "c1", modifiedAt: 1 }));
+      await cmd(f, "nimbus.refreshBranch")();
+      await settle();
+      await cmd(f, "nimbus.branch.markHandled")("c1");
+      expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
+    });
+
+    test("Mark Unhandled works on a thread no surface has shown", async () => {
+      const { f } = setup({ client: reviewClient(TWO) });
+      await settle();
+      await cmd(f, "nimbus.branch.markHandled")({ label: "L5", payload: { key: "c2" } });
+      expect(await commentsLabel(f)).toBe("Comments (1 of 2 left)");
+      await cmd(f, "nimbus.branch.markUnhandled")({ label: "L5", payload: { key: "c2" } });
+      expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
+    });
+
     test("a reply indexed late with an OLDER timestamp still re-opens the thread", async () => {
       const comments = [...TWO];
       const { f } = setup({ client: reviewClient(comments) });
