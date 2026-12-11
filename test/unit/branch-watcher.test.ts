@@ -549,6 +549,22 @@ describe("createBranchWatcher", () => {
     expect(IDLE_POLL_MS).toBe(300_000);
   });
 
+  it("notifies the subscribers present when the change began", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    const calls: string[] = [];
+    let second: { dispose: () => void } | undefined;
+    w.onChange(() => {
+      calls.push("first");
+      second?.dispose();
+      w.onChange(() => calls.push("late"));
+    });
+    second = w.onChange(() => calls.push("second"));
+    await w.tick();
+    expect(calls).toEqual(["first", "second"]);
+  });
+
   it("onChange fires only when the state changed", async () => {
     const c = client();
     const h = harness(c);
