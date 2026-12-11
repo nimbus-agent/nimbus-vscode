@@ -219,6 +219,8 @@ describe("registerNimbusChatParticipant", () => {
   test("the sink maps to the response stream, and the token to the cancellation view", async () => {
     const handler = register(logger());
     const res = response();
+    let seenCancelled: boolean | undefined;
+    const cancelCb = vi.fn();
     turn.run.mockImplementationOnce(
       async (_req: unknown, _deps: unknown, sink: ChatResponseSink, cancel: unknown) => {
         sink.markdown("m");
@@ -228,14 +230,14 @@ describe("registerNimbusChatParticipant", () => {
         sink.button("go", "cmd.id");
         sink.button("go2", "cmd.id2", [1]);
         const c = cancel as { isCancelled: boolean; onCancelled(cb: () => void): unknown };
-        expect(c.isCancelled).toBe(false);
-        const cb = vi.fn();
-        c.onCancelled(cb);
-        expect(cb).toHaveBeenCalledOnce();
+        seenCancelled = c.isCancelled;
+        c.onCancelled(cancelCb);
         return { sessionId: undefined };
       },
     );
     const out = await handler({ prompt: "x", references: [] }, { history: [] }, res, token);
+    expect(seenCancelled).toBe(false);
+    expect(cancelCb).toHaveBeenCalledOnce();
     expect(res.markdown).toHaveBeenCalledWith("m");
     expect(res.progress).toHaveBeenCalledWith("p");
     expect(String(res.anchor.mock.calls[0]?.[0])).toBe("parsed:https://example.com/x");
