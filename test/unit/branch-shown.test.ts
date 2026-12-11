@@ -1,7 +1,7 @@
 import type { RefCandidate, ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { handledState, markOf, prKeyOf } from "../../src/branch/handled.js";
-import { markSource, type ShownThread, threadToMark } from "../../src/branch/shown.js";
+import { markSource, newerShown, type ShownThread, threadToMark } from "../../src/branch/shown.js";
 import type { BranchState } from "../../src/branch/state.js";
 import type { ReviewThread } from "../../src/branch/threads.js";
 
@@ -71,11 +71,32 @@ describe("threadToMark", () => {
 });
 
 describe("markSource", () => {
-  it("a card link (string) and the palette (undefined) use the walk's snapshot", () => {
+  it("a card link (string) uses the walk's snapshot", () => {
     expect(markSource("k")).toBe("walk");
-    expect(markSource(undefined)).toBe("walk");
+  });
+  it("the palette (undefined) uses whichever surface showed the thread last", () => {
+    expect(markSource(undefined)).toBe("either");
   });
   it("a tree row (SidebarItem) uses the view's", () => {
     expect(markSource({ label: "L5", payload: { key: "k" } })).toBe("view");
+  });
+});
+
+describe("newerShown", () => {
+  const at = (n: number, replies: string[] = []): ShownThread => ({
+    prKey: PR_KEY,
+    thread: { ...thread("k", replies), lastActivityAt: n },
+  });
+  it("prefers the snapshot with the later last activity", () => {
+    const older = at(10);
+    const newer = at(20, ["reply"]);
+    expect(newerShown(older, newer)).toBe(newer);
+    expect(newerShown(newer, older)).toBe(newer);
+  });
+  it("takes whichever one exists", () => {
+    const only = at(10);
+    expect(newerShown(undefined, only)).toBe(only);
+    expect(newerShown(only, undefined)).toBe(only);
+    expect(newerShown(undefined, undefined)).toBeUndefined();
   });
 });

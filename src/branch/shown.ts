@@ -30,7 +30,23 @@ export function threadToMark(
   return thread === undefined ? undefined : { prKey, thread };
 }
 
-/** A tree row passes its SidebarItem; a card link, the palette and the walk's Quick Pick do not. */
-export function markSource(raw: unknown): "walk" | "view" {
+/**
+ * A tree row passes its SidebarItem and a card link its key string. The
+ * palette passes nothing: it names no surface, so the thread is marked as
+ * whichever surface showed it last (newerShown) — else a reply already read in
+ * the tree would re-open the thread the moment it was marked.
+ */
+export function markSource(raw: unknown): "walk" | "view" | "either" {
+  if (raw === undefined) return "either";
   return typeof raw === "object" && raw !== null ? "view" : "walk";
+}
+
+/** The snapshot with the later last activity; either one when only one exists. */
+export function newerShown(
+  a: ShownThread | undefined,
+  b: ShownThread | undefined,
+): ShownThread | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  return b.thread.lastActivityAt > a.thread.lastActivityAt ? b : a;
 }

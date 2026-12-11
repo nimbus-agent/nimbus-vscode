@@ -20,7 +20,7 @@ import { createStepPresenter, registerBranchHover } from "./branch/real-branch.j
 import { chooseRemote } from "./branch/remote.js";
 import { createReviewCommands } from "./branch/review-commands.js";
 import { safeExternalUrl } from "./branch/safety.js";
-import { markSource, threadToMark } from "./branch/shown.js";
+import { markSource, newerShown, threadToMark } from "./branch/shown.js";
 import type { BranchState } from "./branch/state.js";
 import { createBuildStatusBarController } from "./branch/status-bar.js";
 import { servicesToSync, syncNow } from "./branch/sync-now.js";
@@ -1118,7 +1118,7 @@ export function activateWithDeps(
     key: string,
     handled: boolean,
     reshow: boolean,
-    source: "walk" | "view",
+    source: "walk" | "view" | "either",
   ) => {
     const current = findThread(key);
     // Marking records the thread as the clicked surface last showed it, so a
@@ -1126,7 +1126,11 @@ export function activateWithDeps(
     // snapshot from a PR that is no longer current marks nothing.
     const found = handled
       ? threadToMark(
-          source === "walk" ? walk.shown(key) : branchView.shown(key),
+          source === "walk"
+            ? walk.shown(key)
+            : source === "view"
+              ? branchView.shown(key)
+              : newerShown(walk.shown(key), branchView.shown(key)),
           branchWatcher.current(),
           key,
         )

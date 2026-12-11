@@ -611,7 +611,10 @@ shows the thread. The decisions:
   entry ids (root and replies) and its last activity, both as **the clicked
   surface last showed it**: the walkthrough's card or fallback document, or the
   view's rows (`shown.ts`, looked up on the host by key — a card link carries no
-  ids, since a forged partial list would hide a reply). Any entry not in that
+  ids, since a forged partial list would hide a reply). The palette names no
+  surface, so it takes whichever of the two showed the thread with the later
+  activity: a reply already read in the tree must not re-open the thread the
+  moment it is marked. Any entry not in that
   set re-opens the thread, shown as *new reply since you handled it*, however
   late the index picks it up and whatever its timestamp says — including one
   that lands between the card rendering and the click. A snapshot from a PR that

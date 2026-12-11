@@ -6298,6 +6298,21 @@ describe("Your branch wiring", () => {
       expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
     });
 
+    test("Mark Handled from the palette marks the newer of the card's and the tree's views", async () => {
+      const comments = [...TWO];
+      const { f, hover } = setup({ client: reviewClient(comments) });
+      await settle();
+      await cmd(f, "nimbus.branch.nextComment")();
+      expect(hover.card?.(A, 2)).toBeDefined();
+      // A reply lands after the card was drawn; the tree re-renders with it.
+      comments.push(comment("r1", "src/a.ts", 3, { inReplyTo: "c1", modifiedAt: 2_000 }));
+      await cmd(f, "nimbus.refreshBranch")();
+      await settle();
+      expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
+      await cmd(f, "nimbus.branch.markHandled")();
+      expect(await commentsLabel(f)).toBe("Comments (1 of 2 left)");
+    });
+
     test("Mark Unhandled works on a thread no surface has shown", async () => {
       const { f } = setup({ client: reviewClient(TWO) });
       await settle();
