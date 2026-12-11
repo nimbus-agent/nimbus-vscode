@@ -33,7 +33,7 @@ string `querySql(` anywhere under `src/`. Two consequences they don't spell out:
   a user from either section. `marked` and `dompurify` are in `dependencies` and
   are inlined identically. Do not "fix" this.
 - **A missing Gateway capability is a blocked feature, not a workaround.** New
-  capability is reached by bumping the pinned `@nimbus-dev/client` (`^0.20.0`
+  capability is reached by bumping the pinned `@nimbus-dev/client` (`^0.24.1`
   today — read the pin off `package.json`, not this line) first. This is why
   `CLAUDE.md` records the share surface as *blocked upstream* rather than
   deferred: the pinned client exposes no `share*` RPCs, so the feature cannot be
