@@ -75,6 +75,7 @@ function harness(over: Partial<ReviewCommandDeps> = {}, threads = [thread()]) {
     looksBinary: vi.fn().mockResolvedValue(false),
     realpath: vi.fn(async (p: string) => p),
     fileChanged: () => false,
+    fileDirty: () => false,
     openDiff: vi.fn().mockResolvedValue(undefined),
     openUntitled: vi.fn().mockResolvedValue(undefined),
     copy: vi.fn().mockResolvedValue(undefined),
@@ -296,6 +297,38 @@ describe("Suggest a fix", () => {
     const { invoke, cmds } = harness({ fileChanged: () => true });
     await cmds.suggestFix("c1");
     expect(invoke.mock.calls[0]?.[0]).toContain("may have moved");
+  });
+
+  const MOVED =
+    "The line number is from the pull request's version of the file; the code may have moved.";
+
+  test.each(["suggestFix", "draftReply"] as const)(
+    "%s: an unsaved edit adds the moved-code note",
+    async (action) => {
+      const send = vi.fn().mockResolvedValue({ reply: action === "draftReply" ? "ok" : FIX_REPLY });
+      const h = harness({ fileChanged: () => false, fileDirty: () => true, invoke: () => send });
+      await h.cmds[action]("c1");
+      expect(send.mock.calls[0]?.[0]).toContain(MOVED);
+    },
+  );
+
+  test.each(["suggestFix", "draftReply"] as const)(
+    "%s: a clean, unchanged file carries no note",
+    async (action) => {
+      const send = vi.fn().mockResolvedValue({ reply: action === "draftReply" ? "ok" : FIX_REPLY });
+      const h = harness({ invoke: () => send });
+      await h.cmds[action]("c1");
+      expect(send.mock.calls[0]?.[0]).not.toContain(MOVED);
+    },
+  );
+
+  test("Draft reply on a conversation thread never asks fileDirty", async () => {
+    const fileDirty = vi.fn(() => true);
+    const send = vi.fn().mockResolvedValue({ reply: "ok" });
+    const h = harness({ fileDirty, invoke: () => send }, [thread({ path: null, line: null })]);
+    await h.cmds.draftReply("c1");
+    expect(fileDirty).not.toHaveBeenCalled();
+    expect(send.mock.calls[0]?.[0]).not.toContain(MOVED);
   });
 });
 

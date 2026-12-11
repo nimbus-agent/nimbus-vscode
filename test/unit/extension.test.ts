@@ -4745,7 +4745,9 @@ describe("editor integrations reach the Gateway through extension.ts", () => {
       const agentInvoke = vi.fn(async () => ({ reply: "```ts\nconst x = maybe() ?? 0;\n```" }));
       const diffs: Array<{ left: string; right: string }> = [];
       const f = makeFixture({ openClient: makeFakeClient({ agentInvoke } as never) });
-      f.deps.workspace.textDocuments = [{ uri: { fsPath: FILE }, getText: () => TEXT }];
+      f.deps.workspace.textDocuments = [
+        { uri: { fsPath: FILE, scheme: "file" }, isDirty: false, getText: () => TEXT },
+      ];
       f.deps.openDiff = async (o) => {
         diffs.push({ left: o.left, right: o.right });
       };

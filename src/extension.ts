@@ -13,6 +13,7 @@ import * as vscode from "vscode";
 import { looksBinaryFile } from "./branch/binary-file.js";
 import { createBranchView } from "./branch/branch-view.js";
 import { branchRowInput } from "./branch/context-row.js";
+import { isFileDirty } from "./branch/dirty.js";
 import { createHandledStore, type HandledMarks, markOf, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
@@ -1424,6 +1425,7 @@ export function activateWithDeps(
       }
     },
     fileChanged: branchFileChanged,
+    fileDirty: (root, p) => isFileDirty(deps.workspace.textDocuments, root, p),
     openDiff,
     // The real opener hands back a reader of the live buffer, so Copy and open
     // takes the draft as the user edited it; an injected one cannot.

@@ -208,6 +208,12 @@ export interface OpenTextDocumentLike {
   uri: { fsPath: string };
 }
 
+/** An open document as `workspace.textDocuments` lists it: also whether it has unsaved edits. */
+export interface TextDocumentLike extends OpenTextDocumentLike {
+  readonly isDirty: boolean;
+  readonly uri: { fsPath: string; scheme: string };
+}
+
 export interface WorkspaceApi {
   getConfiguration(section: string): WorkspaceConfigSection;
   onDidChangeConfiguration(handler: (e: ConfigurationChangeEventLike) => void): DisposableLike;
@@ -220,7 +226,7 @@ export interface WorkspaceApi {
    * wrong identity for "is this still the file the request was about" — the user
    * moves around while a request is in flight — so lookups here match on path.
    */
-  textDocuments: readonly OpenTextDocumentLike[];
+  textDocuments: readonly TextDocumentLike[];
   /**
    * Reads a file that need not be open. `textDocuments` above only covers what
    * VS Code already holds; an attachment usually names a file that is not open.
