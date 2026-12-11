@@ -46,6 +46,13 @@ test("prefers the branch's upstream remote over origin", () => {
   ];
   expect(chooseRemote(r, "upstream")?.name).toBe("upstream");
 });
+test("an upstream remote that has no fetch URL falls through to origin", () => {
+  const r = [
+    { name: "upstream", fetchUrl: undefined },
+    { name: "origin", fetchUrl: "a" },
+  ];
+  expect(chooseRemote(r, "upstream")?.name).toBe("origin");
+});
 test("falls back to origin, then the first remote with a fetchUrl", () => {
   expect(
     chooseRemote(

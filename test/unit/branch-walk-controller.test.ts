@@ -47,6 +47,10 @@ function ready(
   };
 }
 
+// The same ready state with the reviews read dropped, as before they load.
+const noReviews = (s: BranchState): BranchState =>
+  s.kind === "ready" ? { ...s, reviews: undefined } : s;
+
 const T1 = thread("t1", "src/a.ts", 42);
 const T2 = thread("t2", "src/b.ts", 7);
 const T3 = thread("t3", "src/c.ts", 3);
@@ -70,6 +74,10 @@ function harness(initial: BranchState, opts: { pick?: (string | undefined)[] } =
   const changed = new Set<string>();
   const binary = new Set<string>();
   const pickQueue = [...(opts.pick ?? [])];
+  // Holds showDocument / looksBinary open so a test can move the walk on while
+  // a fallback is still waiting.
+  let holdDoc: Promise<void> | undefined;
+  let holdBinary: Promise<void> | undefined;
   const presenter: StepPresenter = {
     reveal: (p, l) => {
       calls.push(`reveal ${p} ${l}`);
@@ -82,6 +90,7 @@ function harness(initial: BranchState, opts: { pick?: (string | undefined)[] } =
     showDocument: async (title, content) => {
       calls.push("showDocument");
       docs.push({ title, content });
+      await holdDoc;
     },
     clear: () => {
       calls.push("clear");
@@ -92,7 +101,10 @@ function harness(initial: BranchState, opts: { pick?: (string | undefined)[] } =
     marks: (_k): HandledMarks => marks,
     showHandled: () => false,
     fileChanged: (_r, p) => changed.has(p),
-    looksBinary: async (p) => binary.has(p),
+    looksBinary: async (p) => {
+      await holdBinary;
+      return binary.has(p);
+    },
     presenter,
     pickAction: async (items) => {
       picks.push(items);
@@ -125,6 +137,12 @@ function harness(initial: BranchState, opts: { pick?: (string | undefined)[] } =
     },
     setMarks: (m: Map<string, number>) => {
       marks = m;
+    },
+    holdDocument: (p: Promise<void>) => {
+      holdDoc = p;
+    },
+    holdBinaryCheck: (p: Promise<void>) => {
+      holdBinary = p;
     },
     setReveal: (f: typeof reveal) => {
       reveal = f;
@@ -218,6 +236,47 @@ describe("next / previous", () => {
     await first;
     expect(h.c.active()?.key).toBe("t2");
     expect(h.calls.filter((c) => c === "showHover")).toHaveLength(1);
+  });
+});
+
+describe("a fallback that a later step overtook", () => {
+  const gate = () => {
+    let release = () => {};
+    const p = new Promise<void>((r) => {
+      release = r;
+    });
+    return { p, release };
+  };
+
+  it("does not offer its picker once the walk moved on while the document opened", async () => {
+    const h = harness(ready([thread("c", null, null), T1]));
+    const g = gate();
+    h.holdDocument(g.p);
+    const first = h.c.next(); // the conversation thread, its document held open
+    await Promise.resolve();
+    await h.c.goTo("t1");
+    g.release();
+    await first;
+    expect(h.picks).toEqual([]);
+    expect(h.c.active()?.key).toBe("t1");
+  });
+
+  it("says nothing about a missing file once the walk moved on during the binary check", async () => {
+    const h = harness(ready([T1, T2]));
+    const g = gate();
+    h.setReveal(async (p, l) =>
+      p === abs("src/a.ts") ? { missing: true } : { line0: l - 1, clamped: false, dirty: false },
+    );
+    h.holdBinaryCheck(g.p);
+    const first = h.c.goTo("t1");
+    await Promise.resolve();
+    await Promise.resolve();
+    await h.c.goTo("t2");
+    g.release();
+    await first;
+    expect(h.infos).toEqual([]);
+    expect(h.calls).not.toContain("showDocument");
+    expect(h.c.active()?.key).toBe("t2");
   });
 });
 
@@ -336,6 +395,20 @@ describe("anchors and drift", () => {
     });
   });
 
+  it("card is undefined once the branch changed under the active step", async () => {
+    const h = harness(ready([T1, T2]));
+    await h.c.next();
+    h.setState(ready([T1, T2], { branch: "other" }));
+    expect(h.c.card(abs("src/a.ts"), 41)).toBeUndefined();
+  });
+
+  it("card is undefined once the state has no reviews at all", async () => {
+    const h = harness(ready([T1, T2]));
+    await h.c.next();
+    h.setState(noReviews(ready([T1, T2])));
+    expect(h.c.card(abs("src/a.ts"), 41)).toBeUndefined();
+  });
+
   it("card is undefined once the thread left the state", async () => {
     const h = harness(ready([T1, T2]));
     await h.c.next();
@@ -430,6 +503,13 @@ describe("fallback to the thread document", () => {
     expect(h.calls).toContain(`reveal ${abs("src/a.ts")} 42`);
   });
 
+  it("pick Previous comment goes back a thread", async () => {
+    const h = harness(ready([T1, thread("c", null, null)]), { pick: ["Previous comment"] });
+    await h.c.next();
+    await h.c.next(); // the conversation thread; its picker answers Previous
+    expect(h.c.active()?.key).toBe("t1");
+  });
+
   it("pick Mark handled and Open route to onAction with the key", async () => {
     const h = harness(ready([thread("c", null, null)]), {
       pick: ["Mark handled", "Open on GitHub"],
@@ -476,6 +556,13 @@ describe("onStateChange", () => {
     h.c.onStateChange(s);
     expect(h.c.active()).toBeUndefined();
     expect(h.calls).toEqual(["clear", "onActiveChange"]);
+  });
+
+  it("clears when the state still has the PR but no review data", async () => {
+    const h = harness(ready([T1]));
+    await h.c.next();
+    h.c.onStateChange(noReviews(ready([T1])));
+    expect(h.c.active()).toBeUndefined();
   });
 
   it("clears when the active thread is gone under the same target", async () => {

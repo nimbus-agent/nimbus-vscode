@@ -392,6 +392,80 @@ describe("createBranchWatcher", () => {
     expect(s.pr?.title).toBe("B");
   });
 
+  it("a branch change with no new tick yet drops the old result and reads the new branch", async () => {
+    const c = client();
+    const r = repo("/w/a", "a");
+    const h = harness(c, [r]);
+    const slow = deferred<ItemsResolveRefResult>();
+    c.resolve = (p) =>
+      "branch" in p && p.branch === "a" ? slow.promise : Promise.resolve(found(pr({ title: "B" })));
+    const w = createBranchWatcher(h.deps);
+    const t1 = w.tick();
+    r.branchName = "b"; // the user switched; nothing has ticked for it yet
+    slow.resolve(found(pr({ title: "A" })));
+    await t1;
+    expect(h.debugs.some((m) => m.includes("dropped the result for") && m.includes("@a"))).toBe(
+      true,
+    );
+    await w.tick();
+    const s = ready(w.current());
+    expect(s.branch).toBe("b");
+    expect(s.pr?.title).toBe("B");
+  });
+
+  it("a checkout to a detached HEAD during a read drops the result and goes idle", async () => {
+    const c = client();
+    const r = repo("/w/a", "a");
+    const h = harness(c, [r]);
+    const slow = deferred<ItemsResolveRefResult>();
+    c.resolve = () => slow.promise;
+    const w = createBranchWatcher(h.deps);
+    const t1 = w.tick();
+    r.branchName = undefined;
+    slow.resolve(found(pr()));
+    await t1;
+    expect(w.current()).toMatchObject({ kind: "idle", reason: { kind: "detached" } });
+  });
+
+  it("a subscriber that disposes the watcher leaves no timer armed", async () => {
+    const h = harness(client());
+    const w = createBranchWatcher(h.deps);
+    w.onChange(() => w.dispose());
+    await w.tick();
+    expect(liveTimers(h)).toEqual([]);
+  });
+
+  it("a read that rejects with a bare message object is reported by that message", async () => {
+    const c = client();
+    c.resolve = async () => Promise.reject({ message: "socket closed" });
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(ready(w.current()).error).toBe("socket closed");
+  });
+
+  it("a read that rejects with a bare string is a transient error, not a latch", async () => {
+    const c = client();
+    c.reviews = async () => Promise.reject("reviews hiccup");
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(ready(w.current()).error).toBe("reviews hiccup");
+    expect(liveTimers(h)).toEqual([IDLE_POLL_MS]);
+  });
+
+  it("an unparseable remote URL is reported whole as the unknown host", async () => {
+    const r = repo("/w/a");
+    r.remoteList = [{ name: "origin", fetchUrl: ":" }];
+    const h = harness(client(), [r]);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(w.current()).toMatchObject({
+      kind: "idle",
+      reason: { kind: "unknown-host", host: ":" },
+    });
+  });
+
   it("coalesces ticks for the same repository and branch", async () => {
     const c = client();
     const h = harness(c);
