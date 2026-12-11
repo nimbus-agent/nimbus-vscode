@@ -45,6 +45,8 @@ export interface ReviewCommandDeps {
    */
   looksBinary(absPath: string): Promise<boolean>;
   fileChanged(repoRoot: string, path: string): boolean;
+  /** Whether an open buffer of that repo-relative path has unsaved edits. */
+  fileDirty(repoRoot: string, path: string): boolean;
   openDiff(opts: { title: string; left: string; right: string; fileName: string }): Promise<void>;
   /** Resolves to a reader of the buffer's current text, if the opener can give one. */
   openUntitled(opts: { fileName: string; content: string }): Promise<(() => string) | undefined>;
@@ -158,7 +160,8 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     path,
     excerpt: undefined,
     codeWithheld: undefined,
-    drift: path !== null && deps.fileChanged(f.s.repoRoot, path),
+    drift:
+      path !== null && (deps.fileChanged(f.s.repoRoot, path) || deps.fileDirty(f.s.repoRoot, path)),
   });
 
   const ask = async (
@@ -311,8 +314,11 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     // A conversation comment or a refused path names no file at all.
     const path = anchor.kind === "none" ? null : f.t.path;
     const base = baseContext(f, path);
-    const ctx =
+    const read =
       anchor.kind === "line" && path !== null ? await withReplyCode(base, f, anchor, path) : base;
+    // Re-read after the code is: an edit made while it was being read is in
+    // the excerpt, so the note must be too.
+    const ctx = { ...read, drift: baseContext(f, path).drift };
     const reply = await ask(
       send,
       buildReplyPrompt(ctx),

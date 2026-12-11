@@ -2,6 +2,7 @@ import type { RefCandidate, ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { createBranchView } from "../../src/branch/branch-view.js";
 import { runTitle } from "../../src/branch/ci.js";
+import type { HandledMark } from "../../src/branch/handled.js";
 import { branchRows, type CommentView } from "../../src/branch/rows.js";
 import type { BranchIdle, BranchState } from "../../src/branch/state.js";
 import { buildThreads } from "../../src/branch/threads.js";
@@ -46,6 +47,7 @@ function ready(o: Partial<Extract<BranchState, { kind: "ready" }>> = {}): Branch
     branch: "feat/x",
     forge: { service: "github", repo: "o/r", host: "github.com" },
     pr: cand(),
+    prDraft: undefined,
     run: undefined,
     reviews: undefined,
     error: undefined,
@@ -72,6 +74,27 @@ describe("branchRows", () => {
       command: "nimbus.branch.openUrl",
       arguments: ["https://github.com/o/r/pull/7"],
     });
+  });
+
+  it("says draft for a draft PR that is open", () => {
+    const [row] = branchRows(ready({ prDraft: true }), NOW);
+    expect(row?.description).toBe("draft · open · checked 3m ago");
+  });
+
+  it("says draft for a draft PR with no state", () => {
+    const { state: _s, ...bare } = cand();
+    const [row] = branchRows(ready({ pr: bare, prDraft: true }), NOW);
+    expect(row?.description).toBe("draft · checked 3m ago");
+  });
+
+  it.each(["closed", "merged"])("does not say draft on a %s PR", (state) => {
+    const [row] = branchRows(ready({ pr: cand({ state }), prDraft: true }), NOW);
+    expect(row?.description).toBe(`${state} · checked 3m ago`);
+  });
+
+  it.each([false, undefined])("does not say draft when prDraft is %s", (prDraft) => {
+    const [row] = branchRows(ready({ prDraft }), NOW);
+    expect(row?.description).toBe("open · checked 3m ago");
   });
 
   it("gives the PR row no command when its URL is refused", () => {
@@ -251,7 +274,7 @@ describe("branchRows", () => {
       );
 
     it("hides a handled thread, drops its empty file group and counts what is left", () => {
-      const g = group(view({ marks: new Map([["1", 10]]) }));
+      const g = group(view({ marks: new Map([["1", { at: 10 }]]) }));
       expect(g?.label).toBe("Comments (1 of 2 left)");
       expect(g?.children?.map((c) => c.label)).toEqual(["src/b.ts"]);
     });
@@ -260,8 +283,8 @@ describe("branchRows", () => {
       const g = group(
         view({
           marks: new Map([
-            ["1", 10],
-            ["2", 10],
+            ["1", { at: 10 }],
+            ["2", { at: 10 }],
           ]),
         }),
       );
@@ -270,7 +293,7 @@ describe("branchRows", () => {
     });
 
     it("shows handled threads when asked, described and menu-tagged", () => {
-      const g = group(view({ marks: new Map([["1", 10]]), showHandled: true }));
+      const g = group(view({ marks: new Map([["1", { at: 10 }]]), showHandled: true }));
       const row = g?.children?.[0]?.children?.[0];
       expect(row?.description).toBe("handled");
       expect(row?.contextValue).toBe("nimbus.branch.thread.handled.fixable");
@@ -291,7 +314,7 @@ describe("branchRows", () => {
     });
 
     it("keeps a reopened thread visible and says why", () => {
-      const g = group(view({ marks: new Map([["1", 3]]) }));
+      const g = group(view({ marks: new Map([["1", { at: 3 }]]) }));
       const row = g?.children?.[0]?.children?.[0];
       expect(row?.description).toBe("new reply since you handled it");
       expect(row?.contextValue).toBe("nimbus.branch.thread.fixable");
@@ -304,7 +327,8 @@ describe("branchRows", () => {
         entry({ id: "r1", path: "src/a.ts", line: 1, inReplyTo: "1", modifiedAt: 9 }),
         entry({ id: "r2", path: "src/a.ts", line: 1, inReplyTo: "1", modifiedAt: 9 }),
       ];
-      const row = group(view({ marks: new Map([["1", 5]]) }), list)?.children?.[0]?.children?.[0];
+      const row = group(view({ marks: new Map([["1", { at: 5 }]]) }), list)?.children?.[0]
+        ?.children?.[0];
       expect(row?.description).toBe("2 replies · new reply since you handled it");
     });
 
@@ -370,6 +394,26 @@ describe("createBranchView", () => {
     expect(rows[0]?.label).toBe("#7 Fix it");
     view.dispose();
   });
+
+  it("remembers the threads it rendered, by key", async () => {
+    const threads = buildThreads([entry({ id: "1", path: "src/a.ts", line: 3 })]);
+    let state = ready({
+      reviews: { reviews: [], reviewsTruncated: false, threads, truncated: false },
+    });
+    const view = createBranchView({
+      connection: {
+        current: () => ({ kind: "connected" }) as never,
+        onState: () => ({ dispose() {} }),
+      },
+      watcher: { current: () => state },
+      now: () => NOW,
+    });
+    expect(view.shown("1")).toBeUndefined();
+    await view.getChildren(undefined);
+    state = ready({ pr: undefined });
+    expect(view.shown("1")).toEqual({ prKey: "github:p1", thread: threads[0] });
+    view.dispose();
+  });
 });
 
 describe("F5 findings", () => {
@@ -421,7 +465,7 @@ describe("F5 findings", () => {
       entry({ id: "3", authorName: "ci[bot]", modifiedAt: 5 }),
       entry({ id: "4", modifiedAt: 5 }),
     ];
-    const rowsFor = (marks: Map<string, number>) =>
+    const rowsFor = (marks: Map<string, HandledMark>) =>
       branchRows(
         ready({ reviews: reviews([entry({ id: "r", state: "approved" })], comments) }),
         NOW,
@@ -430,7 +474,7 @@ describe("F5 findings", () => {
     const ids = (rows: ReturnType<typeof branchRows>): string[] =>
       rows.flatMap((r) => [...(r.id === undefined ? [] : [r.id]), ...ids(r.children ?? [])]);
     const before = rowsFor(new Map());
-    const after = rowsFor(new Map([["1", 10]]));
+    const after = rowsFor(new Map([["1", { at: 10 }]]));
     const group = (rows: ReturnType<typeof branchRows>) =>
       rows.find((r) => r.contextValue === "nimbus.branch.comments");
     expect(group(before)?.label).not.toBe(group(after)?.label);

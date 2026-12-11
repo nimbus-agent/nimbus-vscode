@@ -96,7 +96,7 @@ otherwise switch to.
 
 | Capability | CLI | Editor |
 | --- | --- | --- |
-| The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel; the draft/ready state in [Phase 1](#phase-1--your-branch-and-your-code) |
+| The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel, with a GitHub PR's draft state; the deploy check in [Phase 5](#phase-5--know-the-code-youre-reading) |
 | Why a build or test failed, and the change behind it | — | Not for the editor, for now — the forges' own extensions ([Non-goals](#non-goals)) |
 | Reviews and comments you received | — | ✅ Your branch (walkthrough, Suggest a fix, Draft reply) |
 | Pre-review brief before you open a PR | `nimbus pre-review` | [Phase 6](#phase-6--before-you-merge) |
@@ -157,7 +157,6 @@ review and its build, and reading code you did not write.
 - **The rest of Your branch** · *reachable* — the view, the build status-bar
   item and its notification, the review walkthrough and its two actions have
   shipped; what is left:
-  - **The PR's draft or ready state**, read from the indexed pull request.
   - **GitLab and Bitbucket confirmed.** The remote parsing and the
     `metadata.repo` forms were only ever checked against GitHub. Done when: on
     an indexed GitLab and Bitbucket repository the view shows the right PR,
@@ -166,14 +165,6 @@ review and its build, and reading code you did not write.
     fork gets *Copy* only, because the cross-repository `dest` form of its
     new-pull-request URL could not be confirmed. Done when: that form is
     confirmed against a real Bitbucket fork and `pr-url.ts` builds it.
-  - **Handled marks that never miss a reply.** A reply indexed after the mark
-    but timestamped before the thread's newest entry at marking stays hidden,
-    as does one that lands between the card rendering and the click. Closing
-    both needs the set of entry ids seen at marking.
-  - **An unsaved edit in the review actions' drift note.** The walkthrough
-    card says the line may have moved when the buffer has unsaved edits; the
-    payload *Suggest a fix* and *Draft reply* send says so only for git changes
-    or a clamped line.
 
 ### Phase 2 — Answers become edits
 

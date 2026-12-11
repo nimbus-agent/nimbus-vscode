@@ -22,6 +22,7 @@ function ready(conclusion: CiConclusion | "none"): BranchState {
     branch: "b",
     forge: { service: "github", repo: "o/r", host: "github.com" },
     pr: undefined,
+    prDraft: undefined,
     run: conclusion === "none" ? undefined : { candidate: run, conclusion },
     reviews: undefined,
     error: undefined,

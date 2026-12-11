@@ -212,6 +212,7 @@ const readyState = (
     ...(pr.number === undefined ? {} : { number: pr.number }),
     ...(pr.state === undefined ? {} : { state: pr.state }),
   },
+  prDraft: undefined,
   run: undefined,
   reviews: undefined,
   error: undefined,

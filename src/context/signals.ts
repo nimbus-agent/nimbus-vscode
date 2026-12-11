@@ -84,7 +84,7 @@ export interface SignalDeps {
 export interface BranchRowInput {
   readonly repoRoot: string;
   readonly branch: string;
-  readonly pr?: { readonly number?: number; readonly state?: string };
+  readonly pr?: { readonly number?: number; readonly state?: string; readonly draft?: true };
   readonly left?: number;
   readonly total?: number;
   readonly ci?: CiConclusion;
@@ -111,12 +111,16 @@ function commentsLabel(b: BranchRowInput): string | undefined {
   return `${b.left} ${b.left === 1 ? "comment" : "comments"} left`;
 }
 
-/** `PR #142 · 5 comments left · CI ✗`, leaving out each part with nothing to say. */
+/** `PR #142 · draft · 5 comments left · CI ✗`, leaving out each part with nothing to say. */
 export function branchRowLabel(b: BranchRowInput): string | undefined {
   const ci = b.ci === undefined ? undefined : CI_LABEL[b.ci];
-  const parts = [b.pr === undefined ? undefined : prLabel(b.pr), commentsLabel(b), ci].filter(
-    (part): part is string => part !== undefined,
-  );
+  const draft = b.pr?.draft === true ? "draft" : undefined;
+  const parts = [
+    b.pr === undefined ? undefined : prLabel(b.pr),
+    draft,
+    commentsLabel(b),
+    ci,
+  ].filter((part): part is string => part !== undefined);
   return parts.length === 0 ? undefined : parts.join(" · ");
 }
 

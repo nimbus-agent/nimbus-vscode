@@ -239,6 +239,11 @@ describe("branchRowLabel", () => {
       { pr: { number: 142 }, left: 5, total: 7, ci: "failure" },
       "PR #142 · 5 comments left · CI ✗",
     ],
+    [
+      "a draft",
+      { pr: { number: 142, draft: true }, left: 5, total: 6, ci: "failure" },
+      "PR #142 · draft · 5 comments left · CI ✗",
+    ],
     ["one comment left", { pr: { number: 1 }, left: 1, total: 3 }, "PR #1 · 1 comment left"],
     ["every comment handled", { pr: { number: 1 }, left: 0, total: 3 }, "PR #1 · no comments left"],
     ["no comments at all", { pr: { number: 1 }, left: 0, total: 0 }, "PR #1"],
