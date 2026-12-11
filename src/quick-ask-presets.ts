@@ -6,6 +6,11 @@ export interface QuickAskPreset {
   label: string;
   prompt: string;
   description?: string;
+  /**
+   * The reply is asked for as a code edit and opened as a diff against the
+   * file. An absent key means a plain preset; never `edit: undefined`.
+   */
+  edit?: true;
 }
 
 // Built-in presets shown when nimbus.quickAsk.presets is empty. The labels are
@@ -17,12 +22,19 @@ export const DEFAULT_QUICK_ASK_PRESETS: readonly QuickAskPreset[] = Object.freez
     label: "Fix",
     prompt:
       "Identify and fix any bugs or issues in this code. Show the corrected code and explain the changes.",
+    edit: true,
   },
   {
     label: "Review",
     prompt: "Review this code for correctness, clarity, and potential improvements.",
   },
-  { label: "Docstring", prompt: "Write a docstring / doc comment for this code." },
+  {
+    label: "Docstring",
+    // "Keeping the code" matters: the reply is spliced over the lines sent, so
+    // a reply holding only the comment would delete the code it documents.
+    prompt: "Add a docstring / doc comment to this code, keeping the code itself unchanged.",
+    edit: true,
+  },
   {
     label: "Write tests",
     prompt:
@@ -79,6 +91,9 @@ export function resolvePresets(raw: unknown): readonly QuickAskPreset[] {
     const preset: QuickAskPreset = { label, prompt };
     const description = asNonEmptyString(rec["description"]);
     if (description !== undefined) preset.description = description;
+    // Only the boolean true: "true", 1 or any other truthy value from an
+    // untrusted setting leaves the preset plain.
+    if (rec["edit"] === true) preset.edit = true;
     presets.push(preset);
   }
   return presets.length > 0 ? presets : DEFAULT_QUICK_ASK_PRESETS;

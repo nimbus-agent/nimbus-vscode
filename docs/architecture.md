@@ -98,6 +98,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/lm-tools/` | The `nimbus_search` / `nimbus_ask` Language Model tools (`contributes.languageModelTools`): pure `lm-tools.ts` handlers + the `real-lm-tools.ts` vscode-glue adapter. |
 | `src/search.ts` | Pure parse/rank helpers behind Search and Find related (`searchRanked` results → Quick Pick items). |
 | `src/quick-ask.ts` | Pure quick-ask helpers: context clamping, path redaction, prompt building, reply extraction, plus the one-shot `agentInvoke` options and the empty-reply notice (`oneShotInvokeOptions`, `replyOrNotify`). Shared by quick-ask, ask-about-selection and the chat participant — and, for the one-shot pieces, by the SCM trio, the diagnostic actions and the `nimbus_ask` LM tool, so every one-shot surface sends the same options and reports an empty answer the same way. |
+| `src/quick-ask-edit.ts` | Quick Ask replies as a diff: `captureQuickAsk` (the context sent and the whole-line target a diff replaces, from one snapshot), `splitFirstFence` (a reply's first code block and its prose), `editInstruction` / `editOmission`, and `planEditReply` (diff, or text with a note saying why not). Pure; `extension.ts` executes the plan. |
 | `src/quick-ask-presets.ts` | Resolves the configurable quick-ask preset actions (Explain / Fix / Review / Docstring / Write tests), plus the infra-file ops presets (Blast radius / Ownership / Recent changes) prepended to them. |
 | `src/connection/` | Connection manager, the troubleshooter, and optional `nimbus start` auto-start. |
 | `src/hitl/` | Human-in-the-loop consent: router + modal / toast / details surfaces, and `hitl-typed.ts`, the input box for a type-to-confirm request (the only surface that can answer one). |
@@ -172,6 +173,63 @@ and stays silent, exactly as dismissing a Quick Pick does.
 The gate makes **no RPCs**. A pre-flight view describes a payload the extension
 already holds, so like the troubleshooter and walkthrough it works while
 disconnected. It is the before-the-fact counterpart to the egress ledger.
+
+## Quick Ask as a diff
+
+An edit preset — *Fix*, *Docstring*, or a preset with `"edit": true` — opens
+its reply as a diff against the real file; any other reply that carries a code
+block offers *Show as diff*. Both were asked for: edit presets alone would leave
+a free-form question without a diff, and the offer alone would turn every
+example snippet into a misleading one. The decisions:
+
+- **Captured once, after the input box.** The command keeps the document when
+  it starts but reads its text and selection only when the question is final,
+  so an edit made while the picker or input box was open is what is sent — and
+  what the diff is checked against.
+- **Whole lines.** A selection is widened to whole lines — terminator excluded,
+  a selection ending at column 0 not counting that line — and those lines are
+  what is sent for every preset, so the prompt and the splice cover the same
+  text. The egress preview names the range (`line 2`, `lines 3–7`) rather than
+  "selected code", since the widening can send text the user did not select. A
+  whole-file target excludes one trailing terminator, so a splice keeps the
+  final newline.
+- **No target, no diff.** A document that is not a file on disk, blank code, or
+  context clamped at 50,000 characters has no target: a clamped selection's
+  reply would be spliced over an un-sent tail. An edit preset then sends no
+  edit instruction and says why; *Show as diff* is simply not offered.
+- **Re-read by path, at the moment it matters.** The open document is found by
+  path (`workspace.textDocuments`, `sameFile`), never through the focused
+  editor: after the reply, again after the prose tab opens (an awaited open the
+  user can edit through), before *Show as diff* is offered, and again at its
+  click. Any change since the capture refuses the diff with a note; a diff that
+  fails to open leaves the whole reply as text.
+- **Shared lines.** `isWholeFileRewrite` — also behind *Suggest a fix* and
+  *Generate Docstrings* — treats a long outside line as an echo of the file
+  only when the reply holds it more often than the selection does, so two
+  functions sharing `const result = compute();` no longer turn a fix to one of
+  them into a whole-file diff. What slips past: a whole-file reply that also
+  edits the selection's own copy of that line, when no other outside line is
+  repeated.
+- **A line-anchored fence.** `splitFirstFence` takes the first line opening
+  three or more backticks and closes it only on a line of at least as many, the
+  rule `fencedBlock` uses; `extractCode` is not used, because with no fence it
+  returns the whole reply — exactly the case that must not become a diff.
+  Trailing *empty* lines are dropped from the code, since the target excludes
+  the terminator, and a target likewise ends on its last line that is not
+  empty. A whitespace-only line is content to both — it is kept, and diffs as
+  any other line would.
+- **CRLF.** The code's line endings are converted to the file's before the
+  splice, so a CRLF file does not diff as every line changed.
+- **Prose has a home.** Unlike *Suggest a fix*, the edit instruction does not
+  say "no prose": what the reply says outside its code block opens in the
+  usual tab, before the diff so the diff keeps focus.
+- **Docstring keeps the code.** Its prompt asks for the code back with the
+  docstring added; a reply holding only the comment would otherwise be spliced
+  over the function and delete it.
+- **The offer never blocks.** *Show as diff* is a non-modal notification the
+  command does not await, and its assumption — that the first code block
+  replaces the whole selection or file — is in the message itself, since a
+  non-modal message renders no `detail`.
 
 ## The `src/scm/` seam
 

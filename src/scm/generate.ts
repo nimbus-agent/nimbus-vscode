@@ -59,6 +59,14 @@ export function spliceSelection(
 // line that lives OUTSIDE the selection, it is not a selection rewrite. The
 // caller then diffs whole-file instead of splicing — which is exactly what the
 // user wants when the agent returned a whole file.
+function occurrences(text: string, needle: string): number {
+  let count = 0;
+  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) {
+    count++;
+  }
+  return count;
+}
+
 export function isWholeFileRewrite(
   rewritten: string,
   fullText: string,
@@ -66,12 +74,18 @@ export function isWholeFileRewrite(
   end: number,
 ): boolean {
   const outside = [fullText.slice(0, start), fullText.slice(end)];
+  const inside = fullText.slice(start, end);
   for (const region of outside) {
     for (const line of region.split("\n")) {
       const trimmed = line.trim();
       // Short lines ("}", ")") recur everywhere and would false-positive.
       if (trimmed.length < 12) continue;
-      if (rewritten.includes(trimmed)) return true;
+      // A line the selection itself holds proves something only when the
+      // reply repeats it more often than the selection does: a reply rewriting
+      // just the selection repeats it too. (A whole-file reply that also edits
+      // the selection's own copy of the line slips past this — the price of not
+      // diffing a whole file over every selection that shares a line.)
+      if (occurrences(rewritten, trimmed) > occurrences(inside, trimmed)) return true;
     }
   }
   return false;
