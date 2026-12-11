@@ -64,7 +64,7 @@ injected deps, wired in `src/extension.ts`:
 **Files:**
 - Modify: `src/branch/state.ts` (the ready arm)
 - Modify: `src/branch/watcher.ts`: `fetchBranch`, `runTick`, `onFailure`, `reset`
-- Modify: every place that builds a ready `BranchState`. Find them with `grep -rn 'kind: "ready"' src test/unit`; tests and fixtures get `prDraft: undefined`.
+- Modify: every place that builds a ready `BranchState` (search `kind: "ready"` with the Grep tool across `src` and `test/unit`); tests and fixtures get `prDraft: undefined`.
 - Test: `test/unit/branch-watcher.test.ts`
 
 **Interfaces:**
@@ -78,6 +78,8 @@ injected deps, wired in `src/extension.ts`:
   - `onFailure keeps the previous prDraft`: tick 1 gives `true`; tick 2 has `itemsResolveRef` rejecting, and the state still has `prDraft: true` with `error` set.
   - `reset() clears the draft cache`: same key after `reset()` queries again.
   - `no draft query without a PR, or for a gitlab remote`.
+  - `a draft converted to ready replaces the cached true`: `modified_at` changes and the item now says `draft: false`, so the state reads `prDraft: false`.
+  - `onFailure after a branch switch does not carry the old branch's prDraft`: `prev` is scoped to the same root and branch.
 - [ ] **Step 2:** Run `bunx vitest run test/unit/branch-watcher.test.ts`. Expected: the new tests FAIL.
 - [ ] **Step 3: Implement.** The watcher closure holds `let draftCache: { id: string; modifiedAt: number; value: boolean | undefined } | undefined`.
   - Add `draftOf(client, pr, forge)`. It returns `undefined` when there is no PR or `forge.service !== "github"`.
@@ -117,8 +119,8 @@ injected deps, wired in `src/extension.ts`:
 
 **Files:**
 - Modify: `src/branch/handled.ts`
-- Modify: callers of `HandledStore.mark` (`src/extension.ts` ~1130) and of `HandledMarks` values. Find them with `grep -rn "marks\b\|HandledMarks\|\.mark(" src`.
-- Test: `test/unit/branch-handled.test.ts`; update the fixtures in `branch-rows`, `branch-walkthrough` and `branch-walk-controller` tests that build `HandledMarks` from numbers.
+- Modify: callers of `HandledStore.mark` (`src/extension.ts` ~1130) and of `HandledMarks` values (search `HandledMarks` and `.mark(` with the Grep tool).
+- Test: `test/unit/branch-handled.test.ts`; update the fixtures in the `branch-rows`, `branch-walkthrough`, `branch-walk-controller` and `branch-context-row` tests (the last at ~line 69) that build `HandledMarks` from numbers.
 
 **Interfaces:**
 - Produces:
@@ -147,7 +149,7 @@ injected deps, wired in `src/extension.ts`:
   - Update the file's header comment.
   - In `extension.ts` `setThreadHandled`, call `handledStore.mark(found.prKey, key, markOf(found.thread))`; Task 5 changes where `found` comes from.
   - Update the test fixtures from `new Map([["k", 5]])` to `new Map([["k", { at: 5 }]])`.
-- [ ] **Step 4:** Run `bun run typecheck && bunx vitest run test/unit/branch-*.test.ts`. Expected: PASS.
+- [ ] **Step 4:** Run `bun run typecheck && bunx vitest run test/unit/branch-*.test.ts test/unit/extension.test.ts`. Expected: PASS.
 - [ ] **Step 5:** Commit `fix(branch): a handled thread re-opens on any reply it was not marked with`.
 
 ### Task 5: Mark from the snapshot the surface showed
@@ -178,7 +180,15 @@ injected deps, wired in `src/extension.ts`:
   - Walk controller:
     - after `card()` renders thread K, `shown("K")` returns that render's thread;
     - after `onStateChange` with a different PR id, it returns `undefined`.
+  - Walk controller, further cases:
+    - `fallback()` (a file-less thread) also records the snapshot;
+    - `onStateChange` to idle, to a state with no PR, or to another PR clears it, including when `active` is already `undefined`. The clear must sit before any early return in `onStateChange`.
   - Branch view: after `loadData`, `shown(key)` returns the rendered thread.
+  - `extension.test.ts`, the dispatch:
+    - `markHandled` with a string argument, and with `undefined`, consults the walk's snapshot;
+    - with a `SidebarItem` it consults the view's;
+    - `markUnhandled` works with no snapshot at all.
+    - If driving the real commands through `activate()` is too heavy, extract the dispatch into a pure `markSource(raw: unknown): "walk" | "view"` in `shown.ts` and test that.
   - The end-to-end assertion lives in `shown.ts` plus `handled.ts`: `handledState(currentThread, new Map([[K, markOf(threadToMark(snapshot, current, K).thread)]]))` is `"reopened"` when current has a reply absent from the snapshot.
 - [ ] **Step 2:** Run the three files. Expected: FAIL.
 - [ ] **Step 3: Implement.**
@@ -197,9 +207,9 @@ injected deps, wired in `src/extension.ts`:
 
 **Files:**
 - Modify: `src/vscode-shim.ts`
-- Modify: `src/branch/review-commands.ts` (`ReviewCommandsDeps`, `baseContext`)
+- Modify: `src/branch/review-commands.ts` (`ReviewCommandDeps`, `baseContext`)
 - Create: `src/branch/dirty.ts`
-- Modify: `src/extension.ts` (wire `fileDirty` at both `fileChanged:` sites that build review-commands deps, ~1164 and ~1411; check which deps object each one is)
+- Modify: `src/extension.ts`: wire `fileDirty` only where `createReviewCommands`' deps are built (~1411). The ~1164 site is `createWalkController`, which already gets `dirty` from `reveal()`.
 - Test: `test/unit/branch-dirty.test.ts`, `test/unit/branch-review-commands.test.ts`
 
 **Interfaces:**
@@ -208,8 +218,8 @@ injected deps, wired in `src/extension.ts`:
   - `isFileDirty(docs: readonly TextDocumentLike[], repoRoot: string, path: string): boolean` in `dirty.ts`.
     - It returns `false` when `safeRepoPath(repoRoot, path)` is `undefined`.
     - Otherwise it returns `true` if any document has `uri.scheme === "file"`, `sameFile(uri.fsPath, abs)` and `isDirty`.
-    - `abs` is built the same way `walk-controller.ts` builds the anchor's absolute path.
-  - `ReviewCommandsDeps.fileDirty(repoRoot: string, path: string): boolean`.
+    - `abs` is built the same way `stepAnchor` (`src/branch/card.ts`) builds it, through `safeRepoPath`.
+  - `ReviewCommandDeps.fileDirty(repoRoot: string, path: string): boolean`.
 
 - [ ] **Step 1: Write failing tests.**
   - `dirty.ts`:
@@ -220,7 +230,9 @@ injected deps, wired in `src/extension.ts`:
     - `../escape` → false.
   - `review-commands`, for both *Suggest a fix* and *Draft reply*, using the existing harness at line ~76:
     - `fileChanged: () => false, fileDirty: () => true` → the sent prompt contains `The line number is from the pull request's version of the file; the code may have moved.`;
-    - both false → it does not.
+    - both false → it does not;
+    - *Draft reply* on a conversation thread (`path === null`) never calls `fileDirty` and carries no note.
+  - If `test/unit/vscode-stub.ts`'s `workspace.textDocuments` type no longer satisfies `TextDocumentLike`, widen the stub.
 - [ ] **Step 2:** Run the two files. Expected: FAIL.
 - [ ] **Step 3: Implement.**
   - `baseContext` computes `drift: path !== null && (deps.fileChanged(...) || deps.fileDirty(...))`.
@@ -238,7 +250,9 @@ injected deps, wired in `src/extension.ts`:
   - legacy numeric marks keeping the timestamp rule.
 
   Add a short *Draft state* note next to the CI-conclusion decisions: GitHub only, read by `queryItems` at `modified_at`, single-entry cache, not shown on closed or merged.
-- Modify: `docs/ROADMAP.md`, Phase 1. Remove three sub-bullets: *The PR's draft or ready state*, *Handled marks that never miss a reply*, *An unsaved edit in the review actions' drift note*.
+- Modify: `docs/ROADMAP.md`, Phase 1. Remove *Handled marks that never miss a reply* and *An unsaved edit in the review actions' drift note*.
+  - The draft item depends on PR #169. Once #169 is merged, rebase onto `main` and remove its sub-bullet *The PR's draft or ready state*. Also drop "the draft/ready state in Phase 1" from the coverage-map row *The current branch's pull request and latest build*, and add "draft state" to its ✅ text.
+  - If #169 is not merged yet, remove only "and the PR's **draft or ready** state" from the combined deploy-check bullet, and the same words from that coverage-map row.
 - Modify: `CLAUDE.md`, only if a sentence there now misstates the behaviour (search `handled` and `draft`).
 
 - [ ] **Step 1:** Make the doc edits.

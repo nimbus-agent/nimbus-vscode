@@ -188,7 +188,7 @@ already uses into `ReviewContext.drift`.
 - `review-commands.ts` `baseContext` sets
   `drift: path !== null && (deps.fileChanged(repoRoot, path) || deps.fileDirty(repoRoot, path))`.
   Both *Suggest a fix* and *Draft reply* go through `baseContext`.
-- **`fileDirty(repoRoot, path)`** is a new dependency of `ReviewCommandsDeps`.
+- **`fileDirty(repoRoot, path)`** is a new dependency of `ReviewCommandDeps`.
   It takes the same arguments as `fileChanged`: the repo root and a
   repo-relative path.
   - It resolves the absolute path with the repository's existing containment
