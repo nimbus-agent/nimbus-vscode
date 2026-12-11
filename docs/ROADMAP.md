@@ -400,5 +400,11 @@ its items now sit in [Part 1](#part-1--no-new-gateway-and-no-new-client). What
   missing method is a [Client ask](#client-asks).
 - **No second PR viewer.** VS Code's GitHub Pull Requests extension owns that;
   this extension shows what Nimbus knows about the pull request and links out.
+- **No live CI step view, for now.** Which step of a run failed (checkout,
+  restore, compile, tests) and its progress live are what the forges' own VS
+  Code extensions (GitHub Actions, GitLab Workflow, Jenkins) already show; the
+  gateway indexes one row per run, with no jobs, steps or logs. Decided
+  2026-12-11; revisit once Nimbus is where developers spend their day, when it
+  would need a model-free jobs/steps read from the gateway first.
 - **No forked editor.** Rejected by the gateway on 2026-08-29.
 - **No cloud, no telemetry.** Everything goes through the local gateway.
