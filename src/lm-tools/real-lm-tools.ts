@@ -7,8 +7,9 @@ import {
   runNimbusSearchTool,
 } from "./lm-tools.js";
 
-// Thin vscode-API glue — mirrors real-participant.ts. Excluded from coverage;
-// the pure handlers (lm-tools.ts) carry the logic and the tests.
+// Thin vscode-API glue — mirrors real-participant.ts. The pure
+// handlers (lm-tools.ts) carry the logic; real-lm-tools.test.ts drives this
+// adapter against a fake host.
 
 function asToolResult(text: string): vscode.LanguageModelToolResult {
   return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);

@@ -115,6 +115,14 @@ function reviewRows(reviews: readonly ReviewEntry[]): SidebarItem[] {
   return rows;
 }
 
+function threadDescriptionParts(replies: number, state: ReturnType<typeof handledState>): string[] {
+  const parts: string[] = [];
+  if (replies > 0) parts.push(replies === 1 ? "1 reply" : `${replies} replies`);
+  if (state === "handled") parts.push("handled");
+  if (state === "reopened") parts.push("new reply since you handled it");
+  return parts;
+}
+
 function threadRow(
   repoRoot: string,
   t: ReviewThread,
@@ -130,13 +138,8 @@ function threadRow(
     ...(t.line === null ? [] : [`L${t.line}`]),
   ];
   const label = where.length === 0 ? quoted : `${where.join(" ")} ${quoted}`;
-  const n = t.replies.length;
   const state = handledState(t, view.marks);
-  const parts = [
-    ...(n === 0 ? [] : [n === 1 ? "1 reply" : `${n} replies`]),
-    ...(state === "handled" ? ["handled"] : []),
-    ...(state === "reopened" ? ["new reply since you handled it"] : []),
-  ];
+  const parts = threadDescriptionParts(t.replies.length, state);
   const refused = t.path !== null && safeRepoPath(repoRoot, t.path) === undefined;
   return {
     id: `nimbus.branch.thread:${t.key}`,
@@ -204,6 +207,50 @@ function commentRows(
   } satisfies SidebarItem;
 }
 
+function prRows(s: Extract<BranchState, { kind: "ready" }>, age: string): SidebarItem[] {
+  const pr = s.pr;
+  if (pr === undefined) {
+    return [
+      {
+        label: `No pull request indexed for ${s.branch}`,
+        iconId: "git-pull-request",
+        tooltip:
+          "Nimbus indexes only the 20 most recent pull requests per repository, refreshed at the connector's sync interval. A new or older branch may not be indexed yet.",
+      },
+      {
+        label: "Sync now",
+        iconId: "sync",
+        command: { command: "nimbus.branch.syncNow", title: "Sync Now" },
+      },
+    ];
+  }
+  const label = pr.number === undefined ? pr.title : `#${pr.number} ${pr.title}`;
+  const description = pr.state === undefined ? `checked ${age}` : `${pr.state} · checked ${age}`;
+  const url = safeExternalUrl(pr.url);
+  return [
+    {
+      label,
+      description,
+      iconId: "git-pull-request",
+      ...(url === undefined ? {} : { command: openUrl(url) }),
+    },
+  ];
+}
+
+function runRow(
+  run: NonNullable<Extract<BranchState, { kind: "ready" }>["run"]>,
+  now: number,
+): SidebarItem {
+  const { candidate, conclusion } = run;
+  const url = safeExternalUrl(candidate.url);
+  return {
+    label: `CI: ${runTitle(candidate.title)}`,
+    description: `${conclusion} · updated ${formatRelativeTime(now, candidate.modified_at)}`,
+    iconId: RUN_ICON[conclusion],
+    ...(url === undefined ? {} : { command: openUrl(url) }),
+  };
+}
+
 /** Render a branch snapshot as sidebar rows. Pure: every string shown is built here. */
 export function branchRows(
   s: BranchState,
@@ -218,42 +265,8 @@ export function branchRows(
     rows.push({ label: `Couldn't refresh: ${s.error}`, iconId: "warning" });
   }
 
-  if (s.pr === undefined) {
-    rows.push({
-      label: `No pull request indexed for ${s.branch}`,
-      iconId: "git-pull-request",
-      tooltip:
-        "Nimbus indexes only the 20 most recent pull requests per repository, refreshed at the connector's sync interval. A new or older branch may not be indexed yet.",
-    });
-    rows.push({
-      label: "Sync now",
-      iconId: "sync",
-      command: { command: "nimbus.branch.syncNow", title: "Sync Now" },
-    });
-  } else {
-    const pr = s.pr;
-    const label = pr.number === undefined ? pr.title : `#${pr.number} ${pr.title}`;
-    const description = pr.state === undefined ? `checked ${age}` : `${pr.state} · checked ${age}`;
-    const url = safeExternalUrl(pr.url);
-    rows.push({
-      label,
-      description,
-      iconId: "git-pull-request",
-      ...(url === undefined ? {} : { command: openUrl(url) }),
-    });
-  }
-
-  if (s.run !== undefined) {
-    const { candidate, conclusion } = s.run;
-    const url = safeExternalUrl(candidate.url);
-    rows.push({
-      label: `CI: ${runTitle(candidate.title)}`,
-      description: `${conclusion} · updated ${formatRelativeTime(now, candidate.modified_at)}`,
-      iconId: RUN_ICON[conclusion],
-      ...(url === undefined ? {} : { command: openUrl(url) }),
-    });
-  }
-
+  rows.push(...prRows(s, age));
+  if (s.run !== undefined) rows.push(runRow(s.run, now));
   if (s.reviews !== undefined) {
     const children = reviewRows(s.reviews.reviews);
     if (children.length > 0) {

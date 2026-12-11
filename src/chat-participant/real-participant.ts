@@ -10,8 +10,9 @@ import type {
 } from "./participant-types.js";
 import { readPriorSessionId, toResultMetadata } from "./session.js";
 
-// Thin vscode-API glue — mirrors real-chat-panel.ts. Excluded from coverage; the
-// pure handler (participant.ts) carries the logic and the tests.
+// Thin vscode-API glue — mirrors real-chat-panel.ts. The pure handler
+// (participant.ts) carries the logic; real-participant.test.ts drives this
+// adapter against a fake host.
 
 const PARTICIPANT_ID = "nimbus-agent.nimbus";
 

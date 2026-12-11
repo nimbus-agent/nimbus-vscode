@@ -549,6 +549,22 @@ describe("createBranchWatcher", () => {
     expect(IDLE_POLL_MS).toBe(300_000);
   });
 
+  it("notifies the subscribers present when the change began", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher(h.deps);
+    const calls: string[] = [];
+    let second: { dispose: () => void } | undefined;
+    w.onChange(() => {
+      calls.push("first");
+      second?.dispose();
+      w.onChange(() => calls.push("late"));
+    });
+    second = w.onChange(() => calls.push("second"));
+    await w.tick();
+    expect(calls).toEqual(["first", "second"]);
+  });
+
   it("onChange fires only when the state changed", async () => {
     const c = client();
     const h = harness(c);
@@ -628,6 +644,24 @@ describe("createBranchWatcher", () => {
     slow.reject(new Error("dead connection"));
     await t1;
     expect(errors).toEqual([boom]);
+  });
+
+  it("reports a thrown non-Error by its message, or its string form", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher({
+      ...h.deps,
+      onReadError: () => {
+        throw "hook failed as a string";
+      },
+    });
+    w.onTick(() => {
+      throw { message: "plain object message" };
+    });
+    c.resolve = async () => Promise.reject(new Error("read failed"));
+    await w.tick();
+    expect(h.warns.some((m) => m.includes("hook failed as a string"))).toBe(true);
+    expect(h.warns.some((m) => m.includes("plain object message"))).toBe(true);
   });
 
   it("dispose cancels the timer and stops notifying", async () => {

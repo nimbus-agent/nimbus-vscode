@@ -126,6 +126,56 @@ async function pushRuns(
 }
 
 /**
+ * One exact-timestamp read per distinct time. A window spanning them would
+ * fill with other repositories' runs (queryItems has no repository filter)
+ * and push these out of the page.
+ */
+async function readRunMeta(
+  client: CiQueryLike,
+  service: string,
+  runs: readonly RefCandidate[],
+): Promise<Map<string, Record<string, unknown>>> {
+  const times = [...new Set(runs.map((c) => c.modified_at))];
+  const pages = await Promise.all(
+    times.map((t) =>
+      client.queryItems({
+        services: [service],
+        types: ["ci_run"],
+        sinceMs: t,
+        untilMs: t,
+        limit: 50,
+      }),
+    ),
+  );
+  const metaById = new Map<string, Record<string, unknown>>();
+  for (const { items } of pages) {
+    for (const i of items) if (i.rawMeta !== undefined) metaById.set(i.indexPrimaryKey, i.rawMeta);
+  }
+  return metaById;
+}
+
+/** Appends the push's runs older than the lookup's window, skipping ones already held. */
+async function addEarlierRuns(
+  client: CiQueryLike,
+  push: ChosenRun[],
+  from: { service: string; oldest: ChosenRun; sha: string; repo: string | undefined },
+): Promise<void> {
+  const seen = new Set(push.map((r) => r.candidate.id));
+  const earlier = await pushRuns(
+    client,
+    from.service,
+    from.oldest.candidate.modified_at,
+    from.sha,
+    from.repo,
+  );
+  for (const i of earlier) {
+    if (seen.has(i.indexPrimaryKey)) continue;
+    seen.add(i.indexPrimaryKey);
+    push.push({ candidate: asCandidate(i), conclusion: conclusionOf(i.rawMeta) });
+  }
+}
+
+/**
  * The build for a branch, from its CI-run candidates. One push starts several
  * workflow runs (CI, CodeQL, a CLA check, …), so no single run is "the build":
  * every run of the newest commit is read, and the worst conclusion among them
@@ -145,25 +195,7 @@ export async function chooseRun(
   if (newest === undefined) return undefined;
   const runs = sorted.filter((c) => c.service === newest.service);
 
-  // One exact-timestamp read per distinct time. A window spanning them would
-  // fill with other repositories' runs (queryItems has no repository filter)
-  // and push these out of the page.
-  const times = [...new Set(runs.map((c) => c.modified_at))];
-  const pages = await Promise.all(
-    times.map((t) =>
-      client.queryItems({
-        services: [newest.service],
-        types: ["ci_run"],
-        sinceMs: t,
-        untilMs: t,
-        limit: 50,
-      }),
-    ),
-  );
-  const metaById = new Map<string, Record<string, unknown>>();
-  for (const { items } of pages) {
-    for (const i of items) if (i.rawMeta !== undefined) metaById.set(i.indexPrimaryKey, i.rawMeta);
-  }
+  const metaById = await readRunMeta(client, newest.service, runs);
 
   // The commit is the newest run's that names one: a run read without rawMeta
   // must not stand for the push.
@@ -176,21 +208,10 @@ export async function chooseRun(
     .filter((c) => strOf(metaById.get(c.id), "headSha") === sha)
     .map((c) => ({ candidate: c, conclusion: conclusionOf(metaById.get(c.id)) }));
 
-  const oldest = push[push.length - 1];
+  const oldest = push.at(-1);
   if (candidates.length >= RESOLVE_CAP && push.length === runs.length && oldest !== undefined) {
-    const seen = new Set(push.map((r) => r.candidate.id));
     const repo = strOf(metaById.get(shaRun.id), "repo");
-    for (const i of await pushRuns(
-      client,
-      newest.service,
-      oldest.candidate.modified_at,
-      sha,
-      repo,
-    )) {
-      if (seen.has(i.indexPrimaryKey)) continue;
-      seen.add(i.indexPrimaryKey);
-      push.push({ candidate: asCandidate(i), conclusion: conclusionOf(i.rawMeta) });
-    }
+    await addEarlierRuns(client, push, { service: newest.service, oldest, sha, repo });
   }
 
   for (const level of PRECEDENCE) {

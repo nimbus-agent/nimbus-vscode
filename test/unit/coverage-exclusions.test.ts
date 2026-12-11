@@ -28,12 +28,7 @@ const REPO_ROOT = join(__dirname, "..", "..");
  * The key is the file; the value is why the asymmetry is correct. The entry is
  * load-bearing today — read the reason before "fixing" it.
  */
-const KNOWN_DIVERGENCES: Readonly<Record<string, string>> = {
-  "src/chat/webview/main.ts":
-    "sonar-only. jsdom actually exercises this webview entry point, so vitest " +
-    "measures it (~95% statements); Sonar excludes it as browser glue. Removing " +
-    "the Sonar exclusion would be the change here, never adding a vitest one.",
-};
+const KNOWN_DIVERGENCES: Readonly<Record<string, string>> = {};
 
 /** Concrete `src/…` paths in vitest.config.ts's `coverage.exclude`. */
 function vitestExclusions(): string[] {

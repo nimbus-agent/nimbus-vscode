@@ -31,6 +31,22 @@ function splitUrl(url: string): { host: string; path: string } | undefined {
   return undefined;
 }
 
+// Linear scans, not `/\/+$/`: a regex anchored at the end retries from every
+// slash of a long run, which is quadratic on a hostile URL.
+function trimSlashes(path: string, leading: boolean): string {
+  let start = 0;
+  let end = path.length;
+  while (end > start && path.codePointAt(end - 1) === 47) end -= 1;
+  if (leading) while (start < end && path.codePointAt(start) === 47) start += 1;
+  return path.slice(start, end);
+}
+
+function trimRepoPath(path: string): string {
+  const noSlash = trimSlashes(path, false);
+  const noGit = noSlash.toLowerCase().endsWith(".git") ? noSlash.slice(0, -4) : noSlash;
+  return trimSlashes(noGit, true);
+}
+
 export function parseRemote(
   url: string,
   forgeHosts: Readonly<Record<string, unknown>>,
@@ -44,11 +60,7 @@ export function parseRemote(
     if (key.toLowerCase() === host && isService(value)) service = value;
   }
   if (service === undefined) return undefined;
-  const repo = parts.path
-    .replace(/\/+$/, "")
-    .replace(/\.git$/i, "")
-    .replace(/\/+$/, "")
-    .replace(/^\/+/, "");
+  const repo = trimRepoPath(parts.path);
   if (repo === "") return undefined;
   return { service, repo, host };
 }

@@ -85,7 +85,7 @@ export function createActionTable(): ActionTable {
 
   const add = (section: SignalSection): void => {
     const prefix = `${section.id}:`;
-    for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
+    for (const key of map.keys()) if (key.startsWith(prefix)) map.delete(key);
     section.rows.forEach((row, i) => {
       if (row.action !== undefined) map.set(actionKey(section.id, i), row.action);
     });

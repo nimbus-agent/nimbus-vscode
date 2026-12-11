@@ -78,9 +78,7 @@ export function createStepPresenter(log: Logger): StepPresenter & { dispose(): v
       }
     },
     showDocument: async (title, content) => {
-      if (registration === undefined) {
-        registration = vscode.workspace.registerTextDocumentContentProvider(scheme, provider);
-      }
+      registration ??= vscode.workspace.registerTextDocumentContentProvider(scheme, provider);
       seq += 1;
       docs.set(String(seq), content);
       while (docs.size > MAX_DOCS) {

@@ -233,10 +233,14 @@ export function createPrCommands(deps: PrCommandDeps): {
 
   const candidates = async (repo: GitRepositoryLike, current: string): Promise<BaseCandidate[]> => {
     const upstream = repo.upstream();
-    const remotes: { remote: string; branches: readonly string[] }[] = [];
-    for (const r of repo.remotes()) {
-      remotes.push({ remote: r.name, branches: await repo.remoteBranches(r.name) }); // NOSONAR S9382: one getRefs per remote, a handful at most
-    }
+    // One read per remote, independent of each other; Promise.all keeps the
+    // remotes in the order the repository lists them.
+    const remotes = await Promise.all(
+      repo.remotes().map(async (r) => ({
+        remote: r.name,
+        branches: await repo.remoteBranches(r.name),
+      })),
+    );
     const input = { remotes, current, ...(upstream === undefined ? {} : { upstream }) };
     // Local branches only when no remote one is left once the branch's own
     // upstream is excluded — a fresh repo may have pushed nothing else.

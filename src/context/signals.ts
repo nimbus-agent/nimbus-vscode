@@ -99,20 +99,24 @@ const CI_LABEL: Readonly<Record<CiConclusion, string | undefined>> = {
   unknown: undefined,
 };
 
+function prLabel(pr: NonNullable<BranchRowInput["pr"]>): string {
+  if (pr.number !== undefined) return `PR #${pr.number}`;
+  if (pr.state !== undefined) return `PR ${pr.state}`;
+  return "PR";
+}
+
+function commentsLabel(b: BranchRowInput): string | undefined {
+  if (b.total === undefined || b.total <= 0 || b.left === undefined) return undefined;
+  if (b.left === 0) return "no comments left";
+  return `${b.left} ${b.left === 1 ? "comment" : "comments"} left`;
+}
+
 /** `PR #142 · 5 comments left · CI ✗`, leaving out each part with nothing to say. */
 export function branchRowLabel(b: BranchRowInput): string | undefined {
-  const parts: string[] = [];
-  if (b.pr !== undefined) {
-    if (b.pr.number !== undefined) parts.push(`PR #${b.pr.number}`);
-    else if (b.pr.state !== undefined) parts.push(`PR ${b.pr.state}`);
-    else parts.push("PR");
-  }
-  if (b.total !== undefined && b.total > 0 && b.left !== undefined) {
-    if (b.left === 0) parts.push("no comments left");
-    else parts.push(`${b.left} ${b.left === 1 ? "comment" : "comments"} left`);
-  }
   const ci = b.ci === undefined ? undefined : CI_LABEL[b.ci];
-  if (ci !== undefined) parts.push(ci);
+  const parts = [b.pr === undefined ? undefined : prLabel(b.pr), commentsLabel(b), ci].filter(
+    (part): part is string => part !== undefined,
+  );
   return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
@@ -351,6 +355,88 @@ async function placeItem(
   };
 }
 
+// The file an item came from, when the Gateway recorded one. Typed as
+// unknown because rawMeta is Record<string, unknown> — an index that stores
+// something other than a string here must not throw.
+function fileOf(i: RankedSearchItem): string | undefined {
+  const raw = i.rawMeta?.["file"];
+  return typeof raw === "string" ? raw : undefined;
+}
+
+// Self-exclusion, the version that actually fires. An item's `name` is a
+// SYMBOL name ("runOpsCommand (function)"), never a repo-relative path, so the
+// old `i.name !== snapshot.path` rule never matched anything and the panel
+// filled with the open file's own symbols. rawMeta.file is the field that
+// carries the path, compared against both projections of the open file since
+// either can be the one the index used (rawMeta.file is REPO-root-relative,
+// snapshot.path WORKSPACE-root-relative; they diverge in a git worktree or a
+// monorepo package opened as a subfolder, and an exact comparison — not a
+// suffix match — is what keeps two different files with a shared tail apart).
+// The name comparison stays as a second rule for services that key an item by
+// its path.
+function isOpenFile(
+  i: RankedSearchItem,
+  file: string | undefined,
+  snapshot: ContextSnapshot,
+): boolean {
+  if (file !== undefined && (file === snapshot.repoPath || file === snapshot.path)) return true;
+  return i.name === snapshot.path;
+}
+
+// The index can hold several rows for one symbol (a re-index that did not
+// supersede the old row, a duplicate chunk); one row per (name, file) does not
+// waste the section.
+//
+// The fallback for an item with no file is its SERVICE, not "". The index
+// really does return same-named rows with no file — five github_actions rows
+// for one commit's re-runs, differing only by run id — and collapsing those is
+// the point. An empty fallback would also collapse a Jira ticket and a Slack
+// message that happen to share a title.
+//
+// "\u0000" as the separator, written as an escape and never as a raw byte: a
+// name containing the separator must not be able to collide with a different
+// (name, file) pair.
+function relatedKey(i: RankedSearchItem, file: string | undefined): string {
+  return `${i.name}\u0000${file ?? i.service}`;
+}
+
+async function relatedRows(
+  items: readonly RankedSearchItem[],
+  snapshot: ContextSnapshot,
+  deps: SignalDeps,
+): Promise<{ rows: SignalRow[]; dropped: number }> {
+  const candidates = items
+    .map((item) => ({ item, file: fileOf(item) }))
+    .filter(({ item, file }) => !isOpenFile(item, file, snapshot));
+  // placeItem only reads (realpath / .git probes), so the lookups run together;
+  // the dedupe below still walks the results in rank order, so which duplicate
+  // wins is unchanged.
+  const places = await Promise.all(
+    candidates.map(({ item, file }) => placeItem(item, file, snapshot, deps)),
+  );
+  const seen = new Set<string>();
+  const rows: SignalRow[] = [];
+  let dropped = 0;
+  candidates.forEach(({ item: i, file }, idx) => {
+    const key = relatedKey(i, file);
+    if (seen.has(key)) return;
+    const place = places[idx];
+    if (place === undefined) return;
+    if (place === "drop") {
+      dropped += 1;
+      return;
+    }
+    seen.add(key);
+    rows.push({
+      label: i.name,
+      ...(i.service.length > 0 ? { detail: i.service } : {}),
+      iconId: "file",
+      ...(place.action === undefined ? {} : { action: place.action }),
+    });
+  });
+  return { rows, dropped };
+}
+
 // Ranked neighbours from the LOCAL index. Reaches no model, exactly as Find
 // related and the diagnostics' prior-occurrences search do; it still needs the
 // Gateway socket, and is only ever as good as what has been indexed.
@@ -366,68 +452,7 @@ export async function relatedSection(
   if (client === undefined) return { ...base, rows: [], empty: NEEDS_GATEWAY, transient: true };
   try {
     const items = await client.searchRanked({ name: query, limit: deps.searchLimit() });
-    // The file an item came from, when the Gateway recorded one. Typed as
-    // unknown because rawMeta is Record<string, unknown> — an index that
-    // stores something other than a string here must not throw.
-    const fileOf = (i: (typeof items)[number]): string | undefined => {
-      const raw = i.rawMeta?.["file"];
-      return typeof raw === "string" ? raw : undefined;
-    };
-    // rawMeta.file is REPO-root-relative; snapshot.path is WORKSPACE-root-
-    // relative. They coincide when the workspace is the repo root and diverge
-    // otherwise (a git worktree, a monorepo package opened as a subfolder).
-    // Comparing both exactly — rather than suffix-matching one against the
-    // other — is the whole fix: a suffix match also matches two genuinely
-    // different files that merely share a directory-boundary-aligned tail
-    // (e.g. "src/index.ts" against "packages/service-b/src/index.ts" in a
-    // monorepo with parallel package layouts), wrongly dropping an unrelated
-    // result. snapshot.repoPath is the file's path under the SAME root
-    // rawMeta.file uses, computed once at snapshot-build time from the
-    // repository that contains the file — see real-context-view.ts.
-    const seen = new Set<string>();
-    const rows: SignalRow[] = [];
-    let dropped = 0;
-    for (const i of items) {
-      const file = fileOf(i);
-      // Self-exclusion, the version that actually fires. An item's `name` is a
-      // SYMBOL name ("runOpsCommand (function)"), never a repo-relative path,
-      // so the old `i.name !== snapshot.path` rule never matched anything and
-      // the panel filled with the open file's own symbols. rawMeta.file is the
-      // field that carries the path, compared against both projections of the
-      // open file since either can be the one the index used. The name
-      // comparison stays as a second rule for services that key an item by
-      // its path.
-      if (file !== undefined && (file === snapshot.repoPath || file === snapshot.path)) continue;
-      if (i.name === snapshot.path) continue;
-      // The index can hold several rows for one symbol (a re-index that did not
-      // supersede the old row, a duplicate chunk). Three identical rows waste
-      // the section; one row per (name, file) does not.
-      //
-      // The fallback for an item with no file is its SERVICE, not "". The index
-      // really does return same-named rows with no file — five github_actions
-      // rows for one commit's re-runs, differing only by run id — and
-      // collapsing those is the point. An empty fallback would also collapse a
-      // Jira ticket and a Slack message that happen to share a title, which are
-      // different things the user needs to see separately.
-      //
-      // "\u0000" as the separator, written as an escape and never as a raw
-      // byte: a name containing the separator must not be able to collide with
-      // a different (name, file) pair.
-      const key = `${i.name}\u0000${file ?? i.service}`;
-      if (seen.has(key)) continue;
-      const place = await placeItem(i, file, snapshot, deps);
-      if (place === "drop") {
-        dropped += 1;
-        continue;
-      }
-      seen.add(key);
-      rows.push({
-        label: i.name,
-        ...(i.service.length > 0 ? { detail: i.service } : {}),
-        iconId: "file",
-        ...(place.action === undefined ? {} : { action: place.action }),
-      });
-    }
+    const { rows, dropped } = await relatedRows(items, snapshot, deps);
     if (rows.length === 0) {
       // Hits that were all in another checkout (a worktree window, whose
       // items the index files under the main repository) or another root are

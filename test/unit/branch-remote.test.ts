@@ -67,3 +67,21 @@ test("falls back to origin, then the first remote with a fetchUrl", () => {
   ).toBe("y");
   expect(chooseRemote([], undefined)).toBeUndefined();
 });
+
+test.each([
+  ["https://github.com/acme/api.git//", "acme/api"],
+  ["https://github.com//acme/api.GIT/", "acme/api"],
+  ["https://github.com/acme/api/.git", "acme/api"],
+  ["https://github.com/acme/.git.git", "acme/.git"],
+  ["https://github.com/.git", undefined],
+  ["https://github.com//", undefined],
+])("parseRemote trims slashes and one .git suffix: %s", (url, repo) => {
+  expect(parseRemote(url, {})?.repo).toBe(repo);
+});
+
+test("a very long run of slashes is trimmed in linear time", () => {
+  const url = `https://github.com/acme/api${"/".repeat(200_000)}x${"/".repeat(200_000)}`;
+  const started = Date.now();
+  expect(parseRemote(url, {})?.repo.startsWith("acme/api")).toBe(true);
+  expect(Date.now() - started).toBeLessThan(1000);
+});

@@ -248,6 +248,14 @@ describe("reviewMeta", () => {
     expect(m.omissions).toContain("Nothing from other threads or files is sent.");
   });
 
+  test("says when the first comment was cut", () => {
+    const long = formatThread(thread(), 5);
+    expect(long.rootCut).toBe(true);
+    expect(reviewMeta(ctx({ thread: long }), "Draft Reply").omissions).toContain(
+      "The first comment was cut at 12000 characters.",
+    );
+  });
+
   test("withheld code, a file-level thread and a conversation", () => {
     expect(
       reviewMeta(ctx({ excerpt: undefined, codeWithheld: "secret" }), "Draft Reply").files,
