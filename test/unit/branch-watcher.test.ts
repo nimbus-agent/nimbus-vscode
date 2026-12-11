@@ -130,13 +130,13 @@ function client(): FakeClient {
         };
       }
       return {
-      items: [
-        {
-          id: "run-1",
-          indexPrimaryKey: "github:run-1",
-          rawMeta: { conclusion: c.conclusion },
-        } as unknown as IndexedItem,
-      ],
+        items: [
+          {
+            id: "run-1",
+            indexPrimaryKey: "github:run-1",
+            rawMeta: { conclusion: c.conclusion },
+          } as unknown as IndexedItem,
+        ],
       };
     },
   };
@@ -799,7 +799,8 @@ describe("createBranchWatcher", () => {
       await w.tick();
       await w.tick();
       expect(c.prQueries).toBe(1);
-      c.resolve = async (p) => found("type" in p && p.type === "ci_run" ? run() : pr({ modified_at: 5000 }));
+      c.resolve = async (p) =>
+        found("type" in p && p.type === "ci_run" ? run() : pr({ modified_at: 5000 }));
       await w.tick();
       expect(c.prQueries).toBe(2);
     });
@@ -810,7 +811,8 @@ describe("createBranchWatcher", () => {
       const w = createBranchWatcher(harness(c).deps);
       await w.tick();
       c.draft = false;
-      c.resolve = async (p) => found("type" in p && p.type === "ci_run" ? run() : pr({ modified_at: 5000 }));
+      c.resolve = async (p) =>
+        found("type" in p && p.type === "ci_run" ? run() : pr({ modified_at: 5000 }));
       await w.tick();
       expect(ready(w.current()).prDraft).toBe(false);
     });
