@@ -85,7 +85,7 @@ otherwise switch to.
 | Capability | CLI | Editor |
 | --- | --- | --- |
 | Why a line exists, who knew it, who else is touching it | `nimbus why` / `ghost` / `conflicts` | ✅ commands, blame hover, context panel offers |
-| The rest of the `why` lens (the incident a line answered, what breaks if it changes) | `nimbus why` | [Phase 1](#phase-1--your-branch-and-your-code) |
+| The rest of the `why` lens (incidents near a line's commit, what depends on it), in the hover | `nimbus why` | ✅ in the *Why is this here?* tab; in the hover, [Part 3](#an-ask-of-the-gateway) |
 | Who owns this file, and its service | `nimbus owners`, `nimbus services` | [Phase 5](#phase-5--know-the-code-youre-reading) |
 | Decisions, a term's meaning, what changed lately | `nimbus decisions` / `glossary` / `changelog` | [Phase 5](#phase-5--know-the-code-youre-reading) |
 | A feature flag's state and staleness | `nimbus flags` | [Phase 5](#phase-5--know-the-code-youre-reading) |
@@ -96,8 +96,8 @@ otherwise switch to.
 
 | Capability | CLI | Editor |
 | --- | --- | --- |
-| The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel, with a GitHub PR's draft state; the deploy check in [Phase 1](#phase-1--your-branch-and-your-code) |
-| Why a build or test failed, and the change behind it | — | [Phase 1](#phase-1--your-branch-and-your-code) |
+| The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel, with a GitHub PR's draft state; the deploy check in [Phase 5](#phase-5--know-the-code-youre-reading) |
+| Why a build or test failed, and the change behind it | — | Not for the editor, for now — the forges' own extensions ([Non-goals](#non-goals)) |
 | Reviews and comments you received | — | ✅ Your branch (walkthrough, Suggest a fix, Draft reply) |
 | Pre-review brief before you open a PR | `nimbus pre-review` | [Phase 6](#phase-6--before-you-merge) |
 | Commit message, change review, tests, docstrings | — | ✅ SCM trio |
@@ -108,7 +108,7 @@ otherwise switch to.
 | Capability | CLI | Editor |
 | --- | --- | --- |
 | *Safe to deploy?* (the agent brief) | `nimbus preflight` | ✅ |
-| The fast deploy check (open incidents, failing CI, conflicts) | `nimbus deploy preflight` | [Phase 1](#phase-1--your-branch-and-your-code) |
+| The fast deploy check (open incidents, failing CI, conflicts) | `nimbus deploy preflight` | [Phase 5](#phase-5--know-the-code-youre-reading) |
 | Deploy-risk block | `nimbus deploy preflight` | [Phase 6](#phase-6--before-you-merge) |
 | DORA metrics | `nimbus metrics dora` | ✅ `@nimbus /deploys` |
 | Who is on call; the handoff brief | `nimbus oncall` | [Phase 7](#phase-7--on-call-from-the-editor) |
@@ -157,10 +157,6 @@ review and its build, and reading code you did not write.
 - **The rest of Your branch** · *reachable* — the view, the build status-bar
   item and its notification, the review walkthrough and its two actions have
   shipped; what is left:
-  - **The fast deploy check** (`deployPreflight`: open incidents, failing CI,
-    merge conflicts). The check needs a
-    service: asked for, or read from a setting, until
-    [Phase 5](#phase-5--know-the-code-youre-reading) maps file to service.
   - **GitLab and Bitbucket confirmed.** The remote parsing and the
     `metadata.repo` forms were only ever checked against GitHub. Done when: on
     an indexed GitLab and Bitbucket repository the view shows the right PR,
@@ -169,13 +165,6 @@ review and its build, and reading code you did not write.
     fork gets *Copy* only, because the cross-repository `dest` form of its
     new-pull-request URL could not be confirmed. Done when: that form is
     confirmed against a real Bitbucket fork and `pr-url.ts` builds it.
-- **Failure context** · *reachable* — from a failing test or a stack frame to the
-  indexed CI run and the change that touched those files (`searchRanked`,
-  `queryItems`, `agentsImpact`).
-- **The rest of the `why` lens** · *reachable* — the hover ships; the lens adds
-  the incident a line answered and what breaks if it changes
-  (`agentsWhy`, `agentsWhyPeek`). The gateway's roadmap names this as the
-  editor's open item.
 
 ### Phase 2 — Answers become edits
 
@@ -253,7 +242,12 @@ connection; only the typed client lacks them. Each phase is one client release's
 
 - **File → service → owner** — `services.list` / `services.show` (the service
   catalog Phase 8 shipped) and the `ownership` agent: "who owns this file?" in
-  the panel and the hover. It also fills in the deploy check's service.
+  the panel and the hover.
+- **The fast deploy check** — `deployPreflight` (open P1 incidents, failing CI,
+  merge conflicts) for the current branch, in *Your branch* and the panel. The
+  client already types the call; what it waits on is the service it takes,
+  which the file → service map above supplies. No service picker or setting in
+  the meantime: *Safe to deploy?* covers the question until then.
 - **Decisions, glossary, changelog** — the `decisions`, `glossary` and
   `changelog` agents beside the `why` lens: the decision behind this code, what a
   selected term means, what changed here lately.
@@ -315,8 +309,22 @@ connection; only the typed client lacks them. Each phase is one client release's
 
 ## Part 3 — Needs gateway work
 
-In the gateway's build order. Each item also needs a client release once the
-gateway side ships.
+In the gateway's build order, after the one item that waits on an ask from here.
+Each item also needs a client release once the gateway side ships.
+
+### An ask of the gateway
+
+- **The rest of the `why` lens, in the hover** — the blame hover gains the two
+  lanes it lacks: incidents in the 48 hours before the line's commit (the
+  gateway's `driver` lane — temporal, never causal, and the hover must say so)
+  and the code that depends on the file (`downstream`, which needs `code_index`
+  on the root). The *Why is this here?* tab already shows both, but only through
+  `agents.why`, whose markdown synthesis may reach a model, so it sits behind the
+  pre-flight gate and cannot run ambiently. The ask: those two lanes as counts
+  on a model-free read — `agents.whyPeek` or a sibling. A stack frame (a terminal
+  link or a selection) is the lens's second entry point once it exists. Pinning
+  the gated brief inline instead was considered and dropped on 2026-12-11: it
+  adds a surface without adding information.
 
 ### Phase N7 — The Cost Pack
 
@@ -360,12 +368,14 @@ already serves over IPC.
 
 ## Gateway asks
 
-None open. Every ask this extension made — Nimbus
+| Ask | For |
+| --- | --- |
+| The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
+
+Every earlier ask — Nimbus
 [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual
 Surfaces — shipped by 2026-12-06 and is typed by `@nimbus-dev/client` 0.24.0, so
-its items now sit in [Part 1](#part-1--no-new-gateway-and-no-new-client). What
-[Part 3](#part-3--needs-gateway-work) still waits on is the gateway's own phases
-(N7, N12, N19), not an ask from here.
+its items now sit in [Part 1](#part-1--no-new-gateway-and-no-new-client).
 
 ## How items move
 
@@ -390,5 +400,11 @@ its items now sit in [Part 1](#part-1--no-new-gateway-and-no-new-client). What
   missing method is a [Client ask](#client-asks).
 - **No second PR viewer.** VS Code's GitHub Pull Requests extension owns that;
   this extension shows what Nimbus knows about the pull request and links out.
+- **No live CI step view, for now.** Which step of a run failed (checkout,
+  restore, compile, tests) and its progress live are what the forges' own VS
+  Code extensions (GitHub Actions, GitLab Workflow, Jenkins) already show; the
+  gateway indexes one row per run, with no jobs, steps or logs. Decided
+  2026-12-11; revisit once Nimbus is where developers spend their day, when it
+  would need a model-free jobs/steps read from the gateway first.
 - **No forked editor.** Rejected by the gateway on 2026-08-29.
 - **No cloud, no telemetry.** Everything goes through the local gateway.
