@@ -44,8 +44,24 @@ Biome.
     block. Put any explanation after the block.`
   - When N = M, the selection form reads `line N`.
 - **The edit omission line:** `The reply is requested as a code edit of lines
-  N–M.` For a whole file: `The reply is requested as a code edit of the whole
-  file.` It contains no `/` or `\`.
+  N–M.` When N = M it reads `…of line N.` For a whole file: `The reply is
+  requested as a code edit of the whole file.` It contains no `/` or `\`.
+- **The notes**, exactly. `<basename>` is `redactPath(target.path)`.
+  - No target, not a file: `Nimbus: this document is not a file on disk, so
+    the reply opened as text, not a diff.`
+  - No target, blank: `Nimbus: there was no code to edit, so the reply opened
+    as text, not a diff.`
+  - No target, truncated: `Nimbus: the code was too large to send whole, so the
+    reply opened as text, not a diff.`
+  - No code block: `Nimbus: the reply had no code block, so there is no diff.`
+  - Unchanged: `Nimbus: the reply's code matches the file — nothing to
+    change.`
+  - Stale or missing: `Nimbus: <basename> changed while Nimbus was answering,
+    so the diff would be misleading. Ask again.`
+- **Line-ending rulings** (the spec carries these too):
+  - Trailing `\n`s are stripped from a code block.
+  - A whole-file target's `end` excludes one trailing line terminator, so a
+    splice keeps the file's final newline.
 - **The diff title:** `<basename> ↔ Nimbus quick ask`. The prose tab is titled
   `Nimbus reply.md`.
 - **The *Show as diff* message:**
@@ -54,6 +70,12 @@ Biome.
     file?` for a whole-file target.
   - The button is `Show as diff`.
   - The message is never awaited.
+  - The shim's signature is `showInformationMessage(message, opts,
+    ...items)`, with `opts` second. Call it as
+    `showInformationMessage(prompt, {}, SHOW_AS_DIFF)`.
+  - A test that asserts on the outcome of the voided `.then` (the click) runs
+    `await flush()` first, using the helper at the top of
+    `extension.test.ts`.
 - **`vscode` imports** stay in `extension.ts` and the `real-*.ts` adapters.
   `quick-ask-edit.ts` imports only shim types and pure helpers.
 - **Gates:** `bun run typecheck`, `bun run lint`, `bun run test`.
@@ -113,8 +135,9 @@ The most likely ways this goes wrong that a task's tests must still pin:
       `{label:"a",prompt:"p",edit:true}`;
     - `"edit" in` the resolved preset is `false` for each of `"true"`, `1`,
       `false`, `null` and a missing key.
-  - Rewrite the starter-block test: parse the block's body as JSON (wrap it in
-    `{ … }` after stripping `//` comments) and assert three things:
+  - Rewrite the starter-block test. The existing regex captures the **array**
+    after `"nimbus.quickAsk.presets":`. Strip `//` line comments and any comma
+    before `]`, then `JSON.parse` it as an array. Assert three things:
     - the labels with `edit === true` equal `["Fix", "Docstring"]`;
     - every default label is present;
     - the *Docstring* entry's prompt equals the new prompt.
@@ -147,7 +170,7 @@ The most likely ways this goes wrong that a task's tests must still pin:
   - **A mid-line triple backtick is not an opener:** `` "use ```x``` here" ``
     gives `undefined`.
   - **Basic:** `"Here:\n```ts\nconst a = 1;\n```\nBecause."` gives
-    `{ code: "const a = 1;", prose: "Here:\n\nBecause." }`.
+    `{ code: "const a = 1;", prose: "Here:\nBecause." }`.
     - Prose is the reply with the opener-through-closer lines removed, then
       trimmed.
   - **A longer fence holds a shorter one:** `"````md\n```js\nx\n```\n````"`
@@ -192,19 +215,20 @@ export interface QuickAskTarget {
   readonly end: number;
   readonly eol: "\n" | "\r\n";
   readonly scope: "selection" | "file";
-  /** One-based, inclusive. Selection scope only. */
+  /** One-based, inclusive. For scope "file", 1 and the last line. */
   readonly firstLine: number;
   readonly lastLine: number;
 }
 export type NoTarget = "not-file" | "blank" | "truncated";
-export interface QuickAskCapture {
+interface CaptureBase {
   readonly code: string;        // what is sent as context (already clamped)
   readonly truncated: boolean;
   readonly scope: "selection" | "file";
   readonly note: string;        // egress file note: "lines N–M" | "line N" | "whole file"
-  readonly target: QuickAskTarget | undefined;
-  readonly noTarget?: NoTarget; // present exactly when target is undefined
 }
+export type QuickAskCapture =
+  | (CaptureBase & { readonly target: QuickAskTarget })
+  | (CaptureBase & { readonly target: undefined; readonly noTarget: NoTarget });
 export interface SelectionPoint { readonly line: number; readonly character: number }
 export function captureQuickAsk(input: {
   fullText: string; scheme: string; path: string;
@@ -298,14 +322,18 @@ export function planEditReply(input: {
     3. Then the target. The `NoTarget` priority is `not-file` > `blank` >
        `truncated`.
   - **`planEditReply` order:**
-    1. Fence.
-    2. Stale or missing.
+    1. No fence gives `text`.
+    2. `live !== fullText`, which includes `undefined`, gives the stale
+       `text`.
     3. Convert the code to `eol`.
-    4. Unchanged: compare against `fullText.slice(start, end)`, or against
-       `fullText` for an unspliced rewrite.
-    5. The splice or rewrite decision.
-  - **Notes:** each has `<basename>` from `redactPath(path)` where a file is
-    named.
+    4. Decide splice or rewrite: it is a rewrite when the scope is
+       `"selection"` and `isWholeFileRewrite(code, fullText, start, end)`.
+       - On a rewrite, `right` is the code, plus `eol` when `fullText` ends
+         with `eol` and the code does not.
+       - Otherwise, `right` is `spliceSelection(fullText, start, end, code)`.
+    5. `right === fullText` gives the unchanged `text`. Anything else gives
+       `diff`.
+  - **Notes:** the exact strings in Global Constraints.
 - [ ] **Step 4: Run them and watch them pass.**
   - Run: `bunx vitest run test/unit/quick-ask-edit.test.ts`, then
     `bun run typecheck`.
@@ -325,6 +353,7 @@ export function planEditReply(input: {
   - `activeEditor` gains `startCharacter?` (default 0) and `endCharacter?`
     (default 1_000_000; it clamps to the line end).
   - The fixture's `selection.start` and `.end` carry `character`.
+  - The `preset` type in `quickPickAnswers` gains `edit?: true`.
 - Modify: any other test fixtures `bun run typecheck` flags for the missing
   `character`. Add `character: 0`.
 
@@ -343,9 +372,13 @@ export function planEditReply(input: {
     - The payload contains `"fix it\n\nReply with the replacement for the
       whole of line 2"`, and the instruction comes before the fenced code.
   - `"an edit preset's preview says it asks for an edit"`.
-    - `egressGate.lastPayload()`, or the gate meta the existing gate tests
-      read, carries the omission `"The reply is requested as a code edit of
-      line 2."` and the file note `"line 2"`.
+    - Find the modal preview call in
+      `vi.mocked(f.deps.window.showWarningMessage).mock.calls`: the one
+      whose second argument's `detail` contains `"Quick Ask"`. This is the
+      pattern of the existing test that asserts `"a.ts — whole file"`.
+    - That `detail` contains `"The reply is requested as a code edit of line
+      2."`, `"a.ts — line 2"` and `REDACTION_NOTE` (from
+      `src/egress/preflight.ts`).
   - `"the context is captured after the input box"`.
     - The input box answer function mutates `opts.activeEditor.text` before
       returning. Turn `inputBoxAnswers` into an option that accepts a
@@ -433,6 +466,13 @@ export function planEditReply(input: {
       `textDocuments` text: hold it on a deferred.
     - Then the stale note is shown and no diff opens.
   - `"a plain reply with no code makes no offer"`: `infoMessages` is empty.
+  - `"an untitled document never offers Show as diff"`.
+    - *Explain*, with scheme `"untitled"` and a reply with code.
+    - `infoMessages` is empty.
+  - `"an edit made while the input box is open does not trip staleness"`.
+    - An edit preset. The input-box hook mutates the editor text, and
+      `textDocuments` returns the mutated text.
+    - The diff opens, and its `left` is the mutated text.
 - [ ] **Step 2: Run them and watch them fail.**
   - Run: `bunx vitest run test/unit/extension.test.ts -t "Show as diff|edit preset|edit reply|plain reply"`
   - Expected: the new tests FAIL.
@@ -446,7 +486,7 @@ export function planEditReply(input: {
     1. Open the reply tab as today.
     2. If it is an edit preset with no target, `showWarningMessage(noTargetNote(capture.noTarget))`.
     3. Else, if `target` and `splitFirstFence(reply)` are defined, run
-       `void deps.window.showInformationMessage(showAsDiffPrompt(target), SHOW_AS_DIFF).then(...)`.
+       `void deps.window.showInformationMessage(showAsDiffPrompt(target), {}, SHOW_AS_DIFF).then(...)`.
        - On `SHOW_AS_DIFF`, re-run `planEditReply` with
          `liveTextOf(...)` read now.
        - On `text`, warn only.

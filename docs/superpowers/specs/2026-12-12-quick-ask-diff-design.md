@@ -144,7 +144,8 @@ The staleness check compares against **this** capture.
     no longer says "selected code", because the widening can send text the user
     did not select.
 - **No selection.** The whole document: `start` is 0 and `end` is
-  `fullText.length`.
+  `fullText.length` less one trailing line terminator, if there is one. The
+  splice then keeps the file's final newline.
 - **There is no target** when any of these holds:
   - the document's `uri.scheme` is not `file`;
   - the code is blank (whitespace only);
@@ -181,7 +182,9 @@ A new pure function, `splitFirstFence(reply): { code, prose } | undefined`, in
   in `src/branch/review-context.ts`, so a shorter fence inside the code does
   not end it.
 - **`code`:** the lines strictly between the two fences, joined with `\n`.
-  Every `\r\n` and lone `\r` in it is normalised to `\n`.
+  - Every `\r\n` and lone `\r` in it is normalised to `\n`.
+  - Trailing `\n`s are stripped. The target excludes the line terminator, so a
+    trailing newline in the code would add a blank line to the diff.
 - **`prose`:** the reply with the opener line through the closer line removed,
   trimmed.
 - It returns `undefined` when there is no opener or the block never closes.
