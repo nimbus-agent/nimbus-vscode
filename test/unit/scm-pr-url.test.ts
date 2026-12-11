@@ -137,6 +137,25 @@ describe("prCompareUrl — refusals", () => {
         title: "T",
       },
     ],
+    // The host passes the character check but the URL parser either rejects it
+    // (an out-of-range IPv4 octet) or rewrites it (hex IPv4), so the built link
+    // would not point where the remote said.
+    [
+      "a host the URL parser rejects",
+      {
+        base: { ...ok, forge: gh("o/r", "1.2.3.256") },
+        head: { ...ok, forge: gh("o/r", "1.2.3.256") },
+        title: "T",
+      },
+    ],
+    [
+      "a host the URL parser rewrites",
+      {
+        base: { ...ok, forge: gh("o/r", "0x7f.0.0.1") },
+        head: { ...ok, forge: gh("o/r", "0x7f.0.0.1") },
+        title: "T",
+      },
+    ],
     ["different hosts", { base: ok, head: { ...ok, forge: gh("o/r", "ghe.corp") }, title: "T" }],
     ["different services", { base: ok, head: { forge: gl("o/r"), branch: "x" }, title: "T" }],
   ];

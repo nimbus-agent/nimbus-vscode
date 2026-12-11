@@ -456,6 +456,34 @@ describe("branch-range verbs", () => {
     expect(calls).toContainEqual(["log", { range: "mb..HEAD", maxEntries: 51 }]);
   });
 
+  test("a branch with no upstream reads as undefined", async () => {
+    const { repo } = await adapted({}, { name: "feat/x" });
+    expect(repo.upstream()).toBeUndefined();
+  });
+
+  test("a ref without a name is dropped from the remote and local branch lists", async () => {
+    const { repo } = await adapted({
+      getRefs: async () => [{ type: 1 }, { type: 1, name: "origin/main" }, { type: 0 }],
+    });
+    expect(await repo.remoteBranches("origin")).toEqual(["main"]);
+    expect(await repo.localBranches()).toEqual(["origin/main"]);
+  });
+
+  test("rangeFiles reads a non-list diffBetween answer as no files", async () => {
+    const { repo } = await adapted({ diffBetween: async () => "not a list" });
+    expect(await repo.rangeFiles("mb")).toEqual([]);
+  });
+
+  test("rangeFileDiff reads a non-text diffBetween answer as an empty diff", async () => {
+    const { repo } = await adapted({ diffBetween: async () => [{ status: 5 }] });
+    expect(await repo.rangeFileDiff("mb", "src/a.ts")).toBe("");
+  });
+
+  test("rangeLog gives a commit without a hash an empty hash", async () => {
+    const { repo } = await adapted({ log: async () => [{ message: "feat: one" }] });
+    expect(await repo.rangeLog("mb", 5)).toEqual([{ hash: "", message: "feat: one" }]);
+  });
+
   test("upstream and headCommit read HEAD's state", async () => {
     const { repo } = await adapted(
       {},

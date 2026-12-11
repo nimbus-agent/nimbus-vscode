@@ -221,6 +221,53 @@ describe("createStepPresenter", () => {
     p.dispose();
   });
 
+  test("an editor that is still visible keeps its decoration until the step leaves it", async () => {
+    const a = fakeEditor(10);
+    openEditors(a);
+    const p = createStepPresenter(log);
+    await p.reveal("/r/a.ts", 1);
+    for (const l of window.visibleEditorListeners) l([a]);
+    p.clear();
+    expect(a.setDecorations.mock.calls.at(-1)?.[1]).toEqual([]);
+    expect(a.setDecorations).toHaveBeenCalledTimes(2);
+    p.dispose();
+  });
+
+  test("clearing the decoration on an editor VS Code already disposed is logged, not thrown", () => {
+    const a = fakeEditor(10);
+    openEditors(a);
+    const debug = vi.fn();
+    const p = createStepPresenter({ ...log, debug });
+    return p.reveal("/r/a.ts", 1).then(() => {
+      a.setDecorations.mockImplementation(() => {
+        throw new Error("editor disposed");
+      });
+      expect(() => p.clear()).not.toThrow();
+      expect(debug).toHaveBeenCalledWith(expect.stringContaining("editor disposed"));
+      p.dispose();
+    });
+  });
+
+  test("showHover swallows a failing command and logs it at debug", async () => {
+    vi.spyOn(commands, "executeCommand").mockRejectedValue(new Error("no hover here"));
+    const debug = vi.fn();
+    const p = createStepPresenter({ ...log, debug });
+    await expect(p.showHover()).resolves.toBeUndefined();
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining("no hover here"));
+    p.dispose();
+  });
+
+  test("a document URI without a key segment serves empty text", async () => {
+    const register = vi.spyOn(workspace, "registerTextDocumentContentProvider");
+    const p = createStepPresenter(log);
+    await p.showDocument("Review thread.txt", "BODY");
+    const provider = register.mock.calls[0]?.[1] as {
+      provideTextDocumentContent(uri: { path: string }): string;
+    };
+    expect(provider.provideTextDocumentContent({ path: "" })).toBe("");
+    p.dispose();
+  });
+
   test("dispose releases the decoration type, the listener and the provider", async () => {
     const disposeProvider = vi.fn();
     vi.spyOn(workspace, "registerTextDocumentContentProvider").mockReturnValue({

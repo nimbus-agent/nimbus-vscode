@@ -32,4 +32,11 @@ describe("readRegularFile", () => {
   test("a missing file is undefined", async () => {
     expect(await readRegularFile(join(dir, "nope.md"), 1024)).toBeUndefined();
   });
+
+  // new Uint8Array(-1) throws after the open succeeded, which is the same path
+  // a failing stat or read takes: the handle is closed and the caller gets
+  // undefined rather than an exception.
+  test("a read that fails after the open is undefined", async () => {
+    expect(await readRegularFile(join(dir, "t.md"), -1)).toBeUndefined();
+  });
 });
