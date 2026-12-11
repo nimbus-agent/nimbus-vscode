@@ -168,10 +168,6 @@ review and its build, and reading code you did not write.
 
 ### Phase 2 — Answers become edits
 
-- **Quick Ask replies as a diff** · *reachable* — the reply offered as a diff
-  against the real file, which you apply (the pattern *Suggest a fix* and
-  *Generate Docstrings* already use). The extension never applies a
-  `WorkspaceEdit`.
 - **"Ask Nimbus" CodeLens** · *reachable* — above each function, opening Ask with
   that function attached.
 - **Faster attaching** · *reachable* — typed `@`-mentions in the composer,

@@ -68,7 +68,11 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
 - **Type:** array · **Default:** `[]`
 - Preset actions offered in a picker before the **Quick Ask** input box. Each
   item is an object with a required `label` and `prompt` and an optional
-  `description` (shown as picker detail). Picking one pre-fills the input box
+  `description` (shown as picker detail). An optional `"edit": true` makes it
+  an **edit preset**: the question asks for the whole selected lines (or the
+  whole file) back as one code block, and the reply opens as a diff against
+  the file — never an applied edit. Only the boolean `true` counts; **Fix** and
+  **Docstring** are edit presets by default. Picking one pre-fills the input box
   with its `prompt`, editable before you send; a **Custom question…** row keeps
   the free-form flow. Empty shows the built-in defaults (**Explain**, **Fix**,
   **Review**, **Docstring**, **Write tests**); a non-empty list **replaces** them.
