@@ -332,11 +332,11 @@ export function activateWithDeps(
     | (vscode.Disposable & { recollect: () => void; branchChanged: () => void })
     | undefined;
 
+  const spawnProcess = deps.spawnProcess ?? nodeSpawn;
   const autoStart =
     deps.autoStarter ??
     createAutoStarter({
-      spawn: (cmd, args) =>
-        (deps.spawnProcess ?? nodeSpawn)(cmd, args, { detached: true, stdio: "ignore" }),
+      spawn: (cmd, args) => spawnProcess(cmd, args, { detached: true, stdio: "ignore" }),
       pingSocket,
       log,
     });
