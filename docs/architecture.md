@@ -199,14 +199,25 @@ example snippet into a misleading one. The decisions:
   edit instruction and says why; *Show as diff* is simply not offered.
 - **Re-read by path, at the moment it matters.** The open document is found by
   path (`workspace.textDocuments`, `sameFile`), never through the focused
-  editor, after the reply — and again at a *Show as diff* click. Any change
-  since the capture refuses the diff with a note.
+  editor: after the reply, again after the prose tab opens (an awaited open the
+  user can edit through), before *Show as diff* is offered, and again at its
+  click. Any change since the capture refuses the diff with a note; a diff that
+  fails to open leaves the whole reply as text.
+- **Shared lines.** `isWholeFileRewrite` — also behind *Suggest a fix* and
+  *Generate Docstrings* — treats a long outside line as an echo of the file
+  only when the reply holds it more often than the selection does, so two
+  functions sharing `const result = compute();` no longer turn a fix to one of
+  them into a whole-file diff. What slips past: a whole-file reply that also
+  edits the selection's own copy of that line, when no other outside line is
+  repeated.
 - **A line-anchored fence.** `splitFirstFence` takes the first line opening
   three or more backticks and closes it only on a line of at least as many, the
   rule `fencedBlock` uses; `extractCode` is not used, because with no fence it
   returns the whole reply — exactly the case that must not become a diff.
-  Trailing blank lines are dropped from the code, since the target excludes the
-  terminator.
+  Trailing *empty* lines are dropped from the code, since the target excludes
+  the terminator, and a target likewise ends on its last line that is not
+  empty. A whitespace-only line is content to both — it is kept, and diffs as
+  any other line would.
 - **CRLF.** The code's line endings are converted to the file's before the
   splice, so a CRLF file does not diff as every line changed.
 - **Prose has a home.** Unlike *Suggest a fix*, the edit instruction does not

@@ -2199,21 +2199,42 @@ export function activateWithDeps(
       const planFor = (t: QuickAskTarget) =>
         planEditReply({ reply, target: t, live: liveTextOf(deps.workspace.textDocuments, t.path) });
       const diffTitle = (t: QuickAskTarget) => `${redactPath(t.path)} ↔ Nimbus quick ask`;
+      const refuse = async (note: string): Promise<void> => {
+        await openReadonlyJson("Nimbus reply.md", reply);
+        void deps.window.showWarningMessage(note);
+      };
+      // A diff that cannot open must not lose the reply's code: the whole reply
+      // opens as text instead, as Quick Ask always did.
+      const showDiff = async (t: QuickAskTarget, plan: { left: string; right: string }) => {
+        try {
+          await openDiff({
+            title: diffTitle(t),
+            left: plan.left,
+            right: plan.right,
+            fileName: redactPath(t.path),
+          });
+        } catch (e) {
+          log.error(`nimbus.quickAsk: could not open the diff: ${errMsg(e)}`);
+          await openReadonlyJson("Nimbus reply.md", reply);
+          void deps.window.showErrorMessage(`Nimbus: could not open the diff: ${errMsg(e)}`);
+        }
+      };
       if (editTarget !== undefined) {
         const plan = planFor(editTarget);
         if (plan.kind === "text") {
-          await openReadonlyJson("Nimbus reply.md", reply);
-          void deps.window.showWarningMessage(plan.note);
+          await refuse(plan.note);
           return;
         }
-        // Prose first, so the diff is the tab left in focus.
-        if (plan.prose.length > 0) await openReadonlyJson("Nimbus reply.md", plan.prose);
-        await openDiff({
-          title: diffTitle(editTarget),
-          left: plan.left,
-          right: plan.right,
-          fileName: redactPath(editTarget.path),
-        });
+        if (plan.prose.length === 0) {
+          await showDiff(editTarget, plan);
+          return;
+        }
+        // Prose first, so the diff is the tab left in focus — and the file is
+        // checked again after that open, which the user can edit through.
+        await openReadonlyJson("Nimbus reply.md", plan.prose);
+        const again = planFor(editTarget);
+        if (again.kind === "text") await refuse(again.note);
+        else await showDiff(editTarget, again);
         return;
       }
       await openReadonlyJson("Nimbus reply.md", reply);
@@ -2223,6 +2244,13 @@ export function activateWithDeps(
       }
       const offerTarget = capture.target;
       if (offerTarget === undefined || splitFirstFence(reply) === undefined) return;
+      // Checked now as well as at the click: no offer over a file that already
+      // changed while Nimbus was answering, or code that would change nothing.
+      const offered = planFor(offerTarget);
+      if (offered.kind === "text") {
+        void deps.window.showWarningMessage(offered.note);
+        return;
+      }
       // Never awaited: an unanswered offer must not hold the command open. The
       // file is re-checked at the click, against the text captured at send.
       void deps.window
@@ -2234,12 +2262,7 @@ export function activateWithDeps(
             void deps.window.showWarningMessage(plan.note);
             return;
           }
-          await openDiff({
-            title: diffTitle(offerTarget),
-            left: plan.left,
-            right: plan.right,
-            fileName: redactPath(offerTarget.path),
-          });
+          await showDiff(offerTarget, plan);
         })
         .then(undefined, (e: unknown) =>
           log.error(`nimbus.quickAsk: Show as diff failed: ${errMsg(e)}`),

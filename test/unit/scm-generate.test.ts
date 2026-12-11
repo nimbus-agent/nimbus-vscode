@@ -109,6 +109,12 @@ describe("isWholeFileRewrite", () => {
       ),
     ).toBe(false);
   });
+  test("a shared line repeated more often than the selection holds it is still an echo", () => {
+    const shared = "const value = 1;\nfunction f() {\n  const value = 1;\n  return value;\n}\n";
+    const s = shared.indexOf("function f");
+    const whole = "const value = 1;\nfunction f() {\n  const value = 1;\n  return value + 1;\n}";
+    expect(isWholeFileRewrite(whole, shared, s, shared.length - 1)).toBe(true);
+  });
   test("ignores short lines that recur everywhere", () => {
     const braces = "function f() {\n}\nconst selected = 1;\n}\n";
     const s = braces.indexOf("const selected");

@@ -2035,6 +2035,41 @@ describe("activateWithDeps", () => {
       expect(r.diffs).toEqual([]);
     });
 
+    test("an edit made while the prose tab opens refuses the diff and keeps the reply", async () => {
+      const r = replying({ pick: FIX, reply: "```\nB\n```\nWhy." });
+      // Stale from the moment the prose tab is open.
+      r.live.get = () => (r.f.openedDocs.length > 0 ? "a\nX\nc\n" : r.editor.text);
+      await run(r.f);
+      expect(r.diffs).toEqual([]);
+      expect(r.f.warnMessages.some((m) => m.includes("changed while Nimbus was answering"))).toBe(
+        true,
+      );
+      expect(r.f.openedDocs.at(-1)?.content).toBe("```\nB\n```\nWhy.");
+    });
+
+    test("a diff that fails to open leaves the whole reply as text", async () => {
+      const r = replying({ pick: FIX, reply: "```\nB\n```" });
+      r.f.deps.openDiff = async () => {
+        throw new Error("no diff today");
+      };
+      await run(r.f);
+      expect(r.f.openedDocs.at(-1)?.content).toBe("```\nB\n```");
+    });
+
+    test("Show as diff is not offered over a file that changed while answering", async () => {
+      const r = replying({
+        pick: EXPLAIN,
+        reply: "```\nB\n```",
+        live: () => "a\nX\nc\n",
+      });
+      await run(r.f);
+      await flush();
+      expect(r.offers()).toEqual([]);
+      expect(r.f.warnMessages.some((m) => m.includes("changed while Nimbus was answering"))).toBe(
+        true,
+      );
+    });
+
     test("an edit made while the input box is open does not trip staleness", async () => {
       const r = replying({ pick: FIX, reply: "```\nB\n```" });
       r.f.deps.window.showInputBox = vi.fn(async () => {
