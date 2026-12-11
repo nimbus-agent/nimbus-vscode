@@ -13,7 +13,7 @@ import * as vscode from "vscode";
 import { looksBinaryFile } from "./branch/binary-file.js";
 import { createBranchView } from "./branch/branch-view.js";
 import { branchRowInput } from "./branch/context-row.js";
-import { createHandledStore, type HandledMarks, prKeyOf } from "./branch/handled.js";
+import { createHandledStore, type HandledMarks, markOf, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
 import { chooseRemote } from "./branch/remote.js";
@@ -1127,7 +1127,7 @@ export function activateWithDeps(
     // The mark is the thread's last activity as of the snapshot acted on, not
     // the clock: a reply the index picks up later re-opens it, however late
     // it lands and whatever its timestamp says about the local clock.
-    if (handled) await handledStore.mark(found.prKey, key, found.thread.lastActivityAt);
+    if (handled) await handledStore.mark(found.prKey, key, markOf(found.thread));
     else await handledStore.unmark(found.prKey, key);
     branchView.refresh();
     // The panel's "N comments left" counts the same marks.

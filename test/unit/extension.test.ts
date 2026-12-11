@@ -6270,16 +6270,29 @@ describe("Your branch wiring", () => {
       expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
     });
 
-    test("Mark Handled from a row marks that row's thread, stored as its last activity", async () => {
+    test("Mark Handled from a row marks that row's thread, stored with its entry ids", async () => {
       const { f } = setup({ client: reviewClient(TWO) });
       await settle();
       await cmd(f, "nimbus.branch.markHandled")({ label: "L5", payload: { key: "c2" } });
       expect(await commentsLabel(f)).toBe("Comments (1 of 2 left)");
-      const stored = f.ctx.workspaceState.get<Record<string, number>>(
+      const stored = f.ctx.workspaceState.get<Record<string, unknown>>(
         "nimbus.branch.handled:github:github:pr-1",
       );
-      // The thread's lastActivityAt as of the snapshot acted on, not the clock.
-      expect(stored).toEqual({ c2: 1_000 });
+      // The thread's lastActivityAt and entry ids as of the snapshot acted on.
+      expect(stored).toEqual({ c2: { at: 1_000, ids: ["c2"] } });
+    });
+
+    test("a reply indexed late with an OLDER timestamp still re-opens the thread", async () => {
+      const comments = [...TWO];
+      const { f } = setup({ client: reviewClient(comments) });
+      await settle();
+      await cmd(f, "nimbus.branch.nextComment")();
+      await cmd(f, "nimbus.branch.markHandled")("c1");
+      expect(await commentsLabel(f)).toBe("Comments (1 of 2 left)");
+      comments.push(comment("r1", "src/a.ts", 3, { inReplyTo: "c1", modifiedAt: 1 }));
+      await cmd(f, "nimbus.refreshBranch")();
+      await settle();
+      expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
     });
 
     test("a reply indexed after the mark re-opens the thread even when it is older than now", async () => {

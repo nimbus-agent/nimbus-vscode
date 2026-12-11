@@ -85,7 +85,7 @@ describe("branchRowInput", () => {
     const threads = buildThreads([comment("c1", 10), comment("c2", 20)]);
     const key = threads[0]?.key ?? "";
     const marks = (prKey: string): HandledMarks =>
-      prKey === "github:p1" ? new Map([[key, threads[0]?.lastActivityAt ?? 0]]) : new Map();
+      prKey === "github:p1" ? new Map([[key, { at: threads[0]?.lastActivityAt ?? 0 }]]) : new Map();
     const input = branchRowInput(
       ready({ reviews: { reviews: [], reviewsTruncated: false, threads, truncated: false } }),
       marks,

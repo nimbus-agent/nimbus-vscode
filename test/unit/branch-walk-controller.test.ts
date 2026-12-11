@@ -1,6 +1,6 @@
 import type { RefCandidate, ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
-import type { HandledMarks } from "../../src/branch/handled.js";
+import type { HandledMark, HandledMarks } from "../../src/branch/handled.js";
 import type { BranchState } from "../../src/branch/state.js";
 import type { ReviewThread } from "../../src/branch/threads.js";
 import {
@@ -66,7 +66,7 @@ function harness(initial: BranchState, opts: { pick?: (string | undefined)[] } =
   const docs: { title: string; content: string }[] = [];
   const hoverSaw: (string | undefined)[] = [];
   let state = initial;
-  let marks: Map<string, number> = new Map();
+  let marks: Map<string, HandledMark> = new Map();
   let reveal: (absPath: string, line: number) => Promise<RevealResult> = async (_p, line) => ({
     line0: line - 1,
     clamped: false,
@@ -136,7 +136,7 @@ function harness(initial: BranchState, opts: { pick?: (string | undefined)[] } =
     setState: (s: BranchState) => {
       state = s;
     },
-    setMarks: (m: Map<string, number>) => {
+    setMarks: (m: Map<string, HandledMark>) => {
       marks = m;
     },
     holdDocument: (p: Promise<void>) => {
@@ -182,14 +182,14 @@ describe("next / previous", () => {
     const h = harness(ready([T1, T2, T3]));
     await h.c.next();
     await h.c.next(); // t2 active
-    h.setMarks(new Map([["t2", NOW]]));
+    h.setMarks(new Map([["t2", { at: NOW }]]));
     await h.c.next();
     expect(h.c.active()?.key).toBe("t3");
   });
 
   it("says nothing is left when every thread is handled", async () => {
     const h = harness(ready([T1]));
-    h.setMarks(new Map([["t1", NOW]]));
+    h.setMarks(new Map([["t1", { at: NOW }]]));
     await h.c.next();
     expect(h.infos).toEqual(["Nimbus: no review comments left on this branch."]);
     expect(h.calls).toEqual([]);
@@ -292,22 +292,22 @@ describe("position in the card", () => {
   it("a just-handled active thread counts among the visible ones it precedes", async () => {
     const h = harness(ready([T1, T2, T3]));
     await h.c.next(); // t1
-    h.setMarks(new Map([["t1", NOW]]));
+    h.setMarks(new Map([["t1", { at: NOW }]]));
     expect(header(h, "src/a.ts", 41)).toContain("comment 1 of 3");
     await h.c.next(); // t2
     h.setMarks(
       new Map([
-        ["t1", NOW],
-        ["t2", NOW],
+        ["t1", { at: NOW }],
+        ["t2", { at: NOW }],
       ]),
     );
     expect(header(h, "src/b.ts", 6)).toContain("comment 1 of 2");
     await h.c.next(); // t3
     h.setMarks(
       new Map([
-        ["t1", NOW],
-        ["t2", NOW],
-        ["t3", NOW],
+        ["t1", { at: NOW }],
+        ["t2", { at: NOW }],
+        ["t3", { at: NOW }],
       ]),
     );
     expect(header(h, "src/c.ts", 2)).toContain("comment 1 of 1");
@@ -324,7 +324,7 @@ describe("position in the card", () => {
       for (let mask = 0; mask < 8; mask++) {
         const h = harness(ready([T1, T2, T3]));
         await h.c.goTo(activeKey);
-        h.setMarks(new Map(keys.filter((_k, i) => (mask >> i) & 1).map((k) => [k, NOW])));
+        h.setMarks(new Map(keys.filter((_k, i) => (mask >> i) & 1).map((k) => [k, { at: NOW }])));
         const [p, l] = lines[activeKey] ?? ["", 0];
         const [position, count] = ofParts(header(h, p, l));
         expect(position).toBeGreaterThanOrEqual(1);
@@ -480,7 +480,7 @@ describe("fallback to the thread document", () => {
   it("no Open item without a safe URL; Mark unhandled when handled", async () => {
     const noUrlPr = { id: "pr1", url: null } as RefCandidate;
     const h = harness(ready([thread("c", null, null)], { pr: noUrlPr }));
-    h.setMarks(new Map([["c", NOW]]));
+    h.setMarks(new Map([["c", { at: NOW }]]));
     await h.c.goTo("c");
     expect(h.picks[0]).toEqual([
       "Draft reply",
@@ -532,7 +532,7 @@ describe("fallback to the thread document", () => {
 
   it("pick Mark unhandled routes to onAction unmark with the key", async () => {
     const h = harness(ready([thread("c", null, null)]), { pick: ["Mark unhandled"] });
-    h.setMarks(new Map([["c", NOW]]));
+    h.setMarks(new Map([["c", { at: NOW }]]));
     await h.c.goTo("c");
     expect(h.actions).toEqual([["unmark", "c"]]);
   });
