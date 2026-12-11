@@ -93,6 +93,12 @@ describe("newerShown", () => {
     expect(newerShown(older, newer)).toBe(newer);
     expect(newerShown(newer, older)).toBe(newer);
   });
+  it("on equal activity, prefers the one that showed more entries", () => {
+    const fewer = at(20, ["a"]);
+    const more = at(20, ["a", "late-but-older"]);
+    expect(newerShown(fewer, more)).toBe(more);
+    expect(newerShown(more, fewer)).toBe(more);
+  });
   it("takes whichever one exists", () => {
     const only = at(10);
     expect(newerShown(undefined, only)).toBe(only);

@@ -322,6 +322,21 @@ describe("Suggest a fix", () => {
     },
   );
 
+  test("Draft reply: an edit made while the code was being read still adds the note", async () => {
+    let edited = false;
+    const send = vi.fn().mockResolvedValue({ reply: "ok" });
+    const h = harness({
+      fileDirty: () => edited,
+      textOf: vi.fn(async () => {
+        edited = true;
+        return FILE;
+      }),
+      invoke: () => send,
+    });
+    await h.cmds.draftReply("c1");
+    expect(send.mock.calls[0]?.[0]).toContain(MOVED);
+  });
+
   test("Draft reply on a conversation thread never asks fileDirty", async () => {
     const fileDirty = vi.fn(() => true);
     const send = vi.fn().mockResolvedValue({ reply: "ok" });

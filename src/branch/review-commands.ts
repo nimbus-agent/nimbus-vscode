@@ -314,8 +314,11 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     // A conversation comment or a refused path names no file at all.
     const path = anchor.kind === "none" ? null : f.t.path;
     const base = baseContext(f, path);
-    const ctx =
+    const read =
       anchor.kind === "line" && path !== null ? await withReplyCode(base, f, anchor, path) : base;
+    // Re-read after the code is: an edit made while it was being read is in
+    // the excerpt, so the note must be too.
+    const ctx = { ...read, drift: baseContext(f, path).drift };
     const reply = await ask(
       send,
       buildReplyPrompt(ctx),

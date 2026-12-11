@@ -41,12 +41,22 @@ export function markSource(raw: unknown): "walk" | "view" | "either" {
   return typeof raw === "object" && raw !== null ? "view" : "walk";
 }
 
-/** The snapshot with the later last activity; either one when only one exists. */
+const entries = (s: ShownThread): number => 1 + s.thread.replies.length;
+
+/**
+ * The snapshot with the later last activity; on a tie, the one that showed
+ * more entries — a reply indexed late with an older timestamp leaves the
+ * activity unchanged but is still one the user saw. Either one when only one
+ * exists.
+ */
 export function newerShown(
   a: ShownThread | undefined,
   b: ShownThread | undefined,
 ): ShownThread | undefined {
   if (a === undefined) return b;
   if (b === undefined) return a;
-  return b.thread.lastActivityAt > a.thread.lastActivityAt ? b : a;
+  if (b.thread.lastActivityAt !== a.thread.lastActivityAt) {
+    return b.thread.lastActivityAt > a.thread.lastActivityAt ? b : a;
+  }
+  return entries(b) > entries(a) ? b : a;
 }

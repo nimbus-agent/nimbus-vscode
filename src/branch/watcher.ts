@@ -235,6 +235,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     client: BranchClientLike,
     pr: RefCandidate | undefined,
     forge: ForgeRepo,
+    gen: number,
   ): Promise<boolean | undefined> {
     if (pr === undefined || forge.service !== "github") return undefined;
     if (draftCache?.id === pr.id && draftCache.modifiedAt === pr.modified_at) {
@@ -242,7 +243,10 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     }
     try {
       const value = await readPrDraft(client, pr);
-      draftCache = { id: pr.id, modifiedAt: pr.modified_at, value };
+      // Fenced by the tick's generation: a tick that reset() (or a newer tick)
+      // superseded must not refill the cache — its read may even have started
+      // after the reset, on the old connection.
+      if (gen === generation) draftCache = { id: pr.id, modifiedAt: pr.modified_at, value };
       return value;
     } catch (e) {
       deps.log.debug(`Branch: draft read failed: ${errorText(e)}`);
@@ -254,6 +258,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     client: BranchClientLike,
     branch: string,
     forge: ForgeRepo,
+    gen: number,
   ): Promise<Fetched> {
     const [prRes, runRes] = await Promise.all([
       client.itemsResolveRef({ branch, repo: forge.repo, service: forge.service, type: "pr" }),
@@ -263,7 +268,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     const [run, reviews, prDraft] = await Promise.all([
       runRes.found ? chooseRun(client, runRes.candidates) : undefined,
       pr === undefined ? undefined : loadReviews(client, pr),
-      draftOf(client, pr, forge),
+      draftOf(client, pr, forge, gen),
     ]);
     return { pr, prDraft, run, reviews };
   }
@@ -294,7 +299,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     // a subscriber, arm) must never be mistaken for a Gateway failure.
     let fetched: Fetched;
     try {
-      fetched = await fetchBranch(client, branch, forge);
+      fetched = await fetchBranch(client, branch, forge, gen);
     } catch (e) {
       if (isStale()) return;
       onFailure(target, label, e);

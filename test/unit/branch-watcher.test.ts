@@ -896,4 +896,27 @@ describe("createBranchWatcher", () => {
       expect(ready(wg.current()).prDraft).toBeUndefined();
     });
   });
+  it("a draft read still pending at reset() does not refill the cache", async () => {
+    const c = client();
+    c.draft = true;
+    const gate = deferred<void>();
+    const base = c.queryItems;
+    let hold = true;
+    c.queryItems = async (p) => {
+      if (hold && p.types?.includes("pr")) {
+        hold = false;
+        await gate.promise;
+      }
+      return base(p);
+    };
+    const w = createBranchWatcher(harness(c).deps);
+    const first = w.tick();
+    await Promise.resolve();
+    w.reset();
+    gate.resolve();
+    await first;
+    const before = c.prQueries;
+    await w.tick();
+    expect(c.prQueries).toBe(before + 1);
+  });
 });
