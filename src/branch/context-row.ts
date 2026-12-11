@@ -1,5 +1,6 @@
 import type { BranchRowInput } from "../context/signals.js";
 import { type HandledMarks, prKeyOf } from "./handled.js";
+import { showsDraft } from "./rows.js";
 import type { BranchState } from "./state.js";
 import { leftCount } from "./walkthrough.js";
 
@@ -18,6 +19,7 @@ export function branchRowInput(
       : {
           ...(s.pr.number === undefined ? {} : { number: s.pr.number }),
           ...(s.pr.state === undefined ? {} : { state: s.pr.state }),
+          ...(showsDraft(s.prDraft, s.pr.state) ? { draft: true as const } : {}),
         };
   // Counts only once reviews have been read; and handled marks are keyed per
   // PR, so with no PR there is nothing to count against.

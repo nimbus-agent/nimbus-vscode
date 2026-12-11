@@ -75,6 +75,27 @@ describe("branchRows", () => {
     });
   });
 
+  it("says draft for a draft PR that is open", () => {
+    const [row] = branchRows(ready({ prDraft: true }), NOW);
+    expect(row?.description).toBe("draft · open · checked 3m ago");
+  });
+
+  it("says draft for a draft PR with no state", () => {
+    const { state: _s, ...bare } = cand();
+    const [row] = branchRows(ready({ pr: bare, prDraft: true }), NOW);
+    expect(row?.description).toBe("draft · checked 3m ago");
+  });
+
+  it.each(["closed", "merged"])("does not say draft on a %s PR", (state) => {
+    const [row] = branchRows(ready({ pr: cand({ state }), prDraft: true }), NOW);
+    expect(row?.description).toBe(`${state} · checked 3m ago`);
+  });
+
+  it.each([false, undefined])("does not say draft when prDraft is %s", (prDraft) => {
+    const [row] = branchRows(ready({ prDraft }), NOW);
+    expect(row?.description).toBe("open · checked 3m ago");
+  });
+
   it("gives the PR row no command when its URL is refused", () => {
     const [row] = branchRows(ready({ pr: cand({ url: "javascript:alert(1)" }) }), NOW);
     expect(row?.command).toBeUndefined();

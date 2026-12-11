@@ -63,6 +63,24 @@ describe("branchRowInput", () => {
     expect(input).toEqual({ repoRoot: "/w", branch: "feat/x", pr: { number: 7, state: "open" } });
   });
 
+  test("marks the PR a draft when it is one and still open", () => {
+    expect(branchRowInput(ready({ prDraft: true }), noMarks)?.pr).toEqual({
+      number: 7,
+      state: "open",
+      draft: true,
+    });
+  });
+
+  test.each<[boolean | undefined, string]>([
+    [true, "closed"],
+    [true, "merged"],
+    [false, "open"],
+    [undefined, "open"],
+  ])("no draft key for prDraft %s on a %s PR", (prDraft, state) => {
+    const pr = branchRowInput(ready({ pr: { ...PR, state }, prDraft }), noMarks)?.pr;
+    expect(pr).not.toHaveProperty("draft");
+  });
+
   test("counts comments left through the same handled marks the view reads", () => {
     const threads = buildThreads([comment("c1", 10), comment("c2", 20)]);
     const key = threads[0]?.key ?? "";
