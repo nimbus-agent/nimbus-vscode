@@ -187,6 +187,7 @@ export class LanguageModelToolResult {
 }
 export const env = {
   openExternal: async () => true,
+  clipboard: { writeText: async (_text: string): Promise<void> => undefined },
   isTelemetryEnabled: false,
 };
 export class ThemeColor {

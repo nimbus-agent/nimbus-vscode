@@ -97,6 +97,8 @@ interface HarnessOpts {
   pick?: string;
   edit?: string;
   openOk?: boolean;
+  /** The editor could not open the draft buffer. */
+  noBuffer?: boolean;
   activeFile?: string;
   skipSecrets?: boolean;
   /** Runs while the model request is in flight. */
@@ -164,6 +166,7 @@ function harness(o: HarnessOpts = {}) {
     activeFile: () => o.activeFile ?? `${ROOT}/src/a.ts`,
     openUntitled: async (opts) => {
       opened.push(opts);
+      if (o.noBuffer) return undefined;
       buffer = opts.content;
       if (o.edit !== undefined) buffer = o.edit;
       return () => buffer;
@@ -591,5 +594,89 @@ describe("the hand-off, with the buffer edited before the click", () => {
     const h = harness({ answers: ["Copy and open on GitHub"], openOk: false });
     await h.run();
     expect(h.warns.join(" ")).toContain("on the clipboard");
+  });
+});
+
+describe("odd inputs", () => {
+  test("an scm argument whose rootUri is not an object falls back to the active file", async () => {
+    const r = repoWith();
+    const h = harness({ repo: r.repo });
+    await h.run({ rootUri: "file:///w/other" });
+    expect(r.calls).toContain("mergeBase");
+    expect(h.sent).toHaveLength(1);
+  });
+
+  test("an scm argument whose rootUri has no string fsPath falls back to the active file", async () => {
+    const r = repoWith();
+    const h = harness({ repo: r.repo });
+    await h.run({ rootUri: { fsPath: 7 } });
+    expect(r.calls).toContain("mergeBase");
+    expect(h.sent).toHaveLength(1);
+  });
+
+  test("no repository: nothing is sent and nothing is opened", async () => {
+    const h = harness({ repos: [] });
+    await h.run();
+    expect(h.sent).toEqual([]);
+    expect(h.opened).toEqual([]);
+  });
+
+  test("an upstream remote with no fetch URL: Copy only, with no push-first note", async () => {
+    const h = harness({
+      repo: repoWith({ upstream: { remote: "gone", name: "feat/x" } }).repo,
+    });
+    await h.run();
+    expect(h.infos.at(-1)?.items).toEqual(["Copy"]);
+    expect(h.infos.at(-1)?.msg).not.toContain("Push the branch first");
+  });
+
+  test("a Bitbucket fork has no link, so only Copy is offered", async () => {
+    const { repo } = repoWith({
+      remotes: [
+        { name: "origin", fetchUrl: "https://bitbucket.org/me/r.git" },
+        { name: "upstream", fetchUrl: "https://bitbucket.org/up/r.git" },
+      ],
+      remoteBranches: { origin: ["feat/x"], upstream: ["main"] },
+    });
+    const h = harness({ repo });
+    await h.run();
+    expect(h.infos.at(-1)?.items).toEqual(["Copy"]);
+  });
+
+  test("a reply the splitter finds unusable is opened as written", async () => {
+    const h = harness({ reply: "Title:" });
+    await h.run();
+    expect(h.opened[0]?.content).toBe("Title:");
+  });
+
+  test("a buffer the editor could not open ends the command before any offer", async () => {
+    const h = harness({ noBuffer: true });
+    await h.run();
+    expect(h.opened).toHaveLength(1);
+    expect(h.infos).toEqual([]);
+  });
+
+  test("an empty model reply is reported and nothing is opened", async () => {
+    const h = harness({ reply: "   " });
+    await h.run();
+    expect(h.opened).toEqual([]);
+    expect(h.infos.map((i) => i.msg)).toEqual(["Nimbus: the agent returned no reply."]);
+  });
+
+  test("an unexpected git failure is reported by name, not as a missing verb", async () => {
+    const { repo } = repoWith();
+    const h = harness({
+      repo: {
+        ...repo,
+        mergeBase: async () => {
+          throw new Error("boom");
+        },
+      },
+    });
+    await h.run();
+    expect(h.errors).toHaveLength(1);
+    expect(h.errors[0]).toContain("Draft Pull Request Description");
+    expect(h.errors[0]).not.toContain("newer VS Code Git extension");
+    expect(h.sent).toEqual([]);
   });
 });

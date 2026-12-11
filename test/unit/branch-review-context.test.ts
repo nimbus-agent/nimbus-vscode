@@ -283,4 +283,23 @@ describe("reviewMeta", () => {
     ).toBe(true);
     expect(m.omissions).toContain("Context truncated at 50000 characters.");
   });
+
+  test("one omitted reply is worded in the singular", () => {
+    const c = ctx({
+      thread: formatThread(
+        thread({ body: "y".repeat(REVIEW_THREAD_MAX_CHARS - 20) }, [{ body: "z".repeat(50) }]),
+      ),
+    });
+    expect(reviewMeta(c, "Draft Reply").omissions).toContain(
+      `1 earlier reply omitted (thread over ${REVIEW_THREAD_MAX_CHARS} characters).`,
+    );
+  });
+
+  test("a truncated excerpt is marked in the prompt's context header, an intact one is not", () => {
+    const base = buildExcerpt(file(100), "src/a.ts", 30);
+    const cut = buildReplyPrompt(ctx({ excerpt: { ...base, truncated: true } }));
+    const whole = buildReplyPrompt(ctx({ excerpt: { ...base, truncated: false } }));
+    expect(cut).toContain(`of src/a.ts (truncated)\n`);
+    expect(whole).not.toContain("(truncated)");
+  });
 });

@@ -1,4 +1,4 @@
-import { spawn as nodeSpawn } from "node:child_process";
+import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import { realpath as nodeRealpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 
@@ -187,6 +187,12 @@ export interface ActivateDeps {
   registerChatParticipant?: (opts: { deps: ParticipantDeps; log: Logger }) => { dispose(): void };
   registerLmTools?: (opts: { deps: LmToolsDeps }) => DisposableLike;
   autoStarter?: AutoStarter;
+  /** How `nimbus start` is launched when no `autoStarter` is injected; defaults to `child_process.spawn`. */
+  spawnProcess?: (
+    cmd: string,
+    args: string[],
+    options: { detached: boolean; stdio: "ignore" },
+  ) => ChildProcess;
   openReadonlyJson?: (title: string, content: string) => Promise<void>;
   openSource?: (item: { url?: string }) => Promise<void>;
   saveJson?: (defaultName: string, content: string) => Promise<{ fsPath: string } | undefined>;
@@ -329,7 +335,8 @@ export function activateWithDeps(
   const autoStart =
     deps.autoStarter ??
     createAutoStarter({
-      spawn: (cmd, args) => nodeSpawn(cmd, args, { detached: true, stdio: "ignore" }),
+      spawn: (cmd, args) =>
+        (deps.spawnProcess ?? nodeSpawn)(cmd, args, { detached: true, stdio: "ignore" }),
       pingSocket,
       log,
     });

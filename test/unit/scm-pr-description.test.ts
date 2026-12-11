@@ -159,6 +159,29 @@ describe("splitDraft", () => {
     expect(splitDraft("   \n\n ", "b")).toBeUndefined();
   });
 
+  test("a bare 'Title:' with no body is nothing usable", () => {
+    expect(splitDraft("Title:", "feat/x")).toBeUndefined();
+  });
+
+  test("an empty title with a body takes the branch's words as its title", () => {
+    expect(splitDraft("Title:\n\nDoes a thing.", "feat/add-thing")).toEqual({
+      title: "Add thing",
+      body: "Does a thing.",
+    });
+  });
+
+  test("a branch with no words falls back to 'Update'", () => {
+    expect(splitDraft("Title:\n\nDoes a thing.", "feat/--")).toEqual({
+      title: "Update",
+      body: "Does a thing.",
+    });
+    expect(splitDraft("## Summary", "---")).toEqual({ title: "Update", body: "## Summary" });
+  });
+
+  test("a lone fence line is not an enclosing fence and is kept as the title", () => {
+    expect(splitDraft("```", "b")).toEqual({ title: "```", body: "" });
+  });
+
   test("draftText re-joins, and a title-only draft is just the title", () => {
     expect(draftText({ title: "T", body: "B" })).toBe("T\n\nB");
     expect(draftText({ title: "T", body: "" })).toBe("T");

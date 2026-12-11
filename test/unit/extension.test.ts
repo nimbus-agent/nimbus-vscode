@@ -1,14 +1,26 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, test, vi } from "vitest";
-import { commands, env, Uri, window as vscodeWindow, workspace as vscodeWorkspace } from "vscode";
+import {
+  commands,
+  env,
+  ThemeIcon,
+  Uri,
+  window as vscodeWindow,
+  workspace as vscodeWorkspace,
+} from "vscode";
 import type { StepPresenter } from "../../src/branch/walk-controller.js";
 import type { ChatPanel } from "../../src/chat/chat-panel.js";
 import type { ParticipantDeps } from "../../src/chat-participant/participant-types.js";
 import type { AutoStarter, AutoStartResult } from "../../src/connection/auto-start.js";
+import { describeOutcome } from "../../src/connectors/outcome.js";
 import { DIAGNOSTIC_COMMANDS } from "../../src/diagnostics/actions.js";
 import {
+  activate,
   activateWithDeps,
   createDiffOpener,
   createReadonlyJsonOpener,
@@ -829,6 +841,34 @@ describe("activateWithDeps", () => {
       getParent?: unknown;
     };
     expect(typeof provider.getParent).toBe("function");
+  });
+
+  test("the Connectors view turns a row's icon id into a ThemeIcon", async () => {
+    const slack = {
+      serviceId: "slack",
+      status: "error" as const,
+      lastSyncAt: 1_700_000_000_000,
+      nextSyncAt: null,
+      intervalMs: 60000,
+      itemCount: 42,
+      lastError: "401",
+      consecutiveFailures: 3,
+      depth: "summary" as const,
+      enabled: true,
+    };
+    const f = makeFixture({
+      openClient: makeFakeClient({
+        connectorListStatus: async () => [slack],
+      } as unknown as Partial<ClientLike>),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    const provider = f.treeProviders.get("nimbus.connectorsView");
+    const [row] = (await provider?.getChildren()) ?? [];
+    const icon = provider?.getTreeItem(row)?.iconPath as { id?: string } | undefined;
+    expect(icon).toBeInstanceOf(ThemeIcon);
+    expect(typeof icon?.id).toBe("string");
+    teardown(f);
   });
 
   test("nimbus.quickActions runs the picked action's command", async () => {
@@ -2407,6 +2447,28 @@ describe("activateWithDeps", () => {
     for (const s of f.ctx.subscriptions) s.dispose();
   });
 
+  test("without an injected auto-starter, nimbus start is launched detached and its spawn error is reported", async () => {
+    const spawned: Array<{ cmd: string; args: string[]; options: unknown }> = [];
+    const f = makeFixture({ cfg: { autoStartGateway: true }, openClient: disconnectedClient() });
+    delete f.deps.autoStarter;
+    f.deps.spawnProcess = (cmd, args, options) => {
+      spawned.push({ cmd, args, options });
+      const proc = Object.assign(new EventEmitter(), { unref: () => undefined });
+      setTimeout(() => proc.emit("error", new Error("spawn nimbus ENOENT")), 0);
+      return proc as unknown as ChildProcess;
+    };
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(spawned).toEqual([
+      { cmd: "nimbus", args: ["start"], options: { detached: true, stdio: "ignore" } },
+    ]);
+    expect(f.outputAppendLines.join("\n")).toContain(
+      "nimbus start spawn error: spawn nimbus ENOENT",
+    );
+    for (const s of f.ctx.subscriptions) s.dispose();
+  });
+
   test("falls back to the real VS Code webview chat panel when none is injected", async () => {
     const askStream = doneAskStream();
     const f = makeFixture({
@@ -2656,6 +2718,46 @@ describe("activateWithDeps", () => {
       "vscode.open",
       expect.objectContaining({ scheme: "file", fsPath: savedUri.fsPath }),
     );
+  });
+
+  test("proveEgressWindow does nothing when the picked label is not one of the windows", async () => {
+    const egressProveWindow = vi.fn(async () => ({ rows: [] }));
+    const f = makeFixture({
+      quickPickAnswers: [{ label: "Last fortnight" }],
+      openClient: makeFakeClient({ egressProveWindow } as never),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.proveEgressWindow")();
+    expect(egressProveWindow).not.toHaveBeenCalled();
+    expect(f.saveJsonCalls).toHaveLength(0);
+  });
+
+  test("nimbus.askAboutSelection does nothing when the editor's selection text is not a string", async () => {
+    const askStream = doneAskStream();
+    const f = makeFixture({
+      activeEditor: { text: "const x = 1;" },
+      inputBoxAnswers: ["Explain this:"],
+      openClient: makeFakeClient({ askStream } as Partial<ClientLike>),
+    });
+    const editor = f.deps.window.activeTextEditor as unknown as {
+      document: { getText: () => unknown };
+    };
+    editor.document.getText = () => undefined;
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.askAboutSelection")();
+    expect(askStream).not.toHaveBeenCalled();
+  });
+
+  test("nimbus.startGateway before any connection attempt spawns for an empty socket path", async () => {
+    const spawn = vi.fn(async (_socketPath: string): Promise<AutoStartResult> => ({ kind: "ok" }));
+    const f = makeFixture({ autoStarter: { spawn } });
+    activateWithDeps(f.ctx, f.deps);
+    await cmd(f, "nimbus.startGateway")();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn.mock.calls[0]?.[0]).toBe("");
+    for (const sub of f.ctx.subscriptions) sub.dispose();
   });
 
   test("proveEgressWindow does nothing when the window picker is cancelled", async () => {
@@ -3356,6 +3458,42 @@ describe("activateWithDeps", () => {
     expect(registrations).toBe(1);
     expect(captured?.client()).toBeDefined();
     expect(captured?.askAgent()).toBe("ops");
+  });
+});
+
+describe("activate", () => {
+  test("hands activateWithDeps the real window, workspace and commands, so the extension's commands register", () => {
+    const registered: string[] = [];
+    const register = vi.spyOn(commands, "registerCommand").mockImplementation(((id: string) => {
+      registered.push(id);
+      return { dispose: () => undefined };
+    }) as typeof commands.registerCommand);
+    // Gateway discovery reads the user's data directory: point every place it
+    // looks at an empty temp directory, so no real state file or socket is seen.
+    const home = mkdtempSync(join(tmpdir(), "nimbus-activate-"));
+    for (const k of [
+      "APPDATA",
+      "LOCALAPPDATA",
+      "HOME",
+      "USERPROFILE",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "XDG_RUNTIME_DIR",
+    ]) {
+      vi.stubEnv(k, home);
+    }
+    const ctx: ExtensionContextLike = { subscriptions: [], workspaceState: new FakeMemento() };
+    try {
+      activate(ctx as never);
+      expect(registered).toContain("nimbus.refreshBranch");
+      expect(registered).toContain("nimbus.draftPrDescription");
+      expect(ctx.subscriptions.length).toBeGreaterThan(0);
+    } finally {
+      for (const s of ctx.subscriptions) s.dispose();
+      register.mockRestore();
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 
@@ -5015,6 +5153,89 @@ describe("SCM command wiring", () => {
     }
   });
 
+  const prDisconnectedRepo = (): GitRepositoryLike => ({
+    ...fakeGitRepo({}),
+    branch: () => "feat/x",
+  });
+
+  test("Draft Pull Request Description while disconnected reports it before reading any git state", async () => {
+    const repo = prDisconnectedRepo();
+    const f = makeFixture({ openClient: disconnectedClient() });
+    f.deps.git = gitWith(repo);
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.draftPrDescription")();
+    expect(f.errorMessages).toEqual(["Nimbus: not connected to Gateway."]);
+    teardown(f);
+  });
+
+  describe("Draft Pull Request Description hand-off edges", () => {
+    const prRepo = (): GitRepositoryLike => ({
+      ...fakeGitRepo({}),
+      branch: () => "feat/x",
+      remotes: () => [{ name: "origin", fetchUrl: "https://github.com/o/r.git" }],
+      upstreamRemote: () => "origin",
+      upstream: () => ({ remote: "origin", name: "feat/x" }),
+      headCommit: () => "head",
+      remoteBranches: async () => ["main", "feat/x"],
+      mergeBase: async () => "mb",
+      rangeFiles: async () => [{ path: "src/a.ts", status: "5" }],
+      rangeFileDiff: async () => "@@ -1 +1 @@\n+const a = 2;\n",
+      rangeLog: async () => [{ hash: "c1", message: "feat: a" }],
+    });
+
+    test("a browser that throws is logged and the draft stays on the clipboard", async () => {
+      const f = makeFixture({
+        openClient: makeFakeClient({
+          agentInvoke: async () => ({ reply: "Add a thing\n\nBody" }),
+        } as never),
+        infoMessageClicks: ["Copy and open on GitHub"],
+      });
+      f.deps.git = gitWith(prRepo());
+      const writeText = vi.spyOn(env.clipboard, "writeText");
+      const openExternal = vi.spyOn(env, "openExternal").mockRejectedValue(new Error("no browser"));
+      const openDoc = vi
+        .spyOn(vscodeWorkspace, "openTextDocument")
+        .mockResolvedValue({ getText: () => "Add a thing\n\nBody" } as never);
+      try {
+        activateWithDeps(f.ctx, f.deps);
+        await waitForConnect();
+        await cmd(f, "nimbus.draftPrDescription")();
+        expect(writeText).toHaveBeenLastCalledWith("Add a thing\n\nBody");
+        expect(f.outputAppendLines.join("\n")).toContain("openExternal failed: no browser");
+        expect(f.warnMessages).toContain(
+          "Nimbus: the draft is on the clipboard, but the browser could not be opened.",
+        );
+      } finally {
+        writeText.mockRestore();
+        openExternal.mockRestore();
+        openDoc.mockRestore();
+        teardown(f);
+      }
+    });
+
+    test("an injected untitled opener gets the draft, and with no live buffer nothing is offered", async () => {
+      const f = makeFixture({
+        openClient: makeFakeClient({
+          agentInvoke: async () => ({ reply: "Add a thing\n\nBody" }),
+        } as never),
+      });
+      f.deps.git = gitWith(prRepo());
+      const opened: Array<{ fileName: string; content: string }> = [];
+      f.deps.openUntitled = async (o) => {
+        opened.push(o);
+      };
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.draftPrDescription")();
+      expect(opened).toEqual([
+        { fileName: "Pull request description.md", content: "Add a thing\n\nBody" },
+      ]);
+      expect(f.infoMessages.some((m) => m.startsWith("Nimbus: drafted"))).toBe(false);
+      teardown(f);
+    });
+  });
+
   test("the commit message while disconnected reports it before reading any diff", async () => {
     const repo = fakeGitRepo({ "src/a.ts": "@@ -1 +1 @@\n+a\n" });
     const changedFiles = vi.spyOn(repo, "changedFiles");
@@ -5587,6 +5808,10 @@ describe("Your branch wiring", () => {
       activeFile?: string;
       /** Seeded into workspaceState before activation. */
       showHandled?: boolean;
+      /** The replies the information-message mock gives, in order. */
+      infoMessageClicks?: Array<string | undefined>;
+      /** Merged over the fixture's deps before activation (injected openers, clipboard). */
+      deps?: Partial<ActivateDeps>;
     } = {},
   ) {
     const state: {
@@ -5604,7 +5829,11 @@ describe("Your branch wiring", () => {
         ? {}
         : { activeEditor: { text: "", fileName: opts.activeFile } }),
       openClient: opts.client ?? branchClient(state),
+      ...(opts.infoMessageClicks === undefined
+        ? {}
+        : { infoMessageClicks: opts.infoMessageClicks }),
     });
+    Object.assign(f.deps, opts.deps);
     const repo = branchRepo();
     const repos = opts.secondRepo === true ? [repo, branchRepo(OTHER_ROOT)] : [repo];
     f.deps.git = async (): Promise<GitApiLike> => ({
@@ -6267,6 +6496,470 @@ describe("Your branch wiring", () => {
       await settle();
       expect(await ask(2)).toBeInstanceOf(Hover);
       expect(agentsWhyPeek).toHaveBeenCalledTimes(2);
+    });
+    describe("edges of the wiring", () => {
+      const logged = (f: ReturnType<typeof setup>["f"]): string => f.outputAppendLines.join("\n");
+
+      test("Open on Forge for a key the branch lacks, or with no key, logs and opens nothing", async () => {
+        const open = vi.spyOn(env, "openExternal");
+        try {
+          const { f } = setup({ client: reviewClient(TWO), cfg: { logLevel: "debug" } });
+          await settle();
+          await cmd(f, "nimbus.branch.openOnForge")("no-such-thread");
+          await cmd(f, "nimbus.branch.openOnForge")();
+          expect(open).not.toHaveBeenCalled();
+          expect(logged(f)).toContain("no review thread on this branch has that key");
+          expect(logged(f)).toContain("Open on Forge with no review thread selected");
+        } finally {
+          open.mockRestore();
+        }
+      });
+
+      test("an openExternal that throws is logged, not raised", async () => {
+        const open = vi.spyOn(env, "openExternal").mockRejectedValue(new Error("no browser"));
+        try {
+          const { f } = setup();
+          await settle();
+          await cmd(f, "nimbus.branch.openUrl")("https://github.com/acme/widgets/pull/1");
+          expect(logged(f)).toContain("openExternal failed: no browser");
+        } finally {
+          open.mockRestore();
+        }
+      });
+
+      test("a build notice whose toast fails is logged, not raised", async () => {
+        const { f, state } = setup();
+        await settle();
+        f.deps.window.showWarningMessage = (async (m: string) => {
+          if (m.startsWith("Build failed")) throw new Error("toast host gone");
+          return undefined;
+        }) as typeof f.deps.window.showWarningMessage;
+        state.conclusion = "failure";
+        await cmd(f, "nimbus.refreshBranch")();
+        await settle();
+        expect(logged(f)).toContain("build notice failed: toast host gone");
+      });
+
+      test("a repository the git extension opens later is picked up and read", async () => {
+        const state = { conclusion: "success", resolveCalls: 0 };
+        const f = makeFixture({ openClient: branchClient(state), cfg: { logLevel: "debug" } });
+        const repos: GitRepositoryLike[] = [];
+        const openListeners: Array<() => void> = [];
+        f.deps.git = async (): Promise<GitApiLike> => ({
+          repositories: () => repos,
+          onDidOpenRepository: (l) => {
+            openListeners.push(l);
+            return { dispose: () => undefined };
+          },
+        });
+        activateWithDeps(f.ctx, f.deps);
+        await settle();
+        expect(state.resolveCalls).toBe(0);
+        repos.push(branchRepo());
+        for (const l of openListeners) l();
+        await settle();
+        expect(state.resolveCalls).toBeGreaterThan(0);
+        teardown(f);
+      });
+
+      test("a thread with no file offers the Quick Pick, and each pick reaches its action", async () => {
+        const open = vi.spyOn(env, "openExternal");
+        try {
+          const conversation = comment("conv", null, null);
+          // Shown-when-handled keeps the thread in the walk once it is marked.
+          const { f } = setup({ client: reviewClient([conversation]), showHandled: true });
+          await settle();
+          const pick = f.deps.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
+          const answer = async (label: string): Promise<void> => {
+            pick.mockResolvedValueOnce({ label });
+            await cmd(f, "nimbus.branch.nextComment")();
+          };
+          await answer("Open on GitHub");
+          expect(pick.mock.calls[0]?.[1]).toEqual({ placeHolder: "Review thread" });
+          expect(open.mock.calls.map((c) => String(c[0]))).toEqual([`${PR_URL}#discussion_conv`]);
+          await answer("Mark handled");
+          expect(await commentsLabel(f)).toBe("Comments (0 of 1 left)");
+          await answer("Mark unhandled");
+          expect(await commentsLabel(f)).toBe("Comments (1 of 1 left)");
+        } finally {
+          open.mockRestore();
+        }
+      });
+
+      test("a thread with no file offers Draft reply, and the pick starts a draft", async () => {
+        const agentInvoke = vi.fn(async () => ({ reply: "Thanks." }));
+        const base = reviewClient([comment("conv", null, null)]);
+        const { f } = setup({
+          client: async () => ({ ...(await base()), agentInvoke }) as unknown as ClientLike,
+        });
+        await settle();
+        const pick = f.deps.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
+        pick.mockResolvedValueOnce({ label: "Draft reply" });
+        await cmd(f, "nimbus.branch.nextComment")();
+        expect(agentInvoke).toHaveBeenCalledTimes(1);
+      });
+
+      test("the context panel's failing-connector row reveals that connector in the Connectors view", async () => {
+        const registerSpy = vi.spyOn(vscodeWindow, "registerWebviewViewProvider");
+        const messages: Array<{
+          type?: string;
+          generation?: number;
+          section?: { id: string };
+          sections?: Array<{ id: string }>;
+        }> = [];
+        let receive: (raw: unknown) => void = () => undefined;
+        const view = {
+          visible: true,
+          webview: {
+            options: undefined as unknown,
+            html: "",
+            cspSource: "vscode-resource:",
+            asWebviewUri: (u: unknown) => ({ toString: () => `https://webview/${String(u)}` }),
+            onDidReceiveMessage: (h: (raw: unknown) => void) => {
+              receive = h;
+              return { dispose: () => undefined };
+            },
+            postMessage: async (m: unknown) => {
+              messages.push(m as (typeof messages)[number]);
+              return true;
+            },
+          },
+          onDidChangeVisibility: () => ({ dispose: () => undefined }),
+          onDidDispose: () => ({ dispose: () => undefined }),
+        };
+        const file = join(ROOT, "src", "a.ts");
+        stubWorkspace.workspaceFolders = [{ uri: { fsPath: ROOT } }];
+        stubWindow.activeTextEditor = {
+          document: {
+            fileName: file,
+            uri: { scheme: "file", fsPath: file },
+            languageId: "typescript",
+            isDirty: false,
+            getText: () => "",
+            lineAt: () => ({ range: { end: {} } }),
+          },
+          selection: { isEmpty: true, active: { line: 0 }, start: { line: 0 }, end: { line: 0 } },
+        };
+        const slack = {
+          serviceId: "slack",
+          status: "error" as const,
+          lastSyncAt: 1_700_000_000_000,
+          nextSyncAt: null,
+          intervalMs: 60000,
+          itemCount: 42,
+          lastError: "401",
+          consecutiveFailures: 3,
+          depth: "summary" as const,
+          enabled: true,
+        };
+        try {
+          const f = makeFixture({
+            openClient: makeFakeClient({
+              connectorListStatus: async () => [slack],
+            } as unknown as Partial<ClientLike>),
+          });
+          const reveals: Array<{ item: { label?: string }; options: unknown }> = [];
+          f.deps.window.createTreeView = ((viewId: string, o: { treeDataProvider: unknown }) => {
+            f.treeProviders.set(viewId, o.treeDataProvider as never);
+            return {
+              reveal: async (item: { label?: string }, options: unknown) => {
+                reveals.push({ item, options });
+              },
+              dispose: () => undefined,
+            };
+          }) as unknown as typeof f.deps.window.createTreeView;
+          activateWithDeps(f.ctx, f.deps);
+          const call = registerSpy.mock.calls.find(([id]) => id === "nimbus.contextView");
+          const provider = call?.[1] as { resolveWebviewView: (v: unknown) => void } | undefined;
+          if (provider === undefined)
+            throw new Error("the context view provider was not registered");
+          provider.resolveWebviewView(view);
+          await settle();
+          receive({ type: "ready" });
+          await settle();
+          const section = [...messages]
+            .reverse()
+            .find(
+              (m) =>
+                (m.type === "section" && m.section?.id === "connectors") ||
+                (m.type === "render" && m.sections?.some((x) => x.id === "connectors")),
+            );
+          expect(section, "the failing connector got a Sources row").toBeDefined();
+          receive({ type: "act", generation: section?.generation, key: "connectors:0" });
+          await settle();
+          expect(
+            (f.deps.commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mock.calls.map(
+              (c) => c[0],
+            ),
+          ).toContain("nimbus.connectorsView.focus");
+          expect(reveals).toHaveLength(1);
+          expect(reveals[0]?.options).toEqual({ select: true, focus: true });
+          teardown(f);
+        } finally {
+          stubWindow.activeTextEditor = undefined;
+          stubWorkspace.workspaceFolders = undefined;
+          registerSpy.mockRestore();
+        }
+      });
+
+      test("Next Review Comment with nothing to walk says so", async () => {
+        const { f } = setup();
+        await settle();
+        await cmd(f, "nimbus.branch.nextComment")();
+        expect(f.infoMessages).toContain("Nimbus: no pull request with comments for this branch.");
+      });
+
+      test("goToComment and openUrl ignore an argument that is not a string", async () => {
+        const open = vi.spyOn(env, "openExternal");
+        try {
+          const { f, presenter } = setup({ client: reviewClient(TWO) });
+          await settle();
+          await cmd(f, "nimbus.branch.goToComment")(7);
+          expect(presenter.reveal).not.toHaveBeenCalled();
+          await cmd(f, "nimbus.branch.openUrl")(42);
+          expect(open).not.toHaveBeenCalled();
+          expect(f.warnMessages).toContain("Nimbus: refused to open a link that isn't http(s).");
+        } finally {
+          open.mockRestore();
+        }
+      });
+
+      test("a row node without a payload object marks nothing", async () => {
+        const { f } = setup({ client: reviewClient(TWO) });
+        await settle();
+        await cmd(f, "nimbus.branch.markHandled")({ label: "L" });
+        await cmd(f, "nimbus.branch.markHandled")({ payload: "c1" });
+        expect(await commentsLabel(f)).toBe("Comments (2 of 2 left)");
+        expect(f.infoMessages.some((m) => m.startsWith("Nimbus: no review thread selected"))).toBe(
+          false,
+        );
+      });
+
+      test("an Open run click on a finished build opens the run; Show Your branch on a failed one focuses the view", async () => {
+        const open = vi.spyOn(env, "openExternal");
+        try {
+          const passed = setup({ infoMessageClicks: ["Open run"] });
+          await settle();
+          passed.state.conclusion = "success";
+          await cmd(passed.f, "nimbus.refreshBranch")();
+          await settle();
+          expect(open.mock.calls.map((c) => String(c[0]))).toEqual([
+            "https://github.com/acme/widgets/actions/runs/1",
+          ]);
+          teardown(passed.f);
+
+          const failed = setup();
+          failed.f.deps.window.showWarningMessage = (async (m: string) =>
+            m.startsWith("Build failed") ? "Show Your branch" : undefined) as never;
+          await settle();
+          failed.state.conclusion = "failure";
+          await cmd(failed.f, "nimbus.refreshBranch")();
+          await settle();
+          const calls = (
+            failed.f.deps.commands.executeCommand as unknown as ReturnType<typeof vi.fn>
+          ).mock.calls.map((c) => c[0]);
+          expect(calls).toContain("nimbus.branchView.focus");
+        } finally {
+          open.mockRestore();
+        }
+      });
+
+      test("a detached HEAD is read as idle, and a branch change in another repository's key is a tick", async () => {
+        const { f, repo } = setup({ cfg: { logLevel: "debug" } });
+        await settle();
+        repo.setBranch(undefined);
+        repo.fire();
+        await settle();
+        expect(logged(f)).toContain("Branch: idle (detached)");
+      });
+
+      test("an editor switch ticks while nothing is shown, and not for no file or a file in no repository", async () => {
+        const f = makeFixture({ openClient: disconnectedClient(), cfg: { logLevel: "debug" } });
+        f.deps.git = async () => undefined;
+        activateWithDeps(f.ctx, f.deps);
+        await settle();
+        const ticks = (): number =>
+          f.outputAppendLines.filter((l) => l.includes("Branch: idle")).length;
+        const fire = (): void => {
+          const sub = f.deps.window.onDidChangeActiveTextEditor as unknown as ReturnType<
+            typeof vi.fn
+          >;
+          for (const c of sub.mock.calls) (c[0] as () => void)();
+        };
+        const before = ticks();
+        fire();
+        await settle();
+        expect(ticks()).toBeGreaterThan(before);
+        teardown(f);
+
+        const ready = setup({ cfg: { logLevel: "debug" } });
+        await settle();
+        const reads = ready.state.resolveCalls;
+        (ready.f.deps.window as { activeTextEditor: unknown }).activeTextEditor = undefined;
+        const sub = ready.f.deps.window.onDidChangeActiveTextEditor as unknown as ReturnType<
+          typeof vi.fn
+        >;
+        for (const c of sub.mock.calls) (c[0] as () => void)();
+        await settle();
+        expect(ready.state.resolveCalls).toBe(reads);
+        (ready.f.deps.window as { activeTextEditor: unknown }).activeTextEditor = {
+          selection: undefined,
+          document: {
+            fileName: join(tmpdir(), "nimbus-nowhere", "x.ts"),
+            uri: { scheme: "file" },
+            getText: () => "",
+          },
+        };
+        for (const c of sub.mock.calls) (c[0] as () => void)();
+        await settle();
+        expect(ready.state.resolveCalls).toBe(reads);
+      });
+
+      describe("drafting against a real checkout", () => {
+        const FILE = join(ROOT, "src", "a.ts");
+        const seed = (): void => {
+          mkdirSync(join(ROOT, "src"), { recursive: true });
+          writeFileSync(FILE, "one\ntwo\nthree\nfour\n");
+        };
+        const unseed = (): void => rmSync(ROOT, { recursive: true, force: true });
+        const withAgent = (reply: string): (() => Promise<ClientLike>) => {
+          const base = reviewClient(TWO);
+          return async () =>
+            ({
+              ...(await base()),
+              agentInvoke: async () => ({ reply }),
+            }) as unknown as ClientLike;
+        };
+
+        test("a commented file the editor cannot read is logged and drafted from the path", async () => {
+          seed();
+          try {
+            const { f } = setup({ client: withAgent("Thanks."), cfg: { logLevel: "debug" } });
+            await settle();
+            await cmd(f, "nimbus.branch.draftReply")("c1");
+            expect(logged(f)).toContain("could not read a commented file");
+          } finally {
+            unseed();
+          }
+        });
+
+        test("the draft goes to the injected opener; Copy and open copies it and reports a browser that would not open", async () => {
+          seed();
+          const open = vi.spyOn(env, "openExternal").mockRejectedValue(new Error("no browser"));
+          const writeText = vi.spyOn(env.clipboard, "writeText");
+          const opened: Array<{ fileName: string; content: string }> = [];
+          try {
+            const { f } = setup({
+              client: withAgent("Thanks — renamed."),
+              infoMessageClicks: ["Copy and open on GitHub"],
+              deps: {
+                openUntitled: async (o) => {
+                  opened.push(o);
+                },
+              },
+            });
+            (f.deps.workspace as { openTextDocument: unknown }).openTextDocument = async () => ({
+              getText: () => "one\ntwo\nthree\nfour\n",
+            });
+            await settle();
+            await cmd(f, "nimbus.branch.draftReply")("c1");
+            expect(opened).toHaveLength(1);
+            expect(opened[0]?.content).toBe("Thanks — renamed.");
+            expect(writeText).toHaveBeenCalledWith("Thanks — renamed.");
+            expect(open).toHaveBeenCalledTimes(1);
+            expect(logged(f)).toContain("openExternal failed: no browser");
+            expect(f.warnMessages).toContain(
+              "Nimbus: the reply is on the clipboard, but GitHub could not be opened.",
+            );
+          } finally {
+            open.mockRestore();
+            writeText.mockRestore();
+            unseed();
+          }
+        });
+      });
+
+      describe("Sync Branch Now", () => {
+        function syncClient(
+          over: Record<string, unknown>,
+          state = { conclusion: "running", resolveCalls: 0 },
+        ): () => Promise<ClientLike> {
+          const base = branchClient(state);
+          return async () => ({ ...(await base()), ...over }) as unknown as ClientLike;
+        }
+
+        test("a second press while one runs says so; unconfigured connectors are not synced; denial and failure read as in the Connectors view", async () => {
+          let release: () => void = () => undefined;
+          const gate = new Promise<void>((r) => {
+            release = r;
+          });
+          const synced: string[] = [];
+          const { f } = setup({
+            client: syncClient({
+              connectorListStatus: async () => {
+                await gate;
+                return [
+                  { serviceId: "github", healthState: "healthy" },
+                  { serviceId: "github_actions", healthState: "not_configured" },
+                ];
+              },
+              connectorStatus: async () => ({ status: "ok", lastSyncAt: 1 }),
+              connectorSync: async (p: { serviceId: string }) => {
+                synced.push(p.serviceId);
+                if (p.serviceId === "github") throw new Error("consent denied by the owner");
+                return { ok: false };
+              },
+            }),
+          });
+          await settle();
+          const first = cmd(f, "nimbus.branch.syncNow")() as Promise<void>;
+          await settle();
+          await cmd(f, "nimbus.branch.syncNow")();
+          expect(f.infoMessages).toContain("Nimbus: Sync Branch Now is already running.");
+          release();
+          await first;
+          expect(synced.sort()).toEqual(["github", "github_actions"]);
+          expect(f.infoMessages).toContain(
+            describeOutcome("Syncing", "github", {
+              kind: "denied",
+              reason: "consent denied by the owner",
+            }),
+          );
+          expect(f.errorMessages).toContain(
+            describeOutcome("Syncing", "github_actions", {
+              kind: "failed",
+              message: "The Gateway did not apply the change.",
+            }),
+          );
+        });
+
+        test("a connector still syncing after the wait is named, and the branch is re-read when it finishes", async () => {
+          const state = { conclusion: "running", resolveCalls: 0 };
+          const { f } = setup({
+            client: syncClient(
+              {
+                connectorStatus: async () => ({ status: "syncing", lastSyncAt: 5 }),
+                connectorSync: async () => ({ ok: true }),
+              },
+              state,
+            ),
+          });
+          await settle();
+          const before = state.resolveCalls;
+          vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+          try {
+            const run = cmd(f, "nimbus.branch.syncNow")() as Promise<void>;
+            await vi.advanceTimersByTimeAsync(70_000);
+            await run;
+          } finally {
+            vi.useRealTimers();
+          }
+          expect(f.infoMessages).toContain(
+            "github, github_actions still syncing — Your branch will update when it finishes",
+          );
+          expect(state.resolveCalls).toBeGreaterThan(before);
+        }, 20_000);
+      });
     });
   });
 });
