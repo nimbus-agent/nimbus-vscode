@@ -18,7 +18,7 @@ export function safeExternalUrl(raw: string | null | undefined): string | undefi
   }
 }
 
-const BS = String.fromCharCode(92);
+const BS = String.fromCodePoint(92);
 
 /** Absolute path inside `repoRoot`, or `undefined` if `path` is missing or escapes it. */
 export function safeRepoPath(repoRoot: string, path: string | null): string | undefined {

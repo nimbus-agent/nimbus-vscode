@@ -505,14 +505,7 @@ export function createScmCommands(deps: ScmCommandDeps): {
         // context panel counts it as uncommitted and offers this very command.
         // Say why nothing ran rather than claim there are no changes.
         const untracked = repo.untrackedPaths().length;
-        void deps.window.showInformationMessage(
-          untracked === 0
-            ? "Nimbus: no local changes to review."
-            : untracked === 1
-              ? "Nimbus: nothing to review — 1 untracked file isn't in the diff. Stage it to make it eligible for review."
-              : `Nimbus: nothing to review — ${untracked} untracked files aren't in the diff. Stage them to make them eligible for review.`,
-          {},
-        );
+        void deps.window.showInformationMessage(noReviewMessage(untracked), {});
         return;
       }
       if (collected.reviewed.length === 0) {
@@ -601,4 +594,12 @@ export function createScmCommands(deps: ScmCommandDeps): {
       });
     }),
   };
+}
+
+function noReviewMessage(untracked: number): string {
+  if (untracked === 0) return "Nimbus: no local changes to review.";
+  if (untracked === 1) {
+    return "Nimbus: nothing to review — 1 untracked file isn't in the diff. Stage it to make it eligible for review.";
+  }
+  return `Nimbus: nothing to review — ${untracked} untracked files aren't in the diff. Stage them to make them eligible for review.`;
 }

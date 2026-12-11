@@ -176,7 +176,7 @@ export async function chooseRun(
     .filter((c) => strOf(metaById.get(c.id), "headSha") === sha)
     .map((c) => ({ candidate: c, conclusion: conclusionOf(metaById.get(c.id)) }));
 
-  const oldest = push[push.length - 1];
+  const oldest = push.at(-1);
   if (candidates.length >= RESOLVE_CAP && push.length === runs.length && oldest !== undefined) {
     const seen = new Set(push.map((r) => r.candidate.id));
     const repo = strOf(metaById.get(shaRun.id), "repo");

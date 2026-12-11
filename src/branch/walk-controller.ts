@@ -226,7 +226,7 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
       if (a?.anchor === undefined) return undefined;
       if (a.anchor.line0 !== line0 || !sameFile(a.anchor.absPath, absPath)) return undefined;
       const w = walkOf(deps.state(), deps);
-      if (w === undefined || w.target !== a.target) return undefined;
+      if (w?.target !== a.target) return undefined;
       const t = w.threads.find((x) => x.key === a.key);
       if (t === undefined) return undefined;
       return renderCard(cardInput(w, t, a.drift));

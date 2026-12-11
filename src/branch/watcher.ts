@@ -142,7 +142,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
   // A subscriber's failure is its own: it must not be reported as a Gateway
   // error, stop the timer, or keep the other subscribers from hearing.
   function notify(set: ReadonlySet<(s: BranchState) => void>, s: BranchState): void {
-    for (const l of [...set]) {
+    for (const l of set) {
       try {
         l(s);
       } catch (e) {

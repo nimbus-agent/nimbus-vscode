@@ -6,7 +6,7 @@ import { type Containment, containPath } from "../scm/contain-path.js";
 import { isSecretPath } from "../scm/diff.js";
 import { spliceSelection } from "../scm/generate.js";
 import type { WindowApi } from "../vscode-shim.js";
-import { canSuggestFix, forgeLabel, stepAnchor } from "./card.js";
+import { forgeLabel, stepAnchor } from "./card.js";
 import {
   buildExcerpt,
   buildFixPrompt,
@@ -21,6 +21,8 @@ import {
 import { safeExternalUrl } from "./safety.js";
 import type { BranchState } from "./state.js";
 import type { ReviewThread } from "./threads.js";
+
+export { canSuggestFix } from "./card.js";
 
 // Suggest a fix and Draft reply on a review thread. Both are model calls, and
 // both go through the injected gated invoke (kind "review") — never a raw
@@ -58,8 +60,6 @@ export interface ReviewCommands {
   draftReply(key: string): Promise<void>;
 }
 
-export { canSuggestFix };
-
 const GONE = "Nimbus: that review thread is no longer on this branch.";
 const NOT_CONNECTED = "Nimbus: not connected to Gateway.";
 const NO_ANCHOR =
@@ -80,8 +80,21 @@ interface Found {
  */
 type Resolved = Containment;
 
+type LineAnchor = Extract<ReturnType<typeof stepAnchor>, { kind: "line" }>;
+
 function isBinary(text: string): boolean {
   return text.includes("\0");
+}
+
+/**
+ * The model answers in LF; a CRLF file keeps CRLF on the lines it replaces. The
+ * region ends before its last "\n" but after that line's "\r", so the
+ * replacement must end with one too, or a bare "\n" follows it.
+ */
+function matchLineEndings(block: string, text: string, excerpt: CodeExcerpt): string {
+  if (!text.includes("\r\n")) return block;
+  const crlf = block.replace(/\r?\n/g, "\r\n");
+  return excerpt.fixText.endsWith("\r") && !crlf.endsWith("\r") ? `${crlf}\r` : crlf;
 }
 
 /** A name safe for an untitled buffer: the author reduced to [A-Za-z0-9._-]. */
@@ -161,6 +174,63 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     );
   };
 
+  // Phase 1 of Suggest a fix: the file text that may be sent. Refuses, in this
+  // order: a secret-named path, a path that resolves outside the repository, a
+  // symlink to a secret, a file that cannot be read, a binary file.
+  const readFixSource = async (
+    f: Found,
+    anchor: LineAnchor,
+    path: string,
+    shown: string,
+  ): Promise<string | undefined> => {
+    const secretMsg = `Nimbus: ${shown} may hold a secret (possible secret · code not sent), so no fix was requested.`;
+    if (isSecretPath(path)) {
+      warn(secretMsg);
+      return undefined;
+    }
+    const where = await resolve(f.s.repoRoot, anchor.absPath);
+    if (where === "outside") {
+      warn(`Nimbus: ${shown} resolves outside the repository, so no fix was requested.`);
+      return undefined;
+    }
+    if (where === "secret") {
+      warn(secretMsg);
+      return undefined;
+    }
+    const text = where === "ok" ? await deps.textOf(anchor.absPath) : undefined;
+    if (text === undefined) {
+      const binary = where === "ok" && (await deps.looksBinary(anchor.absPath));
+      warn(
+        `Nimbus: ${shown} ${binary ? "looks binary" : "could not be read"}, so no fix was requested.`,
+      );
+      return undefined;
+    }
+    if (isBinary(text)) {
+      warn(`Nimbus: ${shown} looks binary, so no fix was requested.`);
+      return undefined;
+    }
+    return text;
+  };
+
+  // Phase 3: the file may have changed while the request was in flight; then
+  // the offsets point at lines that moved, and the diff would lie.
+  const unchangedSince = async (absPath: string, text: string, shown: string): Promise<boolean> => {
+    const live = await deps.textOf(absPath);
+    if (live === undefined) {
+      warn(
+        `Nimbus: ${shown} could not be re-read, so the fix could not be checked against the current file. Re-run the action.`,
+      );
+      return false;
+    }
+    if (live !== text) {
+      warn(
+        `Nimbus: ${shown} changed while the fix was being generated, so the diff would be misleading. Re-run the action.`,
+      );
+      return false;
+    }
+    return true;
+  };
+
   const suggestFix = async (key: string): Promise<void> => {
     const started = start(key);
     if (started === undefined) return;
@@ -172,35 +242,8 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     }
     const path = f.t.path;
     const shown = headerSafe(path);
-    if (isSecretPath(path)) {
-      warn(
-        `Nimbus: ${shown} may hold a secret (possible secret · code not sent), so no fix was requested.`,
-      );
-      return;
-    }
-    const where = await resolve(f.s.repoRoot, anchor.absPath);
-    if (where === "outside") {
-      warn(`Nimbus: ${shown} resolves outside the repository, so no fix was requested.`);
-      return;
-    }
-    if (where === "secret") {
-      warn(
-        `Nimbus: ${shown} may hold a secret (possible secret · code not sent), so no fix was requested.`,
-      );
-      return;
-    }
-    const text = where === "ok" ? await deps.textOf(anchor.absPath) : undefined;
-    if (text === undefined) {
-      const binary = where === "ok" && (await deps.looksBinary(anchor.absPath));
-      warn(
-        `Nimbus: ${shown} ${binary ? "looks binary" : "could not be read"}, so no fix was requested.`,
-      );
-      return;
-    }
-    if (isBinary(text)) {
-      warn(`Nimbus: ${shown} looks binary, so no fix was requested.`);
-      return;
-    }
+    const text = await readFixSource(f, anchor, path, shown);
+    if (text === undefined) return;
     const excerpt: CodeExcerpt = buildExcerpt(text, path, anchor.line);
     if (excerpt.truncated) {
       warn(
@@ -216,45 +259,48 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
       "Nimbus: suggesting a fix…",
     );
     if (reply === undefined) return;
-
-    // The file may have changed while the request was in flight: then the
-    // offsets point at lines that moved, and the diff would lie.
-    const live = await deps.textOf(anchor.absPath);
-    if (live === undefined) {
-      warn(
-        `Nimbus: ${shown} could not be re-read, so the fix could not be checked against the current file. Re-run the action.`,
-      );
-      return;
-    }
-    if (live !== text) {
-      warn(
-        `Nimbus: ${shown} changed while the fix was being generated, so the diff would be misleading. Re-run the action.`,
-      );
-      return;
-    }
-    const { start: from, end: to } = excerpt.offsets;
+    if (!(await unchangedSince(anchor.absPath, text, shown))) return;
     // Prose ("no change needed") spliced over the region would be a lying diff.
     const block = fencedBlock(reply);
     if (block === undefined) {
       warn(NO_BLOCK);
       return;
     }
-    let rewritten = block;
-    // The model answers in LF; a CRLF file keeps CRLF on the lines it replaces.
-    // The region ends before its last "\n" but after that line's "\r", so the
-    // replacement must end with one too, or a bare "\n" follows it.
-    if (text.includes("\r\n")) {
-      rewritten = rewritten.replace(/\r?\n/g, "\r\n");
-      if (excerpt.fixText.endsWith("\r") && !rewritten.endsWith("\r")) rewritten += "\r";
-    }
+    const { start: from, end: to } = excerpt.offsets;
     // Always spliced: the model never saw the whole file, so its reply is never
     // a whole-file rewrite, and a heuristic saying otherwise only misfires.
     await deps.openDiff({
       title: `${shown} ↔ Nimbus fix`,
       left: text,
-      right: spliceSelection(text, from, to, rewritten),
+      right: spliceSelection(text, from, to, matchLineEndings(block, text, excerpt)),
       fileName: shown,
     });
+  };
+
+  // What code (if any) a drafted reply may quote: nothing from a secret or
+  // binary file, and only the path when the file cannot be resolved or read.
+  const withReplyCode = async (
+    ctx: ReviewContext,
+    f: Found,
+    anchor: LineAnchor,
+    path: string,
+  ): Promise<ReviewContext> => {
+    const where = isSecretPath(path) ? "secret" : await resolve(f.s.repoRoot, anchor.absPath);
+    if (where === "secret") return { ...ctx, codeWithheld: "secret" };
+    if (where !== "ok") {
+      deps.log.debug(
+        `Your branch: the commented file ${where === "outside" ? "resolves outside the repository" : "could not be resolved"}; drafting from the path`,
+      );
+      return ctx;
+    }
+    const text = await deps.textOf(anchor.absPath);
+    if (text === undefined) {
+      if (await deps.looksBinary(anchor.absPath)) return { ...ctx, codeWithheld: "binary" };
+      deps.log.debug("Your branch: the commented file could not be read; drafting from the path");
+      return ctx;
+    }
+    if (isBinary(text)) return { ...ctx, codeWithheld: "binary" };
+    return { ...ctx, excerpt: buildExcerpt(text, path, anchor.line) };
   };
 
   const draftReply = async (key: string): Promise<void> => {
@@ -264,30 +310,9 @@ export function createReviewCommands(deps: ReviewCommandDeps): ReviewCommands {
     const anchor = stepAnchor(f.s.repoRoot, f.t);
     // A conversation comment or a refused path names no file at all.
     const path = anchor.kind === "none" ? null : f.t.path;
-    let ctx = baseContext(f, path);
-    if (anchor.kind === "line" && path !== null) {
-      const where = isSecretPath(path) ? "secret" : await resolve(f.s.repoRoot, anchor.absPath);
-      if (where === "secret") {
-        ctx = { ...ctx, codeWithheld: "secret" };
-      } else if (where !== "ok") {
-        deps.log.debug(
-          `Your branch: the commented file ${where === "outside" ? "resolves outside the repository" : "could not be resolved"}; drafting from the path`,
-        );
-      } else {
-        const text = await deps.textOf(anchor.absPath);
-        if (text === undefined && (await deps.looksBinary(anchor.absPath))) {
-          ctx = { ...ctx, codeWithheld: "binary" };
-        } else if (text === undefined) {
-          deps.log.debug(
-            "Your branch: the commented file could not be read; drafting from the path",
-          );
-        } else if (isBinary(text)) {
-          ctx = { ...ctx, codeWithheld: "binary" };
-        } else {
-          ctx = { ...ctx, excerpt: buildExcerpt(text, path, anchor.line) };
-        }
-      }
-    }
+    const base = baseContext(f, path);
+    const ctx =
+      anchor.kind === "line" && path !== null ? await withReplyCode(base, f, anchor, path) : base;
     const reply = await ask(
       send,
       buildReplyPrompt(ctx),

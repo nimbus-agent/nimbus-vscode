@@ -630,6 +630,24 @@ describe("createBranchWatcher", () => {
     expect(errors).toEqual([boom]);
   });
 
+  it("reports a thrown non-Error by its message, or its string form", async () => {
+    const c = client();
+    const h = harness(c);
+    const w = createBranchWatcher({
+      ...h.deps,
+      onReadError: () => {
+        throw "hook failed as a string";
+      },
+    });
+    w.onTick(() => {
+      throw { message: "plain object message" };
+    });
+    c.resolve = async () => Promise.reject(new Error("read failed"));
+    await w.tick();
+    expect(h.warns.some((m) => m.includes("hook failed as a string"))).toBe(true);
+    expect(h.warns.some((m) => m.includes("plain object message"))).toBe(true);
+  });
+
   it("dispose cancels the timer and stops notifying", async () => {
     const c = client();
     const h = harness(c);

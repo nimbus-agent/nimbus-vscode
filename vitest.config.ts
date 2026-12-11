@@ -10,16 +10,13 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "lcov"],
       include: ["src/**/*.ts"],
-      // vscode-shim + the vscode/node-IO glue factories are thin plumbing
-      // exercised only via smoke tests; the extension injects fakes for them.
+      // vscode-shim, the chat panel and the context view are vscode-API glue
+      // that unit tests cannot execute; the extension injects fakes for them.
       exclude: [
         "src/**/*.d.ts",
         "src/vscode-shim.ts",
         "src/chat/real-chat-panel.ts",
-        "src/chat-participant/real-participant.ts",
-        "src/connection/ping-socket.ts",
         "src/context/real-context-view.ts",
-        "src/lm-tools/real-lm-tools.ts",
       ],
       // No hard thresholds here: coverage quality is enforced by SonarCloud's
       // "Sonar way" gate (80% on NEW code) via sonar.yml. `test:coverage` only

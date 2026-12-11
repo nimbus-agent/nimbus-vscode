@@ -1594,8 +1594,8 @@ export function activateWithDeps(
     (deps.registerBranchHover ?? registerBranchHover)((absPath, line0) =>
       walk.card(absPath, line0),
     ),
+    registerWhyPeekHover({ hover: peekHover, log }),
   );
-  ctx.subscriptions.push(registerWhyPeekHover({ hover: peekHover, log }));
 
   const quickActions = createQuickActions({ window: deps.window, commands: deps.commands });
 
@@ -2512,7 +2512,7 @@ export function activateWithDeps(
 
 export function activate(ctx: vscode.ExtensionContext): void {
   activateWithDeps(ctx, {
-    window: vscode.window as unknown as WindowApi, // NOSONAR S4325: vscode.window is structurally wider than WindowApi; bridge required
+    window: vscode.window as WindowApi,
     workspace: vscode.workspace,
     commands: vscode.commands,
   });

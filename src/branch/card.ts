@@ -92,8 +92,10 @@ export function renderCard(c: CardInput): { text: string[]; actions: string } {
   if (c.drift) text.push("Line is from the PR's version; it may have moved.");
 
   const arg = commandArg(t.key);
-  const link = (label: string, id: string, withArg: boolean): string =>
-    `[${label}](command:${id}${withArg ? `?${arg}` : ""})`;
+  const link = (label: string, id: string, withArg: boolean): string => {
+    const query = withArg ? `?${arg}` : "";
+    return `[${label}](command:${id}${query})`;
+  };
   const actions = [
     ...(c.canFix ? [link("Suggest a fix", "nimbus.branch.suggestFix", true)] : []),
     link("Draft reply", "nimbus.branch.draftReply", true),

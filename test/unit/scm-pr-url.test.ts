@@ -125,6 +125,18 @@ describe("prCompareUrl — refusals", () => {
       "a GitHub repo with a colon",
       { base: { ...ok, forge: gh("o:x/r") }, head: { ...ok, forge: gh("o:x/r") }, title: "T" },
     ],
+    [
+      "a Bitbucket repo that is not owner/name",
+      { base: { ...ok, forge: bb("a/b/c") }, head: { ...ok, forge: bb("a/b/c") }, title: "T" },
+    ],
+    [
+      "a host that does not parse as a URL",
+      {
+        base: { ...ok, forge: gh("o/r", "bad host") },
+        head: { ...ok, forge: gh("o/r", "bad host") },
+        title: "T",
+      },
+    ],
     ["different hosts", { base: ok, head: { ...ok, forge: gh("o/r", "ghe.corp") }, title: "T" }],
     ["different services", { base: ok, head: { forge: gl("o/r"), branch: "x" }, title: "T" }],
   ];
