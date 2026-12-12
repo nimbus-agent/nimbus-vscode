@@ -191,6 +191,10 @@ exactly as everywhere else. Collapsing the view already stops collection
 entirely; set this to `false` to stop it while the view is open. The view stays
 in the sidebar and says it is off rather than rendering blank.
 
+### `nimbus.codeLens.enabled`
+
+`boolean` (default `true`). Shows an **Ask Nimbus** link above each function, method and constructor in a file on disk; clicking it attaches that function's current text to Ask, exactly as *Attach Selection to Ask* would, and nothing is sent until you press Send. Functions nested inside another function get no link of their own. The links come from the language's document symbols, so a language with no extension providing them shows none. The status-bar menu's *Hide Ask Nimbus lenses* entry (or *Nimbus: Toggle Ask Nimbus Lenses*) flips this setting where its current value comes from — the workspace's settings when they override it, otherwise your user settings. *Nimbus: Attach Enclosing Function to Ask* works whether or not the links are shown.
+
 ### `nimbus.diagnostics.showCodeActions`
 
 `boolean` (default `true`). Puts up to three Nimbus actions on the lightbulb for an error or a warning: **Explain this problem**, **Suggest a fix** (shown as a diff you apply yourself — Nimbus never edits your code), and **Find prior occurrences** (a search of the local index for the same error, which reaches no model — offered only when the message normalizes to enough of a query to be worth searching, so some diagnostics show two entries rather than three). `Information` and `Hint` diagnostics are never offered. Where a line carries several diagnostics, exactly one is chosen — highest severity first — so the lightbulb gains at most three entries, never three per diagnostic. The two model-bound actions route through the pre-flight egress gate; all three need a connected Gateway. Set to `false` to turn the lightbulb entries off.

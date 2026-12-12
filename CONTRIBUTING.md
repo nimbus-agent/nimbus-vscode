@@ -67,7 +67,7 @@ durable moves into those docs — git history keeps the originals.
 - Logic modules program against the narrow `*Like` interfaces in
   `src/vscode-shim.ts` (aliased to a stub in tests), which keeps them
   unit-testable. The real `vscode` module is imported only by `src/extension.ts`
-  and the eight `real-*.ts` adapters — new `vscode` surface goes in an adapter.
+  and the nine `real-*.ts` adapters — new `vscode` surface goes in an adapter.
 - TypeScript strict; **no `any`**. Biome enforces the rules in `biome.json`
   (including `noConsole` in `src/` — log via the output channel in `logging.ts`).
 

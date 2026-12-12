@@ -30,13 +30,30 @@ export interface QuickActionsMenu {
   show(): Promise<void>;
 }
 
+// The one entry that depends on state: it offers whichever way the lenses can go.
+function codeLensToggle(enabled: boolean): QuickAction {
+  return enabled
+    ? {
+        label: "$(eye-closed) Hide Ask Nimbus lenses",
+        description: "Stop showing 'Ask Nimbus' above each function",
+        command: "nimbus.toggleCodeLens",
+      }
+    : {
+        label: "$(eye) Show Ask Nimbus lenses",
+        description: "Show 'Ask Nimbus' above each function",
+        command: "nimbus.toggleCodeLens",
+      };
+}
+
 export function createQuickActions(deps: {
   window: WindowApi;
   commands: CommandsApi;
+  codeLensEnabled: () => boolean;
 }): QuickActionsMenu {
   return {
     async show(): Promise<void> {
-      const pick = await deps.window.showQuickPick(ACTIONS, {
+      const items = [...ACTIONS, codeLensToggle(deps.codeLensEnabled())];
+      const pick = await deps.window.showQuickPick(items, {
         placeHolder: "Nimbus: choose an action",
         matchOnDescription: true,
       });

@@ -5,7 +5,10 @@ import type { CommandsApi, QuickPickItemLike, WindowApi } from "../../src/vscode
 
 type Picked = (QuickPickItemLike & { command: string }) | undefined;
 
-function makeDeps(pick: Picked): {
+function makeDeps(
+  pick: Picked,
+  codeLensEnabled = true,
+): {
   menu: ReturnType<typeof createQuickActions>;
   executed: string[];
   shownItems: ReadonlyArray<QuickPickItemLike & { command: string }>[];
@@ -25,11 +28,15 @@ function makeDeps(pick: Picked): {
     }),
     registerCommand: () => ({ dispose: () => undefined }),
   };
-  return { menu: createQuickActions({ window, commands }), executed, shownItems };
+  return {
+    menu: createQuickActions({ window, commands, codeLensEnabled: () => codeLensEnabled }),
+    executed,
+    shownItems,
+  };
 }
 
 describe("createQuickActions", () => {
-  test("offers exactly the four Phase 1 actions", async () => {
+  test("offers exactly the five actions", async () => {
     const d = makeDeps(undefined);
     await d.menu.show();
     const commandsOffered = d.shownItems[0]?.map((i) => i.command);
@@ -38,7 +45,22 @@ describe("createQuickActions", () => {
       "nimbus.search",
       "nimbus.reconnect",
       "nimbus.openLogs",
+      "nimbus.toggleCodeLens",
     ]);
+  });
+
+  test("while the lenses show, the toggle offers to hide them", async () => {
+    const d = makeDeps(undefined, true);
+    await d.menu.show();
+    expect(d.shownItems[0]?.[4]?.label).toBe("$(eye-closed) Hide Ask Nimbus lenses");
+  });
+
+  test("while the lenses are hidden, the toggle offers to show them", async () => {
+    const d = makeDeps(undefined, false);
+    await d.menu.show();
+    const entry = d.shownItems[0]?.[4];
+    expect(entry?.label).toBe("$(eye) Show Ask Nimbus lenses");
+    expect(entry?.command).toBe("nimbus.toggleCodeLens");
   });
 
   test("executes the picked action's command", async () => {
