@@ -2073,14 +2073,7 @@ export function activateWithDeps(
   });
   register(ATTACH_FUNCTION_COMMAND, (arg) => functionAttach.attachFromLens(arg));
   register("nimbus.attachEnclosingFunctionToAsk", () => functionAttach.attachEnclosing());
-  register("nimbus.toggleCodeLens", () => {
-    const editor = deps.window.activeTextEditor;
-    const path =
-      editor !== undefined && editor.document.uri.scheme === "file"
-        ? editor.document.fileName
-        : undefined;
-    return toggleCodeLensSetting(path);
-  });
+  register("nimbus.toggleCodeLens", () => toggleCodeLensSetting());
   ctx.subscriptions.push(registerFunctionCodeLens({ enabled: settings.codeLensEnabled, log }));
 
   register("nimbus.attachIndexItemToAsk", async (...args) => {

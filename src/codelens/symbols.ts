@@ -173,19 +173,14 @@ export function parseLensArg(value: unknown): LensArg | undefined {
   return { path, name, kind, container, startLine, endLine };
 }
 
-export type WriteLevel = "workspaceFolder" | "workspace" | "global";
+export type WriteLevel = "workspace" | "global";
 
 /**
- * Where the toggle writes: the most specific level that currently decides the
- * value, so a workspace override cannot turn the toggle into a silent no-op.
- * The folder level only when the read was scoped to a resource — an unscoped
- * inspect() never reports one, and an unscoped folder-level write throws.
+ * Where the toggle writes: the workspace when it overrides the value there,
+ * so the override cannot turn the toggle into a silent no-op; else the user
+ * level. Never a folder: `nimbus.codeLens.enabled` is window-scoped, and VS
+ * Code rejects a folder-level write for a window-scoped setting.
  */
-export function pickWriteLevel(
-  inspected: { workspaceFolderValue?: unknown; workspaceValue?: unknown } | undefined,
-  scoped: boolean,
-): WriteLevel {
-  if (scoped && inspected?.workspaceFolderValue !== undefined) return "workspaceFolder";
-  if (inspected?.workspaceValue !== undefined) return "workspace";
-  return "global";
+export function pickWriteLevel(inspected: { workspaceValue?: unknown } | undefined): WriteLevel {
+  return inspected?.workspaceValue !== undefined ? "workspace" : "global";
 }

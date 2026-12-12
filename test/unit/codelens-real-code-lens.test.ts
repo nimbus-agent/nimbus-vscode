@@ -130,6 +130,43 @@ describe("toSymbolNodes", () => {
     ]);
   });
 
+  // What real VS Code returns: executeDocumentSymbolProvider maps every result
+  // through MergedInfo, a SymbolInformation that is ALSO a DocumentSymbol — it
+  // carries `location` and `containerName: ""` alongside `range` and
+  // `children`. Treated as the flat shape, every class member would vanish.
+  test("the merged shape VS Code really returns keeps its children", () => {
+    const range = (a: number, b: number) => ({ start: { line: a }, end: { line: b } });
+    const nodes = toSymbolNodes([
+      {
+        name: "A",
+        kind: 4,
+        containerName: "",
+        location: { range: range(0, 9) },
+        range: range(0, 9),
+        selectionRange: range(0, 0),
+        children: [
+          {
+            name: "m",
+            kind: 5,
+            containerName: "",
+            location: { range: range(1, 5) },
+            range: range(1, 5),
+            selectionRange: range(1, 1),
+            children: [],
+          },
+        ],
+      },
+    ]);
+    expect(nodes[0]?.children[0]).toEqual({
+      name: "m",
+      kind: "method",
+      container: "A",
+      startLine: 1,
+      endLine: 5,
+      children: [],
+    });
+  });
+
   test("undefined and junk give nothing", () => {
     expect(toSymbolNodes(undefined)).toEqual([]);
     expect(toSymbolNodes([{ name: 3 }, null])).toEqual([]);
@@ -153,24 +190,26 @@ describe("toggleCodeLensSetting", () => {
 
   test("a workspace override is flipped at the workspace level", async () => {
     const { update } = config({ workspaceValue: false }, false);
-    await toggleCodeLensSetting(undefined);
+    await toggleCodeLensSetting();
     expect(update).toHaveBeenCalledWith("codeLens.enabled", true, ConfigurationTarget.Workspace);
   });
 
   test("nothing set: written globally", async () => {
     const { update } = config({}, true);
-    await toggleCodeLensSetting(undefined);
+    await toggleCodeLensSetting();
     expect(update).toHaveBeenCalledWith("codeLens.enabled", false, ConfigurationTarget.Global);
   });
 
-  test("a folder override is flipped at the folder level, read scoped to the file", async () => {
-    const { update, get } = config({ workspaceFolderValue: false }, false);
-    await toggleCodeLensSetting("/p/a.ts");
-    expect(get).toHaveBeenCalledWith("nimbus", expect.objectContaining({ fsPath: "/p/a.ts" }));
-    expect(update).toHaveBeenCalledWith(
-      "codeLens.enabled",
-      true,
-      ConfigurationTarget.WorkspaceFolder,
-    );
+  // The setting is window-scoped (no `scope` in package.json), and VS Code
+  // rejects a folder-level write for one — while a single-folder workspace's
+  // scoped inspect() can still report the workspace value as a folder value.
+  // So the toggle never targets the folder level.
+  test("a folder-looking value is still written at the workspace level", async () => {
+    const { update } = config({ workspaceFolderValue: false, workspaceValue: false }, false);
+    // The old wiring passed the active file here, scoping the read — which is
+    // what surfaced the folder value. An argument, if any caller still passes
+    // one, must change nothing.
+    await (toggleCodeLensSetting as (path?: string) => Promise<void>)("/p/a.ts");
+    expect(update).toHaveBeenCalledWith("codeLens.enabled", true, ConfigurationTarget.Workspace);
   });
 });

@@ -193,7 +193,7 @@ in the sidebar and says it is off rather than rendering blank.
 
 ### `nimbus.codeLens.enabled`
 
-`boolean` (default `true`). Shows an **Ask Nimbus** link above each function, method and constructor in a file on disk; clicking it attaches that function's current text to Ask, exactly as *Attach Selection to Ask* would, and nothing is sent until you press Send. Functions nested inside another function get no link of their own. The links come from the language's document symbols, so a language with no extension providing them shows none. The status-bar menu's *Hide Ask Nimbus lenses* entry (or *Nimbus: Toggle Ask Nimbus Lenses*) flips this setting wherever its current value comes from — user, workspace or folder. *Nimbus: Attach Enclosing Function to Ask* works whether or not the links are shown.
+`boolean` (default `true`). Shows an **Ask Nimbus** link above each function, method and constructor in a file on disk; clicking it attaches that function's current text to Ask, exactly as *Attach Selection to Ask* would, and nothing is sent until you press Send. Functions nested inside another function get no link of their own. The links come from the language's document symbols, so a language with no extension providing them shows none. The status-bar menu's *Hide Ask Nimbus lenses* entry (or *Nimbus: Toggle Ask Nimbus Lenses*) flips this setting where its current value comes from — the workspace's settings when they override it, otherwise your user settings. *Nimbus: Attach Enclosing Function to Ask* works whether or not the links are shown.
 
 ### `nimbus.diagnostics.showCodeActions`
 

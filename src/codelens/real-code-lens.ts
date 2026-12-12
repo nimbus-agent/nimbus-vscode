@@ -52,9 +52,12 @@ function toNode(raw: unknown, parent: string): SymbolNode | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const s = raw as Record<string, unknown>;
   if (typeof s.name !== "string") return undefined;
-  // A SymbolInformation carries `location`; a DocumentSymbol carries `range`
-  // and `children`. A provider returns one shape or the other, never a mix.
-  if ("location" in s) {
+  // Tree first. executeDocumentSymbolProvider maps every result through
+  // VS Code's MergedInfo — a SymbolInformation that is ALSO a DocumentSymbol,
+  // carrying `location` and `containerName: ""` beside `range` and `children`
+  // — so testing for `location` first would flatten every real result and
+  // drop every class member. Only an entry without `children` is flat.
+  if (!Array.isArray(s.children)) {
     const range = rangeOf((s.location as { range?: unknown } | null)?.range);
     if (range === undefined) return undefined;
     const container = typeof s.containerName === "string" ? s.containerName : "";
@@ -135,22 +138,20 @@ export function registerFunctionCodeLens(opts: { enabled: () => boolean; log: Lo
 }
 
 const TARGET = {
-  workspaceFolder: vscode.ConfigurationTarget.WorkspaceFolder,
   workspace: vscode.ConfigurationTarget.Workspace,
   global: vscode.ConfigurationTarget.Global,
 } as const;
 
 /**
- * Flips the setting where its effective value comes from. Scoped to the active
- * file when there is one: an unscoped inspect() never reports a folder value,
- * and an unscoped folder-level write throws.
+ * Flips the setting where its effective value comes from — workspace if it is
+ * set there, else user. Unscoped on purpose: the setting is window-scoped (no
+ * `scope` in package.json), so it has no folder level, and VS Code rejects a
+ * folder-level write for it — while a scoped inspect() in a single-folder
+ * workspace can report the workspace value as a folder value.
  */
-export async function toggleCodeLensSetting(resourcePath: string | undefined): Promise<void> {
-  const config =
-    resourcePath === undefined
-      ? vscode.workspace.getConfiguration("nimbus")
-      : vscode.workspace.getConfiguration("nimbus", vscode.Uri.file(resourcePath));
+export async function toggleCodeLensSetting(): Promise<void> {
+  const config = vscode.workspace.getConfiguration("nimbus");
   const current = config.get<boolean>(SETTING, true);
-  const level = pickWriteLevel(config.inspect<boolean>(SETTING), resourcePath !== undefined);
+  const level = pickWriteLevel(config.inspect<boolean>(SETTING));
   await config.update(SETTING, !current, TARGET[level]);
 }

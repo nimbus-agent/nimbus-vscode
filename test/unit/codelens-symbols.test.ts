@@ -212,21 +212,15 @@ describe("parseLensArg", () => {
 });
 
 describe("pickWriteLevel", () => {
-  test("a folder value wins when the read was scoped to a resource", () => {
-    expect(pickWriteLevel({ workspaceFolderValue: false, workspaceValue: true }, true)).toBe(
-      "workspaceFolder",
-    );
-  });
-  test("an unscoped read never picks the folder level", () => {
-    expect(pickWriteLevel({ workspaceFolderValue: false, workspaceValue: true }, false)).toBe(
-      "workspace",
-    );
-  });
+  // The setting is window-scoped, so there is no folder level to write to.
   test("a workspace value", () => {
-    expect(pickWriteLevel({ workspaceValue: false }, true)).toBe("workspace");
+    expect(pickWriteLevel({ workspaceValue: false })).toBe("workspace");
+  });
+  test("a folder value alone never picks a folder level", () => {
+    expect(pickWriteLevel({ workspaceFolderValue: false } as never)).toBe("global");
   });
   test("nothing set: global", () => {
-    expect(pickWriteLevel({}, true)).toBe("global");
-    expect(pickWriteLevel(undefined, false)).toBe("global");
+    expect(pickWriteLevel({})).toBe("global");
+    expect(pickWriteLevel(undefined)).toBe("global");
   });
 });

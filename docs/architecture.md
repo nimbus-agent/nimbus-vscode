@@ -264,10 +264,13 @@ decisions:
   would shift every line below it. A click while disconnected gets Ask's usual
   message.
 - **The toggle writes where the value comes from.** *Hide Ask Nimbus lenses* in
-  the status-bar menu writes the negated value at the most specific level that
-  defines it (folder, workspace, user — read scoped to the active file, since an
-  unscoped `inspect()` never reports a folder value and an unscoped folder write
-  throws), so a workspace override cannot make it a silent no-op.
+  the status-bar menu writes the negated value at the workspace level when the
+  workspace overrides it, else the user level, so a workspace override cannot
+  make it a silent no-op. Never a folder: the setting is window-scoped, VS Code
+  refuses a folder-level write for one, and a resource-scoped `inspect()` in a
+  single-folder workspace can report the workspace value as a folder value —
+  which is how the first version, reading scoped to the active file, would
+  have thrown on exactly the override it exists for.
 - **No new outbound path.** Attaching sends nothing; Send is Ask's, which
   records rather than prompts because its chips show exactly what is sent.
 
