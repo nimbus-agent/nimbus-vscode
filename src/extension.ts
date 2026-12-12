@@ -47,6 +47,13 @@ import type {
   ParticipantDeps,
 } from "./chat-participant/participant-types.js";
 import { registerNimbusChatParticipant } from "./chat-participant/real-participant.js";
+import { createFunctionAttachCommands } from "./codelens/commands.js";
+import {
+  ATTACH_FUNCTION_COMMAND,
+  fetchFunctionCandidates,
+  registerFunctionCodeLens,
+  toggleCodeLensSetting,
+} from "./codelens/real-code-lens.js";
 import { type AutoStarter, createAutoStarter } from "./connection/auto-start.js";
 import { type ConnectionState, createConnectionManager } from "./connection/connection-manager.js";
 import { openEditorClient } from "./connection/open-client.js";
@@ -1637,7 +1644,11 @@ export function activateWithDeps(
     registerWhyPeekHover({ hover: peekHover, log }),
   );
 
-  const quickActions = createQuickActions({ window: deps.window, commands: deps.commands });
+  const quickActions = createQuickActions({
+    window: deps.window,
+    commands: deps.commands,
+    codeLensEnabled: settings.codeLensEnabled,
+  });
 
   const register = (id: string, handler: (...args: unknown[]) => unknown): void => {
     ctx.subscriptions.push(deps.commands.registerCommand(id, handler));
@@ -1993,6 +2004,31 @@ export function activateWithDeps(
 
   register("nimbus.attachContext", () => attachPicker());
 
+  // The one way a snapshot of editor text becomes an attachment — shared by
+  // Attach Selection, the Ask Nimbus lens and Attach Enclosing Function, so
+  // the three cannot drift on path or line base. Lines arrive zero-based.
+  const attachSnapshot = (
+    fsPath: string,
+    startLine: number,
+    endLine: number,
+    text: string,
+  ): void => {
+    const ctl = ensureChatController();
+    if (ctl === undefined) return;
+    ctl.attach({
+      kind: "selection",
+      path: toRepoRelative(workspaceRoot(), fsPath),
+      // One-based, matching every other line number this codebase sends
+      // outward (see briefs/params.ts's whyParams and diagnostics/context.ts).
+      startLine: startLine + 1,
+      endLine: endLine + 1,
+      text,
+    });
+    // ensureChatController() only creates+reveals the panel on FIRST use; see
+    // the matching comment in attachIndexItem.
+    chatPanelFactory.current()?.reveal();
+  };
+
   register("nimbus.attachSelectionToAsk", () => {
     const editor = selectionEditor();
     if (editor === undefined) return;
@@ -2006,21 +2042,46 @@ export function activateWithDeps(
       void deps.window.showErrorMessage(SELECT_TEXT_FIRST);
       return;
     }
-    const ctl = ensureChatController();
-    if (ctl === undefined) return;
-    ctl.attach({
-      kind: "selection",
-      path: toRepoRelative(workspaceRoot(), editor.document.fileName),
-      // One-based, matching every other line number this codebase sends
-      // outward (see briefs/params.ts's whyParams and diagnostics/context.ts).
-      startLine: editor.selection.start.line + 1,
-      endLine: editor.selection.end.line + 1,
+    attachSnapshot(
+      editor.document.fileName,
+      editor.selection.start.line,
+      editor.selection.end.line,
       text,
-    });
-    // ensureChatController() only creates+reveals the panel on FIRST use; see
-    // the matching comment in attachIndexItem.
-    chatPanelFactory.current()?.reveal();
+    );
   });
+
+  // The Ask Nimbus lens and its keyboard twin. Both snapshot the function's
+  // CURRENT text — the lens re-resolves its function at click, since the
+  // range it was drawn with may be stale (see src/codelens/symbols.ts).
+  const functionAttach = createFunctionAttachCommands({
+    candidates: (path) => fetchFunctionCandidates(path, log),
+    // The live buffer when the file is open, so unsaved edits are what attach.
+    readText: async (path) => (await deps.workspace.openTextDocument(path)).getText(),
+    activeEditor: () => {
+      const editor = deps.window.activeTextEditor;
+      return editor === undefined
+        ? undefined
+        : {
+            path: editor.document.fileName,
+            scheme: editor.document.uri.scheme,
+            line: editor.selection.active.line,
+            text: editor.document.getText(),
+          };
+    },
+    attach: attachSnapshot,
+    showError: (message) => void deps.window.showErrorMessage(message),
+  });
+  register(ATTACH_FUNCTION_COMMAND, (arg) => functionAttach.attachFromLens(arg));
+  register("nimbus.attachEnclosingFunctionToAsk", () => functionAttach.attachEnclosing());
+  register("nimbus.toggleCodeLens", () => {
+    const editor = deps.window.activeTextEditor;
+    const path =
+      editor !== undefined && editor.document.uri.scheme === "file"
+        ? editor.document.fileName
+        : undefined;
+    return toggleCodeLensSetting(path);
+  });
+  ctx.subscriptions.push(registerFunctionCodeLens({ enabled: settings.codeLensEnabled, log }));
 
   register("nimbus.attachIndexItemToAsk", async (...args) => {
     // A view/item/context command receives the tree NODE element, not the

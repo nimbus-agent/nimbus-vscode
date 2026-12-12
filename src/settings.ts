@@ -19,6 +19,7 @@ export interface Settings {
   showHoverBlame(): boolean;
   defaultNamespace(): string;
   showDiagnosticCodeActions(): boolean;
+  codeLensEnabled(): boolean;
   showUnconfiguredConnectors(): boolean;
   branchShowStatusBarItem(): boolean;
   branchNotifyBuildFinished(): boolean;
@@ -46,6 +47,7 @@ export function createSettings(workspace: WorkspaceApi): Settings {
     showHoverBlame: () => cfg().get<boolean>("briefs.showHoverBlame", true),
     defaultNamespace: () => cfg().get<string>("briefs.defaultNamespace", ""),
     showDiagnosticCodeActions: () => cfg().get<boolean>("diagnostics.showCodeActions", true),
+    codeLensEnabled: () => cfg().get<boolean>("codeLens.enabled", true),
     showUnconfiguredConnectors: () => cfg().get<boolean>("connectors.showUnconfigured", false),
     branchShowStatusBarItem: () => cfg().get<boolean>("branch.showStatusBarItem", true),
     branchNotifyBuildFinished: () => cfg().get<boolean>("branch.notifyBuildFinished", true),

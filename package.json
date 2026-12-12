@@ -372,6 +372,21 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.attachFunctionToAsk",
+        "title": "Ask Nimbus About This Function",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.attachEnclosingFunctionToAsk",
+        "title": "Attach Enclosing Function to Ask",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.toggleCodeLens",
+        "title": "Toggle Ask Nimbus Lenses",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.branch.syncNow",
         "title": "Sync Branch Now",
         "category": "Nimbus",
@@ -707,6 +722,14 @@
           "when": "false"
         },
         {
+          "command": "nimbus.attachFunctionToAsk",
+          "when": "false"
+        },
+        {
+          "command": "nimbus.attachEnclosingFunctionToAsk",
+          "when": "editorIsOpen"
+        },
+        {
           "command": "nimbus.diagnosticExplain",
           "when": "false"
         },
@@ -971,6 +994,11 @@
           "command": "nimbus.attachSelectionToAsk",
           "when": "editorHasSelection",
           "group": "nimbus@10"
+        },
+        {
+          "command": "nimbus.attachEnclosingFunctionToAsk",
+          "when": "editorTextFocus && resourceScheme == file",
+          "group": "nimbus@11"
         }
       ],
       "scm/title": [
@@ -1203,6 +1231,11 @@
           "type": "boolean",
           "default": true,
           "description": "Keep the Context view collecting. When off, the view stays in the sidebar but stops reading your editor and stops asking the Gateway for blame and related items."
+        },
+        "nimbus.codeLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show an 'Ask Nimbus' link above each function, which attaches it to Ask. Needs a language extension that provides document symbols."
         },
         "nimbus.diagnostics.showCodeActions": {
           "type": "boolean",

@@ -50,6 +50,7 @@ import { NO_RANGE_VERBS } from "./helpers/range-verbs.js";
 import {
   Hover,
   MarkdownString,
+  commands as stubCommands,
   languages as stubLanguages,
   window as stubWindow,
   workspace as stubWorkspace,
@@ -1319,6 +1320,71 @@ describe("activateWithDeps", () => {
     const posted = lastAttachments(f);
     expect(posted?.chips[0]?.label).toBe("src/a.ts");
     expect(posted?.chips[0]?.detail).toContain("lines 2-3");
+  });
+
+  describe("the Ask Nimbus lens", () => {
+    const TEXT = "\n\n\nfunction f() {\n  return 1;\n}\n";
+    const SYMBOLS = [
+      { name: "f", kind: 11, range: { start: { line: 3 }, end: { line: 5 } }, children: [] },
+    ];
+
+    test("Attach Enclosing Function refuses a document that is not on disk", async () => {
+      const f = makeFixture({ activeEditor: { text: TEXT, line: 4, scheme: "untitled" } });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.attachEnclosingFunctionToAsk")();
+      expect(f.errorMessages).toContain("Nimbus: only files on disk can be attached this way.");
+    });
+
+    // The same chip the selection test above asserts: one-based lines, a
+    // repo-relative path — the lens and the selection share one attach helper.
+    test("Attach Enclosing Function attaches the function, one-based", async () => {
+      const run = vi.spyOn(stubCommands, "executeCommand").mockResolvedValue(SYMBOLS as never);
+      try {
+        const f = makeFixture({
+          workspaceFolders: [{ uri: { fsPath: "/home/dev/proj" } }],
+          activeEditor: { text: TEXT, line: 4, fileName: "/home/dev/proj/src/a.ts" },
+        });
+        activateWithDeps(f.ctx, f.deps);
+        await waitForConnect();
+        await cmd(f, "nimbus.attachEnclosingFunctionToAsk")();
+        await waitForConnect();
+        const posted = lastAttachments(f);
+        expect(posted?.chips[0]?.label).toBe("src/a.ts");
+        expect(posted?.chips[0]?.detail).toContain("lines 4-6");
+      } finally {
+        run.mockRestore();
+      }
+    });
+
+    test("a lens click attaches the function from the live document", async () => {
+      const run = vi.spyOn(stubCommands, "executeCommand").mockResolvedValue(SYMBOLS as never);
+      try {
+        const f = makeFixture({
+          workspaceFolders: [{ uri: { fsPath: "/home/dev/proj" } }],
+          fileContents: { "/home/dev/proj/src/a.ts": TEXT },
+        });
+        activateWithDeps(f.ctx, f.deps);
+        await waitForConnect();
+        await cmd(
+          f,
+          "nimbus.attachFunctionToAsk",
+        )({
+          path: "/home/dev/proj/src/a.ts",
+          name: "f",
+          kind: "function",
+          container: "",
+          startLine: 3,
+          endLine: 5,
+        });
+        await waitForConnect();
+        const posted = lastAttachments(f);
+        expect(posted?.chips[0]?.label).toBe("src/a.ts");
+        expect(posted?.chips[0]?.detail).toContain("lines 4-6");
+      } finally {
+        run.mockRestore();
+      }
+    });
   });
 
   test("nimbus.attachSelectionToAsk errors when there is no selection", async () => {

@@ -34,6 +34,7 @@ describe("Settings", () => {
     expect(s.quickAskPresets()).toEqual([]);
     expect(s.showEgressStatusBarBadge()).toBe(true);
     expect(s.showHoverBlame()).toBe(true);
+    expect(s.codeLensEnabled()).toBe(true);
     expect(s.hitlAlwaysModal()).toBe(false);
     expect(s.logLevel()).toBe("info");
     // The three that decide what leaves the machine, or what offers to. Their
@@ -137,6 +138,12 @@ describe("Settings", () => {
   test("contextEnabled is on by default and reads context.enabled", () => {
     expect(createSettings(makeWorkspace({})).contextEnabled()).toBe(true);
     expect(createSettings(makeWorkspace({ "context.enabled": false })).contextEnabled()).toBe(
+      false,
+    );
+  });
+
+  test("codeLensEnabled follows a configured false", () => {
+    expect(createSettings(makeWorkspace({ "codeLens.enabled": false })).codeLensEnabled()).toBe(
       false,
     );
   });
