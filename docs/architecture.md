@@ -71,13 +71,14 @@ consumed by [`src/settings.ts`](../src/settings.ts)) rather than on the global
 it is interfaces plus `PROGRESS_LOCATION_NOTIFICATION = 15`, the one enum value a
 pure module cannot import.
 
-`import * as vscode from "vscode"` appears in exactly **nine** files:
-`src/extension.ts`, which wires everything together, and the eight `real-*.ts`
+`import * as vscode from "vscode"` appears in exactly **ten** files:
+`src/extension.ts`, which wires everything together, and the nine `real-*.ts`
 adapters — `branch/real-branch.ts`, `briefs/real-hover.ts`, `chat/real-chat-panel.ts`,
+`codelens/real-code-lens.ts`,
 `chat-participant/real-participant.ts`, `context/real-context-view.ts`,
 `diagnostics/real-provider.ts`, `lm-tools/real-lm-tools.ts`, `scm/real-git.ts`.
 **New `vscode` surface goes in an adapter**, and the logic that uses it takes an
-interface. Nothing enforces that nine-file list — it is convention, not a gate.
+interface. Nothing enforces that ten-file list — it is convention, not a gate.
 
 That is what keeps the logic unit-testable: tests alias `vscode` to a stub
 (`test/unit/vscode-stub.ts`, wired in `vitest.config.ts`) and exercise the real
@@ -230,6 +231,45 @@ example snippet into a misleading one. The decisions:
   command does not await, and its assumption — that the first code block
   replaces the whole selection or file — is in the message itself, since a
   non-modal message renders no `detail`.
+
+## The Ask Nimbus lens
+
+A CodeLens above each function attaches it to Ask, and *Attach Enclosing
+Function to Ask* does the same from the cursor. Both produce the `selection`
+attachment *Attach Selection to Ask* does, through one shared helper in
+`extension.ts`, so the three cannot drift on path or one-based lines. The
+decisions:
+
+- **Document symbols, not a parser.** Ranges come from
+  `vscode.executeDocumentSymbolProvider`, so every language with an installed
+  symbol provider is covered and nothing is bundled; a language without one
+  gets no lens. A per-language parser was rejected: fewer languages, a bigger
+  bundle, grammars to maintain.
+- **Function, Method, Constructor — not nested.** A candidate inside another
+  candidate's range is dropped, geometrically and inclusively (of two identical
+  ranges one is kept). The geometric rule is what lets the flat
+  `SymbolInformation[]` shape, which has no parentage, agree with the
+  `DocumentSymbol` tree. After it no two candidates share a start line, so one
+  lens per candidate is one per line.
+- **The lens carries an address; the click re-resolves.** A lens drawn before an
+  edit can be clicked after it. The click re-fetches symbols and re-matches on
+  `(container, name, kind)`: a candidate overlapping the recorded range (nearest
+  start, ties to the earlier), else one that is unique in the file (the function
+  moved), else nothing — and says so. The container is what stops a deleted
+  `A.init` re-matching `B.init` elsewhere. The file is read before the symbols,
+  so a deleted file reports the read failure rather than a missing function.
+  A live range re-read at send was rejected for the reason `selection` is a
+  snapshot: a stored range drifts under edits.
+- **Lenses ignore connection state.** A lens that came and went with the Gateway
+  would shift every line below it. A click while disconnected gets Ask's usual
+  message.
+- **The toggle writes where the value comes from.** *Hide Ask Nimbus lenses* in
+  the status-bar menu writes the negated value at the most specific level that
+  defines it (folder, workspace, user — read scoped to the active file, since an
+  unscoped `inspect()` never reports a folder value and an unscoped folder write
+  throws), so a workspace override cannot make it a silent no-op.
+- **No new outbound path.** Attaching sends nothing; Send is Ask's, which
+  records rather than prompts because its chips show exactly what is sent.
 
 ## The `src/scm/` seam
 
