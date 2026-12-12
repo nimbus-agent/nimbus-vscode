@@ -48,6 +48,9 @@ function rangeOf(range: unknown): { startLine: number; endLine: number } | undef
   return startLine === undefined || endLine === undefined ? undefined : { startLine, endLine };
 }
 
+// `parent` is the full ancestor path ("One.A"), not just the parent's name:
+// One.A.init and Two.A.init must key apart, or deleting one would let its
+// stale lens re-match the other as the "unique" survivor.
 function toNode(raw: unknown, parent: string): SymbolNode | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const s = raw as Record<string, unknown>;
@@ -65,12 +68,17 @@ function toNode(raw: unknown, parent: string): SymbolNode | undefined {
   }
   const range = rangeOf(s.range);
   if (range === undefined) return undefined;
+  // A FLAT provider's results arrive merged too — `children: []` beside the
+  // provider's own `containerName` — so at top level that name is the only
+  // container there is; a real tree leaves it "".
+  const supplied = typeof s.containerName === "string" ? s.containerName : "";
+  const container = parent !== "" ? parent : supplied;
   return {
     name: s.name,
     kind: kindName(s.kind),
-    container: parent,
+    container,
     ...range,
-    children: toSymbolNodes(s.children, s.name),
+    children: toSymbolNodes(s.children, container === "" ? s.name : `${container}.${s.name}`),
   };
 }
 

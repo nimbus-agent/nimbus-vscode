@@ -167,6 +167,40 @@ describe("toSymbolNodes", () => {
     });
   });
 
+  // A FLAT provider's results reach us merged too: `children: []` beside the
+  // provider's own `containerName`. Dropping it would key A.init and B.init
+  // alike, and a stale lens for a deleted A.init could re-match B.init.
+  test("a merged flat result keeps the provider's containerName", () => {
+    const range = { start: { line: 1 }, end: { line: 5 } };
+    expect(
+      toSymbolNodes([
+        { name: "init", kind: 5, containerName: "A", location: { range }, range, children: [] },
+        { name: "init", kind: 5, containerName: "B", location: { range }, range, children: [] },
+      ]).map((n) => n.container),
+    ).toEqual(["A", "B"]);
+  });
+
+  // One.A.init and Two.A.init must not share a key, or deleting one lets its
+  // stale lens re-match the other as "unique".
+  test("a tree container is the full ancestor path", () => {
+    const r = (a: number, b: number) => ({ start: { line: a }, end: { line: b } });
+    const ns = (name: string, at: number) => ({
+      name,
+      kind: 2,
+      range: r(at, at + 9),
+      children: [
+        {
+          name: "A",
+          kind: 4,
+          range: r(at + 1, at + 8),
+          children: [{ name: "init", kind: 5, range: r(at + 2, at + 4), children: [] }],
+        },
+      ],
+    });
+    const nodes = toSymbolNodes([ns("One", 0), ns("Two", 10)]);
+    expect(nodes.map((n) => n.children[0]?.children[0]?.container)).toEqual(["One.A", "Two.A"]);
+  });
+
   test("undefined and junk give nothing", () => {
     expect(toSymbolNodes(undefined)).toEqual([]);
     expect(toSymbolNodes([{ name: 3 }, null])).toEqual([]);

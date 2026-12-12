@@ -256,7 +256,12 @@ decisions:
   `(container, name, kind)`: a candidate overlapping the recorded range (nearest
   start, ties to the earlier), else one that is unique in the file (the function
   moved), else nothing — and says so. The container is what stops a deleted
-  `A.init` re-matching `B.init` elsewhere. The file is read before the symbols,
+  `A.init` re-matching `B.init` elsewhere, so it is the full ancestor path
+  (`One.A`, never just `A`) and, for a flat provider's results — which VS Code
+  also hands over merged, with empty `children` — the provider's own
+  `containerName`. A text read before the symbol lookup must equal one after
+  it, or the click refuses: the public symbol command carries no document
+  version, and ranges from after an edit would slice the text from before. The file is read before the symbols,
   so a deleted file reports the read failure rather than a missing function.
   A live range re-read at send was rejected for the reason `selection` is a
   snapshot: a stored range drifts under edits.
