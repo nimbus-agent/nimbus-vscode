@@ -30,6 +30,7 @@ export const MESSAGES = {
   noEditor: "Nimbus: open a file first.",
   notOnDisk: "Nimbus: only files on disk can be attached this way.",
   notInFunction: "Nimbus: the cursor is not inside a function.",
+  changed: "Nimbus: the file changed while finding the function. Try again.",
 } as const;
 
 export function createFunctionAttachCommands(deps: FunctionAttachDeps): {
@@ -60,7 +61,23 @@ export function createFunctionAttachCommands(deps: FunctionAttachDeps): {
         deps.showError(MESSAGES.unreadable);
         return;
       }
-      const fn = rematch(await deps.candidates(recorded.path), recorded);
+      const candidates = await deps.candidates(recorded.path);
+      // The symbols describe the document as it was when the provider ran, and
+      // the public command carries no version to tie them to `text`. An edit
+      // landing during that await would have these ranges slice the old text
+      // — another function's lines. Same text before and after: consistent.
+      let after: string;
+      try {
+        after = await deps.readText(recorded.path);
+      } catch {
+        deps.showError(MESSAGES.unreadable);
+        return;
+      }
+      if (after !== text) {
+        deps.showError(MESSAGES.changed);
+        return;
+      }
+      const fn = rematch(candidates, recorded);
       if (fn === undefined) {
         deps.showError(MESSAGES.gone);
         return;
@@ -78,7 +95,22 @@ export function createFunctionAttachCommands(deps: FunctionAttachDeps): {
         deps.showError(MESSAGES.notOnDisk);
         return;
       }
-      const fn = enclosingFunction(await deps.candidates(editor.path), editor.line);
+      const candidates = await deps.candidates(editor.path);
+      // See attachFromLens: ranges from after an edit must not slice the text
+      // from before it. Re-read by PATH, not through the active editor —
+      // switching tabs during the lookup changes nothing about this file.
+      let after: string;
+      try {
+        after = await deps.readText(editor.path);
+      } catch {
+        deps.showError(MESSAGES.unreadable);
+        return;
+      }
+      if (after !== editor.text) {
+        deps.showError(MESSAGES.changed);
+        return;
+      }
+      const fn = enclosingFunction(candidates, editor.line);
       if (fn === undefined) {
         deps.showError(MESSAGES.notInFunction);
         return;

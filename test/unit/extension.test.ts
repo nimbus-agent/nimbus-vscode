@@ -1344,6 +1344,9 @@ describe("activateWithDeps", () => {
         const f = makeFixture({
           workspaceFolders: [{ uri: { fsPath: "/home/dev/proj" } }],
           activeEditor: { text: TEXT, line: 4, fileName: "/home/dev/proj/src/a.ts" },
+          // The open buffer, as openTextDocument returns it for an open file —
+          // what the post-lookup consistency check re-reads by path.
+          fileContents: { "/home/dev/proj/src/a.ts": TEXT },
         });
         activateWithDeps(f.ctx, f.deps);
         await waitForConnect();

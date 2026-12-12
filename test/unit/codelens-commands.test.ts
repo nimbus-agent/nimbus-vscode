@@ -27,6 +27,8 @@ function make(opts: {
   text?: string;
   readRejects?: boolean;
   editor?: Editor;
+  /** Text returned by every read AFTER the first — an edit during the symbol lookup. */
+  textAfter?: string;
 }) {
   const attached: Array<[string, number, number, string]> = [];
   const errors: string[] = [];
@@ -40,7 +42,10 @@ function make(opts: {
     readText: async () => {
       readCalls++;
       if (opts.readRejects === true) throw new Error("ENOENT");
-      return opts.text ?? "";
+      // Unless a test says otherwise, the buffer read by path is what the editor shows.
+      return readCalls > 1 && opts.textAfter !== undefined
+        ? opts.textAfter
+        : (opts.text ?? opts.editor?.text ?? "");
     },
     activeEditor: () => opts.editor,
     attach: (path, start, end, text) => {
@@ -103,6 +108,16 @@ describe("attachFromLens", () => {
     expect(m.attached).toEqual([]);
   });
 
+  // The symbols describe the document as it was when the provider ran; text
+  // read before an edit landed during that await would be sliced by ranges
+  // from after it — another function's lines.
+  test("an edit during the symbol lookup attaches nothing", async () => {
+    const m = make({ candidates: [F_NOW], text: TEXT, textAfter: `// new\n${TEXT}` });
+    await m.cmds.attachFromLens(ARG);
+    expect(m.attached).toEqual([]);
+    expect(m.errors).toEqual(["Nimbus: the file changed while finding the function. Try again."]);
+  });
+
   test("a whitespace-only function is not attached", async () => {
     const f01: FunctionCandidate = { ...F_NOW, startLine: 0, endLine: 1 };
     const m = make({ candidates: [f01], text: "\n   \n\n" });
@@ -137,7 +152,15 @@ describe("attachEnclosing", () => {
     const m = make({ candidates: [F_NOW], editor });
     await m.cmds.attachEnclosing();
     expect(m.attached).toEqual([["/p/a.ts", 3, 5, "function f() {\n  return 1;\n}\n"]]);
-    expect(m.calls().readCalls).toBe(0);
+    // One read by path: the check that no edit landed during the symbol lookup.
+    expect(m.calls().readCalls).toBe(1);
+  });
+
+  test("an edit during the symbol lookup attaches nothing (enclosing)", async () => {
+    const m = make({ candidates: [F_NOW], editor, text: `// new\n${TEXT}` });
+    await m.cmds.attachEnclosing();
+    expect(m.attached).toEqual([]);
+    expect(m.errors).toEqual(["Nimbus: the file changed while finding the function. Try again."]);
   });
 
   test("a whitespace-only enclosing function is not attached", async () => {
