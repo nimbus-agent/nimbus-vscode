@@ -96,10 +96,10 @@ shape (flat → `children: []`, `container` from `containerName`; tree →
   provider shapes, since the flat shape has no parentage to inspect. A method
   inside a class survives (the class is not a candidate); a closure inside a
   function does not.
-- **Lenses:** one per distinct start line. Two candidates can share a start
-  line (`} function b() {`); both stay candidates (so `enclosingFunction` still
-  finds `b`), but only the first gets a lens — two identical *Ask Nimbus*
-  titles on one line would be indistinguishable.
+- **Lenses:** one per candidate, on its start line. After containment no two
+  candidates share a start line (the shorter is contained in the longer), so
+  this is also one per line. Two candidates *can* share a boundary line
+  (`} function b() {` — `a` ends where `b` starts); both keep their lenses.
 - `enclosingFunction(candidates, line)` returns the candidate whose range
   contains `line`; if two share a boundary line, the one that **starts** later
   (the innermost-looking one, `b` above).
@@ -186,9 +186,11 @@ editor context menu, group `nimbus@11` after *Attach Selection to Ask*, under
   the negated effective value at the **most specific level that currently
   defines it** (`inspect()`: workspace-folder, then workspace, then global;
   none → global), so a workspace override cannot make the toggle a silent
-  no-op. The write lives in `extension.ts` against the real API —
-  `WorkspaceConfigSection` in the shim exposes only `get()`, and widening it
-  for one caller is not worth it. The quick-actions list takes a
+  no-op. The read and write are scoped to the active file when there is one
+  (an unscoped `inspect()` never reports a folder value, and an unscoped
+  folder-level write throws). The write lives in the adapter against the real
+  API — `WorkspaceConfigSection` in the shim exposes only `get()`, and
+  widening it for one caller is not worth it. The quick-actions list takes a
   `codeLensEnabled()` dep instead of being fully static.
 - Lenses show whether or not the Gateway is connected (anti-goal: layout jump).
 
