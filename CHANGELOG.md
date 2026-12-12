@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.32.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.31.0...v0.32.0) (2026-12-12)
+
+
+### Features
+
+* **branch:** draft state, handled marks that never miss a reply, unsaved-edit drift note ([#170](https://github.com/nimbus-agent/nimbus-vscode/issues/170)) ([205d956](https://github.com/nimbus-agent/nimbus-vscode/commit/205d956d998371045ca35081974cdccaab9e109e))
+* **codelens:** Ask Nimbus lens above each function ([#173](https://github.com/nimbus-agent/nimbus-vscode/issues/173)) ([f2e2e1b](https://github.com/nimbus-agent/nimbus-vscode/commit/f2e2e1be067460795edc3a8bc493ee8c72133d91))
+* **quick-ask:** replies as a diff — edit presets and Show as diff ([#172](https://github.com/nimbus-agent/nimbus-vscode/issues/172)) ([0a66432](https://github.com/nimbus-agent/nimbus-vscode/commit/0a66432e3180420647bd03fdd72d2fae6bcbfe9a))
+
 ## [0.31.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.30.0...v0.31.0) (2026-12-11)
 
 
