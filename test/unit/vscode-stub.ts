@@ -269,6 +269,50 @@ export interface HoverProviderLike {
   provideHover(document: unknown, position: unknown, token: unknown): Promise<unknown>;
 }
 
+export interface CodeLensProviderLike {
+  onDidChangeCodeLenses?: (listener: () => void) => { dispose(): void };
+  provideCodeLenses(document: unknown, token: unknown): unknown;
+}
+export class CodeLens {
+  constructor(
+    public range: Range,
+    public command?: { title: string; command: string; arguments?: unknown[] },
+  ) {}
+}
+// The real numeric values: the adapter maps them, so the stub must agree.
+export enum SymbolKind {
+  File = 0,
+  Module = 1,
+  Namespace = 2,
+  Package = 3,
+  Class = 4,
+  Method = 5,
+  Property = 6,
+  Field = 7,
+  Constructor = 8,
+  Enum = 9,
+  Interface = 10,
+  Function = 11,
+  Variable = 12,
+}
+export enum ConfigurationTarget {
+  Global = 1,
+  Workspace = 2,
+  WorkspaceFolder = 3,
+}
+export class EventEmitter<T> {
+  private listeners: Array<(e: T) => void> = [];
+  readonly event = (listener: (e: T) => void) => {
+    this.listeners.push(listener);
+    return { dispose: () => undefined };
+  };
+  fire(e: T): void {
+    for (const l of this.listeners) l(e);
+  }
+  dispose(): void {
+    this.listeners = [];
+  }
+}
 export const languages = {
   // Captured for the same reason as lastCodeActionsProvider below: what
   // real-hover.ts guarantees is that the MarkdownString it hands back carries
@@ -295,6 +339,14 @@ export const languages = {
   lastCodeActionsProvider: undefined as CodeActionsProviderLike | undefined,
   registerCodeActionsProvider: (_selector: unknown, provider: unknown, _metadata?: unknown) => {
     languages.lastCodeActionsProvider = provider as CodeActionsProviderLike;
+    return { dispose: () => undefined };
+  },
+  // Captured so a test can drive real-code-lens.ts's provider directly.
+  lastCodeLensSelector: undefined as unknown,
+  lastCodeLensProvider: undefined as CodeLensProviderLike | undefined,
+  registerCodeLensProvider: (selector: unknown, provider: unknown) => {
+    languages.lastCodeLensSelector = selector;
+    languages.lastCodeLensProvider = provider as CodeLensProviderLike;
     return { dispose: () => undefined };
   },
   getDiagnostics: (_uri: unknown) => [] as unknown[],
