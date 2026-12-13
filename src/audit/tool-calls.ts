@@ -34,6 +34,19 @@ function normalise(s: string, lower: boolean): string {
 
 const PATH_CHAR = /[A-Za-z0-9._-]/;
 
+/** `./` right before `at`, itself at the start or after a non-path character. */
+function dotSlashAt(hay: string, at: number): boolean {
+  if (at < 2 || hay.charAt(at - 2) !== ".") return false;
+  return at === 2 || !PATH_CHAR.test(hay.charAt(at - 3));
+}
+
+/** A `.` ending a sentence: followed by the end of the string or a non-path character. */
+function sentenceEnd(hay: string, end: number): boolean {
+  if (hay.charAt(end) !== ".") return false;
+  const next = hay.charAt(end + 1);
+  return next === "" || !PATH_CHAR.test(next);
+}
+
 /**
  * Whether `needle` occurs in `hay` as a whole path: the character after it is
  * not a path character, nor is the one before. With `rejectSlashBefore`, a
@@ -45,8 +58,9 @@ function containsPath(hay: string, needle: string, rejectSlashBefore: boolean): 
     const before = at === 0 ? "" : hay.charAt(at - 1);
     const after = hay.charAt(at + needle.length);
     const startOk =
-      before === "" || (!PATH_CHAR.test(before) && !(rejectSlashBefore && before === "/"));
-    const endOk = after === "" || !PATH_CHAR.test(after);
+      before === "" ||
+      (!PATH_CHAR.test(before) && !(rejectSlashBefore && before === "/" && !dotSlashAt(hay, at)));
+    const endOk = after === "" || !PATH_CHAR.test(after) || sentenceEnd(hay, at + needle.length);
     if (startOk && endOk) return true;
   }
   return false;

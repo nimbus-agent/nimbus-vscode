@@ -39,6 +39,22 @@ describe("isTruncatedSentinel", () => {
   });
 });
 
+describe("mentionsFile — ./ prefix and sentence end", () => {
+  const paths = { relative: "src/a.ts", absolute: "C:\\repo\\src\\a.ts" };
+  it("matches a ./ prefixed relative path", () => {
+    expect(mentionsFile({ p: "./src/a.ts" }, paths, false)).toBe(true);
+    expect(mentionsFile({ p: "cat .\\src\\a.ts" }, paths, false)).toBe(true);
+  });
+  it("still rejects a longer path ending in ./src/a.ts's tail", () => {
+    expect(mentionsFile({ p: "x./src/a.ts" }, paths, false)).toBe(false);
+    expect(mentionsFile({ p: "lib/src/a.ts" }, paths, false)).toBe(false);
+  });
+  it("matches a path ending a sentence", () => {
+    expect(mentionsFile({ p: "edit src/a.ts." }, paths, false)).toBe(true);
+    expect(mentionsFile({ p: "edit src/a.ts.bak" }, paths, false)).toBe(false);
+  });
+});
+
 describe("mentionsFile", () => {
   const paths = { relative: "src/a.ts", absolute: "C:\\repo\\src\\a.ts" };
   it("matches an absolute Windows path inside an array", () => {
