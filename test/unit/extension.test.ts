@@ -4897,6 +4897,30 @@ describe("attachments, end to end", () => {
     expect(sent).not.toContain("export const v = 1;");
   });
 
+  test("a secret-shaped file attached unread is not read at send either", async () => {
+    const askStream = doneAskStream();
+    const openTextDocument = vi.fn(async () => ({
+      getText: () => "SECRET=1",
+      uri: { fsPath: "/home/dev/proj/.env" },
+    }));
+    const f = makeFixture({
+      workspaceFolders: [{ uri: { fsPath: "/home/dev/proj" } }],
+      findFilesResult: [{ fsPath: "/home/dev/proj/.env" }],
+      openClient: makeFakeClient({ askStream, searchRanked: async () => [] } as never),
+      quickPickAnswers: [
+        { label: "$(file) .env", kind: "file", path: ".env", fsPath: "/home/dev/proj/.env" },
+      ],
+      inputBoxAnswers: ["what is in it?"],
+    });
+    f.deps.workspace.openTextDocument = openTextDocument;
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.attachContext")();
+    await cmd(f, "nimbus.ask")();
+    expect(askStream).toHaveBeenCalled();
+    expect(openTextDocument).not.toHaveBeenCalled();
+  });
+
   test("an index item whose snippet lookup fails is attached from its metadata, and the failure is logged", async () => {
     const askStream = doneAskStream();
     const f = makeFixture({

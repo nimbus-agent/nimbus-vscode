@@ -359,9 +359,19 @@ function acceptMention(r: Refs, key: string): void {
 
 // Keydown while the dropdown is open. Returns true when the key was consumed.
 function handleMentionKey(r: Refs, e: KeyboardEvent): boolean {
-  if (!mention.open) return false;
   // Enter during IME composition commits the composition, not a row.
   if (e.isComposing) return false;
+  if (!mention.open) {
+    // Esc on a trigger whose dropdown has not opened yet (debounce pending or
+    // awaiting results) dismisses that `@` too, so results cannot pop it open.
+    if (e.key === "Escape" && mention.start !== undefined) {
+      const start = mention.start;
+      closeMention(r);
+      mention.dismissed = start;
+      return true;
+    }
+    return false;
+  }
   const count = mention.items.length;
   switch (e.key) {
     case "ArrowDown":

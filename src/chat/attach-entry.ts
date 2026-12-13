@@ -148,9 +148,9 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
     if (!isInsideRel(p, realRel)) return "outside";
     if (await deps.isDirectory(target)) return "folder";
     const lexRel = toSlash(p.relative(root, absPath));
-    if (isSecretPath(realRel) && !isSecretPath(lexRel)) {
+    if (isSecretPath(realRel) !== isSecretPath(lexRel)) {
       deps.warn(
-        `Nimbus: "${lexRel}" points to a file that may hold a secret and was not attached.`,
+        `Nimbus: "${lexRel}" is a link involving a file that may hold a secret and was not attached.`,
       );
       return "secret-target";
     }

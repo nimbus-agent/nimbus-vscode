@@ -290,13 +290,15 @@ parser and checks in `drop.ts`. The decisions:
 
 - **Mention keys are resolved host-side, against the latest `seq`.** The webview
   holds a row's label and an opaque `m<seq>:<n>` key, never a path or item id.
-  The host keeps the candidate set of the newest query only, and a key from an
-  older `seq`, or a malformed one (`/^m\d+:\d+$/`), attaches nothing — the
-  context panel's `<section>:<index>` pattern. The webview additionally drops
+  The host keeps the candidate set of the latest *posted* result set only, so a
+  key from the set currently on screen still attaches while a newer query is in
+  flight, but a key from a superseded set, or a malformed one (`/^m\d+:\d+$/`),
+  attaches nothing — the context panel's `<section>:<index>` pattern. The webview additionally drops
   results older than the last one rendered.
 - **`attachFilePath` is the picker's path too.** Its `realpath` containment (root
   and target, so a symlink leading out of the workspace is refused) and the
-  secret rule now serve the Quick Pick as well, rather than each entry point
+  secret rule (a link is refused when the secret-shapedness of its own name and
+  its target's differ, in either direction) now serve the Quick Pick as well, rather than each entry point
   carrying its own copy.
 - **Duplicates are a no-op.** A `file` with the same path or an `index` item with
   the same `itemId` is not attached twice, from every entry point including the
@@ -314,8 +316,9 @@ parser and checks in `drop.ts`. The decisions:
   posts `reset` (`leaveConversation` → `onAttachmentsChanged`, then `reset`), so
   clearing it on `reset` would erase the fresh one. `reset` does close the
   dropdown, and fences off every mention query posted so far, so a late answer
-  cannot render into the new conversation. Enter during IME composition is left
-  to the composition.
+  cannot render into the new conversation.
+- **Enter during IME composition is left to the composition**, so confirming a
+  candidate never also picks a dropdown row.
 - **Drag handlers act only on uri-list drags.** `dragover`/`drop` call
   `preventDefault` only when the drag carries `text/uri-list` or
   `application/vnd.code.uri-list`; a plain-text drag into the textarea still

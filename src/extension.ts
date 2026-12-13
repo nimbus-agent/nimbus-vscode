@@ -559,7 +559,11 @@ export function activateWithDeps(
     //
     // The reads run together: each cacheFile() touches only its own path's
     // entry and never rejects (a failed read clears that entry instead).
-    const reads = ctl.attachments().flatMap((a) => (a.kind === "file" ? [cacheFile(a.path)] : []));
+    // A secret-shaped file is attached unread (the assembler refuses it), so it
+    // is not read here either.
+    const reads = ctl
+      .attachments()
+      .flatMap((a) => (a.kind === "file" && !isSecretPath(a.path) ? [cacheFile(a.path)] : []));
     // Most turns attach no file. Awaiting an empty Promise.all would still
     // cost every one of those sends an extra microtask turn, so skip it.
     if (reads.length > 0) await Promise.all(reads);
@@ -737,8 +741,13 @@ export function activateWithDeps(
     root: workspaceRoot,
     realpath: (p) => attachFs.realpath(p),
     isDirectory: (p) => attachFs.isDirectory(p),
-    listFiles: async () =>
-      (await deps.workspace.findFiles("**/*", ATTACH_FILE_EXCLUDE, 5000)).map((f) => f.fsPath),
+    listFiles: async () => {
+      const found = await deps.workspace.findFiles("**/*", ATTACH_FILE_EXCLUDE, 5000);
+      if (found.length >= 5000) {
+        log.info("attach mentions: file list hit the 5,000-file cap; results may be incomplete");
+      }
+      return found.map((f) => f.fsPath);
+    },
     cacheFile,
     controller: () => ensureChatController(),
     attachedPaths: () =>
@@ -973,6 +982,11 @@ export function activateWithDeps(
   const onDropFiles = async (msg: Record<string, unknown>): Promise<void> => {
     const uris = msg["uris"];
     if (!Array.isArray(uris)) return;
+    if (uris.length > DROP_MAX) {
+      log.info(
+        `attach drop: ${uris.length} entries dropped, only the first ${DROP_MAX} considered`,
+      );
+    }
     const entries = uris.slice(0, DROP_MAX).map((u: unknown): DropEntry => {
       if (typeof u !== "string" || u.length > DROP_URI_MAX) return "invalid";
       try {

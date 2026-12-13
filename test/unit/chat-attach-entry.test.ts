@@ -157,7 +157,18 @@ describe("attachFilePath", () => {
     const e = createAttachEntry(h.deps);
     expect(await e.attachFilePath("/w/config.txt")).toBe("secret-target");
     expect(h.warn).toHaveBeenCalledWith(
-      'Nimbus: "config.txt" points to a file that may hold a secret and was not attached.',
+      'Nimbus: "config.txt" is a link involving a file that may hold a secret and was not attached.',
+    );
+    expect(h.cacheFile).not.toHaveBeenCalled();
+    expect(h.ctl.list).toEqual([]);
+  });
+
+  test("attachFilePath refuses a secret-named link to an innocent target", async () => {
+    h.realpaths.set("/w/.env", "/w/config/app.txt");
+    const e = createAttachEntry(h.deps);
+    expect(await e.attachFilePath("/w/.env")).toBe("secret-target");
+    expect(h.warn).toHaveBeenCalledWith(
+      'Nimbus: ".env" is a link involving a file that may hold a secret and was not attached.',
     );
     expect(h.cacheFile).not.toHaveBeenCalled();
     expect(h.ctl.list).toEqual([]);

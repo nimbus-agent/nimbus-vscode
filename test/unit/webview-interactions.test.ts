@@ -528,6 +528,25 @@ describe("@ mentions", () => {
     expect(lastQuery().query).toBe("b");
   });
 
+  test("Esc before the dropdown opens dismisses that @ and cancels the pending query", () => {
+    type("fix @at");
+    key("Escape");
+    vi.advanceTimersByTime(300);
+    expect(posted.filter((m) => m.type === "mentionQuery")).toEqual([]);
+    type("fix @atx");
+    vi.advanceTimersByTime(300);
+    expect(posted.filter((m) => m.type === "mentionQuery")).toEqual([]);
+  });
+
+  test("Esc while results are awaited keeps them from opening the dropdown", () => {
+    type("fix @at");
+    vi.advanceTimersByTime(120);
+    const { seq } = lastQuery();
+    key("Escape");
+    dispatch({ type: "mentionResults", seq, items: [fileItem], indexState: "skipped" });
+    expect($("#mention-mount").innerHTML).toBe("");
+  });
+
   test("stale mentionResults (lower seq) is ignored", () => {
     type("@a");
     vi.advanceTimersByTime(120);
