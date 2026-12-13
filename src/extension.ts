@@ -2115,7 +2115,7 @@ export function activateWithDeps(
 
     qp.onDidAccept(() => {
       const pick = qp.selectedItems[0];
-      if (pick === undefined || pick.isStatus === true) return;
+      if (pick === undefined || pick.pickKind !== "result") return;
       if (pick.canOpen && pick.url !== undefined) {
         const url = pick.url;
         void openSource({ url }).catch((e) => {
@@ -2130,8 +2130,9 @@ export function activateWithDeps(
     // The row's button attaches it to Ask and leaves the pick open, so several
     // results can be attached in one go; the panel opens without taking focus.
     qp.onDidTriggerItemButton((e) => {
+      if (e.item.pickKind !== "result") return;
       const r = e.item.result;
-      if (e.item.canAttach !== true || r?.id === undefined) return;
+      if (e.item.canAttach !== true || r.id === undefined) return;
       const ctl = ensureChatController({ preserveFocus: true });
       if (ctl === undefined) return;
       const item: IndexItem = { id: r.id, name: r.name, service: r.service };

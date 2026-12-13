@@ -29,6 +29,10 @@ export interface RankedResult {
   id?: string;
   /** The snippet as sent, before `normalizeInline` collapsed its whitespace. */
   rawSnippet?: string;
+  /** Last-modified time, epoch milliseconds. */
+  modifiedAt?: number;
+  /** Raw service names of the other locations, de-duplicated and non-empty. */
+  duplicates?: readonly string[];
 }
 
 // Coerce one searchRanked row (typed by the client, parsed defensively like the
@@ -69,32 +73,67 @@ export function parseRankedItem(raw: unknown): RankedResult | undefined {
     // The `d !== url` guard consequently never fires against a real payload (a
     // service name never equals a URL). It is kept as a cheap safety net should
     // the contract ever grow self-entries, and is covered by its own test.
-    const count = duplicates.filter(
-      (d): d is string => typeof d === "string" && d.length > 0 && d !== url,
-    ).length;
-    if (count > 0) result.duplicateCount = count;
+    const names = [
+      ...new Set(
+        duplicates.filter((d): d is string => typeof d === "string" && d.length > 0 && d !== url),
+      ),
+    ];
+    if (names.length > 0) {
+      result.duplicates = names;
+      result.duplicateCount = names.length;
+    }
   }
+  const modifiedAt = asFiniteNumber(rec["modifiedAt"]);
+  if (modifiedAt !== undefined && modifiedAt >= 0) result.modifiedAt = modifiedAt;
   return result;
 }
 
-export interface SearchPick {
+export interface ResultPick {
+  pickKind: "result";
   label: string;
   description: string;
   detail: string;
   alwaysShow: true;
   url?: string;
   canOpen: boolean;
-  isStatus?: boolean;
   /** Present only when the row has an index id, so it can be attached to Ask. */
   canAttach?: true;
-  result?: RankedResult;
+  result: RankedResult;
   /** Set by `extension.ts` (it owns the `ThemeIcon`), never here. */
   buttons?: ReadonlyArray<{ iconPath: unknown; tooltip?: string }>;
 }
 
+export interface StatusPick {
+  pickKind: "status";
+  label: string;
+  description: string;
+  detail: string;
+  alwaysShow: true;
+  canOpen: false;
+}
+
+export interface HistoryPick {
+  pickKind: "history";
+  label: string;
+  description: string;
+  query: string;
+  saved: boolean;
+  alwaysShow: true;
+  buttons?: ReadonlyArray<{ iconPath: unknown; tooltip?: string }>;
+}
+
+/** `kind: -1` is `QuickPickItemKind.Separator`. */
+export interface SeparatorPick {
+  pickKind: "separator";
+  label: string;
+  kind: -1;
+}
+
+export type SearchPick = ResultPick | StatusPick | HistoryPick | SeparatorPick;
+
 // Build the QuickPick view-model for one result. alwaysShow keeps the Gateway
 // ranking authoritative (VS Code cannot disable its own label filtering).
-export function rankedResultToPick(r: RankedResult): SearchPick {
+export function rankedResultToPick(r: RankedResult): ResultPick {
   const parts = [r.service, r.itemType].filter(
     (x): x is string => typeof x === "string" && x.length > 0,
   );
@@ -104,18 +143,17 @@ export function rankedResultToPick(r: RankedResult): SearchPick {
     parts.push(`(+${n} duplicate${n === 1 ? "" : "s"})`);
   }
   const canOpen = r.url !== undefined && r.url.length > 0;
-  const pick: SearchPick = {
+  const pick: ResultPick = {
+    pickKind: "result",
     label: r.name,
     description: parts.join(" · "),
     detail: r.snippet ?? r.url ?? "No source URL available",
     alwaysShow: true,
     canOpen,
+    result: r,
   };
   if (r.url !== undefined) pick.url = r.url;
-  if (r.id !== undefined) {
-    pick.canAttach = true;
-    pick.result = r;
-  }
+  if (r.id !== undefined) pick.canAttach = true;
   return pick;
 }
 
@@ -124,8 +162,8 @@ export function rankedResultToPick(r: RankedResult): SearchPick {
 export function buildPicks(
   rawRows: unknown[],
   exclude?: (r: RankedResult) => boolean,
-): SearchPick[] {
-  const picks: SearchPick[] = [];
+): ResultPick[] {
+  const picks: ResultPick[] = [];
   for (const raw of rawRows) {
     const r = parseRankedItem(raw);
     if (r === undefined) continue;
@@ -144,6 +182,13 @@ export function sameName(query: string): (r: RankedResult) => boolean {
 }
 
 // A non-selectable status row shown instead of a blank list (e.g. "No results").
-export function statusPick(label: string): SearchPick {
-  return { label, description: "", detail: "", alwaysShow: true, canOpen: false, isStatus: true };
+export function statusPick(label: string): StatusPick {
+  return {
+    pickKind: "status",
+    label,
+    description: "",
+    detail: "",
+    alwaysShow: true,
+    canOpen: false,
+  };
 }

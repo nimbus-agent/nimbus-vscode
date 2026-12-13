@@ -2639,7 +2639,7 @@ describe("activateWithDeps", () => {
     qp.setValueAndFire("zzz");
     await flush();
     expect(qp.items).toHaveLength(1);
-    expect((qp.items[0] as { isStatus?: boolean }).isStatus).toBe(true);
+    expect((qp.items[0] as { pickKind?: string }).pickKind).toBe("status");
     qp.accept([qp.items[0]]);
     expect(f.infoMessages.some((m) => /No source to open/.test(m))).toBe(false);
   });

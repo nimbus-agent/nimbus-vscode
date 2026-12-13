@@ -103,6 +103,25 @@ describe("parseRankedItem", () => {
   });
 });
 
+describe("modifiedAt and duplicates", () => {
+  test("keeps modifiedAt and de-duplicated duplicates", () => {
+    const r = parseRankedItem(
+      row({ modifiedAt: 1700000000000, duplicates: ["github", "gitlab", "github", "", 3] }),
+    );
+    expect(r?.modifiedAt).toBe(1700000000000);
+    expect(r?.duplicates).toEqual(["github", "gitlab"]);
+    expect(r?.duplicateCount).toBe(2);
+  });
+  test("drops negative or non-numeric modifiedAt and empty duplicates", () => {
+    expect("modifiedAt" in (parseRankedItem(row({ modifiedAt: -1 })) as object)).toBe(false);
+    expect("modifiedAt" in (parseRankedItem(row({ modifiedAt: "x" })) as object)).toBe(false);
+    expect("duplicates" in (parseRankedItem(row({ duplicates: [] })) as object)).toBe(false);
+  });
+  test("result picks carry pickKind", () => {
+    expect(rankedResultToPick({ name: "n", service: "s", score: 1 }).pickKind).toBe("result");
+  });
+});
+
 describe("attach metadata", () => {
   test("parseRankedItem keeps indexPrimaryKey as id and the raw snippet", () => {
     const r = parseRankedItem(row({ indexPrimaryKey: "gdrive:1" }));
@@ -114,11 +133,12 @@ describe("attach metadata", () => {
   test("id-less picks and status picks have no canAttach", () => {
     const noId = rankedResultToPick(parseRankedItem(row()) as never);
     expect("canAttach" in noId).toBe(false);
-    expect("result" in noId).toBe(false);
+    expect("result" in noId).toBe(true);
+    expect(noId.result.name).toBe("Q3 report.pdf");
     expect("canAttach" in statusPick("none")).toBe(false);
     const withId = rankedResultToPick(parseRankedItem(row({ indexPrimaryKey: "k" })) as never);
     expect(withId.canAttach).toBe(true);
-    expect(withId.result?.id).toBe("k");
+    expect(withId.result.id).toBe("k");
   });
 });
 
@@ -213,7 +233,7 @@ describe("statusPick", () => {
       detail: "",
       alwaysShow: true,
       canOpen: false,
-      isStatus: true,
+      pickKind: "status",
     });
   });
 });
