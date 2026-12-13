@@ -207,6 +207,22 @@ here from the roadmap, which now holds only work that is not built.
     into a cleared one;
   - whether a truncated export (`hasMore`, more than 500 turns) holds the first
     or the latest turns — the *Incomplete* note should then say which.
+- **Trust you can see.** Unit tests cover the live ledger, the audit commands,
+  the summary row and the troubleshooter's health; not yet checked in a real
+  editor:
+  - the status-bar badge and the Egress view move on an append, without a
+    refresh;
+  - against an older Gateway that never sends `egress.appended`, the badge
+    still polls;
+  - *Show Approval History…* against real approve and reject decisions,
+    including a standing rule;
+  - *Show Tool Calls…* for a session that used tools, from a Sessions row and
+    from the palette;
+  - the *Calls mentioning this file* scope, on a file a tool read, and its
+    no-match message;
+  - *Verify Audit Chain* on a real chain;
+  - the troubleshooter with an empty index, with a consent request pending,
+    and against a wedged Gateway (it should open within about 9 s).
 - **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics

@@ -120,9 +120,9 @@ otherwise switch to.
 | --- | --- | --- |
 | Preview what leaves, before it leaves | — | ✅ the pre-flight gate |
 | Egress ledger, verify, prove a window | `nimbus egress`, `nimbus prove` | ✅ ledger view, status-bar badge |
-| Audit chain summary and verify | `nimbus audit` | [Phase 4](#phase-4--trust-you-can-see) |
-| What Nimbus sent about this file or session | — | [Phase 4](#phase-4--trust-you-can-see) |
-| A live egress feed; the history of approval requests | — | [Phase 4](#phase-4--trust-you-can-see) |
+| Audit chain summary and verify | `nimbus audit` | ✅ Audit view, *Verify Audit Chain* |
+| What Nimbus sent about this file or session | — | ✅ *Show Tool Calls…* |
+| A live egress feed; the history of approval requests | — | ✅ live Egress view and badge, *Show Approval History…* |
 | Answer a consent prompt raised by the editor's own call | — | ✅ |
 | Approve an outside agent's proposal | `nimbus approvals` | Shown here, done at the terminal ([Later](#later-part-2) shows it) |
 
@@ -133,7 +133,7 @@ otherwise switch to.
 | Connector health, sync, pause, re-index, add MCP | `nimbus connector` | ✅ Connectors view |
 | Run, dry-run, cancel a workflow | `nimbus workflow run` | ✅ Workflows view |
 | Author a workflow | `nimbus workflow save` | [Later](#later-part-1) |
-| Index health | `nimbus status`, `nimbus diag` | [Phase 4](#phase-4--trust-you-can-see) |
+| Index health | `nimbus status`, `nimbus diag` | ✅ the troubleshooter |
 | Set up a built-in connector the first time | `nimbus connector auth` | Not for the editor — one-time setup |
 
 ### Outside the editor's job
@@ -179,19 +179,9 @@ the Sessions view's rename, pin, search, export and clear have all shipped.
 
 ### Phase 4 — Trust you can see
 
-- **A live egress ledger** · *reachable* — the status-bar badge and the Egress
-  view follow `subscribeEgressAppended` (the new head and row count) instead of
-  waiting for a refresh, and read the new rows with `egressList { since }`.
-- **Approval history** · *reachable* — the decisions you made on consent
-  prompts, newest first and paged (`auditConsentHistory`): what was asked, the
-  decision, and where it was answered. Metadata only; the gateway returns no
-  action payload.
-- **What Nimbus sent about this file or session** · *reachable* —
-  `auditToolCalls` filters by session, tool, status and time, with a cursor.
-- **Audit chain from the editor** · *reachable* — the summary and a verify
-  (`auditGetSummary`, `auditVerify`), next to the egress ledger's.
-- **Index health in the troubleshooter** · *reachable* — when search comes back
-  empty, say why: `indexMetrics`, `diagSnapshot`, `diagGetVersion`.
+Nothing left here: the live egress ledger, approval history, tool calls by
+session or file, the audit chain's summary and verify, and the index's health
+in the troubleshooter have all shipped.
 
 ### Later (Part 1)
 

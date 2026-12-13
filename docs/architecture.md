@@ -106,6 +106,8 @@ code paths without a running editor — including, where it is worth it, a
 | `src/hitl/` | Human-in-the-loop consent: router + modal / toast / details surfaces, and `hitl-typed.ts`, the input box for a type-to-confirm request (the only surface that can answer one). |
 | `src/status-bar/` | The egress badge, plus the status-bar item that renders `summarizeConnectorHealth` (now in `src/connectors/health.ts`, below). |
 | `src/connectors/` | The Connectors view (`nimbus.connectorsView`): pure `health.ts` (`summarizeConnectorHealth`, moved here from `src/status-bar/` once it gained a third consumer — the status bar, this view, and the context panel's Sources row all read it), `catalog.ts` (the credential-field catalog, sourced from the pinned client's JSDoc and documented as apt to drift in `docs/connectors.md`), `rows.ts` (status → icon/description/tooltip/`contextValue`, severity-then-id sort), `outcome.ts` (the `ConnectorOutcome` union — the adapter normalising four different RPC failure shapes, two of which mean *denied* rather than *broken*), `interval.ts` (human interval strings ↔ milliseconds) — plus `connector-client.ts` (the `ConnectorClientLike` seam and the outcome adapter) and `connectors-view.ts` (the `createDataView` wrapper with on-expand `loadChildren` for telemetry and health history, the same pattern `src/sidebar/`'s Workflows view established). `commands.ts` is the one file here holding injected `vscode`-shaped deps (`window`, the ops seam), mirroring `src/scm/commands.ts`. None of the twelve `connector*` RPCs takes a prompt or returns a completion, so this surface reaches no model and sits outside the pre-flight gate exactly as `searchRanked` does — see `docs/connectors.md`. |
+| `src/audit/` | The audit commands — *Show Approval History…*, *Show Tool Calls…*, *Verify Audit Chain*: pure `approvals.ts`, `tool-calls.ts`, `errors.ts` and `active-file.ts`, plus `commands.ts` over injected deps. Reaches no model, so it sits outside the pre-flight gate; see *Trust you can see* below. |
+| `src/markdown-text.ts` | The fence rule (`fenceFor`), inline code spans and the one inline Markdown escaper, shared by the session export and the audit documents. |
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
 | `src/branch/` | *Your branch* (`nimbus.branchView`, the build status-bar item and its notification). Pure throughout — `remote.ts` (git remote → forge service and repo, plus `nimbus.branch.forgeHosts`), `ci.ts` (a run's conclusion, read from the index), `threads.ts` (review comments → ordered threads), `watcher.ts` (one immutable `BranchState`, coalesced and fenced), `rows.ts` / `branch-view.ts`, `status-bar.ts`, `notify.ts` (when a finished build is news), `sync-now.ts` and `safety.ts` (only http(s) links, only paths inside the repository); and the review walkthrough — `handled.ts` (local *handled* marks), `walkthrough.ts` (order and stepping), `card.ts` (the hover card's text and links) and `walk-controller.ts` (the active step). `binary-file.ts` reads a file's first 8,000 bytes for a NUL, over node's `fs`, to tell a binary file from a missing one when VS Code refuses to open it. `real-branch.ts` is the only file here touching `vscode`: the step's line decoration, the two-part hover and the read-only thread documents. Every read is a local-index read that reaches no model, so the surface sits outside the pre-flight gate; see *Your branch* below. |
@@ -1112,7 +1114,154 @@ unreadable (the `looksBinary` read above).
 Still not driven: GitLab and Bitbucket remotes, whose `metadata.repo` forms are
 unconfirmed against a live index.
 
-## Troubleshooter: index health
+## Trust you can see
+
+The rest of the record a cautious user wants in the editor rather than the
+CLI: the egress ledger moving as it moves, what they approved and refused,
+what the agent did in a session, whether the audit chain is intact, and why a
+search came back empty. Every read here is the Gateway's own audit, egress or
+diagnostics store and reaches no model, so none of it goes through the
+pre-flight gate; `test/unit/egress-choke-point.test.ts` keeps `src/audit/` and
+`src/connection/` off `.agentInvoke` / `.askStream`. The rule throughout is to
+quote the Gateway's record, say plainly where it is partial, and never imply
+more than it holds — so there is no view that looks live while missing rows,
+no filter claiming a precision the Gateway does not have, and no
+troubleshooter that hangs on the half-broken Gateway it is opened for.
+
+### The live egress ledger
+
+- **Additive subscription.** `subscribeEgressAppended` lives in `resubscribe()`
+  beside `subscribeHitl` and `subscribeConnectorConfigChanged`, torn down and
+  re-attached the same way. A Gateway that never sends the event changes
+  nothing: the existing poll keeps its cadence. `egressView` is created before
+  `resubscribe()` runs, the TDZ ordering `connectorsView` already follows.
+- **Coalesced to two reads a second.** Events feed a 500 ms trailing debouncer
+  holding the latest `headId`; the Gateway already coalesces into 250 ms
+  windows. The debouncer is cancelled on every transition away from
+  `connected`, so a burst never fires against a client that is gone. Each fire
+  re-reads the badge through `pollEgressBadge()` (the event carries a row id,
+  not the head hash the badge shows; `egressPollSeq` supersedes an overlapping
+  read) and calls `egressView.appendLatest(headId)`.
+- **The view holds its rows.** `src/sidebar/egress-view.ts` keeps the rows it
+  last showed and a monotonic `loadSeq`, bumped by every refresh, connection
+  change and fetch; a stale fetch is discarded. A refresh is a full
+  `egressList { limit: 200 }`. `appendLatest` does nothing until the view has
+  loaded on this connection (a view nobody opened costs no reads), reloads in
+  full when its cache is empty, and otherwise reads `egressList { since:
+  max(0, newest − 5,000 ms), limit: 200 }`, merges by `id`, sorts by **`id`
+  descending** — the chain's append order, immune to clock steps — and caps at
+  200. `newest` is the timestamp of the highest-id row, not the largest
+  timestamp, which a clock step back would push later. The 5 s overlap absorbs
+  a small clock step; a read returning `limit` rows or more (a gap is
+  possible), or one that does not contain `headId`, falls back to a full
+  reload. A failed append read changes nothing on screen and logs at warn; a
+  failed full load leaves the view unloaded, so an error row is never merged
+  over.
+- **No new setting.** The badge's live update follows
+  `nimbus.egress.showStatusBarBadge`; the view always follows.
+- **Rejected: a full reload per event.** Simpler, but it re-reads 200 rows up
+  to twice a second during a burst.
+
+### Approval history
+
+*Show Approval History…* (`src/audit/approvals.ts`, `commands.ts`) asks for a
+window (24 hours, 7 days, 30 days, all time) and a decision (all, approved,
+rejected, approved by a standing rule), then reads `auditConsentHistory` 100 at
+a time up to 1,000, under a cancellable *Reading approval history…*; cancelling
+stops before the next page and shows nothing.
+
+- **Paging trusts nothing it does not have to.** It stops at the cap, on
+  `hasMore` false, on a `null` cursor, on an empty page, or when the cursor did
+  not move strictly downward — a misbehaving Gateway cannot loop it.
+- **Metadata only, and it says so.** The Gateway returns the decision, not the
+  action's contents, and the document's header says exactly that. Every table
+  cell goes through the shared inline escaper, including the decision and
+  `answerSource`, which come from closed sets: an unexpected value is shown
+  escaped, not trusted. A `null` `answerSource` reads *unknown*.
+- **The cap note is honest both ways.** *Showing the newest 1,000 decisions;
+  the Gateway holds more* appears only when the last page read still had
+  `hasMore`; exactly 1,000 with nothing more gets no note.
+
+### Tool calls: a session, a file, or recent
+
+*Show Tool Calls…* (`src/audit/tool-calls.ts`, `commands.ts`) takes a session
+from a Sessions row (group `2_view@3`), or from the palette a scope: the
+current chat session (when there is one), *A session…* (the session commands'
+own `pickSession`, extracted rather than copied), *Calls mentioning this file*,
+or *All recent calls* (one page of 100).
+
+- **A session id is never empty.** `sessionId: ""` is the Gateway's filter for
+  calls with *no* session, so an empty id is refused before any read. A
+  session reads up to 500 calls, 100 a page.
+- **The file scope is a labelled text match.** `auditToolCalls` cannot filter
+  by file. So the scope reads the last 7 days (1,000 a page, up to 2,000) and
+  keeps a call when some **string leaf** of its recorded `params` — walked
+  recursively, not a substring of `JSON.stringify`, which doubles Windows
+  backslashes — contains the file's repo-relative or absolute path, `\`
+  normalised to `/` and case-folded on Windows and macOS. The scope line says
+  *a text match, not a Gateway filter*. The basename alone is not matched: too
+  loose. Calls whose params were `null` or the Gateway's truncation sentinel (a
+  plain object whose only key is `truncated: true`) cannot be matched; their
+  count and a hit cap appear in the header **and** in the no-match message, so
+  a partial scan never reads as a clean negative.
+- **Only a file the scope can name.** The scope is offered only for a `file:`
+  document inside workspace folder 0 (`src/audit/active-file.ts`): pure string
+  containment with a real path boundary, case-insensitive on win32 and darwin,
+  refusing an empty relative path or one with a `..` segment. It reads the
+  document's `fileName`, since `TextEditorLike`'s `uri` carries only a scheme.
+- **The document shows what the Gateway recorded, after its own redaction**,
+  and says so. Params are pretty-printed and clamped to 4,000 characters,
+  `resultEnvelope` to 2,000, each with a *clamped* note; every fence is one
+  backtick longer than the longest run inside it (the session export's rule),
+  and `toolId`, `service`, `status` and the short session id go through the
+  inline escaper. The tab title's scope has `?`, `#`, `/`, `\`, `%` and
+  control characters replaced, since they would break the virtual-document URI.
+- **One failure, one report.** The *A session…* list is read through
+  `readSessions` in `extension.ts`, the bare `sessionList` read, not
+  `loadSessions`: the latter logs and notes a transport failure itself for the
+  Sessions view, and the audit command's own error mapping would then report
+  the same failure twice.
+- **Rejected: the basename, or asking the Gateway.** A basename match is too
+  loose and the Gateway has no file filter; a path match over the redacted
+  params, labelled as one, was chosen.
+
+### The audit chain
+
+- **Summary row.** The Audit view's first row reads `<total> actions`, with
+  the outcome counts as its description in the wording the rows already use (a
+  zero count omitted, an unknown outcome key appended in the same form) and the
+  top 10 services in its tooltip. `auditGetSummary` runs in parallel with
+  `auditList`; a failed summary read omits the row and logs at debug, and the
+  list still shows. A total of 0 omits the row. The row has no command.
+- **Verify is the whole chain.** *Verify Audit Chain* calls `auditVerify({
+  full: true })` under a non-cancellable progress notification. The default
+  incremental verify is faster but advances a watermark on the Gateway, so the
+  editor would change what the next CLI verify checks; the full verify is
+  idempotent. **Rejected:** the incremental verify, for that reason. A break
+  reads *Audit chain broke at row <id>: <reason>.*, with `?` and no reason
+  when the Gateway gives none, mirroring *Verify Egress Ledger*.
+
+### Shared rules
+
+- **Documents, not views.** Approval history and tool calls open as read-only
+  Markdown through the existing `openReadonlyJson` opener. **Rejected:** two
+  more tree views in a container that already holds nine, for lists people
+  read once and search; a document can be searched, saved and diffed.
+- **One Markdown escaper.** `src/markdown-text.ts` holds the fence rule
+  (`fenceFor`), an inline code span built on it, and one inline escaper that
+  collapses whitespace runs, strips C0/C1 controls, then backslash-escapes
+  `` \ ` * _ [ ] < > ! # | `` and a leading list marker (`-`, `+`, `N.`,
+  `N)`). `src/sessions/text.ts` imports them, so the session export's title
+  escape gained `|` and `N)`.
+- **Errors.** Every command first says *Nimbus: not connected to the Gateway.*
+  before any prompt. A `-32601` reads *this Gateway can't <verb> — update
+  Nimbus*; anything else, including `ERR_AUDIT_FORBIDDEN_CLIENT` (shown as the
+  Gateway's own message), reads *couldn't <verb>: <message>* and logs at warn.
+  `noteTransportFailure` runs only for an error that is not a JSON-RPC reply,
+  since a reply proves the transport alive.
+- **No new settings.**
+
+### Troubleshooter: index health
 
 The connection troubleshooter's modal carries the index's health as its
 `detail` (`src/connection/index-health.ts`, pure). Decisions:
@@ -1123,11 +1272,26 @@ The connection troubleshooter's modal carries the index's health as its
   (3 s) as the fallback for a failed snapshot. Each read is optional — a
   missing method, a rejection or a timeout drops its lines and logs at debug —
   so the modal opens in about 9 s at worst, never the client's 120 s.
+- **What it says.** One line always (items, sources with at least one item,
+  embedding coverage, size), then a warning each for an empty index, coverage
+  under 50 %, no sync in 24 hours (naming the newest, or *No source has synced
+  yet*, skipped on an empty index), and pending consent requests — answered in
+  the editor *or in the Nimbus CLI*, since against Gateway 7.1.0 the editor
+  never receives them — and an info line when p95 search latency is over 2 s.
+  A warning raises a connected report from `info` to `warn`; an empty or stale
+  index adds *Show Connectors*. The headline is unchanged, except that the
+  version gains its 7-character commit when `diagGetVersion` gives one.
 - **`formatBytes` keeps bytes as `B` below 1,024** (`512 B`, not `0.5 KB`),
   then base 1024 with one decimal up to GB. A near-empty index reads as what
   it is.
 - **Counts agree in number** (`1 source`, `1 consent request is`), where the
   spec's template wrote the plural.
+- **An empty search points here.** In Search, only when the query parsed
+  cleanly, no filter is active, the caller set no `emptyText` of its own and
+  the Gateway returned no rows at all — not rows an `exclude` removed, which is
+  *Find related* — the empty row reads *No results — "Nimbus: Troubleshoot
+  Connection" shows the index's health.* Every other empty state keeps its
+  text.
 
 ## Conventions
 
@@ -1153,12 +1317,14 @@ let other chat extensions and agents call Nimbus as a tool; a
 Message` (staged diff → SCM input box), `Review Changes` (all local changes →
 findings tab), and `Generate Tests` / `Generate Docstrings` (selection → test
 buffer / docstring diff), output always a suggestion; a Nimbus sidebar with
-Audit, Sessions (resume, rename, pin, search, export, clear), Index, Agents, Connectors, a **Workflows** view (saved workflows, each
+Audit (a summary row, approval history, tool calls by session, file or recency,
+and a whole-chain verify), Sessions (resume, rename, pin, search, export, clear), Index, Agents, Connectors, a **Workflows** view (saved workflows, each
 one's recent runs loaded on expand) with **Run** / **Dry-Run** commands that
 stream per-step output and can be cancelled — at the next step boundary, so the
 in-flight step always finishes — and an **Egress** ledger viewer (with
-Verify-ledger and Prove-window commands) plus an **egress status-bar badge**; a
-**connection troubleshooter** (state-aware modal, no RPC); a **Get Started
+Verify-ledger and Prove-window commands) plus an **egress status-bar badge**,
+both following the ledger live; a **connection troubleshooter** (state-aware
+modal, every read bounded, with the index's health when connected); a **Get Started
 walkthrough** (first-run onboarding via the VS Code Walkthroughs API, no RPC);
 a **Connectors** view (`nimbus.connectorsView`, `src/connectors/`, see
 *Module map* above and [connectors.md](./connectors.md)) — one row per
