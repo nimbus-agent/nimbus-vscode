@@ -6197,12 +6197,21 @@ describe("search modes and the preview", () => {
     });
   });
 
-  test("accepting a row leaves the preview open", async () => {
+  test("accepting a row closes the preview", async () => {
     const { f, qp, hit } = await searchWithHit();
     qp.accept([hit]);
     await flush();
     expect(qp.disposed).toBe(true);
-    expect(f.preview.closes).toBe(0);
+    expect(f.preview.closes).toBe(1);
+  });
+
+  test("accepting a row with no source to open closes the preview too", async () => {
+    const { f, qp, hit } = await searchWithHit();
+    qp.accept([{ ...hit, canOpen: false }]);
+    await flush();
+    expect(f.infoMessages.some((m) => m.startsWith("No source to open"))).toBe(true);
+    expect(qp.disposed).toBe(true);
+    expect(f.preview.closes).toBe(1);
   });
 
   test("the Preview button toggles, persists, closes when off and shows at once when on", async () => {
@@ -6407,6 +6416,30 @@ describe("search mode filters", () => {
     expect(f.outputAppendLines.some((l) => l.includes("socket closed"))).toBe(true);
   });
 
+  test("Service… waits at most 3 s for the connector list, then offers the seen services", async () => {
+    // Hangs only once the picker is up: the status-bar poll at connect reads
+    // the same list.
+    let hang = false;
+    const { f, qp } = await open({
+      connectors: () => (hang ? new Promise<unknown[]>(() => undefined) : Promise.resolve([])),
+    });
+    hang = true;
+    await type(qp, "auth");
+    const before = f.quickPicks.length;
+    const offered = scriptPicks(f, ["Service…", "Any service"]);
+    vi.useFakeTimers();
+    try {
+      qp.triggerTitleButton(buttonOf(qp, "filter"));
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(offered).toHaveLength(1); // still waiting on the list
+      await vi.advanceTimersByTimeAsync(1);
+      expect(offered[1]).toEqual(["github", "Any service"]);
+      expect(f.quickPicks[before]?.value).toBe("auth");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("a 200-character quoted value survives the round-trip intact", async () => {
     const { f, qp, calls } = await open();
     const long = "x y ".repeat(50).trim(); // 199 chars, spaces inside
@@ -6480,6 +6513,32 @@ describe("search mode filters", () => {
     await filterVia(f, qp, ["Clear filters"]);
     expect(f.preview.closes).toBe(0);
     expect(f.ctx.globalState.get("nimbus.search.recent")).toBeUndefined();
+  });
+
+  test("a round-trip that finds the Gateway gone closes the preview and says not connected", async () => {
+    const { f, qp } = await open({
+      fixture: {
+        openClient: connectsOnce(
+          makeFakeClient({
+            searchRanked: async () => [GH],
+            connectorListStatus: async () => [],
+          } as never),
+        ),
+      },
+    });
+    await type(qp, "auth");
+    const before = f.quickPicks.length;
+    // The connection drops while the facet picker is up.
+    f.deps.window.showQuickPick = vi.fn(async () => {
+      void cmd(f, "nimbus.reconnect")();
+      return undefined;
+    }) as unknown as typeof f.deps.window.showQuickPick;
+    qp.triggerTitleButton(buttonOf(qp, "filter"));
+    await flush();
+    expect(f.quickPicks.length).toBe(before);
+    expect(f.errorMessages).toContain("Nimbus: not connected to Gateway.");
+    expect(f.preview.closes).toBe(1);
+    teardown(f);
   });
 
   test("Save with an empty box says so and stores nothing", async () => {
@@ -6666,6 +6725,46 @@ describe("recent and saved searches", () => {
     qp.hide();
   });
 
+  test("accepting a history row clears the rows before the query lands", async () => {
+    const { qp } = await open({ recent: ["auth"], debounceMs: 10_000 });
+    qp.accept([historyRow(qp, "auth")]);
+    // Synchronously: the search is in flight, and no stale history row is left
+    // for a second Enter to pick.
+    expect(qp.items).toEqual([]);
+    await flush();
+    expect(rows(qp)[0]?.pickKind).toBe("result");
+    qp.hide();
+  });
+
+  test("Enter with typed text runs the typed query, never a stale history row", async () => {
+    const { qp, calls } = await open({ recent: ["auth service:github"], debounceMs: 10_000 });
+    // The box holds text, but the history row is still the selection (the
+    // value change has not been seen yet).
+    qp.value = "deploy";
+    qp.accept([historyRow(qp, "auth service:github")]);
+    await flush();
+    expect(qp.value).toBe("deploy");
+    expect(calls).toEqual([{ name: "deploy", limit: expect.any(Number) }]);
+    expect(qp.disposed).toBe(false);
+    qp.hide();
+  });
+
+  test("Enter with typed text runs it at once and cancels the pending debounce", async () => {
+    const { qp, calls } = await open({ recent: ["auth"], debounceMs: 10_000 });
+    const stale = historyRow(qp, "auth");
+    vi.useFakeTimers();
+    try {
+      qp.setValueAndFire("deploy");
+      qp.accept([stale]);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(calls).toEqual([{ name: "deploy", limit: expect.any(Number) }]);
+      expect(qp.value).toBe("deploy");
+    } finally {
+      vi.useRealTimers();
+    }
+    qp.hide();
+  });
+
   test("a saved row's close button removes it from saved and re-renders", async () => {
     const { f, qp } = await open({ saved: ["auth", "deploy"] });
     const row = historyRow(qp, "auth");
@@ -6782,16 +6881,25 @@ describe("recent and saved searches", () => {
     expect(f.warnMessages).toEqual([]);
   });
 
+  test("Clear Search History with every recent search also saved says so", async () => {
+    const { f } = await open({ recent: ["Auth"], saved: ["auth"] });
+    await cmd(f, "nimbus.clearSearchHistory")();
+    await flush();
+    expect(f.infoMessages).toEqual(["Nimbus: there are no recent searches to clear."]);
+    expect(f.warnMessages).toEqual([]);
+  });
+
   test("Clear Search History confirms, then clears recent and keeps saved", async () => {
     const { f } = await open({
-      recent: ["deploy", "flaky"],
+      recent: ["deploy", "AUTH", "flaky"],
       saved: ["auth"],
       fixture: { warnMessageClicks: ["Clear"], searchDebounceMs: 0 },
     });
     await cmd(f, "nimbus.clearSearchHistory")();
     await flush();
+    // The count matches the Recent rows shown: "AUTH" is listed under Saved.
     expect(f.deps.window.showWarningMessage).toHaveBeenCalledWith(
-      expect.any(String),
+      "Clear 2 recent searches? Saved searches are kept.",
       { modal: true },
       "Clear",
     );
@@ -6901,6 +7009,38 @@ describe("createSearchPreview", () => {
       expect(close.mock.calls.map((c) => c[0])).toEqual([mine]);
     } finally {
       stubWindow.tabGroups = saved;
+      open.mockRestore();
+    }
+  });
+
+  test("with enablePreview off, close also closes its own non-preview tab, never a pinned one", async () => {
+    const open = vi.spyOn(vscodeWorkspace, "openTextDocument");
+    const config = vi.spyOn(vscodeWorkspace, "getConfiguration").mockImplementation(((
+      section: string,
+    ) => ({
+      get: (key: string, dflt?: unknown) =>
+        section === "workbench.editor" && key === "enablePreview" ? false : dflt,
+    })) as never);
+    const saved = stubWindow.tabGroups;
+    try {
+      const preview = createSearchPreview({ subscriptions: [] }, silentLog());
+      await preview.show("x");
+      const uri = open.mock.calls[0]?.[0] as Uri;
+      // VS Code ignores preview:true with enablePreview off: the tab is not a preview.
+      const mine = { input: new TabInputText(uri), isPreview: false, isPinned: false };
+      const pinned = { input: new TabInputText(uri), isPreview: false, isPinned: true };
+      const other = {
+        input: new TabInputText(Uri.parse("file:///other.txt")),
+        isPreview: false,
+        isPinned: false,
+      };
+      const close = vi.fn(async (_t: unknown) => true);
+      stubWindow.tabGroups = { all: [{ tabs: [pinned, other, mine] }], close };
+      await preview.close();
+      expect(close.mock.calls.map((c) => c[0])).toEqual([mine]);
+    } finally {
+      stubWindow.tabGroups = saved;
+      config.mockRestore();
       open.mockRestore();
     }
   });

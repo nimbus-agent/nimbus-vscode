@@ -188,6 +188,9 @@ const SELECTION_PREFILL_MAX = 150;
 // How long a row must stay highlighted before it is previewed: arrowing
 // through the list should not open and repaint a tab per row passed over.
 const SEARCH_PREVIEW_DEBOUNCE_MS = 150;
+// The Filter button's Service… facet: how long to wait on the connector list,
+// with no quick input on screen, before offering only the services seen.
+const SERVICE_LIST_WAIT_MS = 3_000;
 // globalState: the preview toggle follows the person, not the workspace.
 const SEARCH_PREVIEW_KEY = "nimbus.search.preview";
 
@@ -2111,13 +2114,29 @@ export function activateWithDeps(
       case "service": {
         // connectorListStatus returns every service the Gateway knows; only the
         // configured ones are worth offering.
+        // Nothing is on screen while it loads, so the wait is capped: past
+        // SERVICE_LIST_WAIT_MS the offer falls back to the services seen.
         let configured: string[] = [];
+        let waited: ReturnType<typeof setTimeout> | undefined;
         try {
-          configured = (await connectorOps.list())
-            .filter((c) => !isUnconfigured(c))
-            .map((c) => c.serviceId);
+          const timedOut = Symbol("timed out");
+          const listed = await Promise.race([
+            connectorOps.list(),
+            new Promise<typeof timedOut>((resolve) => {
+              waited = setTimeout(() => resolve(timedOut), SERVICE_LIST_WAIT_MS);
+            }),
+          ]);
+          if (listed === timedOut) {
+            log.debug(
+              `search filter: connectorListStatus took over ${SERVICE_LIST_WAIT_MS} ms; offering the seen services`,
+            );
+          } else {
+            configured = listed.filter((c) => !isUnconfigured(c)).map((c) => c.serviceId);
+          }
         } catch (e) {
           log.warn(`search filter: connectorListStatus failed: ${errMsg(e)}`);
+        } finally {
+          if (waited !== undefined) clearTimeout(waited);
         }
         const services = [...new Set([...configured, ...seen.services])].sort();
         const pick = await deps.window.showQuickPick<Choice>(
@@ -2213,9 +2232,6 @@ export function activateWithDeps(
     // Anything stored other than `false` (absent, or corrupted) reads as on.
     let previewOn = ctx.globalState.get<unknown>(SEARCH_PREVIEW_KEY) !== false;
     let previewTimer: ReturnType<typeof setTimeout> | undefined;
-    // An accepted row opens its source; the preview tab stays for VS Code's own
-    // preview-tab rule to replace, rather than closing under the user.
-    let accepted = false;
     const cancelPreview = (): void => {
       if (previewTimer !== undefined) clearTimeout(previewTimer);
       previewTimer = undefined;
@@ -2281,7 +2297,12 @@ export function activateWithDeps(
           log.warn(`search filter failed: ${errMsg(e)}`);
           return value;
         })
-        .then((next) => runSearch(undefined, { mode: "search", rawValue: next, seen }));
+        .then((next) => {
+          // runSearch refuses without a Gateway, and the preview this picker
+          // kept for the re-open would then have no picker left to close it.
+          if (nimbus() === undefined) closePreview();
+          runSearch(undefined, { mode: "search", rawValue: next, seen });
+        });
     };
     // Quick Input buttons have no disabled state, so an empty box answers with
     // a message rather than a greyed-out star.
@@ -2461,10 +2482,18 @@ export function activateWithDeps(
     qp.onDidAccept(() => {
       const pick = qp.selectedItems[0];
       if (pick?.pickKind === "history") {
-        // Run it in place: setting value may not echo onDidChangeValue, so
-        // query directly; the picker stays open on the results.
         if (timer !== undefined) clearTimeout(timer);
         timer = undefined;
+        // Text in the box wins: a history row still selected after typing is
+        // stale, and Enter runs what was typed.
+        if (qp.value.trim() !== "") {
+          void runQuery(qp.value);
+          return;
+        }
+        // Run it in place: setting value may not echo onDidChangeValue, so
+        // query directly; the picker stays open on the results. The rows go
+        // first, so a second Enter before the results land picks nothing.
+        qp.items = [];
         qp.value = pick.query;
         void runQuery(pick.query);
         return;
@@ -2479,7 +2508,6 @@ export function activateWithDeps(
       } else {
         void deps.window.showInformationMessage(`No source to open for "${pick.label}".`, {});
       }
-      accepted = true;
       qp.hide();
     });
 
@@ -2507,7 +2535,8 @@ export function activateWithDeps(
       if (timer !== undefined) clearTimeout(timer);
       cancelPreview();
       // The Filter round-trip re-opens the search at once: the preview stays.
-      if (!accepted && !roundTrip) closePreview();
+      // Every other hide — Esc, focus loss, an accepted row — closes it.
+      if (!roundTrip) closePreview();
       qp.dispose();
     });
 
@@ -2534,7 +2563,10 @@ export function activateWithDeps(
 
   // Recent searches only: saved ones are the user's deliberate keep.
   register("nimbus.clearSearchHistory", async () => {
-    const count = searchHistory.recent().length;
+    // Counted as the picker lists them: a recent search also saved shows
+    // under Saved only.
+    const savedKeys = new Set(searchHistory.saved().map((q) => q.toLowerCase()));
+    const count = searchHistory.recent().filter((q) => !savedKeys.has(q.toLowerCase())).length;
     if (count === 0) {
       void deps.window.showInformationMessage("Nimbus: there are no recent searches to clear.", {});
       return;
@@ -3482,8 +3514,8 @@ export function createDiffOpener(ctx: {
 //
 // It opens as a preview tab in the active group without taking focus, so the
 // Quick Pick keeps the keyboard. `close` touches only that tab, and only while
-// it is still a preview the user has not pinned: a tab they chose to keep is
-// theirs.
+// it is still a preview the user has not pinned (or, with preview tabs turned
+// off, any unpinned copy): a tab they chose to keep is theirs.
 export function createSearchPreview(
   ctx: { subscriptions: DisposableLike[] },
   log: Logger,
@@ -3540,13 +3572,18 @@ export function createSearchPreview(
         // Typed as always present; read defensively all the same.
         const groups = vscode.window.tabGroups as vscode.TabGroups | undefined;
         if (groups === undefined) return;
+        // With preview tabs turned off VS Code ignores `preview: true`, so the
+        // tab opened as an ordinary one; it is still ours unless pinned.
+        const previewsOff =
+          vscode.workspace.getConfiguration("workbench.editor").get<boolean>("enablePreview") ===
+          false;
         for (const group of groups.all) {
           for (const tab of group.tabs) {
             if (
               tab.input instanceof vscode.TabInputText &&
               tab.input.uri.toString() === key &&
-              tab.isPreview &&
-              !tab.isPinned
+              !tab.isPinned &&
+              (tab.isPreview || previewsOff)
             ) {
               await groups.close(tab);
             }

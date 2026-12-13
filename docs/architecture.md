@@ -341,8 +341,9 @@ parser and checks in `drop.ts`. The decisions:
 ## Search: preview, filters and history
 
 The decisions, in the order a query meets them (the design is
-`docs/superpowers/specs/2026-12-13-search-preview-filters-design.md`). Only
-`searchRanked` is called; nothing reaches a model.
+`docs/superpowers/specs/2026-12-13-search-preview-filters-design.md`). Two
+read-only RPCs are called, `searchRanked` and, for the Service… facet,
+`connectorListStatus`; nothing reaches a model.
 
 - **Tokens, not widgets.** `service:`, `type:` (aliases `s:` and `t:`), `since:`
   and `until:` are read out of the box by `search-query.ts`: a value is a bare
@@ -365,16 +366,22 @@ The decisions, in the order a query meets them (the design is
   further Quick Picks (offering the services and types the session's results
   have shown, carried across the round trip), writes the answer back into the
   box via `withToken`, and re-opens. The hide is flagged so it does not close
-  the preview.
+  the preview — unless the Gateway has gone by the time it re-opens, when the
+  re-open is refused and the preview is closed with it. Service… waits at most
+  3 s for `connectorListStatus` (no quick input is on screen meanwhile), then
+  offers only the services seen.
 - **History.** `search-history.ts` over `globalState` (`nimbus.search.recent`,
   max 20; `nimbus.search.saved`, max 50), case-insensitive de-duplication,
   re-read from the memento on every call so another window's write is seen. A
   query is recorded only on use of a result (accept, or *Attach to Ask*), in
   search mode, at 2 or more trimmed characters. The empty box lists Saved then
-  Recent; accepting a row runs it in place. Saving past 50 says
+  Recent; accepting a row runs it in place, unless the box already holds typed
+  text, when Enter runs that instead (a still-selected history row is stale).
+  Saving past 50 says
   `Nimbus: 50 saved searches is the limit — remove one first.`; `Nimbus: Clear
   Search History` clears recent only (saved is the user's deliberate keep), after
-  a modal confirmation.
+  a modal confirmation whose count is the Recent rows the picker lists (recent
+  searches not also saved).
 - **Preview is one URI, in the active group.** A single
   `nimbus-search-preview:/Search preview.txt` document (scheme via
   `uniqueScheme`), opened as a preview tab with `preserveFocus` so the Quick Pick
@@ -384,11 +391,15 @@ The decisions, in the order a query meets them (the design is
   or HTML, and `renderSearchPreview` strips control characters and shows a URL
   only if `safeExternalUrl` accepts it. The preview toggle is `globalState`
   `nimbus.search.preview`.
-- **Closing.** The tab closes when the picker hides, unless a hit was accepted
-  (then VS Code's own preview-tab rule replaces it) or the hide is the Filter
-  round trip. `close` touches only a tab that is still a preview and not pinned:
-  a tab the user pinned or promoted is still repainted by the next highlight
-  (same URI) but never closed by the picker. The opener waits for an in-flight
+- **Closing.** The tab closes whenever the picker hides — Esc, focus loss, or
+  an accepted hit — except for the Filter round trip. Leaving it for VS Code's
+  preview-tab rule to replace was rejected: a hit with an https URL or no source
+  opens no editor, so nothing would replace it. `close` touches only an unpinned
+  tab that is still a preview, or any unpinned tab of its URI when
+  `workbench.editor.enablePreview` is `false` (VS Code then ignores
+  `preview: true`, so the tab is never a preview): a tab the user pinned or
+  promoted is still repainted by the next highlight (same URI) but never closed
+  by the picker. The opener waits for an in-flight
   open before closing, so closing the search right after highlighting still
   closes the tab.
 - **`pickKind`.** The picker's rows are a union discriminated by `pickKind`

@@ -172,9 +172,10 @@ here from the roadmap, which now holds only work that is not built.
   real editor, in VS Code and in Antigravity:
   - the preview opening on the first highlight while the Quick Pick keeps focus
     (if it closes the picker, set `ignoreFocusOut` as the fallback);
-  - the preview tab closing when the search is hidden, and staying when a hit
-    was accepted;
-  - `workbench.editor.enablePreview: false` still yielding a single preview tab;
+  - the preview tab closing when the search is hidden, including when a hit
+    was accepted (one with an https URL or no source as well as a file);
+  - `workbench.editor.enablePreview: false` still yielding a single preview
+    tab, and closing it on hide;
   - the Filter round-trip (hide, pick, re-open with the query and seen
     services and types intact) leaving the preview tab alone;
   - when a warning row leads the list, the top hit is not auto-previewed (the
