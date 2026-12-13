@@ -135,7 +135,9 @@ import {
   sameName,
   statusPick,
 } from "./search.js";
+import { createSearchHistory } from "./search-history.js";
 import { renderSearchPreview } from "./search-preview.js";
+import { describeFilters, parseSearchQuery, toSearchParams, withToken } from "./search-query.js";
 import { createSettings } from "./settings.js";
 import { type Agent, parseAgents } from "./sidebar/agents.js";
 import { createAgentsView } from "./sidebar/agents-view.js";
@@ -2073,6 +2075,93 @@ export function activateWithDeps(
   });
 
   const searchPreview = deps.searchPreview ?? createSearchPreview(ctx, log);
+  const searchHistory = createSearchHistory(ctx.globalState);
+
+  // The Filter button's facet flow. It runs after the search picker has hidden
+  // (VS Code shows one quick input at a time) and returns the query to re-open
+  // with — the same text on Esc anywhere, since nothing was chosen.
+  const chooseFilter = async (
+    value: string,
+    seen: { services: string[]; types: string[] },
+  ): Promise<string> => {
+    type Facet = { label: string; facet: "service" | "type" | "modified" | "clear" };
+    const facet = await deps.window.showQuickPick<Facet>(
+      [
+        { label: "Service…", facet: "service" },
+        { label: "Type…", facet: "type" },
+        { label: "Modified…", facet: "modified" },
+        { label: "Clear filters", facet: "clear" },
+      ],
+      { placeHolder: "Filter the search by…" },
+    );
+    if (facet === undefined) return value;
+    type Choice = { label: string; value: string | undefined };
+    switch (facet.facet) {
+      case "clear":
+        return withToken(
+          withToken(
+            withToken(withToken(value, "service", undefined), "type", undefined),
+            "since",
+            undefined,
+          ),
+          "until",
+          undefined,
+        );
+      case "service": {
+        // connectorListStatus returns every service the Gateway knows; only the
+        // configured ones are worth offering.
+        let configured: string[] = [];
+        try {
+          configured = (await connectorOps.list())
+            .filter((c) => !isUnconfigured(c))
+            .map((c) => c.serviceId);
+        } catch (e) {
+          log.warn(`search filter: connectorListStatus failed: ${errMsg(e)}`);
+        }
+        const services = [...new Set([...configured, ...seen.services])].sort();
+        const pick = await deps.window.showQuickPick<Choice>(
+          [
+            ...services.map((s) => ({ label: s, value: s })),
+            { label: "Any service", value: undefined },
+          ],
+          { placeHolder: "Only results from this service" },
+        );
+        return pick === undefined ? value : withToken(value, "service", pick.value);
+      }
+      case "type": {
+        const pick = await deps.window.showQuickPick<Choice & { other?: true }>(
+          [
+            ...seen.types.map((t) => ({ label: t, value: t })),
+            { label: "Other…", value: undefined, other: true },
+            { label: "Any type", value: undefined },
+          ],
+          { placeHolder: "Only results of this type" },
+        );
+        if (pick === undefined) return value;
+        if (pick.other !== true) return withToken(value, "type", pick.value);
+        const typed = await deps.window.showInputBox({
+          prompt: "Item type to search for",
+          placeHolder: "e.g. pr, issue, file, email",
+        });
+        const t = typed?.trim() ?? "";
+        return t === "" ? value : withToken(value, "type", t);
+      }
+      case "modified": {
+        const pick = await deps.window.showQuickPick<Choice>(
+          [
+            { label: "Last 24 hours", value: "24h" },
+            { label: "Last 7 days", value: "7d" },
+            { label: "Last 30 days", value: "30d" },
+            { label: "Any time", value: undefined },
+          ],
+          { placeHolder: "Only results modified within" },
+        );
+        if (pick === undefined) return value;
+        // withToken touches one key, so the window's other end goes separately.
+        return withToken(withToken(value, "since", pick.value), "until", undefined);
+      }
+    }
+  };
 
   // `mode` decides what the box means. "search" is the Search command's own
   // picker, where the text is the user's query; "plain" is every surface that
@@ -2099,8 +2188,17 @@ export function activateWithDeps(
       void deps.window.showErrorMessage("Nimbus: not connected to Gateway.");
       return;
     }
+    const mode = opts?.mode ?? "plain";
     const qp = deps.window.createQuickPick<SearchPick>();
     qp.placeholder = opts?.placeholder ?? "Search the local Nimbus index";
+    if (mode === "search") qp.title = "Nimbus Search";
+    // Services and types this session's results have shown (plus any carried
+    // over a filter round-trip) — what the Filter button offers.
+    const seenServices = new Set(opts?.seen?.services ?? []);
+    const seenTypes = new Set(opts?.seen?.types ?? []);
+    // Set while the picker hides for the Filter flow, which re-opens it: that
+    // hide is not the user leaving, so it closes nothing.
+    let roundTrip = false;
     // alwaysShow on every result makes these largely moot (VS Code can't filter
     // out our rows), but set both for parity with the intended UX.
     qp.matchOnDescription = true;
@@ -2146,9 +2244,15 @@ export function activateWithDeps(
       tooltip: previewOn ? "Preview: on — click to turn off" : "Preview: off — click to turn on",
     });
     let previewButton = makePreviewButton();
+    const filterButton = { iconPath: new vscode.ThemeIcon("filter"), tooltip: "Filter…" };
+    const saveButton = {
+      iconPath: new vscode.ThemeIcon("star-empty"),
+      tooltip: "Save this search",
+    };
     const renderButtons = (): void => {
       previewButton = makePreviewButton();
       const buttons: unknown[] = [];
+      if (mode === "search") buttons.push(filterButton, saveButton);
       buttons.push(previewButton);
       qp.buttons = buttons;
     };
@@ -2166,9 +2270,44 @@ export function activateWithDeps(
       const row = activeResult();
       if (row !== undefined) showPreview(row);
     };
+    const openFilter = (): void => {
+      const value = qp.value;
+      const seen = { services: [...seenServices].sort(), types: [...seenTypes].sort() };
+      roundTrip = true;
+      qp.hide();
+      void chooseFilter(value, seen)
+        .catch((e: unknown) => {
+          log.warn(`search filter failed: ${errMsg(e)}`);
+          return value;
+        })
+        .then((next) => runSearch(undefined, { mode: "search", rawValue: next, seen }));
+    };
+    // Quick Input buttons have no disabled state, so an empty box answers with
+    // a message rather than a greyed-out star.
+    const saveSearch = async (): Promise<void> => {
+      const q = qp.value.trim();
+      if (q === "") {
+        void deps.window.showInformationMessage("Nimbus: type a search first, then save it.", {});
+        return;
+      }
+      try {
+        const result = await searchHistory.save(q);
+        const message =
+          result === "saved"
+            ? `Nimbus: saved the search "${q}".`
+            : result === "already-saved"
+              ? `Nimbus: "${q}" is already saved.`
+              : "Nimbus: 50 saved searches is the limit — remove one first.";
+        void deps.window.showInformationMessage(message, {});
+      } catch (e) {
+        log.warn(`search: could not save "${q}": ${errMsg(e)}`);
+      }
+    };
     renderButtons();
     qp.onDidTriggerButton((button) => {
       if (button === previewButton) togglePreview();
+      else if (mode === "search" && button === filterButton) openFilter();
+      else if (mode === "search" && button === saveButton) void saveSearch();
     });
     // VS Code highlights the first row of every new result set, so this also
     // previews the top hit once results land.
@@ -2186,22 +2325,55 @@ export function activateWithDeps(
       const mine = ++seq;
       const q = value.trim();
       if (q.length === 0) {
+        if (mode === "search") qp.title = "Nimbus Search";
         qp.items = [];
         qp.busy = false;
         return;
       }
+      // Search mode reads filter tokens out of the box; plain mode sends it as
+      // words, whatever it holds.
+      let params: {
+        name?: string;
+        service?: string;
+        itemType?: string;
+        sinceMs?: number;
+        untilMs?: number;
+      } = {
+        name: q,
+      };
+      let filters = "";
+      const lead: SearchPick[] = [];
+      if (mode === "search") {
+        const parsed = parseSearchQuery(value, Date.now());
+        params = toSearchParams(parsed);
+        filters = describeFilters(parsed);
+        qp.title = filters === "" ? "Nimbus Search" : `Nimbus Search — ${filters}`;
+        if (parsed.errors.length > 0)
+          lead.push(statusPick(`$(warning) ${parsed.errors.join(" · ")}`));
+        // Nothing left to search by (a lone malformed token): say why, run nothing.
+        if (Object.keys(params).length === 0) {
+          qp.items = lead;
+          qp.busy = false;
+          return;
+        }
+      }
       qp.busy = true;
       try {
-        const rows = await client.searchRanked({ name: q, limit: settings.searchLimit() });
+        const rows = await client.searchRanked({ ...params, limit: settings.searchLimit() });
         if (disposed || mine !== seq) return; // pick closed, or a newer keystroke won
         const picks = buildPicks(rows, opts?.exclude);
         for (const p of picks) {
+          if (p.result.service !== "") seenServices.add(p.result.service);
+          if (p.result.itemType !== undefined) seenTypes.add(p.result.itemType);
           if (p.canAttach === true) {
             p.buttons = [{ iconPath: new vscode.ThemeIcon("add"), tooltip: "Attach to Ask" }];
           }
         }
-        qp.items =
-          picks.length > 0 ? picks : [statusPick(opts?.emptyText ?? "No matching index records")];
+        const empty =
+          filters !== ""
+            ? `No matching index records — filters: ${filters}`
+            : (opts?.emptyText ?? "No matching index records");
+        qp.items = [...lead, ...(picks.length > 0 ? picks : [statusPick(empty)])];
       } catch (e) {
         if (disposed || mine !== seq) return;
         log.error(`nimbus.search failed: ${errMsg(e)}`);
@@ -2250,7 +2422,8 @@ export function activateWithDeps(
       disposed = true; // guard in-flight runQuery from writing to a disposed pick
       if (timer !== undefined) clearTimeout(timer);
       cancelPreview();
-      if (!accepted) closePreview();
+      // The Filter round-trip re-opens the search at once: the preview stays.
+      if (!accepted && !roundTrip) closePreview();
       qp.dispose();
     });
 
@@ -3223,6 +3396,10 @@ export function createSearchPreview(
   };
   const isVisible = (): boolean =>
     vscode.window.visibleTextEditors.some((e) => e.document.uri.toString() === key);
+  // The open in flight, if any. A close that arrives mid-open (the picker hid
+  // before the tab appeared) waits for it, or the tab would open after the
+  // picker had gone and nothing would close it.
+  let opening: Promise<void> | undefined;
   return {
     show: async (next) => {
       if (!registered) {
@@ -3234,15 +3411,27 @@ export function createSearchPreview(
       }
       text = next;
       changed.fire(uri);
+      // An open already under way will show the text just fired.
+      if (opening !== undefined) return opening;
       if (isVisible()) return;
-      const doc = await vscode.workspace.openTextDocument(uri);
-      await vscode.window.showTextDocument(doc, {
-        preview: true,
-        preserveFocus: true,
-        viewColumn: vscode.ViewColumn.Active,
-      });
+      const open = (async (): Promise<void> => {
+        const doc = await vscode.workspace.openTextDocument(uri);
+        await vscode.window.showTextDocument(doc, {
+          preview: true,
+          preserveFocus: true,
+          viewColumn: vscode.ViewColumn.Active,
+        });
+      })();
+      opening = open;
+      try {
+        await open;
+      } finally {
+        if (opening === open) opening = undefined;
+      }
     },
     close: async () => {
+      // Settled either way: a failed open leaves no tab, and show reports it.
+      await opening?.catch(() => undefined);
       try {
         // Typed as always present; read defensively all the same.
         const groups = vscode.window.tabGroups as vscode.TabGroups | undefined;
