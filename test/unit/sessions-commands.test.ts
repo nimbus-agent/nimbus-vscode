@@ -34,6 +34,7 @@ interface HarnessOpts {
   client?: Record<string, unknown> | "none";
   window?: Record<string, unknown>;
   current?: string;
+  replying?: boolean;
 }
 
 function harness(over: HarnessOpts = {}) {
@@ -82,6 +83,7 @@ function harness(over: HarnessOpts = {}) {
     window: window as never,
     client: () => (over.client === "none" ? undefined : (client as never)),
     currentSessionId: () => over.current,
+    isReplying: () => over.replying ?? false,
     resetConversation,
     openSession,
     openMarkdown,
@@ -611,10 +613,108 @@ describe("clear all: refusal", () => {
     });
     const h = harness({ client: { sessionClear } });
     await h.run("nimbus.clearAllSessions");
-    expect(infos(h)).toEqual(["Nimbus: the Gateway refused to clear this session: forbidden"]);
+    expect(infos(h)).toEqual(["Nimbus: the Gateway refused to clear sessions: forbidden"]);
     expect(h.refresh).toHaveBeenCalledTimes(1);
     expect(h.noteTransportFailure).not.toHaveBeenCalled();
     await h.run("nimbus.clearAllSessions");
     expect(sessionClear).toHaveBeenCalledTimes(2);
   });
+});
+
+describe("clear during an unsaved first reply", () => {
+  test("single clear: no current id but a reply in flight → reset first", async () => {
+    const h = harness({ replying: true });
+    await h.run("nimbus.clearSession", row());
+    expect(h.order).toEqual(["reset", "sessionClear"]);
+  });
+
+  test("single clear: no current id, nothing replying → no reset", async () => {
+    const h = harness({ replying: false });
+    await h.run("nimbus.clearSession", row());
+    expect(h.resetConversation).not.toHaveBeenCalled();
+  });
+
+  test("single clear: another session current, a reply in flight → no reset", async () => {
+    const h = harness({ current: ID_B, replying: true });
+    await h.run("nimbus.clearSession", row());
+    expect(h.resetConversation).not.toHaveBeenCalled();
+  });
+
+  test("clear all: no current id but a reply in flight → reset first", async () => {
+    const h = harness({ replying: true });
+    await h.run("nimbus.clearAllSessions");
+    expect(h.order).toEqual(["reset", "sessionClear"]);
+  });
+
+  test("clear all: current id not listed, a reply in flight → reset first", async () => {
+    const h = harness({ current: "zzzz", replying: true });
+    await h.run("nimbus.clearAllSessions");
+    expect(h.order).toEqual(["reset", "sessionClear"]);
+  });
+
+  test("clear all: current pinned, a reply in flight → no reset", async () => {
+    const h = harness({ current: ID_B, replying: true });
+    await h.run("nimbus.clearAllSessions");
+    expect(h.resetConversation).not.toHaveBeenCalled();
+  });
+
+  test("clear all: no current id, nothing replying → no reset", async () => {
+    const h = harness();
+    await h.run("nimbus.clearAllSessions");
+    expect(h.resetConversation).not.toHaveBeenCalled();
+  });
+});
+
+describe("clear all: its own wording", () => {
+  test("a transport failure reads 'couldn't clear the sessions'", async () => {
+    const h = harness({
+      client: {
+        sessionClear: vi.fn(async () => {
+          throw new Error("socket closed");
+        }),
+      },
+    });
+    await h.run("nimbus.clearAllSessions");
+    expect(h.window.showWarningMessage).toHaveBeenLastCalledWith(
+      "Nimbus: couldn't clear the sessions: socket closed",
+    );
+  });
+
+  test("a failing list reads 'couldn't clear the sessions'", async () => {
+    const h = harness({
+      client: {
+        sessionList: vi.fn(async () => {
+          throw new Error("socket closed");
+        }),
+      },
+    });
+    await h.run("nimbus.clearAllSessions");
+    expect(h.window.showWarningMessage).toHaveBeenCalledWith(
+      "Nimbus: couldn't clear the sessions: socket closed",
+    );
+  });
+});
+
+describe("an empty session id is never acted on", () => {
+  test("picked from the palette, clear does nothing", async () => {
+    const h = harness({
+      client: {
+        sessionList: vi.fn(async () => ({ sessions: [summary({ sessionId: "" })] })),
+      },
+    });
+    await h.run("nimbus.clearSession");
+    expect(h.window.showWarningMessage).not.toHaveBeenCalled();
+    expect(h.client.sessionClear).not.toHaveBeenCalled();
+  });
+});
+
+test("picker labels and descriptions cannot render an icon", async () => {
+  const h = harness({
+    client: {
+      sessionList: vi.fn(async () => ({ sessions: [summary({ title: "$(alert) boom" })] })),
+    },
+  });
+  await h.run("nimbus.exportSession");
+  const items = h.window.showQuickPick.mock.calls[0]?.[0] as { label: string }[];
+  expect(items[0]?.label).toBe("$\u200b(alert) boom");
 });

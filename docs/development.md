@@ -202,6 +202,9 @@ here from the roadmap, which now holds only work that is not built.
   - clearing the session the chat panel is on while a reply is streaming stops
     the reply and leaves the panel on a new conversation, with nothing written
     back into the cleared session;
+  - clear all during a new chat's first reply; close the panel mid-reply then
+    clear — in both, the next turn must start a new session rather than write
+    into a cleared one;
   - whether a truncated export (`hasMore`, more than 500 turns) holds the first
     or the latest turns — the *Incomplete* note should then say which.
 - **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0

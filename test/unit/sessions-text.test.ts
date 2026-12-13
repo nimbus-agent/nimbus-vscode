@@ -41,6 +41,24 @@ describe("describeSessionError", () => {
     });
   });
 
+  test("clearAll speaks of the sessions, not one session", () => {
+    expect(describeSessionError(new JsonRpcError("nope", -32601, undefined), "clearAll")).toEqual({
+      level: "info",
+      text: "Nimbus: this Gateway can't clear sessions — update Nimbus.",
+      refused: false,
+    });
+    expect(describeSessionError(new JsonRpcError("no", -32003, undefined), "clearAll")).toEqual({
+      level: "info",
+      text: "Nimbus: the Gateway refused to clear sessions: no",
+      refused: true,
+    });
+    expect(describeSessionError(new Error("socket closed"), "clearAll")).toEqual({
+      level: "warning",
+      text: "Nimbus: couldn't clear the sessions: socket closed",
+      refused: false,
+    });
+  });
+
   test("anything else is a warning with the message", () => {
     expect(describeSessionError(new Error("socket closed"), "clear")).toEqual({
       level: "warning",
@@ -183,6 +201,32 @@ describe("renderTranscriptMarkdown", () => {
         "",
       ].join("\n"),
     );
+  });
+
+  test("Markdown specials in the title are escaped so nothing in it renders", () => {
+    const md = renderTranscriptMarkdown(
+      {
+        title: "<img src=x> [a](http://e) *b* _c_ `d` !e #f \\g",
+        sessionId: "s",
+        turns: [],
+        hasMore: false,
+      },
+      at,
+    );
+    expect(md.split("\n")[0]).toBe(
+      "# \\<img src=x\\> \\[a\\](http://e) \\*b\\* \\_c\\_ \\`d\\` \\!e \\#f \\\\g",
+    );
+  });
+
+  test("a leading list or ordered-list marker in the title is escaped", () => {
+    const head = (title: string) =>
+      renderTranscriptMarkdown({ title, sessionId: "s", turns: [], hasMore: false }, at).split(
+        "\n",
+      )[0];
+    expect(head("- item")).toBe("# \\- item");
+    expect(head("+ item")).toBe("# \\+ item");
+    expect(head("1. item")).toBe("# 1\\. item");
+    expect(head("a-b+c.d")).toBe("# a-b+c.d");
   });
 
   test("an untitled session gets a short-id header", () => {

@@ -108,4 +108,7 @@ describe("sessionPayloadOf", () => {
     expect(sessionPayloadOf({ payload: { sessionId: "s" } })).toBeUndefined();
     expect(sessionPayloadOf({ payload: { ...summary, pinned: "yes" } })).toBeUndefined();
   });
+  test("rejects an empty session id (the client's clear-all path)", () => {
+    expect(sessionPayloadOf({ payload: { ...summary, sessionId: "" } })).toBeUndefined();
+  });
 });

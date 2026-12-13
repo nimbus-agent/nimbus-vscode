@@ -492,7 +492,10 @@ for the same reason `searchRanked` does not.
   a `?` or `#` in a title would truncate the `untitled:` URI. Each turn's text
   sits inside a fenced block one backtick longer than its own longest backtick
   run, so a turn cannot forge a `## You` boundary or inject a link, an image or
-  raw HTML into the preview. `hasMore` adds an *Incomplete* note under the
+  raw HTML into the preview. The title, the one piece of user text outside a
+  fence, is backslash-escaped instead: every inline Markdown special
+  (`` \ ` * _ [ ] < > ! # ``) and a leading `-`, `+` or ordered-list `.`, so
+  an `<img …>` or `[x](…)` in a title shows as text. `hasMore` adds an *Incomplete* note under the
   header; whether a truncated transcript holds the first or the latest turns is
   undocumented, so the note says only that the Gateway holds more.
 - **Clearing the current session resets first.** When *Clear Session…* (or
@@ -506,6 +509,14 @@ for the same reason `searchRanked` does not.
   which rejects on a severed connection, so a rejection is logged and the
   reset run again (the reply is already dropped, so the second pass has nothing
   to cancel) rather than leaving the cleared session current.
+  A new chat's first reply has no stored session id until its `done` lands,
+  so "no current session" can still be a session in the making: while a reply
+  is streaming, a clear with nothing current (or, for *Clear All*, a current
+  id the list does not hold) resets too. And closing the chat panel stops a
+  reply in flight, since a reply nobody can see must not later rewrite the
+  stored session. Opening the session the panel already shows — a row, or a
+  search hit — only reveals the panel, because a resume would cancel a reply
+  in flight there.
 - **Search drops `tool` chunks.** Session memory, which `sessionRecall`
   searches, also holds tool chunks; they never appear in the chat a hit would
   open, and they can carry raw tool output. Hits are cleaned before they reach

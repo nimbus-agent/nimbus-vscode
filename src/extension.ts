@@ -675,6 +675,14 @@ export function activateWithDeps(
       void handleWebviewMessage(t, m);
     });
     panel.onDispose(() => {
+      // A reply nobody can see must not later land its `done` and rewrite the
+      // stored session (perhaps one just cleared), so stop it with the panel.
+      const closing = chatController;
+      if (closing?.isStreaming() === true) {
+        closing.stop().catch((e: unknown) => {
+          log.debug(`chat panel closed: stopping the reply failed: ${errMsg(e)}`);
+        });
+      }
       chatController = undefined;
       attachEntry.reset();
       for (const [, resolve] of pendingInlineHitl) resolve(undefined);
@@ -1909,6 +1917,12 @@ export function activateWithDeps(
   // without revealing it, so a resume from the sidebar behind another tab
   // would otherwise look like nothing happened.
   const openSession = async (sessionId: string): Promise<void> => {
+    // Already showing it: just bring it forward, since a resume would cancel
+    // a reply in flight there.
+    if (chatController !== undefined && sessionStore.get() === sessionId) {
+      chatPanelFactory.current()?.reveal();
+      return;
+    }
     const ctl = ensureChatController();
     if (ctl === undefined) return;
     attachEntry.reset();
@@ -1922,6 +1936,7 @@ export function activateWithDeps(
     window: deps.window,
     client: () => nimbus(),
     currentSessionId: () => sessionStore.get(),
+    isReplying: () => chatController?.isStreaming() ?? false,
     // Clearing the current session must not open the panel just to reset it:
     // with no controller, clearing the store is the whole reset.
     resetConversation: async () => {

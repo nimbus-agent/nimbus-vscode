@@ -4,7 +4,7 @@ import { errMsg } from "../logging.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import { shortId } from "../sidebar/sessions.js";
 
-export type SessionAction = "rename" | "pin" | "unpin" | "search" | "export" | "clear";
+export type SessionAction = "rename" | "pin" | "unpin" | "search" | "export" | "clear" | "clearAll";
 
 export interface SessionErrorNote {
   level: "info" | "warning";
@@ -16,12 +16,20 @@ export interface SessionErrorNote {
 const METHOD_NOT_FOUND = -32601;
 const SEARCH_WARMING = -32021;
 
+// Clear-all acts on every unpinned session, so its copy speaks of "sessions";
+// the verb in "this Gateway can't <verb> sessions" is the same either way.
+function verbOf(action: SessionAction): string {
+  return action === "clearAll" ? "clear" : action;
+}
+
 export function describeSessionError(err: unknown, action: SessionAction): SessionErrorNote {
+  const verb = verbOf(action);
+  const all = action === "clearAll";
   if (isJsonRpcError(err)) {
     if (err.code === METHOD_NOT_FOUND) {
       return {
         level: "info",
-        text: `Nimbus: this Gateway can't ${action} sessions — update Nimbus.`,
+        text: `Nimbus: this Gateway can't ${verb} sessions — update Nimbus.`,
         refused: false,
       };
     }
@@ -34,13 +42,17 @@ export function describeSessionError(err: unknown, action: SessionAction): Sessi
     }
     return {
       level: "info",
-      text: `Nimbus: the Gateway refused to ${action} this session: ${err.message}`,
+      text: all
+        ? `Nimbus: the Gateway refused to clear sessions: ${err.message}`
+        : `Nimbus: the Gateway refused to ${verb} this session: ${err.message}`,
       refused: true,
     };
   }
   return {
     level: "warning",
-    text: `Nimbus: couldn't ${action} the session: ${errMsg(err)}`,
+    text: all
+      ? `Nimbus: couldn't clear the sessions: ${errMsg(err)}`
+      : `Nimbus: couldn't ${verb} the session: ${errMsg(err)}`,
     refused: false,
   };
 }
@@ -121,8 +133,18 @@ function fenceFor(text: string): string {
   return "`".repeat(Math.max(3, longest + 1));
 }
 
+// The title is the one piece of user text outside a fence, so every inline
+// Markdown special is backslash-escaped (an `<img>` or `[x](…)` in it must
+// not render), and so is a leading list or ordered-list marker.
+function escapeMarkdownTitle(title: string): string {
+  return title
+    .replace(/[\\`*_[\]<>!#]/g, "\\$&")
+    .replace(/^[-+]/, "\\$&")
+    .replace(/^(\d*)\./, "$1\\.");
+}
+
 export function renderTranscriptMarkdown(t: TranscriptForExport, exportedAt: number): string {
-  const title = (t.title ?? "").replace(/\s+/g, " ").trim();
+  const title = escapeMarkdownTitle((t.title ?? "").replace(/\s+/g, " ").trim());
   const n = t.turns.length;
   const turns = `${n} ${n === 1 ? "turn" : "turns"}`;
   const out: string[] = [

@@ -10,6 +10,7 @@ import {
 } from "../sidebar/sessions.js";
 import type { WindowApi } from "../vscode-shim.js";
 import {
+  cleanForPick,
   describeSessionError,
   exportFileName,
   recallPicks,
@@ -33,6 +34,12 @@ export interface SessionCommandDeps {
   window: WindowApi;
   client: () => SessionClientLike | undefined;
   currentSessionId: () => string | undefined;
+  /**
+   * True while the chat is streaming a reply. A first reply has no stored
+   * session id until `done`, so "nothing current" can still be a session in
+   * the making.
+   */
+  isReplying: () => boolean;
   /** Stops any reply and resets the conversation; clears the store if the panel is closed. */
   resetConversation: () => Promise<void>;
   /** Resumes the session in the chat panel AND reveals the panel. */
@@ -109,8 +116,8 @@ export function createSessionCommands(
     const now = deps.now();
     const chosen = await deps.window.showQuickPick(
       offered.map((s) => ({
-        label: sessionLabel(s),
-        description: sessionDescription(s, now),
+        label: cleanForPick(sessionLabel(s), 200),
+        description: cleanForPick(sessionDescription(s, now), 200),
         session: s,
       })),
       { placeHolder: "Pick a session", matchOnDescription: true },
@@ -136,6 +143,8 @@ export function createSessionCommands(
       }
       const target = await resolveTarget(client, node, action, filter);
       if (target === STOP) return;
+      // An empty id is the client's clear-all path; never act on one.
+      if (target.sessionId === "") return;
       if (inFlight.has(target.sessionId)) return;
       inFlight.add(target.sessionId);
       try {
@@ -219,7 +228,12 @@ export function createSessionCommands(
       );
       if (answer !== "Clear") return;
       // Reset first, so no in-flight reply writes back into a cleared session.
-      if (deps.currentSessionId() === t.sessionId) await deps.resetConversation();
+      // With no current id, a reply in flight may be this session's first one:
+      // its id lands on `done`, which would make the cleared session current.
+      const currentId = deps.currentSessionId();
+      if (currentId === t.sessionId || (currentId === undefined && deps.isReplying())) {
+        await deps.resetConversation();
+      }
       await client.sessionClear({ sessionId: t.sessionId });
       deps.refresh();
     }),
@@ -233,7 +247,7 @@ export function createSessionCommands(
       if (clearAllInFlight) return;
       clearAllInFlight = true;
       try {
-        const all = await listSessions(client, "clear");
+        const all = await listSessions(client, "clearAll");
         if (all === STOP) return;
         if (all.length === 0) {
           info("Nimbus: no sessions yet.");
@@ -253,13 +267,16 @@ export function createSessionCommands(
         if (answer !== "Clear") return;
         const currentId = deps.currentSessionId();
         const current = all.find((s) => s.sessionId === currentId);
-        if (current !== undefined && !current.pinned) await deps.resetConversation();
+        // An unlisted current (none stored yet, or not in the list) may be a
+        // first reply still streaming, whose id would land on `done`.
+        const resetNeeded = current === undefined ? deps.isReplying() : !current.pinned;
+        if (resetNeeded) await deps.resetConversation();
         const res = await client.sessionClear({});
         const kept = res.keptPinned ?? 0;
         info(`Nimbus: sessions cleared${kept > 0 ? ` — kept ${kept} pinned` : ""}`);
         deps.refresh();
       } catch (e) {
-        fail(e, "clear");
+        fail(e, "clearAll");
       } finally {
         clearAllInFlight = false;
       }

@@ -71,6 +71,8 @@ export function sessionPayloadOf(node: unknown): SessionSummary | undefined {
   const r = p as Record<string, unknown>;
   if (
     typeof r.sessionId !== "string" ||
+    // An empty id is the client's clear-all path; never act on one.
+    r.sessionId === "" ||
     typeof r.lastWriteAt !== "number" ||
     typeof r.chunkCount !== "number" ||
     typeof r.pinned !== "boolean" ||

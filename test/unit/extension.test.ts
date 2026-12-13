@@ -1407,6 +1407,84 @@ describe("activateWithDeps", () => {
       await flush();
       await expect(cmd(f, "nimbus.newConversation")()).resolves.toBeUndefined();
       expect(f.ctx.workspaceState.get(ACTIVE_SESSION_KEY)).toBeUndefined();
+      expect(f.postedToWebview).toContainEqual({ type: "reset" });
+    });
+
+    test("closing the chat panel mid-reply stops the reply", async () => {
+      const cancel = vi.fn(async () => undefined);
+      const askStream = vi.fn(() => ({
+        streamId: "s-live",
+        cancel,
+        [Symbol.asyncIterator]: () => ({
+          next: async () => await new Promise<never>(() => undefined),
+        }),
+      }));
+      const f = makeFixture({
+        inputBoxAnswers: ["hi"],
+        panelVisible: true,
+        panelActive: true,
+        openClient: makeFakeClient({ askStream } as unknown as Partial<ClientLike>),
+      });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      cmd(f, "nimbus.ask")();
+      await flush();
+      expect(askStream).toHaveBeenCalledTimes(1);
+      f.disposeChatPanel();
+      await flush();
+      expect(cancel).toHaveBeenCalledTimes(1);
+    });
+
+    test("closing the panel mid-reply logs a failed stop at debug and still drops the controller", async () => {
+      const askStream = vi.fn(() => ({
+        streamId: "s-live",
+        cancel: vi.fn(async () => {
+          throw new Error("socket closed");
+        }),
+        [Symbol.asyncIterator]: () => ({
+          next: async () => await new Promise<never>(() => undefined),
+        }),
+      }));
+      const f = makeFixture({
+        inputBoxAnswers: ["hi", "again"],
+        panelVisible: true,
+        panelActive: true,
+        cfg: { logLevel: "debug" },
+        openClient: makeFakeClient({ askStream } as unknown as Partial<ClientLike>),
+      });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      cmd(f, "nimbus.ask")();
+      await flush();
+      f.disposeChatPanel();
+      await flush();
+      expect(
+        f.outputAppendLines.some((l) => l.includes("[debug]") && l.includes("socket closed")),
+      ).toBe(true);
+      // The controller went with the panel: the next Ask builds a fresh one.
+      expect(f.webviewMessageHandlers).toHaveLength(1);
+      cmd(f, "nimbus.ask")();
+      await flush();
+      expect(f.webviewMessageHandlers).toHaveLength(2);
+    });
+
+    test("opening the session the panel already shows only reveals it", async () => {
+      const getSessionTranscript = vi.fn(async () => ({
+        sessionId: "s5",
+        turns: [],
+        hasMore: false,
+      }));
+      const f = makeFixture({
+        openClient: makeFakeClient({ getSessionTranscript } as unknown as Partial<ClientLike>),
+      });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.openSession")("s5"); // resumes s5: now the current session
+      const calls = getSessionTranscript.mock.calls.length;
+      const before = f.panelRevealedCount;
+      await cmd(f, "nimbus.openSession")("s5");
+      expect(getSessionTranscript).toHaveBeenCalledTimes(calls); // no second resume
+      expect(f.panelRevealedCount).toBeGreaterThan(before);
     });
 
     test("clear-all resets the current unpinned session before clearing", async () => {
