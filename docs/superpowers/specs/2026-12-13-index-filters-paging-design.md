@@ -54,105 +54,136 @@ cursor), and says plainly when an older Gateway can't page.
 
 **Where the filter lives.**
 1. *A view-level filter set from a title-bar Filter button, shown as a first
-   row* — **chosen**. One click, always visible, no new UI kind.
-2. *`TreeView.description` / a `message`* — rejected for now: the Index view is
-   registered with `registerTreeDataProvider`, and moving it to
-   `createTreeView` for a label is churn; the row also carries a click.
-3. *A `when`-context-keyed Clear button* — kept as a secondary: the row already
-   clears.
+   row* — **chosen**. One click to change it, always visible.
+2. *`TreeView.description`* — workable (`createTreeView` is already in the shim
+   and used by Connectors), but a description can't be clicked; the row can.
+3. Title-bar *Clear* button keyed on a context — added alongside the row.
 
-**Filter state.** Stored as a **token string in the Search grammar**
-(`service:github type:pr since:7d`), parsed with `parseSearchQuery` and shown
-with `describeFilters`, so the Filter picker from Search (`chooseFilter`) is
-reused unchanged and the two surfaces describe filters identically. Free text
-in the string is ignored.
+**Filter state.** A **token string in the Search grammar**
+(`service:github type:pr since:7d`), so Search's Filter picker (`chooseFilter`)
+is reused and both surfaces describe filters identically. Free text and invalid
+tokens in it are ignored; "filtered" means `describeFilters(parsed) !== ""`.
 
 **Paging.**
-1. *Accumulate pages in the view, re-group all loaded items, append a
-   `Load more` row while `hasMore`* — **chosen**.
-2. *One page at a time with Next/Previous* — rejected: a tree view is for
-   scanning, not pagination controls.
+1. *Accumulate pages, re-group all loaded items, a `Load more` row while there
+   is more* — **chosen**.
+2. *Next/Previous pages* — rejected: a tree is for scanning.
 
 ## Design
 
-### 1. View state — `src/sidebar/index-view.ts`
-
-`createIndexView(deps)` gains state and two operations:
+### 1. View state — `src/sidebar/index-view.ts` (pure)
 
 ```ts
-type IndexPage = { items: IndexItem[]; hasMore: boolean | undefined; nextCursor: QueryItemsCursor | undefined };
-deps.loadPage: (q: { services?: string[]; types?: string[]; sinceMs?: number; untilMs?: number; cursor?: QueryItemsCursor }) => Promise<IndexPage>;
-view.setFilter(tokens: string): void;   // resets pages, refreshes
-view.filter(): string;                  // current token string ("" = none)
-view.loadMore(): Promise<void>;         // appends the next page, refreshes
-view.seen(): { services: string[]; types: string[] }; // from loaded items, for the picker
+type IndexQuery = { services?: string[]; types?: string[]; sinceMs?: number; untilMs?: number };
+type IndexPage = { items: IndexItem[]; rawCount: number; hasMore: boolean | undefined; nextCursor: QueryItemsCursor | undefined };
+createIndexView(deps: {
+  connection: SidebarConnection;
+  loadPage: (q: IndexQuery & { cursor?: QueryItemsCursor }) => Promise<IndexPage>;
+  limit: number;                       // INDEX_LIMIT, 100
+  now: () => number;
+  onState?: (s: { filtered: boolean; hasMore: boolean }) => void;  // drives context keys
+}): IndexView;
+interface IndexView extends SidebarView {
+  setFilter(tokens: string): void;     // no-op when describeFilters is unchanged
+  filter(): string;
+  loadMore(): Promise<void>;
+  seen(): { services: string[]; types: string[] };
+}
 ```
 
-- `refresh()` (the existing title button) and `setFilter` reset to the first
-  page. A load in flight when a reset happens is discarded (generation token),
-  as is a `loadMore` whose generation is stale.
-- `loadData` renders from state: on first render (or after reset) fetches page
-  one. Errors keep today's `Failed to load index` row.
-- `loadMore` is a no-op unless the last page said `hasMore === true` with a
-  cursor; concurrent calls coalesce (one in flight).
-- Items are de-duplicated by `id` (`indexPrimaryKey`) across pages.
+- **Generations.** Each reset (first render, `refresh()`, a changed
+  `setFilter`, any connection-state change) starts a new generation: pages,
+  cursor and the in-flight `loadMore` are dropped, and the filter is parsed
+  **once** into a frozen `IndexQuery` (so `since:7d` doesn't drift between
+  pages). A page that resolves for an old generation is discarded; a `loadMore`
+  coalesces only with one of the same generation, and an old one's completion
+  never clears a newer guard.
+- **Connection changes.** `createDataView` gains an optional
+  `onConnectionChange` hook it calls **before** firing its refresh, so the Index
+  view resets (and reports `hasMore: false`) before re-rendering. A disconnected
+  view therefore never keeps a stale cursor or a stale context key, and a
+  reconnect to a different (e.g. older) Gateway starts from page one.
+- **Has more** means `hasMore === true && nextCursor !== undefined`. Paging also
+  stops when a page adds no new items or returns the same cursor it was sent
+  (a stuck Gateway can't leave *Load more* spinning forever).
+- **Dedup** by `id` (`indexPrimaryKey`) across pages, keeping the first-seen
+  copy (it's already on screen; an item re-modified mid-paging shows once).
+  Keyset paging may skip an item modified to a newer time between pages; the
+  view doesn't promise a snapshot — *Refresh* re-reads.
+- **Seen** services and types accumulate across every load of the window (not
+  just the current filter's), so a filter doesn't narrow the picker's offer.
+- **Loading feedback.** While `loadMore` runs, the *Load more* row reads
+  `Loading more…` (refresh before and after).
+- **Errors.** Page one failing → the filter row (if filtered) above
+  `Failed to load index` (today's row). A `loadMore` failure keeps loaded pages
+  and turns the row into `Couldn't load more — click to retry` (tooltip: the
+  error), still bound to `nimbus.indexLoadMore`.
+- No cap on accumulation beyond the user's clicks (each is one page of 100).
 
 ### 2. Rows — `src/sidebar/index.ts`
 
+Icons are `iconId`s (codicons via `applyThemeIcons`), never `$(…)` in labels.
 Top to bottom:
-1. **Filter row**, only when the filter is non-empty:
-   `$(filter) Filtered: <describeFilters>`, description `click to change`,
-   command `nimbus.filterIndex`; tooltip names *Clear Index Filter*.
-2. Service groups as today (`indexToTree`), each now with a stable id
-   `index:svc:<service>` so expansion survives a refresh or *Load more*;
-   description is the loaded count.
-3. **Load more** row when `hasMore === true`: `$(more) Load more`, description
-   `<n> loaded`, command `nimbus.indexLoadMore`.
-4. **Older-Gateway note** when `hasMore` is absent (not `false`) on the first
-   page **and** that page was full (`items.length === limit`):
-   `$(info) Showing the first <limit> items`, tooltip `This Gateway doesn't page
-   index results; Nimbus 12.3.0 or later does.` No row when the page wasn't
-   full (everything is shown).
-5. Empty states: no filter → `No indexed items yet` (today); filter active →
-   the filter row plus `No indexed items match this filter`.
+1. **Filter row** when filtered: label `Filtered: <describeFilters>`,
+   description `change…`, `iconId: "filter"`, command `nimbus.filterIndex`,
+   tooltip `Change the filter, or clear it from the view's title bar`.
+2. Service groups (`indexToTree`) with stable ids `index:svc:<service>`;
+   leaves get `index:item:<id>` so focus doesn't jump on *Load more*.
+3. **Load more** row when has-more: label `Load more`, description
+   `<n> loaded`, `iconId: "ellipsis"`, command `nimbus.indexLoadMore`.
+4. **Older-Gateway note** when page one had `hasMore === undefined` and was
+   full by the **raw** row count (`rawCount >= limit`): label
+   `Showing the first <limit> items`, `iconId: "info"`, tooltip `This Gateway
+   doesn't page index results; Nimbus 12.3.0 or later does.`
+5. Empty: unfiltered → `No indexed items yet`; filtered → filter row plus
+   `No indexed items match this filter`.
 
 ### 3. Commands — `src/extension.ts`, `package.json`
 
-- `nimbus.filterIndex` — *Filter Index…*, `$(filter)`, in the Index view title
-  bar (`navigation`, before Refresh) and the palette. Runs the existing
-  `chooseFilter(view.filter(), view.seen())` with Index-worded placeholders
-  (`chooseFilter` gains an optional `{ noun: "search" | "index" }` for its
-  placeholder text only), then `view.setFilter(result)`.
-- `nimbus.clearIndexFilter` — *Clear Index Filter*, `$(clear-all)`, in the title
-  bar when `nimbus.indexFiltered` (a context key set on every `setFilter`) and
-  the palette. Sets the filter to `""`.
-- `nimbus.indexLoadMore` — *Load More Index Items*; palette-visible (it works
-  without its row: it loads the next page of the view) but only enabled when
-  there is more (`enablement: nimbus.indexHasMore`, a context key the view
-  maintains).
-- `loadPage` in the composition root maps tokens via `toSearchParams` →
-  `services: [service]`, `types: [itemType]`, `sinceMs`, `untilMs`, plus
-  `limit: INDEX_LIMIT` (100) and `cursor`; logs a failed call at warn and
-  rethrows (today's behaviour).
-
-### 4. Shim
-
-Context keys go through the existing `executeCommand("setContext", …)` path.
-Nothing new in `vscode-shim.ts` beyond what `chooseFilter` already uses.
+- `nimbus.filterIndex` — *Filter Index…*, icon `$(filter)`, view title
+  `navigation@1`; palette when `nimbus.connected`. Disconnected → the usual
+  not-connected message. Runs `chooseFilter(view.filter(), view.seen(),
+  { noun: "index" })` — the option only changes placeholder and log wording —
+  then `view.setFilter(result)` (unchanged → no reset, so Esc loses nothing).
+- `nimbus.clearIndexFilter` — *Clear Index Filter*, `$(clear-all)`, view title
+  `navigation@2` when `nimbus.indexFiltered`; palette when `nimbus.indexFiltered`.
+- `nimbus.refreshIndex` moves to `navigation@3`.
+- `nimbus.indexLoadMore` — *Load More Index Items*; palette when
+  `nimbus.indexHasMore` (a `menus.commandPalette` `when`, the manifest's
+  pattern; no `enablement`).
+- Context keys `nimbus.indexFiltered` / `nimbus.indexHasMore` are set from
+  `onState` via `setContext`, initialised `false` at activation.
+- `loadPage` (composition root): throws when there's no client (never returns
+  empty, which would read as "no more"); calls
+  `queryItems({ ...q, limit, cursor })`; returns `parseAll(items)`,
+  `rawCount: res.items.length`, `hasMore: res.hasMore`,
+  `nextCursor: res.nextCursor ?? undefined`; on error logs warn,
+  `connection.noteTransportFailure(e)` (as other loaders do) and rethrows.
+- The query mapping (tokens → `IndexQuery`) is a pure helper in
+  `src/sidebar/index.ts`: `toIndexQuery(tokens, now)` using
+  `parseSearchQuery`/`toSearchParams`, `service` → `services: [service]`,
+  `itemType` → `types: [itemType]`, absent keys absent.
 
 ## Testing
 
-- `index.ts`: filter row present only with a filter; stable group ids;
-  Load-more row only with `hasMore === true`; older-Gateway note only when
-  `hasMore` absent and page full; empty-with-filter wording.
-- `index-view.ts`: first page fetched with mapped params; `loadMore` passes the
-  cursor and appends (dedup by id); no-op without `hasMore`; coalesces;
-  `setFilter`/`refresh` reset; a stale page (reset mid-load) is dropped; errors
-  render the error row; `seen()` collects services/types.
+- `index.ts`: `toIndexQuery` mapping (absent keys absent; free text ignored);
+  filter row only when `describeFilters` non-empty; stable group and leaf ids;
+  Load-more / Loading / retry rows; older-Gateway note by raw count; empty
+  wordings; icons via `iconId`.
+- `index-view.ts`: page one with the frozen query; `loadMore` passes the cursor,
+  appends, dedups first-seen; no-op without has-more; coalesces within a
+  generation; reset mid-load drops the stale page and an old `loadMore` can't
+  clear a new guard; `setFilter` unchanged → no reset; `since:7d` sends the same
+  `sinceMs` on page two; stops on an empty page or repeated cursor; connection
+  change resets and reports `hasMore: false`; page-one error keeps the filter
+  row; `loadMore` error keeps pages and shows retry; `seen()` accumulates across
+  filters; `onState` reported on every change.
+- `tree-view.ts`: `onConnectionChange` runs before the refresh fires.
 - `extension.test.ts`: Filter Index runs the picker with the view's filter and
   seen sets and applies the result; tokens map to `services`/`types` arrays
-  with absent keys absent; Clear resets; context keys set; Load More command
-  calls the view.
+  with absent keys absent; Clear resets; context keys set (initialised false); Load More command
+  calls the view; `loadPage` throws without a client, normalises a `null`
+  cursor, reports transport failures; manifest `when`s and title order.
 
 ## Docs
 
