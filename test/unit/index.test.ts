@@ -3,13 +3,16 @@ import { describe, expect, test } from "vitest";
 import {
   buildAskPrompt,
   buildIndexMetadataBlock,
+  buildIndexRows,
   groupByService,
   type IndexItem,
   iconForItemType,
   iconForService,
   indexToTree,
+  isFiltered,
   labelForService,
   parseIndexRow,
+  toIndexQuery,
 } from "../../src/sidebar/index.js";
 
 describe("parseIndexRow", () => {
@@ -225,5 +228,122 @@ describe("buildIndexMetadataBlock", () => {
     const item: IndexItem = { id: "i", name: "Q3 Deck", service: "gdrive" };
     expect(buildIndexMetadataBlock(item)).not.toContain("Tell me about");
     expect(buildAskPrompt(item)).toContain("Tell me about this indexed item:");
+  });
+});
+
+describe("toIndexQuery / isFiltered", () => {
+  const now = 1_700_000_000_000;
+  test("maps tokens, ignores free text, leaves absent keys absent", () => {
+    expect(toIndexQuery("service:github type:pr since:7d foo", now)).toEqual({
+      services: ["github"],
+      types: ["pr"],
+      sinceMs: now - 7 * 864e5,
+    });
+    expect(toIndexQuery("foo", now)).toEqual({});
+    expect("untilMs" in toIndexQuery("service:github", now)).toBe(false);
+  });
+  test("isFiltered is true only for a recognised filter", () => {
+    expect(isFiltered("service:github", now)).toBe(true);
+    expect(isFiltered("foo since:7x", now)).toBe(false);
+    expect(isFiltered("", now)).toBe(false);
+  });
+});
+
+describe("indexToTree ids", () => {
+  test("groups and leaves carry stable ids", () => {
+    const tree = indexToTree(groupByService([{ id: "a", name: "A", service: "slack" }]));
+    expect(tree[0]?.id).toBe("index:svc:slack");
+    expect(tree[0]?.children?.[0]?.id).toBe("index:item:a");
+  });
+});
+
+describe("buildIndexRows", () => {
+  const now = 1_700_000_000_000;
+  const groups = groupByService([{ id: "a", name: "A", service: "slack" }]);
+  const base = {
+    tokens: "",
+    now,
+    groups,
+    loadedCount: 1,
+    more: "none" as const,
+    truncatedOldGateway: undefined,
+    error: undefined,
+  };
+  test("no filter row when unfiltered; groups only", () => {
+    const rows = buildIndexRows(base);
+    expect(rows.map((r) => r.id)).toEqual(["index:svc:slack"]);
+  });
+  test("filter row first when filtered", () => {
+    const rows = buildIndexRows({ ...base, tokens: "service:slack" });
+    expect(rows[0]).toMatchObject({
+      label: "Filtered: service slack",
+      description: "change…",
+      iconId: "filter",
+      tooltip: "Change the filter, or clear it from the view's title bar",
+    });
+    expect(rows[0]?.command?.command).toBe("nimbus.filterIndex");
+    expect(rows).toHaveLength(2);
+  });
+  test("load more, loading and retry rows", () => {
+    const more = buildIndexRows({ ...base, loadedCount: 100, more: "more" }).at(-1);
+    expect(more).toMatchObject({
+      label: "Load more",
+      description: "100 loaded",
+      iconId: "ellipsis",
+    });
+    expect(more?.command?.command).toBe("nimbus.indexLoadMore");
+    expect(buildIndexRows({ ...base, more: "loading" }).at(-1)?.label).toBe("Loading more…");
+    const retry = buildIndexRows({ ...base, more: { error: "boom" } }).at(-1);
+    expect(retry).toMatchObject({
+      label: "Couldn't load more — click to retry",
+      iconId: "warning",
+      tooltip: "boom",
+    });
+    expect(retry?.command?.command).toBe("nimbus.indexLoadMore");
+  });
+  test("older-gateway note", () => {
+    const note = buildIndexRows({ ...base, truncatedOldGateway: { limit: 100 } }).at(-1);
+    expect(note).toMatchObject({
+      label: "Showing the first 100 items",
+      iconId: "info",
+      tooltip: "This Gateway doesn't page index results; Nimbus 12.3.0 or later does.",
+    });
+  });
+  test("empty wording", () => {
+    expect(buildIndexRows({ ...base, groups: [], loadedCount: 0 }).map((r) => r.label)).toEqual([
+      "No indexed items yet",
+    ]);
+    expect(
+      buildIndexRows({ ...base, groups: [], loadedCount: 0, tokens: "type:pr" }).map(
+        (r) => r.label,
+      ),
+    ).toEqual(["Filtered: type pr", "No indexed items match this filter"]);
+  });
+  test("page-one error keeps the filter row", () => {
+    const rows = buildIndexRows({
+      ...base,
+      groups: [],
+      loadedCount: 0,
+      tokens: "type:pr",
+      error: "down",
+    });
+    expect(rows.map((r) => r.label)).toEqual(["Filtered: type pr", "Failed to load index"]);
+    expect(rows[1]).toMatchObject({ tooltip: "down", iconId: "error" });
+    expect(buildIndexRows({ ...base, groups: [], error: "x" }).map((r) => r.label)).toEqual([
+      "Failed to load index",
+    ]);
+  });
+  test("no label contains a codicon escape", () => {
+    const all = [
+      buildIndexRows({
+        ...base,
+        tokens: "type:pr",
+        more: "more",
+        truncatedOldGateway: { limit: 1 },
+      }),
+      buildIndexRows({ ...base, more: "loading" }),
+      buildIndexRows({ ...base, more: { error: "e" } }),
+    ].flat();
+    for (const r of all) expect(r.label).not.toContain("$(");
   });
 });

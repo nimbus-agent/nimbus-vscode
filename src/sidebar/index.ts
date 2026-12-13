@@ -1,6 +1,7 @@
 import type { NimbusItem } from "@nimbus-dev/client";
+import { describeFilters, parseSearchQuery, toSearchParams } from "../search-query.js";
 import { asFiniteNumber, asNonEmptyString, asRecord } from "./parse-helpers.js";
-import type { SidebarItem } from "./tree-view.js";
+import { errorRow, type SidebarItem } from "./tree-view.js";
 
 // Sourced from the SDK contract via the client — do NOT re-declare it here. A
 // private mirror of this vocabulary is what made this view render no types for
@@ -157,6 +158,7 @@ export function iconForService(service: string): string {
 
 function itemToRow(item: IndexItem): SidebarItem {
   return {
+    id: `index:item:${item.id}`,
     label: item.name,
     iconId: iconForItemType(item.itemType),
     contextValue: "nimbusIndexItem",
@@ -177,11 +179,96 @@ function itemToRow(item: IndexItem): SidebarItem {
 // carrying its item rows as `children`.
 export function indexToTree(groups: ServiceGroup[]): SidebarItem[] {
   return groups.map((group) => ({
+    id: `index:svc:${group.service}`,
     label: labelForService(group.service),
     description: `${group.items.length}`,
     iconId: iconForService(group.service),
     children: group.items.map(itemToRow),
   }));
+}
+
+export type IndexQuery = {
+  services?: string[];
+  types?: string[];
+  sinceMs?: number;
+  untilMs?: number;
+};
+
+// Filter tokens -> the queryItems filter. Free text is ignored: the Index view
+// filters by service/type/date only.
+export function toIndexQuery(tokens: string, now: number): IndexQuery {
+  const p = toSearchParams(parseSearchQuery(tokens, now));
+  const q: IndexQuery = {};
+  if (p.service !== undefined) q.services = [p.service];
+  if (p.itemType !== undefined) q.types = [p.itemType];
+  if (p.sinceMs !== undefined) q.sinceMs = p.sinceMs;
+  if (p.untilMs !== undefined) q.untilMs = p.untilMs;
+  return q;
+}
+
+export function isFiltered(tokens: string, now: number): boolean {
+  return describeFilters(parseSearchQuery(tokens, now)) !== "";
+}
+
+export interface IndexRowsState {
+  tokens: string;
+  now: number;
+  groups: ServiceGroup[];
+  loadedCount: number;
+  more: "none" | "more" | "loading" | { error: string };
+  truncatedOldGateway: { limit: number } | undefined;
+  error: string | undefined;
+}
+
+// The Index view's rows, top to bottom: filter row, service groups, paging row,
+// older-Gateway note; or the empty/error row in place of the groups.
+export function buildIndexRows(s: IndexRowsState): SidebarItem[] {
+  const filtered = isFiltered(s.tokens, s.now);
+  const rows: SidebarItem[] = [];
+  if (filtered) {
+    rows.push({
+      label: `Filtered: ${describeFilters(parseSearchQuery(s.tokens, s.now))}`,
+      description: "change…",
+      iconId: "filter",
+      tooltip: "Change the filter, or clear it from the view's title bar",
+      command: { command: "nimbus.filterIndex", title: "Filter Index" },
+    });
+  }
+  if (s.error !== undefined) {
+    rows.push(errorRow("Failed to load index", s.error));
+    return rows;
+  }
+  if (s.groups.length === 0) {
+    rows.push({ label: filtered ? "No indexed items match this filter" : "No indexed items yet" });
+    return rows;
+  }
+  rows.push(...indexToTree(s.groups));
+  const loadMore = { command: "nimbus.indexLoadMore", title: "Load More Index Items" };
+  if (s.more === "more") {
+    rows.push({
+      label: "Load more",
+      description: `${s.loadedCount} loaded`,
+      iconId: "ellipsis",
+      command: loadMore,
+    });
+  } else if (s.more === "loading") {
+    rows.push({ label: "Loading more…", iconId: "ellipsis" });
+  } else if (s.more !== "none") {
+    rows.push({
+      label: "Couldn't load more — click to retry",
+      iconId: "warning",
+      tooltip: s.more.error,
+      command: loadMore,
+    });
+  }
+  if (s.truncatedOldGateway !== undefined) {
+    rows.push({
+      label: `Showing the first ${s.truncatedOldGateway.limit} items`,
+      iconId: "info",
+      tooltip: "This Gateway doesn't page index results; Nimbus 12.3.0 or later does.",
+    });
+  }
+  return rows;
 }
 
 // A structured, copy-pasteable prompt seeded into the chat panel.
