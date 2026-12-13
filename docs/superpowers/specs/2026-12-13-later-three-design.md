@@ -202,3 +202,67 @@ tab's title.
   - Quick Ask streaming, Cancel, an edit preset's diff after streaming, and whether Quick Ask now
     appears in Sessions.
 - This spec and its plan are deleted once the work ships and their content has moved.
+
+## Revisions after review (binding — they supersede the sections above where they conflict)
+
+### A. The agent-kit hint
+- **Reading the file.** `.vscode/mcp.json` is read through `resolveContained` (`src/scm/contain-path.ts`) and `readRegularFile` (`src/scm/read-regular-file.ts`), with a 64 KB cap.
+  - A missing file is `absent`.
+  - A symlink that leads out of the folder, a file that is not regular, a file over the cap, or any other error is `unreadable`.
+- **Unexpected JSON shapes.** A root that is not an object, a `servers` that is not an object, or a `servers.nimbus` that is not an object is `unreadable` when the shape is broken at the root or at `servers`. It is `drifted` when `nimbus` itself is not an object.
+- **One command string.** Both copies and the terminal use exactly `nimbus agent install vscode --scope project`. The drifted copy says so too. *Open in Terminal* shows the terminal after typing.
+- **Restricted Mode.** In an untrusted workspace, *Check Agent Kit* reports the state but offers no *Open in Terminal*. It adds *Setting it up is off in Restricted Mode.*
+- **Hint timing.** The hint is checked after the first connect while the workspace is trusted. When the workspace starts untrusted, the check runs again on `onDidGrantWorkspaceTrust`.
+- **Multi-root.** In a multi-root window the copy names folder 0, for example *(checked: <folder name>)*.
+
+### B. The reference pivot
+- **Opening an item.** An item is opened only if `safeExternalUrl` (`src/branch/safety.ts`) accepts its URL. It opens through `openExternal`, passing the canonical string, the way `nimbus.branch.openUrl` does. Any other URL gets a warning, *That item's link isn't a web address, so it wasn't opened.* `openSource` is **not** used: it accepts any scheme and opens local files.
+- **Ambiguous with nothing listed.** When the result is `ambiguous` and `candidates` is empty (truncated), the user gets an info message, *Too many matches in the local index — narrow the reference.*, with *Open in Browser* for an http(s) URL.
+- **Detection.** `findReferenceAt` follows these rules:
+  - URLs are checked first, so a `#12` inside a URL belongs to the URL.
+  - `#`, `!` and `GH-` need a non-word character, or the start of the line, before them.
+  - `#` must not follow `/` or `.`.
+  - The number must not start with `0`, which rules out `#000000`.
+  - A hex colour of 3, 4, 6 or 8 digits is rejected even with no leading zero, when it is 3 or more digits and the language id is `css`, `scss`, `less`, `html` or `svg`.
+  - `!<n>` is recognised only when the remote is GitLab **and** the line is a comment or the document is a commit message, Markdown or plain text, judged by the language id and the TextMate scope-free check (a line whose trimmed start is `//`, `#`, `*`, `--` or `<!--`). That keeps `!1` in code from being read as a reference.
+  - A trailing `)` is trimmed from a URL only when it is unbalanced.
+  - A single-line selection is trimmed and parsed as a whole. A multi-line selection gets the no-reference message.
+- **Forges.**
+  - `GH-<n>` applies to GitHub only.
+  - `#<n>` applies to GitHub only: on GitLab `#n` is an issue, which this lookup cannot resolve.
+  - `!<n>` applies to GitLab only.
+  - `owner/repo#<n>` applies to GitHub. `group/sub/repo!<n>` applies to GitLab, with nested groups allowed.
+  - A numeric reference with no recognised forge remote reads *That looks like a pull request reference, but this file's repository has no GitHub or GitLab remote Nimbus recognises.*
+- **Browser links.** A small exported helper in `src/scm/pr-url.ts` builds the item URL: `https://<host>/<owner>/<repo>/pull/<n>` for GitHub, and `https://<host>/<path>/-/merge_requests/<n>` for GitLab, from the same host and encoded-path rules the compare link uses.
+- **Fetch It Now.**
+  - It runs under a progress notification, *Fetching…*.
+  - `ERR_ITEMS_FETCH_FORBIDDEN_CLIENT` shows the Gateway's own message.
+  - After `indexed`, a second resolve that is still not `found` falls back to the not-indexed message, with *Open in Browser*.
+- **The no-reference copy.** *Put the cursor on a link or a pull request reference (#123, GH-123, owner/repo#123, or !123 on GitLab).*
+- **The editor shim.** `TextEditorLike` (and the stub) gains `selection.active.character`, `selection.isEmpty`, the selection's text, the document's `languageId` and `lineAt(line).text`, or whatever subset the plan pins.
+
+### C. Streaming, cancellable Quick Ask
+- **The live client.** `gateCheckedAskStream(getClient, gate, kind)` is lazy, like `gateLazyAskStream`. It awaits `gate.check(…)`, then resolves the **live** client, so a reconnect during the preview is survived. It returns `Promise<AskStreamHandle>`, or rejects with `EgressCancelled`. The Quick Ask consumer receives that function, never a client, so `.askStream(` stays inside `gated-client.ts` and the choke-point allowlist is not widened.
+- **Progress ordering.** The progress notification starts only **after** the gate clears.
+- **Cancel.** Cancel uses an `AbortController` passed as `AskStreamOptions.signal`. Aborting finishes the stream synchronously and cancels upstream without waiting.
+  - A synchronous `cancelled` flag makes every later `token` or `done` a no-op: no diff and no *Show as diff*.
+  - The cancel listener is disposed in `finally`.
+  - *— stopped —* is appended only when the tab is already open. A cancel before the first token opens nothing.
+- **Empty and token-free replies.** A `done` that arrives with no tokens opens the tab with `ev.reply` when it is non-empty. When it is empty, it shows today's no-reply notice instead.
+- **Errors.** An `error` event comes with a `code`, not a `JsonRpcError`.
+  - `transport_closed` calls `noteTransportFailure`.
+  - `stream_start_failed` with a message naming method-not-found or `-32601` gets the update copy.
+  - Any other error gets *Nimbus: couldn't answer: <message>.*
+  - `— error: … —` is appended only when the tab is already open.
+- **The tab.**
+  - It opens once, behind a single `opening` promise that every later write awaits, and opens in `ViewColumn.Beside` with `preserveFocus`.
+  - The 100 ms throttle is flushed and its timer cleared on `done`, cancel and error.
+  - For an **edit preset**, the streaming tab *is* the reply tab. At `done`, its content is replaced with `plan.prose`, or the full reply when the plan refuses or the diff fails, instead of opening a second `Nimbus reply.md`. The diff opens after the `opening` promise settles.
+- **Gateway events.**
+  - `hitlBatch` sets the progress message to *Waiting for your approval…*. The request itself still reaches the existing HITL router.
+  - `subTaskProgress` is ignored.
+  - The F5 check confirms whether each Quick Ask now adds a Sessions row. If it does, `docs/architecture.md` says so, and the Sessions view is refreshed on `done` like the Ask panel's.
+
+### Common rules
+- **Connection.** `nimbus.openReference` and Quick Ask need a connection. `nimbus.checkAgentKit` does not.
+- **The package manifest.** `package.json` → `capabilities.untrustedWorkspaces.description` mentions that the agent-kit setup is off in Restricted Mode.
