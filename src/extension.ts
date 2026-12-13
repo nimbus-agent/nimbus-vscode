@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
-import { realpath as nodeRealpath, stat as nodeStat } from "node:fs/promises";
+import { lstat as nodeLstat, realpath as nodeRealpath, stat as nodeStat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 
 import {
   type AskStreamHandle,
@@ -10,6 +11,7 @@ import {
   type NimbusClient,
 } from "@nimbus-dev/client";
 import * as vscode from "vscode";
+import { createAgentKit, type McpJsonRead } from "./agent-kit-commands.js";
 import { activeFileIn } from "./audit/active-file.js";
 import { createAuditCommands } from "./audit/commands.js";
 import { looksBinaryFile } from "./branch/binary-file.js";
@@ -123,6 +125,7 @@ import {
 } from "./quick-ask-edit.js";
 import { filePresetsFor, type QuickAskPreset, resolvePresets } from "./quick-ask-presets.js";
 import { createScmCommands } from "./scm/commands.js";
+import { resolveContained } from "./scm/contain-path.js";
 import { isSecretPath } from "./scm/diff.js";
 import type { GitApiLike, GitRepositoryLike } from "./scm/git-types.js";
 import { createPrCommands } from "./scm/pr-commands.js";
@@ -178,6 +181,7 @@ import type {
   TextEditorLike,
   WindowApi,
   WorkspaceApi,
+  WorkspaceFolderLike,
 } from "./vscode-shim.js";
 import { PROGRESS_LOCATION_NOTIFICATION } from "./vscode-shim.js";
 import { createWorkflowCommands, type WorkflowRunTarget } from "./workflows/commands.js";
@@ -268,6 +272,10 @@ export interface ActivateDeps {
   };
   /** The search picker's preview tab; the real one is createSearchPreview. */
   searchPreview?: SearchPreview;
+  /** Folder 0's `.vscode/mcp.json`; the real one is readWorkspaceMcpJson. */
+  readMcpJson?: () => Promise<McpJsonRead>;
+  /** Agent-kit "Open in Terminal": types `cmd` into a terminal in folder 0, unsent. */
+  openTerminalWithCommand?: (cmd: string) => void;
 }
 
 export interface SearchPreview {
@@ -296,6 +304,36 @@ const defaultAttachFs: NonNullable<ActivateDeps["fs"]> = {
 // mention list. Passing `undefined` instead would fall back to the user's
 // `files.exclude`, whose default covers only VCS metadata.
 const ATTACH_FILE_EXCLUDE = "**/{node_modules,dist,out,build,.git,coverage}/**";
+
+// Far larger than any real mcp.json; past it the file is not what the CLI wrote.
+const MCP_JSON_MAX_BYTES = 64 * 1024;
+
+/**
+ * `<root>/.vscode/mcp.json`, read only if it really sits inside `root`: a
+ * missing file is "missing"; a symlink leading out, a non-regular file, a file
+ * over 64 KB or any other failure is "unreadable".
+ */
+export async function readWorkspaceMcpJson(root: string): Promise<McpJsonRead> {
+  const abs = join(root, ".vscode", "mcp.json");
+  try {
+    await nodeLstat(abs);
+  } catch (e) {
+    return (e as { code?: unknown }).code === "ENOENT"
+      ? { kind: "missing" }
+      : { kind: "unreadable" };
+  }
+  try {
+    const { where, target } = await resolveContained(defaultAttachFs.realpath, root, abs);
+    if (where !== "ok" || target === undefined) return { kind: "unreadable" };
+    const bytes = await readRegularFile(target, MCP_JSON_MAX_BYTES + 1);
+    if (!(bytes instanceof Uint8Array) || bytes.length > MCP_JSON_MAX_BYTES) {
+      return { kind: "unreadable" };
+    }
+    return { kind: "text", text: new TextDecoder().decode(bytes) };
+  } catch {
+    return { kind: "unreadable" };
+  }
+}
 
 /** A webview-supplied number that is a safe integer: finite, whole and within ±2^53−1. */
 function isInt(v: unknown): v is number {
@@ -1199,12 +1237,52 @@ export function activateWithDeps(
     })();
   };
 
+  // The agent-kit hint: folder 0 only, read from disk, never sent anywhere.
+  const folder0 = (): WorkspaceFolderLike | undefined => deps.workspace.workspaceFolders?.[0];
+  const agentKit = createAgentKit({
+    window: deps.window,
+    readMcpJson: async () => {
+      if (deps.readMcpJson !== undefined) return await deps.readMcpJson();
+      const f = folder0();
+      return f === undefined ? { kind: "unreadable" } : await readWorkspaceMcpJson(f.uri.fsPath);
+    },
+    folder: () => {
+      const f = folder0();
+      if (f === undefined) return undefined;
+      return {
+        name: f.name ?? basename(f.uri.fsPath),
+        multiRoot: (deps.workspace.workspaceFolders?.length ?? 0) > 1,
+      };
+    },
+    isTrusted: () => deps.workspace.isTrusted,
+    isConnected: () => connection.current().kind === "connected",
+    workspaceState: ctx.workspaceState,
+    globalState: ctx.globalState,
+    openTerminalWithCommand:
+      deps.openTerminalWithCommand ??
+      ((cmd) => {
+        const cwd = folder0()?.uri.fsPath;
+        const terminal = vscode.window.createTerminal(
+          cwd === undefined ? { name: "Nimbus" } : { name: "Nimbus", cwd },
+        );
+        // Typed, not run: the user reads it and presses Enter themselves.
+        terminal.sendText(cmd, false);
+        terminal.show();
+      }),
+    log,
+  });
+  // Started untrusted, the hint waits for this; the kit's own session flag
+  // keeps a later grant or reconnect from showing it twice.
+  const trustSub = deps.workspace.onDidGrantWorkspaceTrust?.(() => void agentKit.maybeHint());
+  if (trustSub !== undefined) ctx.subscriptions.push(trustSub);
+
   const stateSub = connection.onState((s) => {
     renderStatusBar(s);
     if (s.kind !== "connected") egressFeed.dispose();
     void deps.commands.executeCommand("setContext", "nimbus.connected", s.kind === "connected");
     if (s.kind === "connected") {
       resubscribe();
+      void agentKit.maybeHint();
       log.info(`Nimbus connected to Gateway at ${s.socketPath}`);
       return;
     }
@@ -3548,6 +3626,8 @@ export function activateWithDeps(
     scm.reviewChanges(deps.window.activeTextEditor?.document.fileName),
   );
   register("nimbus.draftPrDescription", (arg) => prCommands.draftPrDescription(arg));
+  // Reads only the local file, so it works disconnected.
+  register("nimbus.checkAgentKit", () => agentKit.check());
   register("nimbus.generateTests", () => scm.generateTests());
   register("nimbus.generateDocstrings", () => scm.generateDocstrings());
 

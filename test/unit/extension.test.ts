@@ -15,6 +15,7 @@ import {
   window as vscodeWindow,
   workspace as vscodeWorkspace,
 } from "vscode";
+import { AGENT_KIT_COMMAND } from "../../src/agent-kit.js";
 import type { StepPresenter } from "../../src/branch/walk-controller.js";
 import type { ChatPanel } from "../../src/chat/chat-panel.js";
 import type { ParticipantDeps } from "../../src/chat-participant/participant-types.js";
@@ -30,6 +31,7 @@ import {
   createReadonlyJsonOpener,
   createSearchPreview,
   createSourceOpener,
+  readWorkspaceMcpJson,
 } from "../../src/extension.js";
 import type { LmToolsDeps } from "../../src/lm-tools/lm-tools.js";
 import type { Logger } from "../../src/logging.js";
@@ -222,6 +224,8 @@ interface Captured {
   fireActiveEditorChange: () => void;
   /** Fires every onDidCloseTextDocument listener for a document. */
   fireDocumentClosed: (d: { uri: { fsPath: string; scheme: string } }) => void;
+  /** Makes the workspace trusted, then fires every onDidGrantWorkspaceTrust listener. */
+  fireTrustGranted: () => void;
 }
 
 // The minimal shape the extension registers per tree view, captured so tests
@@ -426,6 +430,9 @@ function makeFixture(opts: {
   directories?: readonly string[];
   /** Replaces the recording preview; the real opener is tested on its own. */
   searchPreview?: ActivateDeps["searchPreview"];
+  /** The agent-kit reader; defaults to "unreadable", which never raises the hint. */
+  readMcpJson?: ActivateDeps["readMcpJson"];
+  openTerminalWithCommand?: ActivateDeps["openTerminalWithCommand"];
 }): Captured & { deps: ActivateDeps } {
   const ctx: ExtensionContextLike = {
     subscriptions: [],
@@ -459,6 +466,7 @@ function makeFixture(opts: {
   const postedToWebview: unknown[] = [];
   const activeEditorListeners: Array<() => void> = [];
   const closeDocListeners: Array<(d: { uri: { fsPath: string; scheme: string } }) => void> = [];
+  const trustGrantedListeners: Array<() => void> = [];
   const fsRealpath = vi.fn(async (p: string): Promise<string | undefined> => {
     const map = opts.realpaths ?? {};
     return p in map ? map[p] : p;
@@ -620,6 +628,10 @@ function makeFixture(opts: {
       closeDocListeners.push(listener);
       return { dispose: () => undefined };
     },
+    onDidGrantWorkspaceTrust: (listener) => {
+      trustGrantedListeners.push(listener);
+      return { dispose: () => undefined };
+    },
   };
 
   const commands: CommandsApi = {
@@ -669,6 +681,8 @@ function makeFixture(opts: {
         preview.closes += 1;
       },
     },
+    readMcpJson: opts.readMcpJson ?? (async () => ({ kind: "unreadable" })),
+    openTerminalWithCommand: opts.openTerminalWithCommand ?? (() => undefined),
   };
 
   // Drop the injected factory so activate() falls back to the real VS Code
@@ -714,6 +728,10 @@ function makeFixture(opts: {
     },
     fireDocumentClosed: (d) => {
       for (const l of closeDocListeners) l(d);
+    },
+    fireTrustGranted: () => {
+      workspace.isTrusted = true;
+      for (const l of trustGrantedListeners) l();
     },
     deps,
   };
@@ -10203,5 +10221,160 @@ describe("createIndexPageLoader", () => {
     await expect(t.load({})).rejects.toBe(boom);
     expect(t.failures).toEqual([boom]);
     expect(t.warns.join("\n")).toMatch(/queryItems failed: pipe closed/);
+  });
+});
+
+describe("agent-kit hint wiring", () => {
+  const REPO = [{ uri: { fsPath: "/repo" } }];
+
+  test("the first connect reads .vscode/mcp.json once and shows the hint", async () => {
+    const readMcpJson = vi.fn(async () => ({ kind: "missing" }) as const);
+    const f = makeFixture({ workspaceFolders: REPO, readMcpJson });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await flush();
+      expect(readMcpJson).toHaveBeenCalledTimes(1);
+      expect(f.infoMessages.some((m) => m.includes(AGENT_KIT_COMMAND))).toBe(true);
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("a second connect does not read it again", async () => {
+    const readMcpJson = vi.fn(async () => ({ kind: "missing" }) as const);
+    const f = makeFixture({ workspaceFolders: REPO, readMcpJson });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.reconnect")();
+      await flush();
+      expect(readMcpJson).toHaveBeenCalledTimes(1);
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("untrusted at connect: nothing read until trust is granted, then the check runs", async () => {
+    const readMcpJson = vi.fn(async () => ({ kind: "missing" }) as const);
+    const f = makeFixture({ workspaceFolders: REPO, readMcpJson, isTrusted: false });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await flush();
+      expect(readMcpJson).not.toHaveBeenCalled();
+      f.fireTrustGranted();
+      await flush();
+      expect(readMcpJson).toHaveBeenCalledTimes(1);
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("Open in Terminal hands the install command to the terminal", async () => {
+    const openTerminalWithCommand = vi.fn();
+    const f = makeFixture({
+      workspaceFolders: REPO,
+      readMcpJson: async () => ({ kind: "missing" }),
+      openTerminalWithCommand,
+      infoMessageClicks: ["Open in Terminal"],
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await flush();
+      expect(openTerminalWithCommand).toHaveBeenCalledWith(AGENT_KIT_COMMAND);
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("nimbus.checkAgentKit is registered and reports while disconnected", async () => {
+    const f = makeFixture({
+      workspaceFolders: REPO,
+      readMcpJson: async () => ({ kind: "unreadable" }),
+      openClient: async () => {
+        throw new Error("no gateway");
+      },
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.checkAgentKit")();
+      expect(f.infoMessages.some((m) => m.includes("couldn't be parsed"))).toBe(true);
+    } finally {
+      teardown(f);
+    }
+  });
+});
+
+describe("readWorkspaceMcpJson", () => {
+  const withRoot = async (fn: (root: string) => Promise<void>): Promise<void> => {
+    const root = mkdtempSync(join(tmpdir(), "nimbus-agent-kit-"));
+    try {
+      await fn(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  test("no file is missing", async () => {
+    await withRoot(async (root) => {
+      expect(await readWorkspaceMcpJson(root)).toEqual({ kind: "missing" });
+    });
+  });
+
+  test("a regular file is its text", async () => {
+    await withRoot(async (root) => {
+      mkdirSync(join(root, ".vscode"));
+      writeFileSync(join(root, ".vscode", "mcp.json"), '{ "servers": {} }');
+      expect(await readWorkspaceMcpJson(root)).toEqual({ kind: "text", text: '{ "servers": {} }' });
+    });
+  });
+
+  test("a file over 64 KB is unreadable", async () => {
+    await withRoot(async (root) => {
+      mkdirSync(join(root, ".vscode"));
+      writeFileSync(join(root, ".vscode", "mcp.json"), " ".repeat(65_537));
+      expect(await readWorkspaceMcpJson(root)).toEqual({ kind: "unreadable" });
+    });
+  });
+
+  test("exactly 64 KB is read", async () => {
+    await withRoot(async (root) => {
+      mkdirSync(join(root, ".vscode"));
+      writeFileSync(join(root, ".vscode", "mcp.json"), " ".repeat(65_536));
+      expect((await readWorkspaceMcpJson(root)).kind).toBe("text");
+    });
+  });
+
+  test("a directory is unreadable", async () => {
+    await withRoot(async (root) => {
+      mkdirSync(join(root, ".vscode", "mcp.json"), { recursive: true });
+      expect(await readWorkspaceMcpJson(root)).toEqual({ kind: "unreadable" });
+    });
+  });
+});
+
+describe("agent-kit terminal", () => {
+  test("Open in Terminal opens a Nimbus terminal in folder 0 and types the command without running it", async () => {
+    const f = makeFixture({
+      workspaceFolders: [{ uri: { fsPath: "/repo" } }],
+      readMcpJson: async () => ({ kind: "missing" }),
+      infoMessageClicks: ["Open in Terminal"],
+    });
+    delete f.deps.openTerminalWithCommand;
+    const before = stubWindow.createdTerminals.length;
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await flush();
+      const t = stubWindow.createdTerminals[before];
+      expect(t?.opts).toEqual({ name: "Nimbus", cwd: "/repo" });
+      expect(t?.sent).toEqual([[AGENT_KIT_COMMAND, false]]);
+      expect(t?.shown).toBe(1);
+    } finally {
+      teardown(f);
+    }
   });
 });

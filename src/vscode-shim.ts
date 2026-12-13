@@ -211,6 +211,8 @@ export interface ConfigurationChangeEventLike {
 
 export interface WorkspaceFolderLike {
   uri: { fsPath: string };
+  /** The folder's display name; absent in older fakes, so fall back to the path's basename. */
+  name?: string;
 }
 
 /**
@@ -262,6 +264,8 @@ export interface WorkspaceApi {
   onDidCloseTextDocument?(
     listener: (d: { uri: { fsPath: string; scheme: string } }) => void,
   ): DisposableLike;
+  /** A Restricted-Mode window becoming trusted; the agent-kit hint re-checks then. */
+  onDidGrantWorkspaceTrust?(listener: () => void): DisposableLike;
 }
 
 export interface MementoLike {

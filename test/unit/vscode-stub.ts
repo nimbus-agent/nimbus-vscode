@@ -9,6 +9,21 @@ export const window = {
   showWarningMessage: async () => undefined,
   showInputBox: async () => undefined,
   showQuickPick: async () => undefined,
+  // The agent-kit "Open in Terminal": recorded so a test can see what was typed.
+  createdTerminals: [] as Array<{ opts: unknown; sent: Array<[string, boolean]>; shown: number }>,
+  createTerminal: (opts: unknown) => {
+    const t = { opts, sent: [] as Array<[string, boolean]>, shown: 0 };
+    window.createdTerminals.push(t);
+    return {
+      sendText: (text: string, addNewLine: boolean) => {
+        t.sent.push([text, addNewLine]);
+      },
+      show: () => {
+        t.shown += 1;
+      },
+      dispose: () => undefined,
+    };
+  },
   // Real VS Code invokes the task as `task(progress, token)` — progress FIRST.
   // A stub that called `task()` (or `task(token)`) could not expose an
   // argument-order bug even in principle, and one shipped: the workflow run
@@ -188,6 +203,7 @@ export const workspace = {
     lineCount: workspace.defaultLineCount,
   }),
   onDidSaveTextDocument: (_h: (doc: unknown) => void) => ({ dispose: () => undefined }),
+  onDidGrantWorkspaceTrust: (_h: () => void) => ({ dispose: () => undefined }),
   isTrusted: true,
   workspaceFolders: undefined as Array<{ uri: { fsPath: string } }> | undefined,
   // Every open document, focused or not. Assignable, so a test can seed it and
