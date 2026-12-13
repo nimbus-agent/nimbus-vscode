@@ -1,3 +1,5 @@
+import type { AuditSummary } from "@nimbus-dev/client";
+
 import { asRecord } from "./parse-helpers.js";
 import { formatRelativeTime } from "./relative-time.js";
 import type { SidebarItem } from "./tree-view.js";
@@ -92,5 +94,42 @@ export function formatAuditDetail(raw: unknown): { title: string; content: strin
   return {
     title: `audit-${entry.id}.json`,
     content: JSON.stringify(body, null, 2),
+  };
+}
+
+const SUMMARY_OUTCOME_ORDER = ["approved", "rejected", "not_required"] as const;
+const SUMMARY_TOP_SERVICES = 10;
+
+function count(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+// The Audit view's first row: the whole log's size, by outcome, with the
+// busiest services in the tooltip. Undefined for an empty log. No command.
+export function auditSummaryItem(summary: AuditSummary): SidebarItem | undefined {
+  if (summary.total === 0) return undefined;
+  const known: readonly string[] = SUMMARY_OUTCOME_ORDER;
+  const outcomes = [
+    ...SUMMARY_OUTCOME_ORDER.map(
+      (key) => [key, summary.byOutcome[key] ?? 0, STATUS_LABEL[key]] as const,
+    ),
+    ...Object.keys(summary.byOutcome)
+      .filter((key) => !known.includes(key))
+      .sort()
+      .map((key) => [key, summary.byOutcome[key] ?? 0, key] as const),
+  ];
+  const description = outcomes
+    .filter(([, n]) => n > 0)
+    .map(([, n, label]) => `${count(n)} ${label}`)
+    .join(" · ");
+  const tooltip = Object.entries(summary.byService)
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+    .slice(0, SUMMARY_TOP_SERVICES)
+    .map(([service, n]) => `${service}: ${count(n)}`)
+    .join("\n");
+  return {
+    label: summary.total === 1 ? "1 action" : `${count(summary.total)} actions`,
+    ...(description !== "" ? { description } : {}),
+    ...(tooltip !== "" ? { tooltip } : {}),
   };
 }

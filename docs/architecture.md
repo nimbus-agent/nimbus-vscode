@@ -1112,6 +1112,23 @@ unreadable (the `looksBinary` read above).
 Still not driven: GitLab and Bitbucket remotes, whose `metadata.repo` forms are
 unconfirmed against a live index.
 
+## Troubleshooter: index health
+
+The connection troubleshooter's modal carries the index's health as its
+`detail` (`src/connection/index-health.ts`, pure). Decisions:
+
+- **Every read is bounded.** The ping is raced against 3 s (a timeout is a
+  failed ping, *timed out after 3 s*); only after it succeeds do `diagSnapshot`
+  and `diagGetVersion` run, in parallel, each against 3 s, with `indexMetrics`
+  (3 s) as the fallback for a failed snapshot. Each read is optional — a
+  missing method, a rejection or a timeout drops its lines and logs at debug —
+  so the modal opens in about 9 s at worst, never the client's 120 s.
+- **`formatBytes` keeps bytes as `B` below 1,024** (`512 B`, not `0.5 KB`),
+  then base 1024 with one decimal up to GB. A near-empty index reads as what
+  it is.
+- **Counts agree in number** (`1 source`, `1 consent request is`), where the
+  spec's template wrote the plural.
+
 ## Conventions
 
 TypeScript **strict**, **no `any`** (use `unknown` for external data). Biome

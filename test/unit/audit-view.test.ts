@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { ConnectionState } from "../../src/connection/connection-manager.js";
+import { auditSummaryItem } from "../../src/sidebar/audit.js";
 import { type AuditClientLike, createAuditView } from "../../src/sidebar/audit-view.js";
 import type { SidebarConnection } from "../../src/sidebar/tree-view.js";
 
@@ -149,5 +150,94 @@ describe("createAuditView", () => {
     expect(c.listenerCount()).toBe(1);
     view.dispose();
     expect(c.listenerCount()).toBe(0);
+  });
+  describe("the summary row", () => {
+    const summary = {
+      total: 1204,
+      byOutcome: { approved: 1150, rejected: 3, not_required: 51 },
+      byService: { github: 900, slack: 304 },
+    };
+
+    test("comes first, with the total and the outcomes", async () => {
+      const c = makeConnection(connected);
+      const view = createAuditView({
+        connection: c.connection,
+        getClient: () => ({
+          auditList: async () => [entryRow()],
+          auditGetSummary: async () => summary,
+        }),
+      });
+      const rows = await view.getChildren();
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({
+        label: "1,204 actions",
+        description: "1,150 approved · 3 rejected · 51 no consent required",
+        tooltip: "github: 900\nslack: 304",
+      });
+      expect(rows[0]?.command).toBeUndefined();
+      expect(rows[1]?.label).toBe("github.pr.merge");
+    });
+
+    test("a total of 0 gives no row", async () => {
+      const c = makeConnection(connected);
+      const view = createAuditView({
+        connection: c.connection,
+        getClient: () => ({
+          auditList: async () => [entryRow()],
+          auditGetSummary: async () => ({ total: 0, byOutcome: {}, byService: {} }),
+        }),
+      });
+      const rows = await view.getChildren();
+      expect(rows.map((r) => r.label)).toEqual(["github.pr.merge"]);
+    });
+
+    test("a rejecting summary read still shows the list, and logs at debug", async () => {
+      const debug: string[] = [];
+      const c = makeConnection(connected);
+      const view = createAuditView({
+        connection: c.connection,
+        log: { debug: (m) => debug.push(m) },
+        getClient: () => ({
+          auditList: async () => [entryRow()],
+          auditGetSummary: async () => {
+            throw new Error("method not found");
+          },
+        }),
+      });
+      const rows = await view.getChildren();
+      expect(rows.map((r) => r.label)).toEqual(["github.pr.merge"]);
+      expect(debug.some((m) => m.includes("method not found"))).toBe(true);
+    });
+  });
+});
+
+describe("auditSummaryItem", () => {
+  test("one action is singular", () => {
+    const item = auditSummaryItem({ total: 1, byOutcome: { approved: 1 }, byService: { a: 1 } });
+    expect(item?.label).toBe("1 action");
+    expect(item?.description).toBe("1 approved");
+  });
+
+  test("zeros are omitted and other outcomes follow alphabetically", () => {
+    const item = auditSummaryItem({
+      total: 20,
+      byOutcome: { zeta: 2, rejected: 0, approved: 10, not_required: 5, alpha: 3 },
+      byService: {},
+    });
+    expect(item?.description).toBe("10 approved · 5 no consent required · 3 alpha · 2 zeta");
+  });
+
+  test("the tooltip lists the top 10 services by count", () => {
+    const byService: Record<string, number> = {};
+    for (let i = 1; i <= 12; i++) byService[`s${String(i).padStart(2, "0")}`] = i * 1000;
+    const item = auditSummaryItem({ total: 78_000, byOutcome: {}, byService });
+    const lines = String(item?.tooltip).split("\n");
+    expect(lines).toHaveLength(10);
+    expect(lines[0]).toBe("s12: 12,000");
+    expect(lines[9]).toBe("s03: 3,000");
+  });
+
+  test("a total of 0 gives no item", () => {
+    expect(auditSummaryItem({ total: 0, byOutcome: {}, byService: {} })).toBeUndefined();
   });
 });

@@ -100,4 +100,72 @@ describe("buildTroubleshooter", () => {
     const r = buildTroubleshooter({ kind: "connected", socketPath: "/run/n.sock" }, unix);
     expect(r.message).toBe("Connected to the Gateway at /run/n.sock.");
   });
+  describe("index health and commit", () => {
+    const ok = { ok: true as const, version: "2.2.0", uptime: 5 * 60_000 };
+    const connected: ConnectionState = { kind: "connected", socketPath: "/run/n.sock" };
+
+    test("a warn health raises the level and its lines join into detail", () => {
+      const r = buildTroubleshooter(connected, {
+        ...unix,
+        ping: ok,
+        health: {
+          level: "warn",
+          lines: ["Index: a", "The index is empty"],
+          suggestConnectors: false,
+        },
+      });
+      expect(r.level).toBe("warn");
+      expect(r.detail).toBe("Index: a\nThe index is empty");
+    });
+
+    test("an info health keeps info and still carries detail", () => {
+      const r = buildTroubleshooter(connected, {
+        ...unix,
+        ping: ok,
+        health: { level: "info", lines: ["Index: a"], suggestConnectors: false },
+      });
+      expect(r.level).toBe("info");
+      expect(r.detail).toBe("Index: a");
+      expect(r.actions.map((a) => a.command)).toEqual(["nimbus.openLogs"]);
+    });
+
+    test("a commit appends its first seven characters after the version", () => {
+      const r = buildTroubleshooter(connected, { ...unix, ping: ok, commit: "abcdef123" });
+      expect(r.message).toBe(
+        "Connected to the Gateway at /run/n.sock — v2.2.0 (abcdef1), up 5 min.",
+      );
+    });
+
+    test("an empty or blank commit adds no suffix", () => {
+      for (const commit of ["", "   "]) {
+        const r = buildTroubleshooter(connected, { ...unix, ping: ok, commit });
+        expect(r.message).toBe("Connected to the Gateway at /run/n.sock — v2.2.0, up 5 min.");
+      }
+    });
+
+    test("suggestConnectors adds Show Connectors before Open Logs", () => {
+      const r = buildTroubleshooter(connected, {
+        ...unix,
+        ping: ok,
+        health: { level: "warn", lines: ["x"], suggestConnectors: true },
+      });
+      expect(r.actions).toEqual([
+        { label: "Show Connectors", command: "nimbus.connectorsView.focus" },
+        { label: "Open Logs", command: "nimbus.openLogs" },
+      ]);
+    });
+
+    test("health and commit are ignored when the ping failed", () => {
+      const r = buildTroubleshooter(connected, {
+        ...unix,
+        ping: { ok: false, error: "timed out after 3 s" },
+        commit: "abcdef123",
+        health: { level: "warn", lines: ["x"], suggestConnectors: true },
+      });
+      expect(r.detail).toBeUndefined();
+      expect("detail" in r).toBe(false);
+      expect(r.message).not.toContain("abcdef1");
+      expect(r.actions.map((a) => a.label)).not.toContain("Show Connectors");
+    });
+  });
 });

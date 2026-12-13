@@ -7038,6 +7038,25 @@ describe("search mode filters", () => {
     ]);
   });
 
+  test("a plain query with zero rows points at the troubleshooter", async () => {
+    const { qp } = await open({ rows: () => [] });
+    await type(qp, "auth");
+    expect(qp.items.map((i) => (i as { label: string }).label)).toEqual([
+      'No results — "Nimbus: Troubleshoot Connection" shows the index\'s health.',
+    ]);
+    expect((qp.items[0] as { pickKind: string }).pickKind).toBe("status");
+  });
+
+  test("the troubleshooter hint is not shown with an active filter or a parse error", async () => {
+    const { qp } = await open({ rows: () => [] });
+    await type(qp, "auth service:github");
+    const labels = (): string[] => qp.items.map((i) => (i as { label: string }).label);
+    expect(labels().some((l) => l.includes("Troubleshoot"))).toBe(false);
+    await type(qp, "auth since:7x");
+    expect(labels().some((l) => l.includes("Troubleshoot"))).toBe(false);
+    expect(labels().at(-1)).toBe("No matching index records");
+  });
+
   test("Service… offers configured ∪ seen services, and re-opens with the token and the seen sets", async () => {
     const connectors = async () => [
       { serviceId: "slack", healthState: "ok" },
@@ -7839,6 +7858,103 @@ describe("gateway lifecycle and settings wiring", () => {
       `Socket ${TEST_SOCKET_PATH} is connected, but the Gateway is not responding to ping: ping timed out.`,
     ]);
     expect(f.deps.window.showErrorMessage).not.toHaveBeenCalled();
+  });
+
+  test("a troubleshooter ping that never answers times out after 3 s and still opens the modal", async () => {
+    const f = makeFixture({
+      warnMessageClicks: [undefined],
+      openClient: makeFakeClient({
+        gatewayPing: () => new Promise<never>(() => undefined),
+      } as never),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    vi.useFakeTimers();
+    let run: Promise<void>;
+    try {
+      run = cmd(f, "nimbus.troubleshootConnection")() as Promise<void>;
+      await vi.advanceTimersByTimeAsync(3000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await run;
+    expect(f.warnMessages).toEqual([
+      `Socket ${TEST_SOCKET_PATH} is connected, but the Gateway is not responding to ping: timed out after 3 s.`,
+    ]);
+  });
+
+  test("the troubleshooter carries the index health as the modal's detail", async () => {
+    const index = {
+      itemCountByService: {},
+      totalItems: 0,
+      indexSizeBytes: 0,
+      embeddingCoveragePercent: 0,
+      lastSuccessfulSyncByConnector: {},
+      queryLatencyP50Ms: 0,
+      queryLatencyP95Ms: 0,
+      queryLatencyP99Ms: 0,
+    };
+    const indexMetrics = vi.fn(async () => index);
+    const f = makeFixture({
+      warnMessageClicks: [undefined],
+      openClient: makeFakeClient({
+        diagSnapshot: async () => ({ index, hitl: { pendingConsentRequests: 0 } }),
+        diagGetVersion: async () => ({
+          version: "0.0.0-test",
+          commit: "abcdef123",
+          buildId: null,
+          uptimeMs: 0,
+        }),
+        indexMetrics,
+      } as never),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.troubleshootConnection")();
+    const call = vi.mocked(f.deps.window.showWarningMessage).mock.calls[0];
+    expect(call?.[0]).toContain("v0.0.0-test (abcdef1)");
+    const opts = call?.[1] as { modal?: boolean; detail?: string } | undefined;
+    expect(opts?.modal).toBe(true);
+    expect(opts?.detail).toContain("The index is empty");
+    expect(call?.slice(2)).toEqual(["Show Connectors", "Open Logs"]);
+    expect(indexMetrics).not.toHaveBeenCalled();
+  });
+
+  test("the troubleshooter falls back to indexMetrics when the snapshot fails", async () => {
+    const index = {
+      itemCountByService: { github: 3 },
+      totalItems: 3,
+      indexSizeBytes: 2048,
+      embeddingCoveragePercent: 100,
+      lastSuccessfulSyncByConnector: {},
+      queryLatencyP50Ms: 0,
+      queryLatencyP95Ms: 0,
+      queryLatencyP99Ms: 0,
+    };
+    const f = makeFixture({
+      openClient: makeFakeClient({
+        diagSnapshot: async () => {
+          throw new Error("no snapshot");
+        },
+        indexMetrics: async () => index,
+      } as never),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.troubleshootConnection")();
+    const call = vi.mocked(f.deps.window.showInformationMessage).mock.calls[0];
+    expect((call?.[1] as { detail?: string } | undefined)?.detail).toBe(
+      "Index: 3 items from 1 source · 100% with embeddings · 2.0 KB",
+    );
+  });
+
+  test("the troubleshooter passes no detail when the Gateway offers no diag reads", async () => {
+    const f = makeFixture({});
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.troubleshootConnection")();
+    const call = vi.mocked(f.deps.window.showInformationMessage).mock.calls[0];
+    expect(call?.[1]).toEqual({ modal: true });
   });
 
   test("the Workflows view loads through the live client, and Refresh Workflows repaints it", async () => {

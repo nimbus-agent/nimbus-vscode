@@ -1,4 +1,5 @@
 import type { ConnectionState } from "./connection-manager.js";
+import type { IndexHealth } from "./index-health.js";
 
 export interface TroubleshootAction {
   label: string;
@@ -9,10 +10,17 @@ export interface TroubleshootAction {
 export interface TroubleshootReport {
   level: "info" | "warn" | "error";
   message: string;
+  // Secondary modal text: the index-health lines, one per line. Absent when
+  // there were none.
+  detail?: string;
   actions: TroubleshootAction[];
 }
 
 const OPEN_LOGS: TroubleshootAction = { label: "Open Logs", command: "nimbus.openLogs" };
+const SHOW_CONNECTORS: TroubleshootAction = {
+  label: "Show Connectors",
+  command: "nimbus.connectorsView.focus",
+};
 const RECONNECT: TroubleshootAction = { label: "Reconnect Now", command: "nimbus.reconnect" };
 const START_GATEWAY: TroubleshootAction = {
   label: "Start Gateway",
@@ -35,9 +43,17 @@ export type PingOutcome =
 // `platform` is injected so permission-denied guidance can differ (Unix socket
 // modes vs Windows named-pipe access) without touching process in this module.
 // `ping` is optional so non-connected states (and older callers) skip it.
+// `health` and `commit` come from the diag reads, which run only after a
+// successful ping, so they apply only on that path.
 export function buildTroubleshooter(
   state: ConnectionState,
-  opts: { autoStartGateway: boolean; platform: NodeJS.Platform; ping?: PingOutcome },
+  opts: {
+    autoStartGateway: boolean;
+    platform: NodeJS.Platform;
+    ping?: PingOutcome;
+    health?: IndexHealth;
+    commit?: string;
+  },
 ): TroubleshootReport {
   switch (state.kind) {
     case "connected": {
@@ -51,10 +67,16 @@ export function buildTroubleshooter(
       }
       if (ping !== undefined) {
         const min = Math.round(ping.uptime / 60_000);
+        const commit = opts.commit?.trim() ?? "";
+        const build = commit === "" ? "" : ` (${commit.slice(0, 7)})`;
+        const health = opts.health;
         return {
-          level: "info",
-          message: `Connected to the Gateway at ${state.socketPath} — v${ping.version}, up ${min} min.`,
-          actions: [OPEN_LOGS],
+          level: health?.level === "warn" ? "warn" : "info",
+          message: `Connected to the Gateway at ${state.socketPath} — v${ping.version}${build}, up ${min} min.`,
+          ...(health !== undefined && health.lines.length > 0
+            ? { detail: health.lines.join("\n") }
+            : {}),
+          actions: health?.suggestConnectors === true ? [SHOW_CONNECTORS, OPEN_LOGS] : [OPEN_LOGS],
         };
       }
       return {

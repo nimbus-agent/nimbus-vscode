@@ -58,6 +58,7 @@ import {
 } from "./codelens/real-code-lens.js";
 import { type AutoStarter, createAutoStarter } from "./connection/auto-start.js";
 import { type ConnectionState, createConnectionManager } from "./connection/connection-manager.js";
+import { buildIndexHealth, type IndexHealth } from "./connection/index-health.js";
 import { openEditorClient } from "./connection/open-client.js";
 import { pingSocket } from "./connection/ping-socket.js";
 import { buildTroubleshooter, type PingOutcome } from "./connection/troubleshooter.js";
@@ -192,6 +193,11 @@ const SEARCH_PREVIEW_DEBOUNCE_MS = 150;
 // The Filter button's Service… facet: how long to wait on the connector list,
 // with no quick input on screen, before offering only the services seen.
 const SERVICE_LIST_WAIT_MS = 3_000;
+// The troubleshooter's ping and each diag read: a wedged Gateway must not hold
+// the modal for the client's full timeout.
+const TROUBLESHOOT_READ_MS = 3_000;
+const SEARCH_EMPTY_HINT =
+  'No results — "Nimbus: Troubleshoot Connection" shows the index\'s health.';
 // globalState: the preview toggle follows the person, not the workspace.
 const SEARCH_PREVIEW_KEY = "nimbus.search.preview";
 
@@ -1237,6 +1243,7 @@ export function activateWithDeps(
   const auditView = createAuditView({
     connection,
     getClient: () => nimbus(),
+    log,
   });
   const refreshEgress = (): void => {
     egressView.refresh();
@@ -2560,14 +2567,15 @@ export function activateWithDeps(
         name: q,
       };
       let filters = "";
+      let parsedCleanly = true;
       const lead: SearchPick[] = [];
       if (mode === "search") {
         const parsed = parseSearchQuery(value, Date.now());
         params = toSearchParams(parsed);
         filters = describeFilters(parsed);
         qp.title = filters === "" ? "Nimbus Search" : `Nimbus Search — ${filters}`;
-        if (parsed.errors.length > 0)
-          lead.push(statusPick(`$(warning) ${parsed.errors.join(" · ")}`));
+        parsedCleanly = parsed.errors.length === 0;
+        if (!parsedCleanly) lead.push(statusPick(`$(warning) ${parsed.errors.join(" · ")}`));
         // Nothing left to search by (a lone malformed token): say why, run nothing.
         if (Object.keys(params).length === 0) {
           qp.items = lead;
@@ -2587,10 +2595,20 @@ export function activateWithDeps(
             p.buttons = [{ iconPath: new vscode.ThemeIcon("add"), tooltip: "Attach to Ask" }];
           }
         }
+        // Nothing at all came back for a plain search (not rows a caller's
+        // `exclude` removed): point at the troubleshooter's index health.
+        const plainEmpty =
+          mode === "search" &&
+          parsedCleanly &&
+          filters === "" &&
+          opts?.emptyText === undefined &&
+          rows.length === 0;
         const empty =
           filters !== ""
             ? `No matching index records — filters: ${filters}`
-            : (opts?.emptyText ?? "No matching index records");
+            : plainEmpty
+              ? SEARCH_EMPTY_HINT
+              : (opts?.emptyText ?? "No matching index records");
         qp.items = [...lead, ...(picks.length > 0 ? picks : [statusPick(empty)])];
       } catch (e) {
         if (disposed || mine !== seq) return;
@@ -3146,25 +3164,89 @@ export function activateWithDeps(
     await connection.reconnectNow();
   });
 
+  // Races one optional troubleshooter read against TROUBLESHOOT_READ_MS. A
+  // synchronous throw (the method is missing), a rejection or the timeout all
+  // give undefined, logged at debug.
+  const raceOptional = async <T>(name: string, thunk: () => Promise<T>): Promise<T | undefined> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timedOut = Symbol("timed out");
+      const result = await Promise.race([
+        thunk(),
+        new Promise<typeof timedOut>((resolve) => {
+          timer = setTimeout(() => resolve(timedOut), TROUBLESHOOT_READ_MS);
+        }),
+      ]);
+      if (result === timedOut) {
+        log.debug(`troubleshooter: ${name} took over ${TROUBLESHOOT_READ_MS} ms; skipped`);
+        return undefined;
+      }
+      return result;
+    } catch (e) {
+      log.debug(`troubleshooter: ${name} failed: ${errMsg(e)}`);
+      return undefined;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
+
   register("nimbus.troubleshootConnection", async () => {
     const state = connection.current();
     let ping: PingOutcome | undefined;
+    let health: IndexHealth | undefined;
+    let commit: string | undefined;
     const pingClient = nimbus();
     if (state.kind === "connected" && pingClient !== undefined) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const p = await pingClient.gatewayPing();
-        ping = { ok: true, version: p.version, uptime: p.uptime };
+        const timedOut = Symbol("timed out");
+        const p = await Promise.race([
+          pingClient.gatewayPing(),
+          new Promise<typeof timedOut>((resolve) => {
+            timer = setTimeout(() => resolve(timedOut), TROUBLESHOOT_READ_MS);
+          }),
+        ]);
+        ping =
+          p === timedOut
+            ? { ok: false, error: "timed out after 3 s" }
+            : { ok: true, version: p.version, uptime: p.uptime };
       } catch (e) {
         ping = { ok: false, error: errMsg(e) };
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+      if (ping.ok) {
+        // Every read is optional: an older Gateway, a client without the
+        // method, or a slow answer only drops its lines.
+        const [snapshot, version] = await Promise.all([
+          raceOptional("diagSnapshot", () => pingClient.diagSnapshot()),
+          raceOptional("diagGetVersion", () => pingClient.diagGetVersion()),
+        ]);
+        const index =
+          snapshot?.index ?? (await raceOptional("indexMetrics", () => pingClient.indexMetrics()));
+        if (index !== undefined) {
+          const pending = snapshot?.hitl?.pendingConsentRequests;
+          health = buildIndexHealth({
+            index,
+            ...(pending !== undefined ? { pendingConsent: pending } : {}),
+            now: Date.now(),
+          });
+        }
+        if (typeof version?.commit === "string") commit = version.commit;
       }
     }
     const report = buildTroubleshooter(state, {
       autoStartGateway: settings.autoStartGateway(),
       platform: process.platform,
       ...(ping !== undefined ? { ping } : {}),
+      ...(health !== undefined ? { health } : {}),
+      ...(commit !== undefined ? { commit } : {}),
     });
     const labels = report.actions.map((a) => a.label);
-    const opts = { modal: true };
+    const opts = {
+      modal: true,
+      ...(report.detail !== undefined ? { detail: report.detail } : {}),
+    };
     let choice: string | undefined;
     if (report.level === "error") {
       choice = await deps.window.showErrorMessage(report.message, opts, ...labels);
