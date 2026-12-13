@@ -154,6 +154,19 @@ here from the roadmap, which now holds only work that is not built.
   that day drove the build-finished notification, the blame hover yielding on
   the step's line, and a secret, binary and symlinked file refusing. Not
   checked: GitLab or Bitbucket remotes.
+- **Faster attaching.** Unit tests cover the host and the webview; not yet
+  checked in a real editor:
+  - the `@` dropdown, in VS Code and in Antigravity (keys, scrolling, focus
+    staying in the textarea);
+  - dropping files from the Explorer with and without Shift, and so whether the
+    "Hold Shift" hint is needed and what it should say;
+  - the Search *Attach to Ask* button keeping the Quick Pick open, including
+    when the click is what creates the Ask panel;
+  - the suggested chip after the last editor is closed (it should go);
+  - Windows drive-letter case (`c:` against `C:`) in a dropped path, a mention
+    and the suggestion;
+  - pressing Enter while a newer mention query is still pending;
+  - IME composition: Enter commits the composition and does not pick a row.
 - **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics

@@ -168,10 +168,9 @@ review and its build, and reading code you did not write.
 
 ### Phase 2 — Answers become edits
 
-- **Faster attaching** · *reachable* — typed `@`-mentions in the composer,
-  dropping a file from the Explorer, one-click attach of the active file, and
-  *Attach to Ask* on a Search result. Open question, until real use answers it:
-  whether a `from index` chip should say how stale the indexed snippet is.
+- **A staleness note on `from index` chips** · *reachable* — open question,
+  until real use answers it: whether a `from index` chip should say how stale
+  the indexed snippet is.
 
 ### Phase 3 — Find things faster
 

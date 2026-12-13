@@ -279,6 +279,61 @@ decisions:
 - **No new outbound path.** Attaching sends nothing; Send is Ask's, which
   records rather than prompts because its chips show exactly what is sent.
 
+## Faster attaching
+
+Four entry points into Ask — the `@` dropdown, the suggested chip for the
+active file, *Attach to Ask* on a Search result, and a drop from the Explorer —
+all end in the same `ctl.attach({kind: "file" | "index", …})` the Quick Pick
+calls. The shared host logic is `src/chat/attach-entry.ts` (over injected deps,
+no `vscode`), with the pure trigger/ranking in `mention.ts` and the drop-URI
+parser and checks in `drop.ts`. The decisions:
+
+- **Mention keys are resolved host-side, against the latest `seq`.** The webview
+  holds a row's label and an opaque `m<seq>:<n>` key, never a path or item id.
+  The host keeps the candidate set of the newest query only, and a key from an
+  older `seq`, or a malformed one (`/^m\d+:\d+$/`), attaches nothing — the
+  context panel's `<section>:<index>` pattern. The webview additionally drops
+  results older than the last one rendered.
+- **`attachFilePath` is the picker's path too.** Its `realpath` containment (root
+  and target, so a symlink leading out of the workspace is refused) and the
+  secret rule now serve the Quick Pick as well, rather than each entry point
+  carrying its own copy.
+- **Duplicates are a no-op.** A `file` with the same path or an `index` item with
+  the same `itemId` is not attached twice, from every entry point including the
+  picker. Selections are never deduplicated: two snapshots of a range can differ.
+- **Single root.** Mentions, the suggestion and drops all scope to folder 0
+  (`workspaceFolders?.[0]`). With no folder open the file sources offer nothing.
+  Multi-root is a roadmap question, not an accident.
+- **No file watcher: a 30 s TTL on the 5,000-file list.** A watcher would run
+  for the whole session to serve a dropdown opened a few times; a stale list for
+  at most 30 s was judged the cheaper error. The cap is 5,000 files, 8 file
+  rows and 5 index rows; the index is asked only from a 2-character query, and
+  the webview debounces ~120 ms.
+- **`reset` keeps the suggestion chip.** Like `#attach-mount`, `#suggest-mount`
+  is host-owned: the host posts the new conversation's suggestion *before* it
+  posts `reset` (`leaveConversation` → `onAttachmentsChanged`, then `reset`), so
+  clearing it on `reset` would erase the fresh one. `reset` does close the
+  dropdown, and fences off every mention query posted so far, so a late answer
+  cannot render into the new conversation. Enter during IME composition is left
+  to the composition.
+- **Drag handlers act only on uri-list drags.** `dragover`/`drop` call
+  `preventDefault` only when the drag carries `text/uri-list` or
+  `application/vnd.code.uri-list`; a plain-text drag into the textarea still
+  works. A uri-list drop is prevented on the whole footer, textarea included, or
+  the browser would paste the URI text.
+- **The drop is the one place the webview sends something path-like**, so the
+  host treats it as untrusted, in order and touching the disk last: at most 20
+  entries and 2,048 characters each; strict URI parse; scheme `file` with an
+  **empty authority** (a UNC `file://host/share` is refused before any
+  filesystem call, so a drop cannot make Windows reach out over SMB); lexically
+  inside folder 0; then `attachFilePath`'s realpath and secret checks; a
+  directory is skipped. Skips are counted and reported in one message.
+  **Whether a drop needs Shift** is not settled: web sources disagree on whether
+  an Explorer drag reaches a webview panel without it, so it is decided in the
+  real-editor round (see `docs/development.md`) and the hint text follows.
+- **No new outbound path.** Attaching sends nothing; Send is Ask's own, under its
+  recording, and nothing here calls `agentInvoke` or `askStream`.
+
 ## The `src/scm/` seam
 
 The dev-workflow trio follows the same seam discipline as rule 3 above, scoped
