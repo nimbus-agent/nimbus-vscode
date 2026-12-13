@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 
 import { escapeHtml } from "../../html-escape.js";
+import type { IndexState, MentionItem } from "../chat-protocol.js";
 
 // Still part of this renderer's surface: the escaping every function below
 // relies on is the shared one, re-exported rather than redefined here.
@@ -179,6 +180,62 @@ export function renderTurnChips(chips: readonly TurnChipView[]): string {
   // Same reasoning as renderChips: this string also reaches innerHTML, and it
   // carries the same repository-controlled labels.
   return DOMPurify.sanitize(`<ul class="chips turn-chips">${items}</ul>`);
+}
+
+/**
+ * The selectable rows in the order the dropdown shows them: files, then index
+ * items. main.ts walks this same order for ↑/↓ and accept, so the highlighted
+ * index always names the row on screen.
+ */
+export function orderMentionItems(items: readonly MentionItem[]): MentionItem[] {
+  return [...items.filter((i) => i.kind === "file"), ...items.filter((i) => i.kind === "index")];
+}
+
+function mentionOption(item: MentionItem, n: number, activeIndex: number): string {
+  const glyph = item.kind === "file" ? "\u25A4" : "\u2315";
+  const desc =
+    item.description.length > 0
+      ? `<span class="mention-desc">${escapeHtml(item.description)}</span>`
+      : "";
+  const selected = n === activeIndex ? "true" : "false";
+  return `<li role="option" id="mention-opt-${n}" class="mention-row mention-${escapeHtml(item.kind)}" data-key="${escapeHtml(item.key)}" aria-selected="${selected}"><span class="mention-glyph" aria-hidden="true">${glyph}</span><span class="mention-label">${escapeHtml(item.label)}</span>${desc}</li>`;
+}
+
+function inertRow(text: string): string {
+  return `<li class="mention-row mention-inert" aria-disabled="true">${escapeHtml(text)}</li>`;
+}
+
+// The @-mention dropdown. Labels are repository-controlled paths and index
+// names, so the same escape-then-sanitise pass as renderChips.
+export function renderMentionList(
+  items: readonly MentionItem[],
+  indexState: IndexState,
+  activeIndex: number,
+): string {
+  const ordered = orderMentionItems(items);
+  const files = ordered.filter((i) => i.kind === "file");
+  const index = ordered.filter((i) => i.kind === "index");
+  const rows: string[] = files.map((item, n) => mentionOption(item, n, activeIndex));
+  if (index.length > 0 || indexState === "unavailable") {
+    rows.push('<li role="presentation" class="mention-sep">from index</li>');
+  }
+  index.forEach((item, i) => {
+    rows.push(mentionOption(item, files.length + i, activeIndex));
+  });
+  if (indexState === "unavailable") rows.push(inertRow("Index unavailable"));
+  if (items.length === 0 && indexState !== "unavailable") rows.push(inertRow("No matches"));
+  return DOMPurify.sanitize(
+    `<ul role="listbox" id="mention-list" class="mention-list" aria-label="Attach">${rows.join("")}</ul>`,
+  );
+}
+
+// The suggested chip: the active file, offered but not attached. No path
+// travels back on click — the host attaches what it showed, by generation.
+export function renderSuggestion(chip: { label: string } | undefined): string {
+  if (chip === undefined) return "";
+  return DOMPurify.sanitize(
+    `<button type="button" class="chip-suggest" title="Attach this file">+ ${escapeHtml(chip.label)}</button>`,
+  );
 }
 
 function formatTimestamp(ms: number): string {

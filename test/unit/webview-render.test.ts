@@ -12,7 +12,9 @@ import {
   renderEmptyState,
   renderHitlCard,
   renderMarkdown,
+  renderMentionList,
   renderSubTaskRow,
+  renderSuggestion,
   renderTurn,
   renderTurnChips,
 } from "../../src/chat/webview/render.js";
@@ -238,5 +240,101 @@ describe("renderEmptyState", () => {
       '<p class="muted">Socket: <code>/run/&lt;user&gt;/nimbus.sock</code></p>',
     );
     expect(html).not.toContain("<user>");
+  });
+});
+
+describe("renderMentionList", () => {
+  const file = (n: number, label = `src/f${n}.ts`) => ({
+    key: `m1:${n}`,
+    kind: "file" as const,
+    label,
+    description: "",
+  });
+  const idx = (n: number) => ({
+    key: `m1:${n}`,
+    kind: "index" as const,
+    label: `Item ${n}`,
+    description: "github · issue",
+  });
+
+  function parse(html: string): HTMLElement {
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    return host;
+  }
+
+  test("is a listbox whose selectable rows are options with ids and keys", () => {
+    const host = parse(renderMentionList([file(0), file(1)], "skipped", -1));
+    const list = host.querySelector('ul[role="listbox"]#mention-list');
+    expect(list).not.toBeNull();
+    const opts = host.querySelectorAll('li[role="option"]');
+    expect(opts).toHaveLength(2);
+    expect(opts[0]?.id).toBe("mention-opt-0");
+    expect(opts[1]?.getAttribute("data-key")).toBe("m1:1");
+    expect(host.querySelector('[aria-selected="true"]')).toBeNull();
+  });
+
+  test("marks the active row selected", () => {
+    const host = parse(renderMentionList([file(0), file(1)], "skipped", 1));
+    expect(host.querySelector('[aria-selected="true"]')?.id).toBe("mention-opt-1");
+  });
+
+  test("escapes a label an attacker could control", () => {
+    const html = renderMentionList([file(0, "<img src=x onerror=1>")], "skipped", -1);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+    expect(parse(html).querySelector("img")).toBeNull();
+  });
+
+  test("puts file rows first, then a from-index separator, then index rows", () => {
+    const host = parse(renderMentionList([idx(1), file(0)], "ok", -1));
+    const rows = [...host.querySelectorAll("li")];
+    expect(rows.map((r) => r.getAttribute("role"))).toEqual(["option", "presentation", "option"]);
+    expect(rows[0]?.textContent).toContain("src/f0.ts");
+    expect(rows[1]?.textContent).toContain("from index");
+    expect(rows[2]?.textContent).toContain("Item 1");
+    expect(rows[2]?.textContent).toContain("github · issue");
+    expect(rows[2]?.id).toBe("mention-opt-1");
+  });
+
+  test("shows the separator and an inert Index unavailable row when the index is unavailable", () => {
+    const host = parse(renderMentionList([file(0)], "unavailable", -1));
+    expect(host.textContent).toContain("from index");
+    const inert = [...host.querySelectorAll('li[aria-disabled="true"]')];
+    expect(inert).toHaveLength(1);
+    expect(inert[0]?.textContent).toContain("Index unavailable");
+    expect(inert[0]?.hasAttribute("data-key")).toBe(false);
+    expect(host.textContent).not.toContain("No matches");
+  });
+
+  test("no separator when there are no index rows and the index is not unavailable", () => {
+    for (const state of ["ok", "skipped"] as const) {
+      expect(renderMentionList([file(0)], state, -1)).not.toContain("from index");
+    }
+  });
+
+  test("an empty result is one inert No matches row, unless the index is unavailable", () => {
+    const host = parse(renderMentionList([], "ok", -1));
+    const rows = host.querySelectorAll("li");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain("No matches");
+    expect(rows[0]?.getAttribute("aria-disabled")).toBe("true");
+    expect(rows[0]?.hasAttribute("data-key")).toBe(false);
+    expect(renderMentionList([], "unavailable", -1)).not.toContain("No matches");
+  });
+});
+
+describe("renderSuggestion", () => {
+  test("renders nothing without a chip", () => {
+    expect(renderSuggestion(undefined)).toBe("");
+  });
+
+  test("renders a dashed + chip button with the label escaped", () => {
+    const html = renderSuggestion({ label: "<img src=x onerror=1>" });
+    expect(html).toContain('class="chip-suggest"');
+    expect(html).toContain('title="Attach this file"');
+    expect(html).toContain('type="button"');
+    expect(html).not.toContain("<img");
+    expect(html).toContain("+ &lt;img");
   });
 });

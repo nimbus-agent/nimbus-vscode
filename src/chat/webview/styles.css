@@ -420,3 +420,47 @@ main#root {
 /* History chips are a record, not a control: no remove button, dimmer. */
 .turn-chips .chip-remove { display: none; }
 .turn-chips { opacity: 0.75; }
+
+/* Suggested chip: the active file, offered but not attached ---------------- */
+
+#suggest-mount:empty { display: none; }
+.chip-suggest { display: inline-flex; align-items: center; padding: 1px 6px; font: inherit;
+                font-size: 0.9em; border: 1px dashed var(--vscode-panel-border);
+                border-radius: 10px; background: transparent; color: inherit;
+                opacity: 0.65; cursor: pointer; max-width: 100%; overflow: hidden;
+                text-overflow: ellipsis; white-space: nowrap; }
+.chip-suggest:hover, .chip-suggest:focus-visible { opacity: 1; }
+
+/* @-mention dropdown ------------------------------------------------------- */
+
+#mention-mount { padding: 0 var(--nimbus-gap); }
+#mention-mount:empty { display: none; }
+.mention-list { list-style: none; margin: 0.25rem 0 0; padding: 2px 0; max-height: 16em;
+                overflow-y: auto;
+                background: var(--vscode-editorSuggestWidget-background, var(--vscode-editorWidget-background));
+                border: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-panel-border));
+                border-radius: var(--nimbus-radius); }
+.mention-row { display: flex; align-items: baseline; gap: 6px; padding: 2px 8px;
+               white-space: nowrap; overflow: hidden; }
+.mention-row[role="option"] { cursor: pointer; }
+.mention-row[aria-selected="true"] {
+  background: var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground));
+  color: var(--vscode-editorSuggestWidget-selectedForeground, inherit);
+}
+.mention-row[role="option"]:hover:not([aria-selected="true"]) {
+  background: var(--vscode-list-hoverBackground);
+}
+.mention-label { overflow: hidden; text-overflow: ellipsis; }
+.mention-desc, .mention-glyph { opacity: 0.7; font-size: 0.9em; }
+.mention-inert { opacity: 0.6; font-style: italic; }
+.mention-sep { padding: 2px 8px; font-size: 0.8em; opacity: 0.6;
+               border-top: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-panel-border)); }
+
+/* Drop from the Explorer --------------------------------------------------- */
+
+#footer { position: relative; }
+#footer.drop-hover { outline: 2px dashed var(--vscode-focusBorder); outline-offset: -2px; }
+#footer.drop-hover::after { content: "Drop to attach"; position: absolute; inset: 0;
+                            display: flex; align-items: center; justify-content: center;
+                            pointer-events: none; font-weight: 600;
+                            background: color-mix(in srgb, var(--vscode-editor-background) 70%, transparent); }

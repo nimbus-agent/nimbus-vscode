@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { ExtensionToWebview, WebviewToExtension } from "../../src/chat/chat-protocol.js";
 
@@ -406,5 +406,277 @@ describe("webview interactions", () => {
         host.remove();
       }
     });
+  });
+});
+
+describe("@ mentions", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function input(): HTMLTextAreaElement {
+    return $("#input-text") as HTMLTextAreaElement;
+  }
+
+  function type(value: string, caret = value.length): void {
+    const el = input();
+    el.value = value;
+    el.setSelectionRange(caret, caret);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function key(k: string, init: KeyboardEventInit = {}): KeyboardEvent {
+    const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init });
+    input().dispatchEvent(ev);
+    return ev;
+  }
+
+  function lastQuery(): { seq: number; query: string } {
+    const q = posted.filter((m) => m.type === "mentionQuery").at(-1);
+    if (q?.type !== "mentionQuery") throw new Error("no mentionQuery posted");
+    return { seq: q.seq, query: q.query };
+  }
+
+  const fileItem = { key: "m1:0", kind: "file" as const, label: "src/attach.ts", description: "" };
+
+  // Types `value`, lets the debounce fire, and answers with `items`.
+  function openWith(value: string, items = [fileItem]): void {
+    type(value);
+    vi.advanceTimersByTime(120);
+    dispatch({ type: "mentionResults", seq: lastQuery().seq, items, indexState: "skipped" });
+  }
+
+  test("typing @at posts mentionQuery after the debounce", () => {
+    type("fix @at");
+    vi.advanceTimersByTime(119);
+    expect(posted.filter((m) => m.type === "mentionQuery")).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(lastQuery().query).toBe("at");
+  });
+
+  test("email address posts nothing", () => {
+    type("me@example.com");
+    vi.advanceTimersByTime(500);
+    expect(posted).toEqual([]);
+  });
+
+  test("results open a listbox and set the textarea's ARIA", () => {
+    openWith("fix @at");
+    expect(document.querySelector('#mention-mount ul[role="listbox"]')).not.toBeNull();
+    expect(input().getAttribute("aria-autocomplete")).toBe("list");
+    expect(input().getAttribute("aria-controls")).toBe("mention-list");
+    expect(input().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("ArrowDown+Enter posts mentionPick and removes @at from the text", () => {
+    openWith("fix @at");
+    key("ArrowDown");
+    expect(input().getAttribute("aria-activedescendant")).toBe("mention-opt-0");
+    const ev = key("Enter");
+    expect(ev.defaultPrevented).toBe(true);
+    expect(posted.at(-1)).toEqual({ type: "mentionPick", key: "m1:0" });
+    expect(input().value).toBe("fix ");
+    expect(input().selectionStart).toBe(4);
+    expect($("#mention-mount").innerHTML).toBe("");
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+    expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+  });
+
+  test("Tab accepts a highlighted row too, keeping text after the caret", () => {
+    type("fix @at please", 7);
+    vi.advanceTimersByTime(120);
+    dispatch({
+      type: "mentionResults",
+      seq: lastQuery().seq,
+      items: [fileItem],
+      indexState: "skipped",
+    });
+    key("ArrowUp");
+    expect(key("Tab").defaultPrevented).toBe(true);
+    expect(input().value).toBe("fix  please");
+    expect(input().selectionStart).toBe(4);
+  });
+
+  test("Enter with only inert rows inserts a newline", () => {
+    openWith("fix @zz", []);
+    expect($("#mention-mount").textContent).toContain("No matches");
+    key("ArrowDown");
+    const ev = key("Enter");
+    expect(ev.defaultPrevented).toBe(false);
+    expect(posted.filter((m) => m.type === "mentionPick" || m.type === "submitAsk")).toEqual([]);
+  });
+
+  test("Enter with nothing highlighted keeps its default", () => {
+    openWith("fix @at");
+    expect(key("Enter").defaultPrevented).toBe(false);
+    expect(posted.filter((m) => m.type === "mentionPick")).toEqual([]);
+  });
+
+  test("Esc dismisses until a new @", () => {
+    openWith("fix @at");
+    expect(key("Escape").defaultPrevented).toBe(true);
+    expect($("#mention-mount").innerHTML).toBe("");
+    posted.length = 0;
+    type("fix @atx");
+    vi.advanceTimersByTime(200);
+    expect(posted).toEqual([]);
+    type("fix @atx @b");
+    vi.advanceTimersByTime(120);
+    expect(lastQuery().query).toBe("b");
+  });
+
+  test("stale mentionResults (lower seq) is ignored", () => {
+    type("@a");
+    vi.advanceTimersByTime(120);
+    const first = lastQuery().seq;
+    type("@ab");
+    vi.advanceTimersByTime(120);
+    const second = lastQuery().seq;
+    expect(second).toBeGreaterThan(first);
+    dispatch({
+      type: "mentionResults",
+      seq: second,
+      items: [{ ...fileItem, label: "fresh.ts" }],
+      indexState: "skipped",
+    });
+    dispatch({
+      type: "mentionResults",
+      seq: first,
+      items: [{ ...fileItem, label: "stale.ts" }],
+      indexState: "skipped",
+    });
+    expect($("#mention-mount").textContent).toContain("fresh.ts");
+    expect($("#mention-mount").textContent).not.toContain("stale.ts");
+  });
+
+  test("results arriving after the trigger went away are not rendered", () => {
+    type("@a");
+    vi.advanceTimersByTime(120);
+    const { seq } = lastQuery();
+    type("@a b");
+    dispatch({ type: "mentionResults", seq, items: [fileItem], indexState: "skipped" });
+    expect($("#mention-mount").innerHTML).toBe("");
+  });
+
+  test("Ctrl+Enter submits and does not pick", () => {
+    openWith("fix @at");
+    key("ArrowDown");
+    key("Enter", { ctrlKey: true });
+    expect(posted.filter((m) => m.type === "mentionPick")).toEqual([]);
+    expect(posted.at(-1)).toEqual({ type: "submitAsk", text: "fix @at" });
+    expect($("#mention-mount").innerHTML).toBe("");
+  });
+
+  test("mousedown on a row picks without blurring", () => {
+    input().focus();
+    openWith("fix @at");
+    const row = document.querySelector('#mention-mount li[role="option"]');
+    if (row === null) throw new Error("no option row");
+    const ev = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    row.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(posted.at(-1)).toEqual({ type: "mentionPick", key: "m1:0" });
+    expect(document.activeElement).toBe(input());
+    expect(input().value).toBe("fix ");
+  });
+
+  test("blur closes the dropdown", () => {
+    openWith("fix @at");
+    input().dispatchEvent(new FocusEvent("blur"));
+    expect($("#mention-mount").innerHTML).toBe("");
+  });
+
+  test("reset closes an open dropdown and cancels a pending query", () => {
+    openWith("fix @at");
+    dispatch({ type: "reset" });
+    expect($("#mention-mount").innerHTML).toBe("");
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+    posted.length = 0;
+    type("x @q");
+    dispatch({ type: "reset" });
+    vi.advanceTimersByTime(200);
+    expect(posted).toEqual([]);
+  });
+});
+
+describe("suggested chip", () => {
+  test("suggestion click posts acceptSuggestion with its gen", () => {
+    dispatch({ type: "suggestion", gen: 7, chip: { label: "src/foo.ts" } });
+    const chip = document.querySelector("#suggest-mount button.chip-suggest");
+    if (chip === null) throw new Error("no suggestion chip");
+    expect(chip.textContent).toContain("src/foo.ts");
+    click(chip);
+    expect(posted.at(-1)).toEqual({ type: "acceptSuggestion", gen: 7 });
+  });
+
+  test("a suggestion without a chip clears the mount", () => {
+    dispatch({ type: "suggestion", gen: 1, chip: { label: "a.ts" } });
+    dispatch({ type: "suggestion", gen: 2 });
+    expect($("#suggest-mount").innerHTML).toBe("");
+  });
+
+  test("reset keeps the suggestion the host posted just before it", () => {
+    // The host posts the new conversation's suggestion before its reset.
+    dispatch({ type: "suggestion", gen: 3, chip: { label: "a.ts" } });
+    dispatch({ type: "reset" });
+    expect($("#suggest-mount").textContent).toContain("a.ts");
+  });
+});
+
+describe("drop onto the composer", () => {
+  function dragEvent(type: string, data: Record<string, string>): Event {
+    const ev = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "dataTransfer", {
+      value: { types: Object.keys(data), getData: (t: string) => data[t] ?? "" },
+    });
+    return ev;
+  }
+
+  test("drop with a uri-list posts dropFiles and leaves the textarea unchanged", () => {
+    const input = $("#input-text") as HTMLTextAreaElement;
+    input.value = "keep me";
+    const over = dragEvent("dragover", { "text/uri-list": "" });
+    input.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    const drop = dragEvent("drop", {
+      "text/uri-list": "file:///w/a.ts\r\n# comment\r\nhttps://x.test/\r\nfile:///w/b.ts",
+      "text/plain": "file:///w/a.ts",
+    });
+    input.dispatchEvent(drop);
+    expect(drop.defaultPrevented).toBe(true);
+    expect(posted.at(-1)).toEqual({
+      type: "dropFiles",
+      uris: ["file:///w/a.ts", "file:///w/b.ts"],
+    });
+    expect(input.value).toBe("keep me");
+  });
+
+  test("falls back to VS Code's own uri-list type", () => {
+    $("#footer").dispatchEvent(
+      dragEvent("drop", { "application/vnd.code.uri-list": "file:///w/c.ts" }),
+    );
+    expect(posted.at(-1)).toEqual({ type: "dropFiles", uris: ["file:///w/c.ts"] });
+  });
+
+  test("a drop with no file URIs posts nothing", () => {
+    $("#footer").dispatchEvent(dragEvent("drop", { "text/uri-list": "https://x.test/" }));
+    expect(posted).toEqual([]);
+  });
+
+  test("hover state follows the drag depth across child elements", () => {
+    const footer = $("#footer");
+    const kind = { "text/uri-list": "" };
+    footer.dispatchEvent(dragEvent("dragenter", kind));
+    $("#input-text").dispatchEvent(dragEvent("dragenter", kind));
+    footer.dispatchEvent(dragEvent("dragleave", kind));
+    expect(footer.classList.contains("drop-hover")).toBe(true);
+    footer.dispatchEvent(dragEvent("dragleave", kind));
+    expect(footer.classList.contains("drop-hover")).toBe(false);
+    footer.dispatchEvent(dragEvent("dragenter", kind));
+    footer.dispatchEvent(dragEvent("drop", { "text/uri-list": "file:///w/a.ts" }));
+    expect(footer.classList.contains("drop-hover")).toBe(false);
   });
 });
