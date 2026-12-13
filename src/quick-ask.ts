@@ -2,8 +2,8 @@ import { asRecord } from "./sidebar/parse-helpers.js";
 import type { WindowApi } from "./vscode-shim.js";
 
 // Max characters of code context attached to a quick-ask prompt. Whole-file
-// context on a large/minified file is clamped to this so a one-shot agentInvoke
-// call is not overloaded; selections are usually far smaller.
+// context on a large/minified file is clamped to this so one question is not
+// overloaded; selections are usually far smaller.
 export const QUICK_ASK_MAX_CONTEXT_CHARS = 50_000;
 
 // Clamp code context to `max` chars, reporting whether truncation happened so
@@ -42,8 +42,8 @@ export function redactPath(filePath: string): string {
   return segments.at(-1) ?? filePath;
 }
 
-// The options of every one-shot (non-streaming) agentInvoke — Quick Ask, the SCM
-// trio, the diagnostic actions and the nimbus_ask LM tool alike: the agent the
+// The options of every one-shot (non-streaming) agentInvoke — the SCM trio, the
+// diagnostic actions, the review actions and the nimbus_ask LM tool alike: the agent the
 // `nimbus.askAgent` setting names, or no `agent` key at all when that setting is
 // blank, so the Gateway uses its default.
 export function oneShotInvokeOptions(agent: string): { stream: boolean; agent?: string } {
@@ -64,8 +64,8 @@ export function extractReply(result: unknown): string | undefined {
 // nothing to show.
 export const NO_REPLY_NOTICE = "Nimbus: the agent returned no reply.";
 
-// extractReply, raising NO_REPLY_NOTICE when there is no reply — so Quick Ask,
-// the SCM trio and the diagnostic actions report an empty answer identically.
+// extractReply, raising NO_REPLY_NOTICE when there is no reply — so the SCM trio
+// and the diagnostic actions report an empty answer as Quick Ask does.
 export function replyOrNotify(
   result: unknown,
   window: Pick<WindowApi, "showInformationMessage">,

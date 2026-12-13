@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import * as vscode from "vscode";
+
+import { createStreamDocs } from "../../src/real-stream-doc.js";
+
+type Provider = {
+  onDidChange: (l: (uri: { path: string }) => void) => unknown;
+  provideTextDocumentContent(uri: { path: string }): string;
+};
+
+function capture(): { provider: () => Provider; shown: unknown[] } {
+  let provider: Provider | undefined;
+  vi.spyOn(vscode.workspace, "registerTextDocumentContentProvider").mockImplementation(((
+    _scheme: string,
+    p: unknown,
+  ) => {
+    provider = p as Provider;
+    return { dispose: () => undefined };
+  }) as never);
+  const shown: unknown[] = [];
+  vi.spyOn(vscode.window, "showTextDocument").mockImplementation((async (
+    _doc: unknown,
+    opts: unknown,
+  ) => {
+    shown.push(opts);
+  }) as never);
+  return {
+    provider: () => {
+      if (provider === undefined) throw new Error("no provider registered");
+      return provider;
+    },
+    shown,
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("createStreamDocs", () => {
+  test("opens beside, keeping focus, and serves the text by sequence even for a title with ?", async () => {
+    const c = capture();
+    const docs = createStreamDocs();
+    const w = docs.writerFor("Why is this here?.md");
+    await w.open("hello");
+    expect(c.shown).toEqual([
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true, preview: false },
+    ]);
+    const uri = vscode.Uri.parse(`x:/1/Why is this here?.md`);
+    expect(c.provider().provideTextDocumentContent(uri)).toBe("hello");
+    docs.dispose();
+  });
+
+  test("appends refresh at most once per 100 ms, and flush shows the rest at once", async () => {
+    vi.useFakeTimers();
+    const c = capture();
+    const docs = createStreamDocs();
+    const w = docs.writerFor("r.md");
+    await w.open("a");
+    const fired: string[] = [];
+    c.provider().onDidChange(() => fired.push(c.provider().provideTextDocumentContent(uriOf(1))));
+    w.append("b");
+    w.append("c");
+    expect(fired).toEqual([]);
+    vi.advanceTimersByTime(100);
+    expect(fired).toEqual(["abc"]);
+    w.append("d");
+    await w.flush();
+    expect(fired).toEqual(["abc", "abcd"]);
+    vi.advanceTimersByTime(200);
+    expect(fired).toHaveLength(2);
+    docs.dispose();
+  });
+
+  test("replace on a writer that never opened opens it with that text, once", async () => {
+    const c = capture();
+    const docs = createStreamDocs();
+    const w = docs.writerFor("r.md");
+    expect(w.isOpen()).toBe(false);
+    await w.replace("whole");
+    await w.replace("again");
+    expect(c.shown).toHaveLength(1);
+    expect(c.provider().provideTextDocumentContent(uriOf(1))).toBe("again");
+    docs.dispose();
+  });
+
+  test("dispose clears a pending refresh", async () => {
+    vi.useFakeTimers();
+    const c = capture();
+    const docs = createStreamDocs();
+    const w = docs.writerFor("r.md");
+    await w.open("a");
+    const fired = vi.fn();
+    c.provider().onDidChange(fired);
+    w.append("b");
+    expect(vi.getTimerCount()).toBe(1);
+    docs.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(500);
+    expect(fired).not.toHaveBeenCalled();
+  });
+});
+
+function uriOf(seq: number): { path: string } {
+  return { path: `/${seq}/r.md` };
+}

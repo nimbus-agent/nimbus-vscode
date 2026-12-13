@@ -174,6 +174,34 @@ export function gateLazyAskStream<H, O>(
   );
 }
 
+/** No client was left once the gate cleared: the Gateway went away during the preview. */
+export class GatewayNotConnected extends Error {
+  constructor() {
+    super("not connected");
+    this.name = "GatewayNotConnected";
+  }
+}
+
+/**
+ * Quick Ask's stream. Unlike the pass-through askStream surfaces above, the
+ * EXTENSION chooses this content, so the gate CHECKS — the modal decides — and
+ * a cancel there starts nothing. Only once it clears is the client resolved,
+ * so a reconnect while the modal was open sends through the live client, never
+ * a closed one. The kind is the caller's, so *Always send here* carries over.
+ */
+export function gateCheckedAskStream<H, O>(
+  getClient: () => RawAskStreamer<H, O> | undefined,
+  gate: EgressGate,
+  kind: EgressKind,
+): (input: string, opts: O, meta: EgressMeta) => Promise<H> {
+  return async (input, opts, meta) => {
+    if ((await gate.check(kind, input, meta)) === "cancel") throw new EgressCancelled();
+    const client = getClient();
+    if (client === undefined) throw new GatewayNotConnected();
+    return client.askStream(input, opts);
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Briefs.
 //

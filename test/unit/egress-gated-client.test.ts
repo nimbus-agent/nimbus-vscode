@@ -4,8 +4,10 @@ import { describe, expect, test } from "vitest";
 import type { EgressGate, GateDecision } from "../../src/egress/gate.js";
 import {
   EgressCancelled,
+  GatewayNotConnected,
   gateAgentInvoke,
   gateAskStream,
+  gateCheckedAskStream,
   gateLazyAskStream,
   gateRawBriefs,
   gateRawParticipantBriefs,
@@ -476,5 +478,78 @@ describe("gateLazyAskStream", () => {
       prompt: "hello",
       action: "Ask panel",
     });
+  });
+});
+
+/**
+ * `gateCheckedAskStream` is Quick Ask's: the extension chooses that content, so
+ * unlike the pass-through askStream surfaces it CHECKS — the modal decides —
+ * and only then resolves the client, so a reconnect during the preview is
+ * survived rather than sending through a closed one.
+ */
+describe("gateCheckedAskStream", () => {
+  const META_QA: EgressMeta = { action: "Quick Ask", files: [], omissions: [] };
+
+  test("does not call askStream when the gate cancels", async () => {
+    let called = 0;
+    const gated = gateCheckedAskStream(
+      () => ({
+        askStream: () => {
+          called += 1;
+          return "h";
+        },
+      }),
+      fakeGate("cancel"),
+      "quickAsk",
+    );
+    await expect(gated("p", {}, META_QA)).rejects.toBeInstanceOf(EgressCancelled);
+    expect(called).toBe(0);
+  });
+
+  test("checks under the given kind, then forwards input and options", async () => {
+    const gate = fakeGate("send");
+    const seen: unknown[] = [];
+    const gated = gateCheckedAskStream(
+      () => ({
+        askStream: (i: string, o?: { agent?: string }) => {
+          seen.push([i, o]);
+          return "handle";
+        },
+      }),
+      gate,
+      "quickAsk",
+    );
+    expect(await gated("p", { agent: "a" }, META_QA)).toBe("handle");
+    expect(seen).toEqual([["p", { agent: "a" }]]);
+    expect(gate.recorded).toEqual([expect.objectContaining({ kind: "quickAsk", prompt: "p" })]);
+  });
+
+  test("resolves the client after the gate, so a reconnect during the preview is survived", async () => {
+    let current: { askStream: (i: string) => string } | undefined = {
+      askStream: (i) => `old:${i}`,
+    };
+    const gate = fakeGate("send");
+    const check = gate.check;
+    gate.check = async (kind, prompt, meta) => {
+      // The reconnect lands while the modal is still open.
+      current = { askStream: (i) => `new:${i}` };
+      return check(kind, prompt, meta);
+    };
+    const gated = gateCheckedAskStream(() => current, gate, "quickAsk");
+    expect(await gated("p", undefined, META_QA)).toBe("new:p");
+  });
+
+  test("throws not connected when no client is left after the gate", async () => {
+    let current: { askStream: (i: string) => string } | undefined = { askStream: (i) => i };
+    const gate = fakeGate("send");
+    const check = gate.check;
+    gate.check = async (kind, prompt, meta) => {
+      current = undefined;
+      return check(kind, prompt, meta);
+    };
+    const gated = gateCheckedAskStream(() => current, gate, "quickAsk");
+    const err = await gated("p", undefined, META_QA).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GatewayNotConnected);
+    expect((err as Error).message).toBe("not connected");
   });
 });

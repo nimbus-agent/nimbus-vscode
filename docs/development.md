@@ -226,6 +226,19 @@ here from the roadmap, which now holds only work that is not built.
   - *Verify Audit Chain* on a real chain;
   - the troubleshooter with an empty index, with a consent request pending,
     and against a wedged Gateway (it should open within about 9 s).
+- **Streaming Quick Ask.** Unit tests cover the stream consumer, the gate and
+  the command's wiring; not yet checked in a real editor:
+  - the reply tab opening beside the editor on the first token, keeping focus,
+    and refreshing as the answer grows;
+  - *Cancel* on *Nimbus is answering…* stopping the answer, before and after
+    the first token, with *— stopped —* only in a tab that had opened;
+  - an edit preset's tab turning into its prose (or *The suggested change is
+    open as a diff.*) as the diff opens, with no second `Nimbus reply.md`;
+  - *Waiting for your approval…* on the notification when a tool call needs
+    consent;
+  - whether each Quick Ask now adds a Sessions row. If it does, say so in
+    `docs/architecture.md`, and refreshing the Sessions view on `done`, as the
+    Ask panel does, is a follow-up.
 - **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics
