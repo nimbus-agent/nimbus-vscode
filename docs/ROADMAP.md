@@ -174,10 +174,6 @@ review and its build, and reading code you did not write.
 
 ### Phase 3 — Find things faster
 
-- **Index browsing filters and paging** · *reachable* — by service, type and time
-  (`queryItems`), and a *Load more* row instead of a fixed page, on `queryItems`'
-  `cursor`. An older gateway returns no cursor, and the view then says it shows
-  only the first page.
 - **Sessions** · *reachable* — name and pin a session (`sessionSetTitle`,
   `sessionSetPinned`; the gateway lets the editor do this only on sessions its own
   connection created, so a session from the CLI or the desktop stays read-only

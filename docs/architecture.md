@@ -408,6 +408,56 @@ read-only RPCs are called, `searchRanked` and, for the Service… facet,
   be `kind`. The Attach Context picker's discriminator was renamed to `pickKind`
   in the same change for the same reason.
 
+## Index view: filters and paging
+
+`src/sidebar/index-view.ts` (state) and `src/sidebar/index.ts` (rows and the
+query mapping), both pure; the `queryItems` call is `createIndexPageLoader` in
+`extension.ts`. One RPC, `queryItems`, plus the connector list the Filter
+picker already reads; nothing reaches a model, so the view sits outside the
+egress gate.
+
+- **The filter is a token string in Search's grammar** (`service:github type:pr
+  since:7d`), not a set of fields. That lets *Filter Index…* reuse Search's
+  facet picker (`chooseFilter`, with `{ noun: "index" }` changing only its
+  wording) and lets both surfaces describe a filter identically
+  (`describeFilters`). Free text and malformed tokens in it are ignored; the
+  view is "filtered" exactly when `describeFilters` is non-empty, and
+  `toIndexQuery` maps `service`/`itemType` to one-element `services`/`types`
+  arrays, absent keys absent. A filter that describes the same as the current
+  one is a no-op — so Esc anywhere in the picker keeps the loaded pages. It
+  lives for the window; a filter forgotten on reload is less surprising than a
+  view that silently stays narrowed, and a first row always says it is on.
+- **Generations.** Every reset — first render, *Refresh*, a changed filter, any
+  connection-state change — starts a generation: pages, cursor and any
+  in-flight *Load more* are dropped, and the filter is parsed **once** into a
+  frozen query, so `since:7d` sends the same `sinceMs` on page five as on page
+  one. A page resolving for an old generation is discarded, a *Load more*
+  coalesces only within its own generation, and an old one finishing never
+  clears a newer one's guard.
+- **Connection reset.** `createDataView` takes an optional `onConnectionChange`
+  hook, run **before** it fires its refresh, so the view resets (and reports
+  `hasMore: false`) before re-rendering. A disconnected view never keeps a
+  stale cursor or a stale `nimbus.indexHasMore`, and a reconnect — possibly to
+  an older Gateway — starts from page one. A reconnect can briefly show the
+  *Failed to load index* row while the new client comes up.
+- **Stop rules.** "Has more" is `hasMore === true` *and* a `nextCursor`.
+  Paging also stops when a page adds no new item or hands back the cursor it
+  was sent, so a misbehaving Gateway cannot leave *Load more* forever. Items
+  are de-duplicated by id, first-seen copy kept (it is already on screen);
+  keyset paging can skip an item re-modified between pages, and the view
+  promises no snapshot — *Refresh* re-reads.
+- **The older-Gateway note** (`Showing the first 100 items`) is decided on
+  page one only, by the **raw** row count the Gateway returned — not the count
+  after parsing and de-duplication, which a few malformed rows would push under
+  the limit — and only when `hasMore` is absent, which is how a pre-12.3.0
+  Gateway answers (it ignores `cursor` too).
+- **Context keys.** `nimbus.indexFiltered` and `nimbus.indexHasMore` start
+  `false` at activation and follow the view's `onState`, changed only when the
+  value changes. They gate the *Clear Index Filter* title button and the
+  palette entries for Clear and *Load More Index Items*. Service-group and leaf
+  rows carry stable ids (`index:svc:<service>`, `index:item:<id>`), so a *Load
+  more* keeps expansion and focus.
+
 ## The `src/scm/` seam
 
 The dev-workflow trio follows the same seam discipline as rule 3 above, scoped
