@@ -112,8 +112,22 @@ export const window = {
     hide: () => undefined,
     dispose: () => undefined,
   }),
-  createWebviewPanel: (_viewType: string, _title: string, _column: number, _options?: unknown) => {
+  // Every panel created, with the show options it was created with, and every
+  // reveal it received, for a test to assert on.
+  webviewPanels: [] as Array<{
+    viewType: string;
+    show: number | { viewColumn: number; preserveFocus?: boolean };
+    reveals: unknown[][];
+  }>,
+  createWebviewPanel: (
+    viewType: string,
+    _title: string,
+    show: number | { viewColumn: number; preserveFocus?: boolean },
+    _options?: unknown,
+  ) => {
     let html = "";
+    const record = { viewType, show, reveals: [] as unknown[][] };
+    window.webviewPanels.push(record);
     return {
       webview: {
         cspSource: "vscode-resource:",
@@ -129,7 +143,9 @@ export const window = {
       },
       visible: true,
       active: true,
-      reveal: () => undefined,
+      reveal: (...args: unknown[]) => {
+        record.reveals.push(args);
+      },
       dispose: () => undefined,
       onDidDispose: (_h: () => void) => ({ dispose: () => undefined }),
       onDidChangeViewState: (_h: () => void) => ({ dispose: () => undefined }),

@@ -11,8 +11,9 @@ const CHAT_SHELL = `
   <footer id="footer">
     <ul id="subtask-list"></ul>
     <span id="status"></span>
+    <div id="mention-mount"></div>
     <div id="attach-row">
-      <div id="attach-mount"></div>
+      <div id="suggest-mount"></div><div id="attach-mount"></div>
       <button type="button" id="attach-btn">Attach…</button>
     </div>
     <form id="input-form">

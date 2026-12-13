@@ -12,14 +12,14 @@ export interface WebviewPanelLike {
   visible: boolean;
   active: boolean;
   webview: WebviewLike;
-  reveal(): void;
+  reveal(column?: undefined, preserveFocus?: boolean): void;
   dispose(): void;
   onDidDispose(handler: () => void): { dispose(): void };
   onDidChangeViewState(handler: () => void): { dispose(): void };
 }
 
 export interface ChatPanel {
-  reveal(): void;
+  reveal(opts?: { preserveFocus?: boolean }): void;
   dispose(): void;
   panel(): WebviewPanelLike | undefined;
   onDispose(handler: () => void): void;
@@ -30,7 +30,7 @@ export interface ChatPanel {
 }
 
 export interface ChatPanelFactory {
-  createOrReveal(): ChatPanel;
+  createOrReveal(opts?: { preserveFocus?: boolean }): ChatPanel;
   current(): ChatPanel | undefined;
 }
 

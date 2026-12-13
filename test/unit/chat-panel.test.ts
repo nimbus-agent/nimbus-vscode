@@ -26,3 +26,27 @@ describe("createNoopChatPanel", () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("createRealChatPanelFactory focus handling", () => {
+  test("a new panel is created with preserveFocus, and a reveal forwards it", async () => {
+    const { window, ViewColumn } = await import("./vscode-stub.js");
+    const { createRealChatPanelFactory } = await import("../../src/chat/real-chat-panel.js");
+    const log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+    const before = window.webviewPanels.length;
+    const factory = createRealChatPanelFactory(log as never);
+    const panel = factory.createOrReveal({ preserveFocus: true });
+    const created = window.webviewPanels[before];
+    expect(created?.show).toEqual({ viewColumn: ViewColumn.Beside, preserveFocus: true });
+    const html = ((panel.panel()?.webview ?? {}) as { html?: string }).html ?? "";
+    expect(html.indexOf('id="suggest-mount"')).toBeGreaterThan(-1);
+    expect(html.indexOf('id="suggest-mount"')).toBeLessThan(html.indexOf('id="attach-mount"'));
+    expect(html.indexOf('id="mention-mount"')).toBeGreaterThan(-1);
+    expect(html.indexOf('id="mention-mount"')).toBeLessThan(html.indexOf('id="input-form"'));
+
+    factory.createOrReveal({ preserveFocus: true });
+    expect(created?.reveals.at(-1)).toEqual([undefined, true]);
+    factory.createOrReveal();
+    expect(created?.reveals.at(-1)).toEqual([undefined, false]);
+    panel.dispose();
+  });
+});
