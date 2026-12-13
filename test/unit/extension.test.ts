@@ -85,6 +85,7 @@ function makeFakeClient(overrides: Partial<ClientLike> = {}): () => Promise<Clie
     close: async () => undefined,
     subscribeHitl: () => ({ dispose: () => undefined }),
     subscribeConnectorConfigChanged: () => ({ dispose: () => undefined }),
+    subscribeEgressAppended: () => ({ dispose: () => undefined }),
     askStream: () => ({}),
     cancelStream: async () => ({ ok: true }),
     getSessionTranscript: async () => ({ sessionId: "", turns: [], hasMore: false }),
@@ -121,6 +122,9 @@ class FakeClassClient {
     return { dispose: () => undefined };
   }
   subscribeConnectorConfigChanged(): { dispose(): void } {
+    return { dispose: () => undefined };
+  }
+  subscribeEgressAppended(): { dispose(): void } {
     return { dispose: () => undefined };
   }
   connectorListStatus(): Promise<unknown[]> {
@@ -6497,6 +6501,123 @@ describe("connector command wiring", () => {
       expect(changed).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("live egress ledger", () => {
+  type Appended = (ev: { headId: number; rowCount: number; ts: number }) => void;
+
+  // A client that hands out its egress.appended handler and counts how many
+  // subscriptions are still live, so a test can push events and see teardown.
+  function egressFeedClient(egressHead: () => Promise<{ head: string; count: number }>): {
+    client: Partial<ClientLike>;
+    push: Appended;
+    disposed: () => number;
+    subscribed: () => number;
+  } {
+    let handler: Appended = () => undefined;
+    let subscribed = 0;
+    let disposed = 0;
+    return {
+      push: (ev) => handler(ev),
+      subscribed: () => subscribed,
+      disposed: () => disposed,
+      client: {
+        egressHead,
+        egressList: async () => ({ rows: [] }),
+        subscribeEgressAppended: (cb: Appended) => {
+          handler = cb;
+          subscribed += 1;
+          return {
+            dispose: () => {
+              disposed += 1;
+            },
+          };
+        },
+      } as unknown as Partial<ClientLike>,
+    };
+  }
+
+  test("a burst of appended events polls the badge once, after the debounce", async () => {
+    const egressHead = vi.fn(async () => ({ head: "h", count: 1 }));
+    const feed = egressFeedClient(egressHead);
+    const f = makeFixture({ openClient: makeFakeClient(feed.client) });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await flush();
+    egressHead.mockClear();
+    vi.useFakeTimers();
+    try {
+      feed.push({ headId: 4, rowCount: 4, ts: 1 });
+      await vi.advanceTimersByTimeAsync(200);
+      feed.push({ headId: 5, rowCount: 5, ts: 2 });
+      await vi.advanceTimersByTimeAsync(499);
+      expect(egressHead).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(egressHead).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      teardown(f);
+    }
+  });
+
+  test("a reconnect disposes the old egress subscription before subscribing again", async () => {
+    const feed = egressFeedClient(async () => ({ head: "h", count: 1 }));
+    const f = makeFixture({ openClient: makeFakeClient(feed.client) });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    expect(feed.subscribed()).toBe(1);
+    expect(feed.disposed()).toBe(0);
+    await cmd(f, "nimbus.reconnect")();
+    await flush();
+    expect(feed.subscribed()).toBe(2);
+    expect(feed.disposed()).toBe(1);
+    teardown(f);
+  });
+
+  // The disconnect case above holds even without the cancel, since the badge
+  // poll itself returns early while disconnected. A reconnect is the case only
+  // the cancel catches: the old burst would otherwise fire against the new
+  // connection, after its own connect-time poll.
+  test("a reconnect before the debounce fires cancels the old burst", async () => {
+    const egressHead = vi.fn(async () => ({ head: "h", count: 1 }));
+    const feed = egressFeedClient(egressHead);
+    const f = makeFixture({ openClient: makeFakeClient(feed.client) });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await flush();
+    vi.useFakeTimers();
+    try {
+      feed.push({ headId: 4, rowCount: 4, ts: 1 });
+      await cmd(f, "nimbus.reconnect")();
+      await vi.advanceTimersByTimeAsync(0);
+      egressHead.mockClear(); // the reconnect's own connect-time poll
+      await vi.advanceTimersByTimeAsync(600);
+      expect(egressHead).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      teardown(f);
+    }
+  });
+
+  test("a disconnect before the debounce fires cancels the poll", async () => {
+    const egressHead = vi.fn(async () => ({ head: "h", count: 1 }));
+    const feed = egressFeedClient(egressHead);
+    const f = makeFixture({ openClient: connectsOnce(makeFakeClient(feed.client)) });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await flush();
+    egressHead.mockClear();
+    vi.useFakeTimers();
+    try {
+      feed.push({ headId: 4, rowCount: 4, ts: 1 });
+      await cmd(f, "nimbus.reconnect")(); // the re-dial fails: disconnected
+      await vi.advanceTimersByTimeAsync(600);
+      expect(egressHead).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      teardown(f);
     }
   });
 });

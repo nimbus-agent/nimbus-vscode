@@ -1127,8 +1127,28 @@ export function activateWithDeps(
   const connectorRefresh = createDebouncer(250, () => connectorsView.refresh());
   ctx.subscriptions.push(connectorRefresh);
 
+  // Created here, ahead of `resubscribe` and the state listener, because both
+  // reach it — the same ordering `connectorsView` follows.
+  const egressView = createEgressView({
+    connection,
+    getClient: () => nimbus(),
+    log,
+    noteTransportFailure: (e) => connection.noteTransportFailure(e),
+  });
+  // egress.appended events land in bursts (the Gateway coalesces into 250 ms
+  // windows); this bounds the extension's own reads to two a second. The event
+  // carries a row id, not the head hash the badge shows, so the badge still
+  // reads egressHead. Cancelled on every transition away from `connected`.
+  let latestHeadId = 0;
+  const egressFeed = createDebouncer(500, () => {
+    void pollEgressBadge();
+    void egressView.appendLatest(latestHeadId);
+  });
+  ctx.subscriptions.push(egressFeed);
+
   let hitlSubscription: DisposableLike | undefined;
   let connectorConfigSubscription: DisposableLike | undefined;
+  let egressSubscription: DisposableLike | undefined;
   // Re-point the push subscriptions at the client this connection produced.
   // Both are torn down first: the old ones belong to a client that is gone, and
   // leaving them attached would double-deliver every request after a reconnect.
@@ -1143,6 +1163,11 @@ export function activateWithDeps(
     connectorConfigSubscription = c.subscribeConnectorConfigChanged(() =>
       connectorRefresh.trigger(),
     );
+    disposeQuietly(egressSubscription);
+    egressSubscription = c.subscribeEgressAppended((ev) => {
+      latestHeadId = ev.headId;
+      egressFeed.trigger();
+    });
   };
 
   // Fire-and-forget: the caller is a state listener and must not be held open
@@ -1168,6 +1193,7 @@ export function activateWithDeps(
 
   const stateSub = connection.onState((s) => {
     renderStatusBar(s);
+    if (s.kind !== "connected") egressFeed.dispose();
     void deps.commands.executeCommand("setContext", "nimbus.connected", s.kind === "connected");
     if (s.kind === "connected") {
       resubscribe();
@@ -1190,6 +1216,7 @@ export function activateWithDeps(
         if (connectorConfigSubscription !== undefined) connectorConfigSubscription.dispose();
       },
     },
+    { dispose: () => disposeQuietly(egressSubscription) },
   );
 
   const cfgSub = deps.workspace.onDidChangeConfiguration((e) => {
@@ -1208,10 +1235,6 @@ export function activateWithDeps(
   // Agents, Index, Sessions). Each refreshes off connection state and degrades
   // gracefully when the Gateway is unreachable.
   const auditView = createAuditView({
-    connection,
-    getClient: () => nimbus(),
-  });
-  const egressView = createEgressView({
     connection,
     getClient: () => nimbus(),
   });
