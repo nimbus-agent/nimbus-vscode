@@ -155,7 +155,10 @@ function applyMessage(r: Refs, msg: ExtensionToWebview): void {
       // "reset" (leaveConversation → onAttachmentsChanged, then reset).
       closeMention(r);
       mention.dismissed = undefined;
-      mention.lastRenderedSeq = 0;
+      // Fence off every query posted so far: a late answer to one of them
+      // must not render into the new conversation's dropdown.
+      mention.seq += 1;
+      mention.lastRenderedSeq = mention.seq;
       return;
     case "mentionResults":
       applyMentionResults(r, msg);
@@ -357,6 +360,8 @@ function acceptMention(r: Refs, key: string): void {
 // Keydown while the dropdown is open. Returns true when the key was consumed.
 function handleMentionKey(r: Refs, e: KeyboardEvent): boolean {
   if (!mention.open) return false;
+  // Enter during IME composition commits the composition, not a row.
+  if (e.isComposing) return false;
   const count = mention.items.length;
   switch (e.key) {
     case "ArrowDown":

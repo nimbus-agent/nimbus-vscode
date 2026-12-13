@@ -589,6 +589,24 @@ describe("@ mentions", () => {
     expect($("#mention-mount").innerHTML).toBe("");
   });
 
+  test("Enter during IME composition is left to the composition", () => {
+    openWith("fix @at");
+    key("ArrowDown");
+    const ev = key("Enter", { isComposing: true });
+    expect(ev.defaultPrevented).toBe(false);
+    expect($("#mention-mount").innerHTML).not.toBe("");
+  });
+
+  test("results for a query posted before a reset are ignored", () => {
+    type("fix @at");
+    vi.advanceTimersByTime(120);
+    const stale = lastQuery().seq;
+    dispatch({ type: "reset" });
+    type("x @q");
+    dispatch({ type: "mentionResults", seq: stale, items: [fileItem], indexState: "skipped" });
+    expect($("#mention-mount").innerHTML).toBe("");
+  });
+
   test("reset closes an open dropdown and cancels a pending query", () => {
     openWith("fix @at");
     dispatch({ type: "reset" });
