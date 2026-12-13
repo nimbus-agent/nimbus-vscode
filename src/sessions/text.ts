@@ -1,6 +1,7 @@
 import { isJsonRpcError } from "@nimbus-dev/client";
 
 import { errMsg } from "../logging.js";
+import { escapeInline, fenceFor } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import { shortId } from "../sidebar/sessions.js";
 
@@ -127,24 +128,8 @@ export interface TranscriptForExport {
   hasMore: boolean;
 }
 
-function fenceFor(text: string): string {
-  let longest = 0;
-  for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
-  return "`".repeat(Math.max(3, longest + 1));
-}
-
-// The title is the one piece of user text outside a fence, so every inline
-// Markdown special is backslash-escaped (an `<img>` or `[x](…)` in it must
-// not render), and so is a leading list or ordered-list marker.
-function escapeMarkdownTitle(title: string): string {
-  return title
-    .replace(/[\\`*_[\]<>!#]/g, "\\$&")
-    .replace(/^[-+]/, "\\$&")
-    .replace(/^(\d*)\./, "$1\\.");
-}
-
 export function renderTranscriptMarkdown(t: TranscriptForExport, exportedAt: number): string {
-  const title = escapeMarkdownTitle((t.title ?? "").replace(/\s+/g, " ").trim());
+  const title = escapeInline(t.title ?? "");
   const n = t.turns.length;
   const turns = `${n} ${n === 1 ? "turn" : "turns"}`;
   const out: string[] = [

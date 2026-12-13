@@ -1,0 +1,45 @@
+// Shared Markdown helpers for the documents the extension builds from text it
+// does not control. Pure: no `vscode`.
+
+/** A backtick fence one longer than the longest run in `text`, at least three. */
+export function fenceFor(text: string): string {
+  let longest = 0;
+  for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+  return "`".repeat(Math.max(3, longest + 1));
+}
+
+/**
+ * An inline code span whose delimiter is one backtick longer than the longest
+ * run in `text`, padded with a space when `text` starts or ends with a backtick.
+ */
+export function inlineCode(text: string): string {
+  let longest = 0;
+  for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+  const delim = "`".repeat(longest + 1);
+  const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
+  return `${delim}${pad}${text}${pad}${delim}`;
+}
+
+/**
+ * Text safe to put outside a fence, on one line: whitespace runs collapse to one
+ * space, C0/C1 controls go, every inline Markdown special is backslash-escaped,
+ * and so is a leading list marker (`-`, `+`, `N.`, `N)`).
+ */
+export function escapeInline(text: string): string {
+  return (
+    text
+      .replace(/\s+/g, " ")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping controls is the point
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
+      .trim()
+      .replace(/[\\`*_[\]<>!#|]/g, "\\$&")
+      .replace(/^[-+]/, "\\$&")
+      .replace(/^(\d+)([.)])/, "$1\\$2")
+  );
+}
+
+/** The first `max` characters of `text`, and whether anything was cut. */
+export function clampText(text: string, max: number): { text: string; clamped: boolean } {
+  if (text.length <= max) return { text, clamped: false };
+  return { text: text.slice(0, max), clamped: true };
+}
