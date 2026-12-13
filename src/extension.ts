@@ -2121,10 +2121,7 @@ export function activateWithDeps(
       const ctl = ensureChatController({ preserveFocus: true });
       if (ctl === undefined) return;
       const item: IndexItem = { id: r.id, name: r.name, service: r.service };
-      // `itemType` came from the typed client row (parseRankedItem only narrows
-      // it to a non-empty string), so it is a NimbusItem["itemType"] at runtime.
-      const itemType = r.itemType as IndexItem["itemType"];
-      if (itemType !== undefined) item.itemType = itemType;
+      if (r.itemType !== undefined) item.itemType = r.itemType;
       if (r.url !== undefined) item.url = r.url;
       void attachIndexItem(ctl, item, r.rawSnippet ?? "", { preserveFocus: true });
     });
