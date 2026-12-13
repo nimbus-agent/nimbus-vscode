@@ -98,6 +98,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/chat-participant/` | Chat participant: pure turn handler + the `real-participant.ts` vscode-glue adapter. Citations come from `searchRankedWithRetrieval`, which returns the Gateway's own notes on what the search could not do (keyword-only, an index still backfilling) alongside the hits; those notes are rendered after the citations, and nothing is added when there is nothing to disclose. |
 | `src/lm-tools/` | The `nimbus_search` / `nimbus_ask` Language Model tools (`contributes.languageModelTools`): pure `lm-tools.ts` handlers + the `real-lm-tools.ts` vscode-glue adapter. |
 | `src/search.ts` | Pure parse/rank helpers behind Search and Find related (`searchRanked` results → Quick Pick items). |
+| `src/search-query.ts`, `src/search-history.ts`, `src/search-preview.ts` | The Search picker's pure parts — filter-token parsing, recent/saved queries over a memento, plain-text preview rendering. The preview tab opener is in `src/extension.ts` (`createSearchPreview`). See *Search: preview, filters and history*. |
 | `src/quick-ask.ts` | Pure quick-ask helpers: context clamping, path redaction, prompt building, reply extraction, plus the one-shot `agentInvoke` options and the empty-reply notice (`oneShotInvokeOptions`, `replyOrNotify`). Shared by quick-ask, ask-about-selection and the chat participant — and, for the one-shot pieces, by the SCM trio, the diagnostic actions and the `nimbus_ask` LM tool, so every one-shot surface sends the same options and reports an empty answer the same way. |
 | `src/quick-ask-edit.ts` | Quick Ask replies as a diff: `captureQuickAsk` (the context sent and the whole-line target a diff replaces, from one snapshot), `splitFirstFence` (a reply's first code block and its prose), `editInstruction` / `editOmission`, and `planEditReply` (diff, or text with a note saying why not). Pure; `extension.ts` executes the plan. |
 | `src/quick-ask-presets.ts` | Resolves the configurable quick-ask preset actions (Explain / Fix / Review / Docstring / Write tests), plus the infra-file ops presets (Blast radius / Ownership / Recent changes) prepended to them. |
@@ -336,6 +337,65 @@ parser and checks in `drop.ts`. The decisions:
   real-editor round (see `docs/development.md`) and the hint text follows.
 - **No new outbound path.** Attaching sends nothing; Send is Ask's own, under its
   recording, and nothing here calls `agentInvoke` or `askStream`.
+
+## Search: preview, filters and history
+
+The decisions, in the order a query meets them (the design is
+`docs/superpowers/specs/2026-12-13-search-preview-filters-design.md`). Only
+`searchRanked` is called; nothing reaches a model.
+
+- **Tokens, not widgets.** `service:`, `type:` (aliases `s:` and `t:`), `since:`
+  and `until:` are read out of the box by `search-query.ts`: a value is a bare
+  word or a double-quoted phrase, a key is matched case-insensitively against an
+  own-property table (so `constructor:` is just a word). `since:` takes a
+  duration (`7d`, `2w`, `3m`, `12h`) or a local `YYYY-MM-DD`; `until:` a date,
+  through end of day, local time. A malformed token is dropped and reported in a
+  warning row rather than sent; `until:` before `since:` drops both. An empty
+  value (`service:`) is ignored. Tokens keep Search one text box that history
+  can store as a plain string and the Filter button can edit with `withToken`.
+- **Plain mode.** Only `nimbus.search` is in `search` mode. Search Selection,
+  Find related and the diagnostic *Find prior occurrences* run in `plain` mode,
+  where the box is words whatever it holds: a selection containing `since:7d`
+  must not turn into a filter. Plain mode has no Filter or Save button and
+  records no history, but does preview.
+- **A query holding only a malformed token** (`since:soon`) shows the warning
+  row and runs no search: with the token dropped there is nothing to search by,
+  and an unfiltered query would be a different question. Deliberate.
+- **Filter button.** Hides the picker, asks for service, type and time through
+  further Quick Picks (offering the services and types the session's results
+  have shown, carried across the round trip), writes the answer back into the
+  box via `withToken`, and re-opens. The hide is flagged so it does not close
+  the preview.
+- **History.** `search-history.ts` over `globalState` (`nimbus.search.recent`,
+  max 20; `nimbus.search.saved`, max 50), case-insensitive de-duplication,
+  re-read from the memento on every call so another window's write is seen. A
+  query is recorded only on use of a result (accept, or *Attach to Ask*), in
+  search mode, at 2 or more trimmed characters. The empty box lists Saved then
+  Recent; accepting a row runs it in place. Saving past 50 says
+  `Nimbus: 50 saved searches is the limit — remove one first.`; `Nimbus: Clear
+  Search History` clears recent only (saved is the user's deliberate keep), after
+  a modal confirmation.
+- **Preview is one URI, in the active group.** A single
+  `nimbus-search-preview:/Search preview.txt` document (scheme via
+  `uniqueScheme`), opened as a preview tab with `preserveFocus` so the Quick Pick
+  keeps the keyboard, and repainted by firing `onDidChange` for each highlight,
+  so browsing hits never accumulates tabs. Debounced 150 ms after the highlight.
+  `.txt` plain text: the content is index data and is never rendered as Markdown
+  or HTML, and `renderSearchPreview` strips control characters and shows a URL
+  only if `safeExternalUrl` accepts it. The preview toggle is `globalState`
+  `nimbus.search.preview`.
+- **Closing.** The tab closes when the picker hides, unless a hit was accepted
+  (then VS Code's own preview-tab rule replaces it) or the hide is the Filter
+  round trip. `close` touches only a tab that is still a preview and not pinned:
+  a tab the user pinned or promoted is still repainted by the next highlight
+  (same URI) but never closed by the picker. The opener waits for an in-flight
+  open before closing, so closing the search right after highlighting still
+  closes the tab.
+- **`pickKind`.** The picker's rows are a union discriminated by `pickKind`
+  (`result`, `history`, `separator`, status). The name is deliberate:
+  `QuickPickItem.kind` is numeric (separators), so the discriminator could not
+  be `kind`. The Attach Context picker's discriminator was renamed to `pickKind`
+  in the same change for the same reason.
 
 ## The `src/scm/` seam
 

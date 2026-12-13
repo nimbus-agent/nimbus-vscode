@@ -174,9 +174,6 @@ review and its build, and reading code you did not write.
 
 ### Phase 3 — Find things faster
 
-- **Search preview and filters** · *reachable* — peek a hit without leaving the
-  picker; filter by service, type and time (`searchRanked` takes all three: the
-  time window is `sinceMs` / `untilMs`, on the item's modification time).
 - **Index browsing filters and paging** · *reachable* — by service, type and time
   (`queryItems`), and a *Load more* row instead of a fixed page, on `queryItems`'
   `cursor`. An older gateway returns no cursor, and the view then says it shows
@@ -187,7 +184,6 @@ review and its build, and reading code you did not write.
   here, and the view should say so rather than fail), search inside a session
   (`sessionRecall`, one session at a time), export a transcript, and clear one
   (`sessionClear`). A pinned session survives clear-all and the gateway's TTL.
-- **Saved searches and history** · *editor only*.
 
 ### Phase 4 — Trust you can see
 

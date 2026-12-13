@@ -167,6 +167,18 @@ here from the roadmap, which now holds only work that is not built.
     and the suggestion;
   - pressing Enter while a newer mention query is still pending;
   - IME composition: Enter commits the composition and does not pick a row.
+- **Search preview, filters and history.** Unit tests cover the parser, the
+  history store, the renderer and the picker's wiring; not yet checked in a
+  real editor, in VS Code and in Antigravity:
+  - the preview opening on the first highlight while the Quick Pick keeps focus
+    (if it closes the picker, set `ignoreFocusOut` as the fallback);
+  - the preview tab closing when the search is hidden, and staying when a hit
+    was accepted;
+  - `workbench.editor.enablePreview: false` still yielding a single preview tab;
+  - the Filter round-trip (hide, pick, re-open with the query and seen
+    services and types intact) leaving the preview tab alone;
+  - when a warning row leads the list, the top hit is not auto-previewed (the
+    first active row is the warning, not a result).
 - **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics
