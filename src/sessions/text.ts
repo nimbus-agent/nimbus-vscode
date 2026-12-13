@@ -1,0 +1,151 @@
+import { isJsonRpcError } from "@nimbus-dev/client";
+
+import { errMsg } from "../logging.js";
+import { formatRelativeTime } from "../sidebar/relative-time.js";
+import { shortId } from "../sidebar/sessions.js";
+
+export type SessionAction = "rename" | "pin" | "unpin" | "search" | "export" | "clear";
+
+export interface SessionErrorNote {
+  level: "info" | "warning";
+  text: string;
+  /** True when the Gateway answered and refused (the view should refresh). */
+  refused: boolean;
+}
+
+const METHOD_NOT_FOUND = -32601;
+const SEARCH_WARMING = -32021;
+
+export function describeSessionError(err: unknown, action: SessionAction): SessionErrorNote {
+  if (isJsonRpcError(err)) {
+    if (err.code === METHOD_NOT_FOUND) {
+      return {
+        level: "info",
+        text: `Nimbus: this Gateway can't ${action} sessions — update Nimbus.`,
+        refused: false,
+      };
+    }
+    if (err.code === SEARCH_WARMING) {
+      return {
+        level: "info",
+        text: "Nimbus: the Gateway's search is still warming up — try again in a moment.",
+        refused: false,
+      };
+    }
+    return {
+      level: "info",
+      text: `Nimbus: the Gateway refused to ${action} this session: ${err.message}`,
+      refused: true,
+    };
+  }
+  return {
+    level: "warning",
+    text: `Nimbus: couldn't ${action} the session: ${errMsg(err)}`,
+    refused: false,
+  };
+}
+
+function isControl(code: number): boolean {
+  return code <= 0x1f || (code >= 0x7f && code <= 0x9f);
+}
+
+function hasControl(s: string): boolean {
+  for (let i = 0; i < s.length; i++) if (isControl(s.charCodeAt(i))) return true;
+  return false;
+}
+
+/** `undefined` means valid; otherwise the message for the input box. */
+export function validateTitle(input: string): string | undefined {
+  const t = input.trim();
+  if (t.length > 200) return "200 characters at most";
+  if (hasControl(t)) return "No control characters";
+  return undefined;
+}
+
+export function titleToSend(input: string): string | null {
+  const t = input.trim();
+  return t === "" ? null : t;
+}
+
+export function cleanForPick(text: string, max: number): string {
+  let out = "";
+  for (const ch of text.replace(/\s+/g, " ")) {
+    if (!isControl(ch.charCodeAt(0))) out += ch;
+  }
+  out = out.trim().replaceAll("$(", "$\u200b(");
+  return out.length > max ? `${out.slice(0, max - 1)}…` : out;
+}
+
+export interface RecallChunkLike {
+  chunkText: string;
+  role: "user" | "assistant" | "tool";
+  createdAt: number;
+}
+
+export interface RecallPick {
+  label: string;
+  description: string;
+  detail?: string;
+}
+
+export function recallPicks(chunks: readonly RecallChunkLike[], now: number): RecallPick[] {
+  const picks: RecallPick[] = [];
+  for (const c of chunks) {
+    if (c.role === "tool") continue;
+    const lines = c.chunkText.split(/\r?\n/);
+    const at = lines.findIndex((l) => cleanForPick(l, 120) !== "");
+    if (at < 0) continue;
+    const first = cleanForPick(lines[at] ?? "", 120);
+    const detail = cleanForPick(lines.slice(at + 1).join("\n"), 200);
+    const icon = c.role === "user" ? "$(account)" : "$(hubot)";
+    const pick: RecallPick = {
+      label: `${icon} ${first}`,
+      description: formatRelativeTime(now, c.createdAt),
+    };
+    if (detail !== "") pick.detail = detail;
+    picks.push(pick);
+  }
+  return picks;
+}
+
+export interface TranscriptForExport {
+  title: string | null;
+  sessionId: string;
+  turns: readonly { role: "user" | "assistant"; text: string; timestamp: number }[];
+  hasMore: boolean;
+}
+
+function fenceFor(text: string): string {
+  let longest = 0;
+  for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+  return "`".repeat(Math.max(3, longest + 1));
+}
+
+export function renderTranscriptMarkdown(t: TranscriptForExport, exportedAt: number): string {
+  const title = (t.title ?? "").replace(/\s+/g, " ").trim();
+  const n = t.turns.length;
+  const out: string[] = [
+    `# ${title === "" ? `Session ${shortId(t.sessionId)}` : title}`,
+    "",
+    `Exported ${new Date(exportedAt).toISOString()} · ${n} turns`,
+    "",
+  ];
+  if (t.hasMore) out.push(`> Incomplete: ${n} turns shown; the Gateway holds more.`, "");
+  for (const turn of t.turns) {
+    const who = turn.role === "user" ? "You" : "Nimbus";
+    const fence = fenceFor(turn.text);
+    out.push(
+      `## ${who} — ${new Date(turn.timestamp).toISOString()}`,
+      "",
+      fence,
+      turn.text,
+      fence,
+      "",
+    );
+  }
+  return out.join("\n");
+}
+
+export function exportFileName(sessionId: string): string {
+  return `session-${shortId(sessionId).replace(/[^A-Za-z0-9._-]/g, "-")}.md`;
+}
