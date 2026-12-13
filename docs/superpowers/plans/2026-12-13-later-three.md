@@ -81,6 +81,10 @@ The egress choke point stays in `src/egress/gated-client.ts`.
 - [ ] **Step 4: Run the tests and expect PASS.**
 - [ ] **Step 5: Commit** `feat(agent-kit): detect a missing or drifted Nimbus MCP entry`.
 
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- The restricted suffix applies only to `absent` and `drifted`.
+
 ### Task 2: The agent-kit hint and command
 
 **Files:**
@@ -137,6 +141,13 @@ The egress choke point stays in `src/egress/gated-client.ts`.
 - [ ] **Step 4: Run the tests and expect PASS.**
 - [ ] **Step 5: Commit** `feat(agent-kit): one-time hint and Check Agent Kit`.
 
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- `readMcpJson` in `extension.ts`: `abs = join(folder0, ".vscode", "mcp.json")`; `lstat` first — ENOENT → `missing`; otherwise `resolveContained(realpath, folder0, abs)` (its real 3-arg signature) — anything but inside → `unreadable`; then `readRegularFile(target, 64 * 1024 + 1)` and `bytes.length > 65_536` → `unreadable`; any thrown error → `unreadable`. Add optional `readMcpJson` and `openTerminalWithCommand` to `ActivateDeps` so tests inject them; `makeFixture` captures an `onDidGrantWorkspaceTrust` listener and exposes `fireTrustGranted()`.
+- `onDidGrantWorkspaceTrust` is **optional** on `WorkspaceApi` (the stub implements it); `WorkspaceFolderLike.name` is optional — fall back to the basename of `uri.fsPath`. Add `createTerminal` / `onDidGrantWorkspaceTrust` to `vscode-stub.ts` as needed.
+- `AgentKitDeps` gains `isConnected(): boolean`; `maybeHint()` returns early when disconnected (a trust grant while disconnected must not consume the once-per-session flag).
+- `check()` on absent/drifted offers only `Open in Terminal` (trusted) — the dismiss buttons belong to the unsolicited hint; record that in the report.
+
 ### Task 3: Reference detection (pure)
 
 **Files:**
@@ -173,6 +184,11 @@ The egress choke point stays in `src/egress/gated-client.ts`.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the tests and expect PASS.**
 - [ ] **Step 5: Commit** `feat(references): find a URL or pull-request reference at the cursor`.
+
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- Hex colours: in `css`/`scss`/`less`/`html`/`svg`, a `#` followed by exactly 3, 4, 6 or 8 digits is not a reference; other lengths are (`#12` matches in css; `#123` and `#123456` do not). Test both.
+- `forgeItemUrl(remote: ForgeRepo-like { host; service: string; repo }, n)`; tests go in the existing `test/unit/scm-pr-url.test.ts`.
 
 ### Task 4: Open Referenced Item
 
@@ -217,6 +233,14 @@ The egress choke point stays in `src/egress/gated-client.ts`.
 - [ ] **Step 3: Implement**, including the shim and stub additions.
 - [ ] **Step 4: Run the tests and expect PASS.**
 - [ ] **Step 5: Commit** `feat(references): Open Referenced Item`.
+
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- `TextEditorLike` additions land with their fixture updates in the same commit: `makeFixture` in `extension.test.ts` and `vscode-stub.ts`'s `lineAt` (return `{ text, range }`).
+- `ambiguous` with candidates **and** `truncated` adds the non-selectable row `More matches than shown — narrow the reference.`
+- The not-indexed-but-fetchable message includes the spec's sentence `Fetching asks the service for this one item; the Gateway records it in the egress ledger.`
+- A cross-repo reference (`owner/repo#n`, `g/s/r!n`) uses `ref.repo` for the lookup, the not-found copy and `forgeItemUrl`.
+- `forgeFor` awaits the git API (not a possibly-unset cached handle) and returns undefined for a non-`file:` document; no active editor → the no-reference copy.
 
 ### Task 5: Streaming, cancellable Quick Ask
 
@@ -285,6 +309,18 @@ The egress choke point stays in `src/egress/gated-client.ts`.
 - [ ] **Step 3: Implement.** Remove the now-unused `agentInvoke` Quick Ask path only where Quick Ask alone used it. The SCM trio and the other `agentInvoke` callers are untouched.
 - [ ] **Step 4: Run the tests and expect PASS.** Run the focused files plus `egress-choke-point.test.ts`.
 - [ ] **Step 5: Commit** `feat(quick-ask): stream the reply through askStream, with Cancel`.
+
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- **Existing tests:** the Quick Ask tests in `extension.test.ts` (~lines 2699–3293 and others asserting `agentInvoke` for Quick Ask, `{ stream: false }`, `"quick ask failed"`, empty `openedDocs` for prose-less edits) must be migrated in this task to `askStream` + the injected writer. Add `streamDocs?` (a `writerFor(title)` factory) to `ActivateDeps`; make `makeFakeClient`'s default `askStream` return a minimal async-iterable handle that yields one `done`.
+- **Cancel:** on progress cancel set `cancelled = true`, call `ac.abort()` **and** `void handle.cancel()` (the client registers the abort listener only after the stream id resolves; `cancel()` finishes the iterator before that). `consumeQuickAskStream` checks `cancelled()` at the top of each iteration **and after the loop exits** (an aborted iterator ends without yielding).
+- **Transport:** `transport_closed` calls `noteTransportFailure(new Error(`socket closed: ${message}`))` so the manager's dead-transport test matches.
+- **HITL progress:** call `deps.window.withProgress` directly with `(progress, token)`; `onHitl` reports `Waiting for your approval…`, the next token clears it (report `{ message: "" }`).
+- **One tab:** today's `refuse()` and the diff-failure path that call `openReadonlyJson("Nimbus reply.md", reply)` instead `await writer.replace(reply)` (opening the writer if not open). An edit preset whose `plan.prose` is empty and whose diff opens: `writer.replace` with the note `The suggested change is open as a diff.` when the writer is open; open nothing when it isn't.
+- **Writer:** `flush(): Promise<void>` (awaits `opening`); `real-stream-doc.ts` keys documents by a sequence number (URI `<scheme>:/<seq>/<title>`, map keyed on seq, as `createReadonlyJsonOpener` does), caps at 50 documents (evict oldest), clears throttle timers on `dispose()`.
+- **Types:** `gateCheckedAskStream` uses the file's real `EgressGate` and `RawAskStreamer<H, O>` names; omit `agent` when blank; a missing client after the gate throws an error the flow maps to `Nimbus: not connected to the Gateway.`; also fix Quick Ask's existing `"not connected to Gateway."` wording to include "the".
+- Tests for the egress side go in the existing `test/unit/egress-gated-client.test.ts`. Remove `oneShotInvokeOptions` / `replyOrNotify` imports from `extension.ts` if Quick Ask was their only user there (keep the exports).
+- If Quick Ask turns out to add Sessions rows (F5), refreshing the Sessions view on `done` is a follow-up; note it in `docs/development.md`'s check.
 
 ### Task 6: Docs and the full gate
 
