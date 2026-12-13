@@ -156,6 +156,44 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.renameSession",
+        "title": "Rename Session…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.pinSession",
+        "title": "Pin Session",
+        "category": "Nimbus",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "nimbus.unpinSession",
+        "title": "Unpin Session",
+        "category": "Nimbus",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "nimbus.searchInSession",
+        "title": "Search in Session…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.exportSession",
+        "title": "Export Session Transcript",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.clearSession",
+        "title": "Clear Session…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.clearAllSessions",
+        "title": "Clear All Sessions…",
+        "category": "Nimbus",
+        "icon": "$(clear-all)"
+      },
+      {
         "command": "nimbus.refreshIndex",
         "title": "Refresh Index",
         "category": "Nimbus",
@@ -716,6 +754,34 @@
           "when": "false"
         },
         {
+          "command": "nimbus.renameSession",
+          "when": "nimbus.connected"
+        },
+        {
+          "command": "nimbus.pinSession",
+          "when": "nimbus.connected"
+        },
+        {
+          "command": "nimbus.unpinSession",
+          "when": "nimbus.connected"
+        },
+        {
+          "command": "nimbus.searchInSession",
+          "when": "nimbus.connected"
+        },
+        {
+          "command": "nimbus.exportSession",
+          "when": "nimbus.connected"
+        },
+        {
+          "command": "nimbus.clearSession",
+          "when": "nimbus.connected"
+        },
+        {
+          "command": "nimbus.clearAllSessions",
+          "when": "nimbus.connected"
+        },
+        {
           "command": "nimbus.openIndexItem",
           "when": "false"
         },
@@ -816,6 +882,11 @@
           "group": "navigation"
         },
         {
+          "command": "nimbus.clearAllSessions",
+          "when": "view == nimbus.sessionsView && nimbus.connected",
+          "group": "1_sessions"
+        },
+        {
           "command": "nimbus.filterIndex",
           "when": "view == nimbus.indexView",
           "group": "navigation@1"
@@ -892,6 +963,36 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "nimbus.pinSession",
+          "when": "view == nimbus.sessionsView && viewItem == nimbusSession",
+          "group": "inline"
+        },
+        {
+          "command": "nimbus.unpinSession",
+          "when": "view == nimbus.sessionsView && viewItem == nimbusSessionPinned",
+          "group": "inline"
+        },
+        {
+          "command": "nimbus.renameSession",
+          "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "nimbus.searchInSession",
+          "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
+          "group": "2_view@1"
+        },
+        {
+          "command": "nimbus.exportSession",
+          "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
+          "group": "2_view@2"
+        },
+        {
+          "command": "nimbus.clearSession",
+          "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
+          "group": "3_danger@1"
+        },
         {
           "command": "nimbus.branch.nextComment",
           "when": "view == nimbus.branchView && viewItem == nimbus.branch.comments",
