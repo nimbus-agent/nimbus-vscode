@@ -17,7 +17,7 @@
 - Optional properties are absent keys, never `undefined` values.
 - Single root: folder 0 (`workspace.workspaceFolders?.[0]`) only. No folder open → file sources offer nothing.
 - Every webview HTML string goes through `escapeHtml` and then `DOMPurify.sanitize` (as `renderChips` does).
-- Mention file cap **5,000**; file rows **8**; index rows **5**; index lookups only at query length **≥ 2**; mention debounce ~**120 ms**; file-list TTL **30 s**; drop max **20** URIs; `query` ≤ **200** chars; each URI ≤ **2,048** chars; key format `/^m\d+:\d+$/`.
+- Mention file cap **5,000**; file rows **8**; index rows **5**; index lookups only at query length **≥ 2**; mention debounce ~**120 ms**; file-list TTL **30 s** (no file watcher); drop max **20** URIs; `query` ≤ **200** chars; each URI ≤ **2,048** chars; key format `/^m\d+:\d+$/`.
 - Exclude glob (unchanged from the picker): `**/{node_modules,dist,out,build,.git,coverage}/**`.
 - `test/unit/egress-choke-point.test.ts` must pass untouched: nothing new calls `agentInvoke` / `askStream`.
 - Run `bun run test` (never `bun test`), `bun run typecheck`, `bun run lint` before each commit.
@@ -30,7 +30,7 @@
 ## Review Focus
 
 1. **A mention picked after the user kept typing** — the key belongs to an older result set; expect nothing attached, no throw (Task 5 test `mentionPick ignores a key from a superseded seq`).
-2. **The same file attached twice from two entry points** (picker then `@`, or drop then suggestion) — expect one chip (Task 3 controller dedup + Task 5 test `attachFilePath is a no-op for an already-attached path`).
+2. **The same file attached twice from two entry points** (picker then `@`, or drop then suggestion) — expect one chip (Task 3 controller dedup + Task 5 test `attachFilePath is a no-op for an already-attached path but still reveals` + Task 6 `every attach entry point reaches the shared path`).
 3. **Windows paths whose drive-letter case differs** between the dropped URI and the workspace folder — expect the file to attach (Task 5 test with a `realpath` fake that normalizes case).
 4. **Enter pressed in the composer while the dropdown shows only "No matches"** — expect a normal newline, not a swallowed key (Task 8 test `Enter with only inert rows inserts a newline`).
 5. **A secret-named file reached via `@`, drop or suggestion** — expect a refused chip and `cacheFile` never called (Task 5 tests per entry point).
@@ -109,28 +109,29 @@ describe("rankFileCandidates", () => {
 ### Task 3: Controller — dedup and an attachments-changed hook
 
 **Files:**
-- Modify: `src/chat/chat-controller.ts` (deps interface ~L36-46; `attach`/`detach`/`newConversation`/`resume` ~L340-385)
+- Modify: `src/chat/chat-controller.ts` (`ChatControllerDeps` ~L24-34; `leaveConversation` ~L236-244, shared by `newConversation`/`resume`; `attach`/`detach` ~L376-384)
 - Test: `test/unit/chat-attachment-controller.test.ts`
 
 **Interfaces:**
 - Produces: `ChatControllerDeps.onAttachmentsChanged?: () => void`; `ChatController.attach(a): boolean` — returns `false` (and changes nothing, posts nothing) when `a` is a `file` whose `path` equals an attached `file`'s, or an `index` whose `itemId` equals an attached `index`'s; `true` otherwise. Selections always attach.
 
-- [ ] **Step 1: Write the failing tests** — `attach file twice → one chip, second returns false`; `attach index same itemId twice → one`; `two identical selections → two`; `onAttachmentsChanged fires on attach, detach, newConversation, resume; not on a deduped attach`.
+- [ ] **Step 1: Write the failing tests** — `attach file twice → one chip, second returns false`; `attach index same itemId twice → one`; `two identical selections → two`; `onAttachmentsChanged fires on attach, detach of a known id, newConversation and resume (even with nothing attached); not on a deduped attach or a detach of an unknown id`.
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement.** Existing callers that ignore the return value keep compiling.
 - [ ] **Step 4: Run** the controller suites + `bun run typecheck` — PASS.
 - [ ] **Step 5: Commit** `feat(ask): deduplicate attachments, notify on change`.
 
-### Task 4: Panel seam — `preserveFocus` and the suggestion mount
+### Task 4: Panel seam — `preserveFocus` and the webview mounts
 
 **Files:**
-- Modify: `src/chat/chat-panel.ts` (`ChatPanel.reveal`, `ChatPanelFactory.createOrReveal`, `createNoopChatPanel`), `src/chat/real-chat-panel.ts` (`createWebviewPanel` call, `wrapWebviewPanel` reveal, `CHAT_ROOT`)
+- Modify: `src/chat/chat-panel.ts` (`WebviewPanelLike.reveal`, `ChatPanel.reveal`, `ChatPanelFactory.createOrReveal`, `createNoopChatPanel`), `src/chat/real-chat-panel.ts` (`createOrReveal` both branches, `createWebviewPanel` call, `wrapWebviewPanel` reveals, `CHAT_ROOT`), `test/unit/vscode-stub.ts` (`createWebviewPanel` accepts `number | { viewColumn: number; preserveFocus?: boolean }`; panel `reveal(col?, preserveFocus?)` records its args), `test/unit/webview-interactions.test.ts` (`CHAT_SHELL` gains the two new mounts)
 - Test: `test/unit/chat-panel.test.ts`
 
 **Interfaces:**
-- Produces: `ChatPanel.reveal(opts?: { preserveFocus?: boolean }): void`; `ChatPanelFactory.createOrReveal(opts?: { preserveFocus?: boolean }): ChatPanel`. Real adapter: `createWebviewPanel("nimbus.chat", "Nimbus", { viewColumn: vscode.ViewColumn.Beside, preserveFocus: opts?.preserveFocus ?? false }, …)` and `panel.reveal(undefined, opts?.preserveFocus ?? false)`. `CHAT_ROOT`'s `#attach-row` becomes `<div id="suggest-mount"></div><div id="attach-mount"></div><button …>` in that order.
+- Produces: `ChatPanel.reveal(opts?: { preserveFocus?: boolean }): void`; `ChatPanelFactory.createOrReveal(opts?: { preserveFocus?: boolean }): ChatPanel`. Real adapter: new panel → `createWebviewPanel("nimbus.chat", "Nimbus", { viewColumn: vscode.ViewColumn.Beside, preserveFocus: opts?.preserveFocus ?? false }, …)`; existing panel → `current.reveal(opts)` (forward the object as-is, never rebuild it with a possibly-`undefined` key); `wrapWebviewPanel`'s reveal → `panel.reveal(undefined, opts?.preserveFocus ?? false)`.
+- `CHAT_ROOT`: `#attach-row` becomes `<div id="suggest-mount"></div><div id="attach-mount"></div><button …Attach…>`; a `<div id="mention-mount"></div>` is added inside `#footer` between `#attach-row` and `#input-form` (the dropdown renders there, positioned to open **upward** over the transcript — the footer sits at the bottom of the viewport, so there is no "below" case).
 
-- [ ] **Step 1: Write the failing test** — the stubbed `vscode.window.createWebviewPanel` receives `{ viewColumn: <Beside>, preserveFocus: true }` when `createOrReveal({ preserveFocus: true })`; the rendered HTML contains `id="suggest-mount"` before `id="attach-mount"`. Extend `test/unit/vscode-stub.ts` if `createWebviewPanel`/`ViewColumn` need it.
+- [ ] **Step 1: Write the failing tests** — `createOrReveal({ preserveFocus: true })` on a fresh factory passes `{ viewColumn: <Beside>, preserveFocus: true }`; on an existing panel calls its reveal with `(undefined, true)`; the HTML contains `id="suggest-mount"` before `id="attach-mount"`, and `id="mention-mount"` before `id="input-form"`.
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** + typecheck — PASS.
@@ -139,79 +140,104 @@ describe("rankFileCandidates", () => {
 ### Task 5: `attach-entry.ts` — the shared attach path and the host side of every entry point
 
 **Files:**
+- Modify: `src/chat/chat-protocol.ts` (the wire types below go here **first**, so the webview and the host share them and `chat-protocol.ts` never imports host code)
 - Create: `src/chat/attach-entry.ts`
 - Test: `test/unit/chat-attach-entry.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1 (`findMentionQuery` not needed host-side; `rankFileCandidates`, limits, `MENTION_KEY_RE`), Task 2 (`checkDropUri`, `describeSkips`, `DropSkip`), Task 3 (`attach(): boolean`), `resolveContained` from `src/scm/contain-path.ts`, `isSecretPath` from `src/scm/diff.ts`, `toRepoRelative` / `redactPath` as needed, `IndexItem` from `src/sidebar/index.ts`.
-- Produces:
+- Consumes: Task 1 (`rankFileCandidates`, limits, `MENTION_KEY_RE`), Task 2 (`checkDropUri`, `describeSkips`, `DropSkip`), Task 3 (`attach(): boolean`), `isSecretPath` (`src/scm/diff.ts`), `IndexItem` (`src/sidebar/index.ts` — its `itemType` is `NimbusItem["itemType"]`, an open `string`, so a `string` assigns directly; omit the key when absent), `Logger`.
+- Produces, in `chat-protocol.ts`:
 
 ```ts
-export type MentionItem = { key: string; kind: "file" | "index"; label: string; description: string };
-export type MentionResults = { type: "mentionResults"; seq: number; items: MentionItem[]; indexState: "ok" | "unavailable" | "skipped" };
-export type SuggestionMsg = { type: "suggestion"; gen: number; chip?: { label: string } };
-export type AttachFileResult = "attached" | "duplicate" | "secret-target" | "outside" | "unresolved" | "no-folder" | "folder";
+export type MentionItem = { key: string; kind: "file" | "index"; label: string; description: string }; // description "" for a file, "service · itemType" (or service) for index
+export type IndexState = "ok" | "unavailable" | "skipped";
+// ExtensionToWebview gains:
+//   { type: "mentionResults"; seq: number; items: MentionItem[]; indexState: IndexState }
+//   { type: "suggestion"; gen: number; chip?: { label: string } }
+// WebviewToExtension gains:
+//   { type: "mentionQuery"; seq: number; query: string } | { type: "mentionPick"; key: string }
+//   { type: "acceptSuggestion"; gen: number } | { type: "dropFiles"; uris: string[] }
+```
+
+- Produces, in `attach-entry.ts`:
+
+```ts
+export type AttachFileResult = "attached" | "duplicate" | "secret-target" | "outside" | "unresolved" | "no-folder" | "folder" | "no-controller";
+export interface ControllerLike { attach(a: Attachment): boolean; attachments(): readonly Attachment[] }
+export type DropEntry = { scheme: string; authority: string; fsPath: string } | "invalid";
+export type IndexHit = { indexPrimaryKey: string; name: string; service: string; itemType?: string; url?: string; semanticSnippet?: string };
 
 export interface AttachEntryDeps {
-  root(): string | undefined;                       // folder 0 fsPath
-  realpath(p: string): Promise<string | undefined>;
-  isDirectory(p: string): Promise<boolean>;         // false on any error
-  listFiles(): Promise<string[]>;                   // absolute paths, folder 0, exclude glob, cap 5,000
+  root(): string | undefined;                                   // folder 0 fsPath
+  realpath(p: string): Promise<string | undefined>;             // undefined on any error
+  isDirectory(p: string): Promise<boolean>;                     // false on any error
+  listFiles(): Promise<string[]>;                               // absolute paths (all folders; attach-entry keeps folder 0's)
   cacheFile(repoRelative: string): Promise<void>;
-  attach(a: Attachment): boolean;                   // the controller's (Task 3); attach-entry must ensure a controller exists via this dep
-  attachedFilePaths(): readonly string[];
+  controller(): ControllerLike | undefined;                     // ensureChatController(); undefined = can't attach (it already told the user)
+  attachedPaths(): readonly string[];                           // current controller's file paths, [] if no panel; never creates one
+  reveal(opts?: { preserveFocus?: boolean }): void;
   attachIndexItem(item: IndexItem, snippet: string): Promise<void>;
-  searchRanked(query: string, limit: number): Promise<ReadonlyArray<{ indexPrimaryKey: string; name: string; service: string; itemType?: string; url?: string; semanticSnippet?: string }>> | undefined; // undefined = disconnected
-  post(msg: MentionResults | SuggestionMsg): void;
-  warn(message: string): void;                      // user-facing warning
-  info(message: string): void;                      // user-facing info
+  searchRanked(query: string, limit: number): Promise<readonly IndexHit[] | undefined>; // undefined = disconnected
+  post(msg: Extract<ExtensionToWebview, { type: "mentionResults" | "suggestion" }>): void;
+  warn(message: string): void;
+  info(message: string): void;
   log: Logger;
   now(): number;
 }
 
 export interface AttachEntry {
-  attachFilePath(absPath: string): Promise<AttachFileResult>;
+  attachFilePath(absPath: string, ctl?: ControllerLike): Promise<AttachFileResult>;
   mentionQuery(seq: number, query: string): Promise<void>;
   mentionPick(key: string): Promise<void>;
-  setActiveEditor(absPath: string | undefined): void;   // undefined ignored
-  documentClosed(absPath: string): void;
+  setActiveEditor(absPath: string): void;     // calls postSuggestion(); a path outside root clears the suggestion
+  documentClosed(absPath: string): void;      // clears and posts if it was the tracked one
   postSuggestion(): void;
   acceptSuggestion(gen: number): Promise<void>;
-  dropFiles(uris: ReadonlyArray<{ scheme: string; authority: string; fsPath: string }>): Promise<void>;
-  invalidateFiles(): void;                              // watcher hook
-  reset(): void;                                        // panel dispose / new conversation
+  dropFiles(entries: readonly DropEntry[]): Promise<void>;
+  reset(): void;
 }
 export function createAttachEntry(deps: AttachEntryDeps): AttachEntry;
 ```
 
-Behaviour the tests pin (spec §1–§4):
-- `attachFilePath`: steps 1–5 of the spec, in order. Secret *target* → `warn("Nimbus: \"<rel>\" looks like it may hold a secret and was not attached.")`, returns `"secret-target"`. A secret-*named* path (not a symlink) still attaches without `cacheFile` (refused chip). `isDirectory` → `"folder"`. Relative path from `relative(realRoot, target)` with `/` separators.
-- `mentionQuery`: ignores `seq` lower than the highest seen; ignores `query.length > 200`; file rows from the cached `listFiles()` (refreshed when older than 30 s or after `invalidateFiles()`), converted repo-relative, ranked with `rankFileCandidates(…, 8, activeRel)`; index rows only when `query.length >= 2`, `searchRanked` returns non-undefined, limited to 5; `indexState` `"skipped"` (< 2 chars), `"unavailable"` (disconnected or throw, logged warn), `"ok"`. Posts only if `seq` is still the highest after the awaits. Keys `m<seq>:<n>`.
-- `mentionPick`: key must match `MENTION_KEY_RE` and belong to the stored set; file → `attachFilePath(abs)`; index → `attachIndexItem(item, rawSnippet ?? "")` with `itemType` narrowed as the Index view's parser does.
-- Suggestion: tracked path only if inside `root()`; `documentClosed` for it clears; `postSuggestion` increments `gen`, omits `chip` when none or already in `attachedFilePaths()`; `acceptSuggestion(gen)` with a stale `gen` attaches nothing and re-posts.
-- `dropFiles`: truncate to 20 (log), `checkDropUri` each, then `attachFilePath`; collect skips; `describeSkips` → `info` once if any.
+`attachFilePath(abs, ctl?)` — in this order, touching the disk only from step 3 (this replaces the spec's use of `resolveContained`, which cannot tell a secret-*named* file from a link *to* a secret):
+1. `root()` undefined → `"no-folder"`.
+2. `ctl ?? controller()` undefined → `"no-controller"` (no read).
+3. `realRoot = realpath(root)`, `target = realpath(abs)`; either undefined → `"unresolved"`.
+4. `realRel = relative(realRoot, target)`; `""`, `".."`, starts with `../` (either separator) or absolute → `"outside"` — except `""` (the root itself) → `"folder"`.
+5. `isDirectory(target)` → `"folder"`.
+6. `lexRel = relative(root, abs)`. If `isSecretPath(realRel)` and **not** `isSecretPath(lexRel)` → a link with an innocent name to a secret: `warn('Nimbus: "<lexRel>" points to a file that may hold a secret and was not attached.')`, `"secret-target"`.
+7. `rel = realRel` with `/` separators. Already attached as a `file` with `path === rel` → `reveal()`, `"duplicate"`.
+8. `isSecretPath(rel)` → no `cacheFile` (the assembler refuses it: `possible secret · not sent`); else `await cacheFile(rel)`. Then `ctl.attach({ kind: "file", path: rel })`, `reveal()`, `"attached"`.
+
+Other behaviour the tests pin (spec §1–§4):
+- `mentionQuery`: ignore `seq` lower than the highest seen, or `query.length > 200`; file rows from `listFiles()` cached for 30 s (`now()`), kept only when lexically inside `root()` and converted to repo-relative `/` paths, ranked by `rankFileCandidates(paths, query, 8, activeRel)`; no root → no file rows. Index rows only when `query.length >= 2` and `searchRanked` resolves non-undefined, first 5; `indexState` `"skipped"` / `"unavailable"` (undefined, or a throw logged at warn) / `"ok"`. After the awaits, post and store the set **only if `seq` is still the highest**. Keys `m<seq>:<n>`.
+- `mentionPick`: key must match `MENTION_KEY_RE` and exist in the stored set; file → `attachFilePath(join(root, rel))`; index → `attachIndexItem({ id, name, service, ...(itemType ? { itemType } : {}), ...(url ? { url } : {}) }, semanticSnippet ?? "")`.
+- Suggestion: label = the tracked file's repo-relative path; `postSuggestion` increments `gen` and omits `chip` when none tracked or when `attachedPaths()` contains that path (`attachedPaths` reads the current controller's `file` attachments without creating a panel — `[]` when there is none). `acceptSuggestion(gen)`: stale `gen` → attach nothing, `postSuggestion()`; current → `attachFilePath(tracked)`.
+- `dropFiles`: entries are at most 20 (the extension truncates); `"invalid"` → skip reason `"not-file"`; `checkDropUri`; then **one** `controller()` call for the batch (undefined → stop); `attachFilePath(fsPath, ctl)`; map results `outside|unresolved` → `"outside"`, `folder` → `"folder"`, `secret-target` → `"secret"` (warned already, not counted twice: exclude it from the summary), `duplicate` → not a skip; `describeSkips` → `info` once if any.
 - `reset`: clears the stored mention set and the highest-seq counter.
 
-- [ ] **Step 1: Write the failing tests** (fakes for every dep; one `describe` per method). Must include, by name: `attachFilePath refuses a symlink whose target is outside the root`, `attachFilePath refuses a symlink to a secret target and warns`, `attachFilePath attaches a secret-named file without reading it`, `attachFilePath is a no-op for an already-attached path`, `attachFilePath resolves a drive-letter case mismatch` (realpath fake lower-cases), `attachFilePath with no folder attaches nothing`, `mentionQuery skips the index under 2 chars`, `mentionQuery reports unavailable when disconnected and when searchRanked throws`, `a slower older mentionQuery neither posts nor replaces the newer set`, `mentionPick ignores a key from a superseded seq`, `mentionPick rejects a malformed key`, `mention via @ of a secret file never calls cacheFile`, `suggestion ignores undefined and files outside the root`, `suggestion clears when its document closes`, `suggestion omitted when already attached`, `acceptSuggestion with a stale gen attaches nothing and re-posts`, `dropFiles skips remote, non-file, outside, folder and reports once`, `dropFiles truncates to 20`.
+
+- [ ] **Step 1: Write the failing tests** (fakes for every dep; one `describe` per method). By name: `attachFilePath refuses a symlink whose target is outside the root`, `attachFilePath refuses a link with an innocent name to a secret and warns`, `attachFilePath attaches a secret-named regular file without reading it`, `attachFilePath is a no-op for an already-attached path but still reveals`, `attachFilePath resolves a drive-letter case mismatch` (the realpath fake upper-cases the drive), `attachFilePath with no folder attaches nothing`, `attachFilePath with no controller never reads`, `attachFilePath on the root itself or a directory returns folder without reading`, `mentionQuery skips the index under 2 chars`, `mentionQuery reports unavailable when disconnected and when searchRanked throws`, `mentionQuery keeps only folder-0 files`, `a slower older mentionQuery neither posts nor replaces the newer set`, `mentionPick ignores a key from a superseded seq`, `mentionPick rejects a malformed key`, `mention of a secret file never calls cacheFile`, `index mention carries service · itemType description and omits absent keys`, `suggestion clears for a file outside the root`, `suggestion clears when its document closes`, `suggestion omitted when already attached`, `acceptSuggestion with a stale gen attaches nothing and re-posts`, `dropFiles skips invalid, remote, non-file, outside and folder entries and reports once`, `dropFiles asks for the controller once`.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/chat-attach-entry.test.ts` — FAIL.
-- [ ] **Step 3: Implement** `createAttachEntry`.
+- [ ] **Step 3: Implement** the protocol types, then `createAttachEntry`. Every index read (`parts[n]`, `.at(-1)`) is narrowed, no `!`.
 - [ ] **Step 4: Run** + typecheck + lint — PASS.
 - [ ] **Step 5: Commit** `feat(ask): shared attach path and the host side of mentions, suggestion and drop`.
 
-### Task 6: Protocol, shim and `extension.ts` wiring
+### Task 6: Shim, stub and `extension.ts` wiring
 
 **Files:**
-- Modify: `src/chat/chat-protocol.ts`, `src/vscode-shim.ts`, `test/unit/vscode-stub.ts`, `src/extension.ts` (attach section ~L485-870; `handleWebviewMessage` ~L871; editor listeners), `test/unit/extension.test.ts` (fake deps ~L340-540)
+- Modify: `src/vscode-shim.ts`, `test/unit/vscode-stub.ts`, `src/extension.ts` (`ActivateDeps` ~L201-237; attach section ~L485-870; `handleWebviewMessage` ~L871; every `newConversation(` / `resume(` call site — grep for them, at least `nimbus.newConversation`, `nimbus.openSession` ~L2515 and `nimbus.openAgentChat` ~L2381), `test/unit/extension.test.ts` (fake deps ~L340-540)
 - Test: `test/unit/extension.test.ts`
 
 **Interfaces:**
-- Consumes: Task 3, 4, 5.
+- Consumes: Tasks 3, 4, 5.
 - Produces:
-  - Protocol per the spec's *Protocol summary* (types reuse `MentionResults`/`SuggestionMsg` shapes from Task 5).
-  - Shim: `WindowApi.onDidChangeActiveTextEditor(listener: (e: TextEditorLike | undefined) => void)` (widened; existing listeners ignore the arg), `WorkspaceApi.onDidCloseTextDocument(l: (d: { uri: { fsPath: string; scheme: string } }) => void): DisposableLike`, `WorkspaceApi.findFiles(include: string | object, …)` (the real `RelativePattern` is built in `extension.ts`), `WorkspaceApi.createFileSystemWatcher?(pattern: object): { onDidCreate(l: () => void): DisposableLike; onDidDelete(l: () => void): DisposableLike; dispose(): void }` (optional so older fakes compile).
-  - `extension.ts`: one `createAttachEntry` instance, deps wired (`realpath` via `nodeRealpath` returning `undefined` on error, `isDirectory` via `node:fs/promises` `stat`, `listFiles` via `findFiles(new vscode.RelativePattern(folder0.uri, "**/*"), EXCLUDE, 5000)` — log once at info when exactly 5,000 come back, `searchRanked` returning `undefined` when `nimbus()` is undefined, `post` to the current panel). The picker's file branch calls `attachEntry.attachFilePath(f.fsPath)` (keep the absolute path on the pick item). `attachIndexItem` gains `opts?: { preserveFocus?: boolean }`, an `itemId` dedup (via `attach()`'s return), and passes the option to `reveal`. Messages: `mentionQuery` (validate `seq` finite int ≥ 0, `query` string), `mentionPick` (key string), `acceptSuggestion` (gen finite int), `dropFiles` (array of ≤ 20 strings ≤ 2,048 chars, each parsed `vscode.Uri.parse(s, true)` inside try/catch, mapped to `{ scheme, authority, fsPath }`). `ready` also calls `postSuggestion()`. Controller `onAttachmentsChanged` → `postSuggestion()`. Panel dispose and New Conversation → `attachEntry.reset()`. Active-editor listener: `file:` scheme only → `setActiveEditor(fsPath)`; seeded once at activation. File watcher on folder 0 → `invalidateFiles()`, disposed via `ctx.subscriptions`.
+  - `ActivateDeps.fs?: { realpath(p: string): Promise<string | undefined>; isDirectory(p: string): Promise<boolean> }` — defaults wrap `node:fs/promises` `realpath` / `stat` and return `undefined` / `false` on error. `extension.test.ts`'s fake deps supply an in-memory version (realpath = identity for known paths, so existing picker tests keep passing).
+  - Shim: `WorkspaceApi.onDidCloseTextDocument?(l: (d: { uri: { fsPath: string; scheme: string } }) => void): DisposableLike` (optional, like any addition older fakes lack). **No** `findFiles` widening, **no** `RelativePattern`, **no** file watcher: `listFiles` calls the existing `findFiles("**/*", EXCLUDE, 5000)` and attach-entry filters to folder 0; the 30 s TTL is the only refresh (the spec left watcher-vs-TTL to the builder).
+  - Stub: `Uri.parse(value, strict?)` returns `{ scheme, authority, path, fsPath, query, fragment, toString }` and throws on a strict parse of a scheme-less string; `ThemeIcon` class (`constructor(public id: string)`); `createQuickPick()` fakes gain `onDidTriggerItemButton` (Task 7 uses it; add here so both tasks' fakes agree).
+  - `extension.ts`: `ensureChatController(opts?: { preserveFocus?: boolean })` passes `opts` to `createOrReveal`. One `createAttachEntry` instance. The active editor is read as `editor.document.fileName` when `editor.document.uri.scheme === "file"` (`TextEditorLike.document.uri` has no `fsPath`), seeded once at activation and on `onDidChangeActiveTextEditor` (the listener reads `deps.window.activeTextEditor`; `undefined` ignored). The picker's file pick keeps the absolute `f.fsPath` and calls `attachEntry.attachFilePath(abs)` (its `reveal` now comes from attach-entry). `attachIndexItem(ctl, item, known, opts?: { preserveFocus?: boolean })`: checks `ctl.attachments()` for the same `itemId` **before** the snippet lookup (duplicate → reveal only, no RPC), passes `opts` to `reveal`. Messages: `mentionQuery` (`seq` finite integer ≥ 0, `query` string — else ignored), `mentionPick` (string), `acceptSuggestion` (`gen` finite integer), `dropFiles` (non-array → ignored; take the first 20; an element that is not a string, longer than 2,048, or whose `vscode.Uri.parse(s, true)` throws → `"invalid"`). `ready` also calls `postSuggestion()`. Controller `onAttachmentsChanged` → `postSuggestion()`. Panel dispose, New Conversation, open session (resume) and open agent chat → `attachEntry.reset()`.
 
-- [ ] **Step 1: Write the failing tests** in `extension.test.ts`: `mentionQuery message posts mentionResults`, `mentionQuery with a non-integer seq is ignored`, `dropFiles with a malformed URI does not throw and attaches the valid ones`, `dropFiles with 25 entries handles 20`, `ready posts a suggestion for the active file`, `attach picker attaches through attachFilePath (duplicate pick yields one chip)`, `New Conversation resets mention keys`. Update existing picker tests whose expectations change (absolute path on pick item; `findFiles` for the picker is unchanged — still `"**/*"`, 200).
+- [ ] **Step 1: Write the failing tests** in `extension.test.ts`: `mentionQuery message posts mentionResults`, `mentionQuery with a non-integer seq is ignored`, `mentionPick message attaches the picked file`, `acceptSuggestion message attaches the active file`, `dropFiles with a malformed URI does not throw and attaches the valid ones`, `dropFiles with 25 entries handles 20`, `ready posts a suggestion for the active file`, `attach picker picks the same file twice: one chip`, `attaching an already-attached index item makes no searchRanked call`, `New Conversation and open session reset mention keys`, and one table test **`every attach entry point reaches the shared path`** — picker file, `@` file, suggestion and drop all call the fake `fs.realpath` (i.e. went through `attachFilePath`), and picker index, `@` index and the search button all go through `attachIndexItem` (observe its dedup: a second attach of the same item from a different entry point yields one chip). Update existing picker tests whose expectations change.
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** full `bun run test`, typecheck, lint — PASS.
@@ -220,13 +246,13 @@ Behaviour the tests pin (spec §1–§4):
 ### Task 7: *Attach to Ask* on Search results
 
 **Files:**
-- Modify: `src/search.ts` (`RankedResult`, `parseRankedItem`, `SearchPick`, `rankedResultToPick`), `src/vscode-shim.ts` (`QuickPickItemLike.buttons?`, `QuickPickLike.onDidTriggerItemButton`), `test/unit/vscode-stub.ts`, `src/extension.ts` (`runSearch` ~L1888)
+- Modify: `src/search.ts` (`RankedResult`, `parseRankedItem`, `SearchPick`, `rankedResultToPick`, `statusPick`), `src/vscode-shim.ts` (`QuickPickItemLike.buttons?`, `QuickPickLike.onDidTriggerItemButton`), `src/extension.ts` (`runSearch` ~L1888), `test/unit/extension.test.ts` (`makeFakeQuickPick` ~L449 gets `onDidTriggerItemButton` and a way to fire it)
 - Test: `test/unit/search.test.ts`, `test/unit/extension.test.ts`
 
 **Interfaces:**
-- Produces: `RankedResult.id?: string` (from `indexPrimaryKey`), `RankedResult.rawSnippet?: string` (un-normalized `semanticSnippet`); `SearchPick.canAttach: boolean` (true iff `id` present and not a status row), `SearchPick.result?: RankedResult`. `QuickPickItemLike.buttons?: ReadonlyArray<{ iconPath: unknown; tooltip?: string }>`; `QuickPickLike.onDidTriggerItemButton(cb: (e: { item: T; button: unknown }) => void): DisposableLike`. In `runSearch`, picks with `canAttach` get `buttons: [{ iconPath: new vscode.ThemeIcon("add"), tooltip: "Attach to Ask" }]`; the handler builds an `IndexItem` (narrowed `itemType`) and calls `attachIndexItem(ctl, item, rawSnippet ?? "", { preserveFocus: true })` after `ensureChatController` — the latter via `createOrReveal({ preserveFocus: true })` when no panel exists. The pick stays open.
+- Produces: `RankedResult.id?: string` (from `indexPrimaryKey`), `RankedResult.rawSnippet?: string` (un-normalized `semanticSnippet`); `SearchPick.canAttach?: true` (present only when `id` is present; never on `statusPick`), `SearchPick.result?: RankedResult`, `SearchPick.buttons?: ReadonlyArray<{ iconPath: unknown; tooltip?: string }>` (set by `extension.ts`, not `search.ts`). `QuickPickItemLike.buttons?` with the same type; `QuickPickLike.onDidTriggerItemButton(cb: (e: { item: T; button: unknown }) => void): DisposableLike`. In `runSearch`, picks with `canAttach` get `buttons: [{ iconPath: new vscode.ThemeIcon("add"), tooltip: "Attach to Ask" }]`; the handler calls `ensureChatController({ preserveFocus: true })`, builds the `IndexItem` (omitting absent keys) and calls `attachIndexItem(ctl, item, result.rawSnippet ?? "", { preserveFocus: true })`. It never hides the pick.
 
-- [ ] **Step 1: Write the failing tests** — `parseRankedItem keeps indexPrimaryKey as id and the raw snippet`, `status picks and id-less picks have canAttach false`; in extension tests: `search item button attaches the row and does not hide the pick`, `search item button reveals the panel with preserveFocus`, `Find related rows carry the button too`.
+- [ ] **Step 1: Write the failing tests** — `parseRankedItem keeps indexPrimaryKey as id and the raw snippet`, `id-less picks and status picks have no canAttach`; extension: `search item button attaches the row and does not hide the pick`, `search item button opens the panel with preserveFocus`, `Find related rows carry the button too`.
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** full suite + typecheck + lint — PASS.
@@ -236,17 +262,17 @@ Behaviour the tests pin (spec §1–§4):
 
 **Files:**
 - Modify: `src/chat/webview/render.ts`, `src/chat/webview/main.ts`, `src/chat/webview/styles.css`
-- Test: `test/unit/webview-render.test.ts`, `test/unit/webview-interactions.test.ts` (jsdom)
+- Test: `test/unit/webview-render.test.ts`, `test/unit/webview-interactions.test.ts` (jsdom; `CHAT_SHELL` already updated in Task 4)
 
 **Interfaces:**
-- Consumes: Task 1 (`findMentionQuery` — imported into the webview bundle; it is pure), Task 2 (`parseDroppedUris`, `DROP_MAX`), protocol from Task 6.
-- Produces: `renderMentionList(items: readonly MentionItem[], indexState: MentionResults["indexState"], activeIndex: number): string` (`role="listbox"` `id="mention-list"`, rows `role="option"` `id="mention-opt-<n>"` `data-key`, inert rows have no `data-key` and `aria-disabled="true"`, a `from index` separator before index rows, "No matches" when `items` is empty, "Index unavailable" row when `indexState === "unavailable"`); `renderSuggestion(chip: { label: string } | undefined): string` (`""` when undefined; a `button.chip-suggest` with `title="Attach this file"` showing `+ <label>`). Both escape + `DOMPurify.sanitize`.
+- Consumes: Task 1 (`findMentionQuery` — pure, safe to bundle into the webview), Task 2 (`parseDroppedUris`), Task 4 (mounts), Task 5 (protocol types).
+- Produces: `renderMentionList(items: readonly MentionItem[], indexState: IndexState, activeIndex: number): string` — `<ul role="listbox" id="mention-list">`; file rows first; a `from index` separator `<li role="presentation">` when there are index rows **or** `indexState === "unavailable"`; index rows; an inert `Index unavailable` row when unavailable; when `items` is empty and `indexState !== "unavailable"`, one inert `No matches` row. Selectable rows: `role="option"` `id="mention-opt-<n>"` `data-key`; `aria-selected="true"` on `activeIndex`; inert rows: no `data-key`, `aria-disabled="true"`. `renderSuggestion(chip: { label: string } | undefined): string` — `""` for undefined, else `<button type="button" class="chip-suggest" title="Attach this file">+ <label></button>`. Both `escapeHtml` + `DOMPurify.sanitize`.
 
-Behaviour (spec §1, §2, §4): on `input`/`keyup`/`click` in the textarea run `findMentionQuery(value, selectionStart)`; when active and not dismissed for that `start`, debounce 120 ms and post `mentionQuery { seq: ++seq, query }`; render `mentionResults` only if `seq ≥` last rendered; ↑/↓ cycle selectable rows; Enter/Tab with a highlighted selectable row → splice out `@query` (from `start` to caret), set caret at `start`, post `mentionPick { key }`, close; Enter/Tab with none → default behaviour; Esc → close and remember `start` as dismissed; Ctrl/Cmd+Enter → close then submit as today; `mousedown` on a row → `preventDefault()` then accept; textarea `blur` → close. ARIA attributes on the textarea per spec. `suggestion` → `#suggest-mount.innerHTML = renderSuggestion(chip)`, remember `gen`; clicking `.chip-suggest` posts `acceptSuggestion { gen }`. Drop: `dragenter`/`dragover`/`dragleave`/`drop` on `#footer` with a depth counter adding `.drop-hover` (hint text "Drop to attach" via CSS `::after` or an element); `drop` → `preventDefault()`, read `text/uri-list` (fallback `application/vnd.code.uri-list`), `parseDroppedUris`, post `dropFiles { uris }` if non-empty.
+Behaviour: on textarea `input` / `keyup` (non-navigation keys) / `click`, run `findMentionQuery(value, selectionStart)`; active and `start` not dismissed → debounce 120 ms, post `mentionQuery { seq: ++seq, query }`; inactive → close. Render a `mentionResults` into `#mention-mount` only if its `seq ≥` the last rendered and the trigger is still active. Keydown while open: ↑/↓ move among selectable rows (wrap); Enter/Tab with a selectable highlighted row → `preventDefault`, splice out `value.slice(start, caret)`, caret to `start`, post `mentionPick { key }`, close; Enter/Tab otherwise → untouched default; Esc → `preventDefault`, close, dismissed = `start` (cleared when the trigger becomes inactive or a different `start` appears); Ctrl/Cmd+Enter → close, then the existing submit. Row `mousedown` → `preventDefault()` + accept. Textarea `blur` → close. Textarea ARIA: `aria-autocomplete="list"`, `aria-controls="mention-list"`, `aria-expanded` true/false, `aria-activedescendant` set/removed. On `reset`: close the dropdown, clear the timer, `lastRenderedSeq`, dismissed state, suggestion. `suggestion` → `#suggest-mount.innerHTML = renderSuggestion(chip)`, remember `gen`; click on `.chip-suggest` → `acceptSuggestion { gen }`. Drop on `#footer`: `dragenter` depth+1 / `dragleave` depth−1 toggling `.drop-hover` (CSS shows "Drop to attach"); `dragover` and `drop` `preventDefault()` (the textarea included); `drop` reads `text/uri-list`, else `application/vnd.code.uri-list`, `parseDroppedUris`, posts `dropFiles { uris }` when non-empty, resets depth.
 
-- [ ] **Step 1: Write the failing tests** — render: escaping (`<img src=x>` label rendered inert), separator only when index rows exist, inert rows lack `data-key`, `renderSuggestion(undefined) === ""`. Interactions (jsdom, existing harness in `webview-interactions.test.ts`): `typing @at posts mentionQuery after the debounce`, `email address posts nothing`, `ArrowDown+Enter posts mentionPick and removes @at from the text`, `Enter with only inert rows inserts a newline` (no `preventDefault`, no post), `Esc dismisses until a new @`, `stale mentionResults (lower seq) is ignored`, `Ctrl+Enter submits and does not pick`, `mousedown on a row picks without blurring`, `suggestion click posts acceptSuggestion with its gen`, `drop with a uri-list posts dropFiles and does not change the textarea`.
+- [ ] **Step 1: Write the failing tests** — render: escaping (`<img src=x onerror=1>` label rendered inert), separator when index rows exist and when unavailable, not otherwise; inert rows lack `data-key`; `No matches` only when empty and not unavailable; `renderSuggestion(undefined) === ""`. Interactions: `typing @at posts mentionQuery after the debounce`, `email address posts nothing`, `ArrowDown+Enter posts mentionPick and removes @at from the text`, `Enter with only inert rows inserts a newline` (event not default-prevented, nothing posted), `Esc dismisses until a new @`, `stale mentionResults (lower seq) is ignored`, `Ctrl+Enter submits and does not pick`, `mousedown on a row picks without blurring`, `reset closes an open dropdown`, `suggestion click posts acceptSuggestion with its gen`, `drop with a uri-list posts dropFiles and leaves the textarea unchanged`.
 - [ ] **Step 2: Run** — FAIL.
-- [ ] **Step 3: Implement** + styles (theme variables: `--vscode-editorSuggestWidget-*` for the list, `--vscode-focusBorder` for the drop outline, dashed border for `.chip-suggest`).
+- [ ] **Step 3: Implement** + styles (`--vscode-editorSuggestWidget-background/-border/-selectedBackground` for the list, `--vscode-focusBorder` for the drop outline, a dashed border and reduced opacity for `.chip-suggest`).
 - [ ] **Step 4: Run** full suite, typecheck, lint, `bun run build`, `bun run check-bundle` — PASS.
 - [ ] **Step 5: Commit** `feat(ask): @-mention dropdown, suggested chip and drop in the composer`.
 
