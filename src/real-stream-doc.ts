@@ -74,6 +74,14 @@ export function createStreamDocs(): StreamDocs {
       timers.add(timer);
     };
 
+    const show = async (doc: vscode.TextDocument): Promise<void> => {
+      await vscode.window.showTextDocument(doc, {
+        viewColumn: vscode.ViewColumn.Beside,
+        preserveFocus: true,
+        preview: false,
+      });
+    };
+
     const open = (initial: string): Promise<void> => {
       // One opening for the life of the writer: a second call shares it.
       if (opening !== undefined) return opening;
@@ -81,11 +89,7 @@ export function createStreamDocs(): StreamDocs {
       store(key, text);
       opening = (async () => {
         const doc = await vscode.workspace.openTextDocument(uri);
-        await vscode.window.showTextDocument(doc, {
-          viewColumn: vscode.ViewColumn.Beside,
-          preserveFocus: true,
-          preview: false,
-        });
+        await show(doc);
       })();
       return opening;
     };
@@ -106,6 +110,8 @@ export function createStreamDocs(): StreamDocs {
         store(key, text);
         await opening;
         fireNow();
+        // A tab closed mid-stream comes back with the final text.
+        await show(await vscode.workspace.openTextDocument(uri));
       },
       flush: async () => {
         if (opening === undefined) return;

@@ -65,6 +65,11 @@ describe("agentKitState", () => {
     expect(agentKitState('{"servers":{"nimbus":5}}')).toBe("drifted");
   });
 
+  it("is absent for empty or whitespace-only text", () => {
+    expect(agentKitState("")).toBe("absent");
+    expect(agentKitState(" \n\t ")).toBe("absent");
+  });
+
   it("is unreadable for broken shapes and non-JSON", () => {
     expect(agentKitState("[]")).toBe("unreadable");
     expect(agentKitState('{"servers":3}')).toBe("unreadable");

@@ -29,6 +29,13 @@ describe("findReferenceAt — URLs", () => {
     const line = "https://x/y#12";
     expect(findReferenceAt(line, 13, gh())).toEqual({ kind: "url", url: "https://x/y#12" });
   });
+  test("trailing markdown and sentence punctuation is trimmed, a query is kept", () => {
+    const url = (l: string, c: number) => findReferenceAt(l, c, gh());
+    expect(url("**https://x/pull/1**", 6)).toEqual({ kind: "url", url: "https://x/pull/1" });
+    expect(url("see https://x/y!", 8)).toEqual({ kind: "url", url: "https://x/y" });
+    expect(url("_https://x/y_", 4)).toEqual({ kind: "url", url: "https://x/y" });
+    expect(url("https://x/y?a=1", 4)).toEqual({ kind: "url", url: "https://x/y?a=1" });
+  });
   test("the cursor outside the URL finds nothing", () => {
     expect(findReferenceAt("a https://x/y b", 0, gh())).toBeUndefined();
   });
@@ -98,6 +105,12 @@ describe("findReferenceAt — numbers", () => {
     ["#12abc", 2, "typescript"],
   ])("%s at col %i is not a reference", (line, col, languageId) => {
     expect(findReferenceAt(line, col, gh(languageId))).toBeUndefined();
+  });
+  test("a file path or relative path before # is not a cross-repo reference", () => {
+    expect(findReferenceAt("src/foo.ts#12", 11, gh())).toBeUndefined();
+    expect(findReferenceAt("../x#1", 4, gh())).toBeUndefined();
+    expect(findReferenceAt("my-org/my_repo#4", 14, gh())).toMatchObject({ repo: "my-org/my_repo" });
+    expect(findReferenceAt("// g/s/r.js!4", 11, gl())).toBeUndefined();
   });
   test("the largest accepted number is 999999999", () => {
     expect(findReferenceAt("#999999999", 3, gh())).toMatchObject({ n: 999999999 });

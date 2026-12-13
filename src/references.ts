@@ -45,12 +45,12 @@ function count(s: string, ch: string): number {
   return c;
 }
 
-/** Trailing punctuation goes; a ")" goes only when it has no "(" to close. */
+/** Trailing punctuation and Markdown emphasis go; a ")" goes only when it has no "(" to close. */
 function trimUrl(raw: string): string {
   let url = raw;
   for (;;) {
     const last = url.at(-1);
-    if (last !== undefined && ".,;:".includes(last)) {
+    if (last !== undefined && ".,;:?!*_~".includes(last)) {
       url = url.slice(0, -1);
     } else if (last === ")" && count(url, ")") > count(url, "(")) {
       url = url.slice(0, -1);
@@ -58,6 +58,12 @@ function trimUrl(raw: string): string {
       return url;
     }
   }
+}
+
+/** A repository path: its last segment has no ".", and no segment is only dots. */
+function isRepoPath(repo: string): boolean {
+  const parts = repo.split("/");
+  return parts.every((p) => !/^\.+$/.test(p)) && !(parts.at(-1) ?? "").includes(".");
 }
 
 function isHexColour(digits: string): boolean {
@@ -95,7 +101,9 @@ function scan(line: string, ctx: ReferenceContext): Found[] {
   };
 
   if (hashOk) {
-    for (const m of allMatches(line, REPO_HASH)) push(m, m[2], "hash", m[1]);
+    for (const m of allMatches(line, REPO_HASH)) {
+      if (isRepoPath(m[1] ?? "")) push(m, m[2], "hash", m[1]);
+    }
     for (const m of allMatches(line, BARE_HASH)) {
       if (colourLang && isHexColour(m[1] ?? "")) continue;
       push(m, m[1], "hash");
@@ -103,7 +111,9 @@ function scan(line: string, ctx: ReferenceContext): Found[] {
     for (const m of allMatches(line, BARE_GH)) push(m, m[1], "gh");
   }
   if (bangOk) {
-    for (const m of allMatches(line, REPO_BANG)) push(m, m[2], "bang", m[1]);
+    for (const m of allMatches(line, REPO_BANG)) {
+      if (isRepoPath(m[1] ?? "")) push(m, m[2], "bang", m[1]);
+    }
     for (const m of allMatches(line, BARE_BANG)) push(m, m[1], "bang");
   }
   return found;

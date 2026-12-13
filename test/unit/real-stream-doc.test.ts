@@ -73,15 +73,32 @@ describe("createStreamDocs", () => {
     docs.dispose();
   });
 
-  test("replace on a writer that never opened opens it with that text, once", async () => {
+  test("replace on a writer that never opened opens it with that text, then re-shows", async () => {
     const c = capture();
     const docs = createStreamDocs();
     const w = docs.writerFor("r.md");
     expect(w.isOpen()).toBe(false);
     await w.replace("whole");
     await w.replace("again");
-    expect(c.shown).toHaveLength(1);
+    // One opening; the second replace re-shows the tab rather than reopening.
+    expect(c.shown).toHaveLength(2);
     expect(c.provider().provideTextDocumentContent(uriOf(1))).toBe("again");
+    docs.dispose();
+  });
+
+  test("replace re-shows the tab so a closed one reappears", async () => {
+    const c = capture();
+    const docs = createStreamDocs();
+    const w = docs.writerFor("r.md");
+    await w.open("a");
+    expect(c.shown).toHaveLength(1);
+    await w.replace("final");
+    expect(c.shown).toHaveLength(2);
+    expect(c.shown[1]).toEqual({
+      viewColumn: vscode.ViewColumn.Beside,
+      preserveFocus: true,
+      preview: false,
+    });
     docs.dispose();
   });
 

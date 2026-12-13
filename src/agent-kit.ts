@@ -56,7 +56,8 @@ function isNimbusCommand(command: unknown): boolean {
 }
 
 export function agentKitState(text: string | undefined): AgentKitState {
-  if (text === undefined) return "absent";
+  // An empty file is a freshly created mcp.json: no entry yet.
+  if (text === undefined || text.trim() === "") return "absent";
   let root: unknown;
   try {
     root = JSON.parse(stripJsonc(text));
