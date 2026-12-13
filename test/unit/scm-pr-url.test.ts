@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { ForgeRepo } from "../../src/branch/remote.js";
-import { PR_URL_TITLE_MAX, prCompareUrl } from "../../src/scm/pr-url.js";
+import { forgeItemUrl, PR_URL_TITLE_MAX, prCompareUrl } from "../../src/scm/pr-url.js";
 
 const gh = (repo: string, host = "github.com"): ForgeRepo => ({ service: "github", repo, host });
 const gl = (repo: string): ForgeRepo => ({ service: "gitlab", repo, host: "gitlab.com" });
@@ -164,4 +164,23 @@ describe("prCompareUrl — refusals", () => {
       expect(prCompareUrl(input)).toBeUndefined();
     });
   }
+});
+
+describe("forgeItemUrl", () => {
+  test("GitHub pull request", () => {
+    expect(forgeItemUrl(gh("o/r"), 5)).toBe("https://github.com/o/r/pull/5");
+  });
+  test("GitLab merge request in a nested group, on a self-hosted host", () => {
+    expect(forgeItemUrl({ service: "gitlab", repo: "g/s/r", host: "gitlab.example.com" }, 5)).toBe(
+      "https://gitlab.example.com/g/s/r/-/merge_requests/5",
+    );
+  });
+  test("Bitbucket, an unknown service, a bad host, a bad repo or number give nothing", () => {
+    expect(forgeItemUrl(bb("o/r"), 5)).toBeUndefined();
+    expect(forgeItemUrl({ service: "gitea", repo: "o/r", host: "x.dev" }, 5)).toBeUndefined();
+    expect(forgeItemUrl(gh("o/r", "evil.com/x"), 5)).toBeUndefined();
+    expect(forgeItemUrl(gh("o/../r"), 5)).toBeUndefined();
+    expect(forgeItemUrl(gh("o/r/x"), 5)).toBeUndefined();
+    expect(forgeItemUrl(gh("o/r"), 0)).toBeUndefined();
+  });
 });

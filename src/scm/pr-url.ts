@@ -122,3 +122,27 @@ export function prCompareUrl(input: {
   const checked = url === undefined ? undefined : finish(url, base.forge.host);
   return checked === undefined ? undefined : { url: checked, fork: e.fork };
 }
+
+/**
+ * The forge page of one pull / merge request, for "Open in Browser". Built from
+ * the same host and encoded-path rules as the compare link; undefined for
+ * Bitbucket, an unknown service, or any part that does not validate.
+ */
+export function forgeItemUrl(
+  remote: { readonly host: string; readonly service: string; readonly repo: string },
+  n: number,
+): string | undefined {
+  if (!Number.isSafeInteger(n) || n < 1 || !HOST.test(remote.host)) return undefined;
+  const path = encodedPath(remote.repo);
+  if (path === undefined) return undefined;
+  let url: string;
+  if (remote.service === "github") {
+    if (ownerName(remote.repo) === undefined) return undefined;
+    url = `https://${remote.host}/${path}/pull/${n}`;
+  } else if (remote.service === "gitlab") {
+    url = `https://${remote.host}/${path}/-/merge_requests/${n}`;
+  } else {
+    return undefined;
+  }
+  return finish(url, remote.host);
+}
