@@ -116,6 +116,10 @@ No call reaches a model, so the egress gate is untouched.
 - [ ] **Step 4: Run the suites, and expect PASS.** Run `bun run test test/unit/markdown-text.test.ts test/unit/audit-approvals.test.ts test/unit/sessions-text.test.ts`. If a sessions-text expectation changes only because the title escape now covers `|` or `N)`, update it and say so in the report.
 - [ ] **Step 5: Commit** with `feat(audit): shared Markdown helpers and approval history rendering`.
 
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- Test typing: `approvalWindows(…)[1]?.sinceMs` (`noUncheckedIndexedAccess`).
+
 ### Task 2: Tool calls: file match and rendering
 
 **Files:**
@@ -166,6 +170,10 @@ No call reaches a model, so the egress gate is untouched.
 - [ ] **Step 3: Implement `src/audit/tool-calls.ts`.**
 - [ ] **Step 4: Run it, and expect PASS.**
 - [ ] **Step 5: Commit** with `feat(audit): tool-call file match and rendering`.
+
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- `renderToolCalls` with `capHit: true` adds the cap note (session: `Showing the newest 500 calls; the Gateway holds more.`; file: `The scan stopped at 2,000 calls; older calls in the window were not checked.`) and also states `unmatchable` in the file header when > 0 (`<n> calls had no recorded parameters and could not be matched.`) — add tests for both.
 
 ### Task 3: Audit command flows
 
@@ -237,6 +245,15 @@ No call reaches a model, so the egress gate is untouched.
 - [ ] **Step 4: Run them, and expect PASS.** Run `bun run test test/unit/audit-commands.test.ts test/unit/sessions-commands.test.ts`.
 - [ ] **Step 5: Commit** with `feat(audit): approval history, tool calls and audit verify flows`.
 
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- `JsonRpcError` takes three arguments: `new JsonRpcError("nope", -32601, undefined)`.
+- `CancellationTokenLike` has only `onCancellationRequested`: track `let cancelled = false; const sub = token.onCancellationRequested(() => { cancelled = true; })`, dispose `sub` in `finally`. Use the existing notification-location constant if `src/` has one (grep `location:`), else `15`.
+- `sessionPayloadOf` already returns `undefined` for an empty id, so check the raw node first: when the node is an object whose `payload.sessionId === ""`, return with no read and no picker. Also refuse an empty `currentSessionId()` (do not offer the scope) and an empty picked id.
+- `describeAuditError(err, verb): { text: string; transport: boolean }` stays pure (`transport = !isJsonRpcError(err)`); the command shows `text` via `showErrorMessage`, **always** logs at warn, and calls `noteTransportFailure` when `transport`.
+- `pickSession` sorts with `sortSessions` before offering (pinned first), as the session commands do.
+- Tool-call paging: compute `since` once before the loop; a repeating cursor is one whose `(calledAt, id)` pair equals the previous one or does not move strictly older; `capHit` is true only when the cap stopped paging while `hasMore` was still true.
+
 ### Task 4: Live egress ledger
 
 **Files:**
@@ -281,6 +298,14 @@ No call reaches a model, so the egress gate is untouched.
 - [ ] **Step 3: Implement.** Check whether `test/unit/vscode-stub.ts` or the extension test's fake client needs a `subscribeEgressAppended` stub, and add one returning `{ dispose }`.
 - [ ] **Step 4: Run them, and expect PASS.** Run `bun run test test/unit/egress-view.test.ts test/unit/extension.test.ts`.
 - [ ] **Step 5: Commit** with `feat(egress): live ledger — follow egress.appended in the badge and the view`.
+
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- Add `subscribeEgressAppended: () => ({ dispose: () => undefined })` to **both** `makeFakeClient` and `FakeClassClient` in `test/unit/extension.test.ts` (resubscribe runs on every connect).
+- A **full load keeps the order `egressList` returns** (the existing `egress-view.test.ts` expects it); only `appendLatest`'s merge sorts by `id` descending.
+- Override `refresh()` to bump `loadSeq`, clear `loadedOnThisConnection` and fire the base change event; on a successful merge `appendLatest` fires the base change event only (no flag reset, so `getChildren` renders from `rows` without a fetch); the empty-cache and gap fallbacks call the overridden `refresh()`.
+- Wire `log` and `noteTransportFailure: (e) => connection.noteTransportFailure(e)` into `createEgressView`; push `egressFeed` and `{ dispose: () => disposeQuietly(egressSubscription) }` to `ctx.subscriptions`.
+- Fake timers in `extension.test.ts`: connect and `await flush()` on real timers first, snapshot/clear the `egressHead` mock count (connecting already polls once), then `vi.useFakeTimers()`, advance with `vi.advanceTimersByTimeAsync(…)` (never `runAllTimersAsync` — the status-bar `setInterval` would loop), and restore real timers and dispose in `finally`.
 
 ### Task 5: Index health, the bounded troubleshooter, and the audit summary row
 
@@ -351,6 +376,14 @@ No call reaches a model, so the egress gate is untouched.
 - [ ] **Step 4: Run them, and expect PASS.**
 - [ ] **Step 5: Commit** with `feat(trust): index health in the troubleshooter, bounded ping, audit summary row`.
 
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- Make `auditGetSummary` **optional** on `AuditClientLike` (skip the summary read when absent) so the seven existing `audit-view.test.ts` fakes still typecheck; add optional `log?: { debug(m: string): void }` to `createAuditView` and wire `log` in `src/extension.ts`.
+- The fake clients lack `diagSnapshot` / `diagGetVersion` / `indexMetrics`: race through a helper `raceOptional<T>(thunk: () => Promise<T>, ms: number): Promise<T | undefined>` that calls the thunk inside `try` (a synchronous throw, a rejection or the timeout all give `undefined`, logged at debug) and clears its timer in `finally`. The ping uses its own race that maps a timeout to the failed-ping copy.
+- Update any existing `nimbus.search` empty-result assertion in `extension.test.ts` that the new hint changes.
+- `formatBytes` shows `B` below 1,024 (`512 B`) — deliberate; record it in `docs/architecture.md`.
+- Assert the modal's `detail` through `showWarningMessage.mock.calls` (an empty index raises the level to warn).
+
 ### Task 6: Wire the audit commands, the manifest and the docs
 
 **Files:**
@@ -385,3 +418,8 @@ No call reaches a model, so the egress gate is untouched.
 - [ ] **Step 3: Wire, update the manifest, and write the docs.**
 - [ ] **Step 4: Run the full gate.** Run `bun run test`, `bun run typecheck`, `bun run lint`, `bun run check-settings-docs`, `bun run build`, `bun run check-bundle` and `bun run check-vsix-contents`. All must pass.
 - [ ] **Step 5: Commit**: `feat(audit): wire the trust commands` for the code, and `docs: trust surfaces` for the docs.
+
+**Review corrections (binding — supersede the text above where they conflict):**
+- `TextEditorLike.document.uri` has no `fsPath`: use `editor.document.fileName` for the absolute path, require a workspace folder 0, and compute containment and the forward-slash relative path explicitly (case-insensitive on win32/darwin; reject an empty relative path or one starting with `..`). If a shared helper already does this (`src/chat/attachment-paths.ts`), reuse it.
+- The Sessions row menu entry is `2_view@3` (after `searchInSession` `@1` and `exportSession` `@2`).
+
