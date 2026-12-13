@@ -191,6 +191,7 @@ interface Captured {
   // ChatController lives inside extension.ts's closure.
   postedToWebview: unknown[];
   panelRevealedCount: number;
+  panelRevealOpts: Array<{ preserveFocus?: boolean } | undefined>;
   // Lets a test invoke the chat panel's onDispose listeners directly (the same
   // way a real webview panel firing onDidDispose would), without exposing the
   // panel object itself.
@@ -239,12 +240,14 @@ interface FakeQuickPick {
   disposed: boolean;
   setValueAndFire(v: string): void;
   accept(sel: readonly unknown[]): void;
+  triggerButton(item: unknown, button: unknown): void;
 }
 
 function makeFakeQuickPick(): FakeQuickPick {
   const changeCbs: Array<(v: string) => void> = [];
   const acceptCbs: Array<() => void> = [];
   const hideCbs: Array<() => void> = [];
+  const buttonCbs: Array<(e: { item: unknown; button: unknown }) => void> = [];
   const qp: FakeQuickPick = {
     value: "",
     placeholder: undefined,
@@ -265,7 +268,13 @@ function makeFakeQuickPick(): FakeQuickPick {
       hideCbs.push(cb);
       return { dispose: () => undefined };
     },
-    onDidTriggerItemButton: (_cb) => ({ dispose: () => undefined }),
+    onDidTriggerItemButton: (cb) => {
+      buttonCbs.push(cb as (e: { item: unknown; button: unknown }) => void);
+      return { dispose: () => undefined };
+    },
+    triggerButton: (item, button) => {
+      for (const cb of buttonCbs) cb({ item, button });
+    },
     show: () => {
       qp.shown = true;
     },
@@ -406,9 +415,11 @@ function makeFixture(opts: {
   const panelDisposeListeners: Array<() => void> = [];
   let panelCreated = false;
   let panelRevealed = 0;
+  const panelRevealOpts: Array<{ preserveFocus?: boolean } | undefined> = [];
   const chatPanel: ChatPanel = {
-    reveal: () => {
+    reveal: (revealOpts) => {
       panelRevealed += 1;
+      panelRevealOpts.push(revealOpts);
     },
     dispose: () => {
       for (const l of panelDisposeListeners) l();
@@ -626,6 +637,7 @@ function makeFixture(opts: {
     cfgValues,
     webviewMessageHandlers,
     postedToWebview,
+    panelRevealOpts,
     get panelRevealedCount(): number {
       return panelRevealed;
     },
@@ -7745,6 +7757,65 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     expect(chips(f)).toEqual([]);
   });
 
+  const searchFor = async (
+    f: Captured,
+    command: string,
+  ): Promise<{ qp: FakeQuickPick; pick: { buttons?: Array<{ tooltip?: string }> } }> => {
+    await cmd(f, command)();
+    const qp = f.quickPicks.at(-1) as FakeQuickPick;
+    qp.setValueAndFire("deck");
+    await flush();
+    await flush();
+    return { qp, pick: qp.items[0] as { buttons?: Array<{ tooltip?: string }> } };
+  };
+
+  test("search item button attaches the row and does not hide the pick", async () => {
+    const { f } = await setup({ searchDebounceMs: 0 });
+    const { qp, pick } = await searchFor(f, "nimbus.search");
+    expect(pick.buttons?.[0]?.tooltip).toBe("Attach to Ask");
+    qp.triggerButton(pick, pick.buttons?.[0]);
+    await flush();
+    expect(chips(f).map((c) => c.label)).toEqual(["Q3 Deck"]);
+    expect(qp.disposed).toBe(false);
+    expect(qp.shown).toBe(true);
+    // Triggering it again attaches nothing new and still leaves the pick open.
+    qp.triggerButton(pick, pick.buttons?.[0]);
+    await flush();
+    expect(chips(f)).toHaveLength(1);
+    expect(qp.disposed).toBe(false);
+  });
+
+  test("search item button opens the panel with preserveFocus", async () => {
+    const { f } = await setup({ searchDebounceMs: 0 });
+    const { qp, pick } = await searchFor(f, "nimbus.search");
+    const before = f.panelRevealOpts.length;
+    qp.triggerButton(pick, pick.buttons?.[0]);
+    await flush();
+    expect(f.panelRevealOpts.length).toBeGreaterThan(before);
+    expect(f.panelRevealOpts.slice(before).every((o) => o?.preserveFocus === true)).toBe(true);
+  });
+
+  test("Find related rows carry the button too", async () => {
+    const { f } = await setup({
+      searchDebounceMs: 0,
+      activeEditor: { text: "deck", selectionText: "deck", empty: false },
+    });
+    const { qp, pick } = await searchFor(f, "nimbus.findRelated");
+    expect(qp.placeholder).toBe("Related to selection…");
+    expect(pick.buttons).toHaveLength(1);
+  });
+
+  test("a search row without an index id has no button", async () => {
+    const { f } = await setup({
+      searchDebounceMs: 0,
+      openClient: makeFakeClient({
+        searchRanked: async () => [{ name: "No key", service: "x", score: 1 }],
+      } as never),
+    });
+    const { pick } = await searchFor(f, "nimbus.search");
+    expect(pick.buttons).toBeUndefined();
+  });
+
   test("attach picker: an unresolvable file says it could not be found", async () => {
     const pick = { label: "$(file) src/a.ts", kind: "file" as const, path: "src/a.ts", fsPath: A };
     const { f } = await setup({ quickPickAnswers: [pick], realpaths: { [A]: undefined } });
@@ -7835,6 +7906,22 @@ describe("faster attaching: mentions, suggestion, drop", () => {
         },
       ],
     ];
+    // The Search result's QuickPick item button, observed through the same two
+    // behaviours attachIndexItem alone produces.
+    indexEntries.push([
+      "Search result button",
+      async (f, _fire, name) => {
+        cmd(f, "nimbus.search")();
+        const qp = f.quickPicks.at(-1) as FakeQuickPick;
+        qp.setValueAndFire("deck");
+        await flush();
+        await flush();
+        const pick = qp.items[0] as { label: string; buttons?: unknown[] } | undefined;
+        expect(pick?.label).toBe(name);
+        qp.triggerButton(pick, pick?.buttons?.[0]);
+        await flush();
+      },
+    ]);
     const indexSetup = (name: string) => {
       const answer = {
         label: `$(database) ${name}`,
@@ -7843,6 +7930,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
         snippet: "Quarterly numbers.",
       };
       return setup({
+        searchDebounceMs: 0,
         openClient: makeFakeClient({
           searchRanked: async () => [{ ...INDEX_HIT, name }],
         } as never),

@@ -48,6 +48,7 @@ describe("parseRankedItem", () => {
       score: 0.912345,
       url: "https://canonical/x",
       snippet: "line one line two",
+      rawSnippet: "line one\nline two",
     });
   });
   test("falls back to url when canonicalUrl is absent", () => {
@@ -99,6 +100,25 @@ describe("parseRankedItem", () => {
     expect("duplicateCount" in (parseRankedItem(row({ duplicates: ["", 7] })) as object)).toBe(
       false,
     );
+  });
+});
+
+describe("attach metadata", () => {
+  test("parseRankedItem keeps indexPrimaryKey as id and the raw snippet", () => {
+    const r = parseRankedItem(row({ indexPrimaryKey: "gdrive:1" }));
+    expect(r?.id).toBe("gdrive:1");
+    expect(r?.rawSnippet).toBe("line one\nline two");
+    expect(r?.snippet).toBe("line one line two");
+  });
+
+  test("id-less picks and status picks have no canAttach", () => {
+    const noId = rankedResultToPick(parseRankedItem(row()) as never);
+    expect("canAttach" in noId).toBe(false);
+    expect("result" in noId).toBe(false);
+    expect("canAttach" in statusPick("none")).toBe(false);
+    const withId = rankedResultToPick(parseRankedItem(row({ indexPrimaryKey: "k" })) as never);
+    expect(withId.canAttach).toBe(true);
+    expect(withId.result?.id).toBe("k");
   });
 });
 

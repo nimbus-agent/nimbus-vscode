@@ -2077,6 +2077,11 @@ export function activateWithDeps(
         const rows = await client.searchRanked({ name: q, limit: settings.searchLimit() });
         if (disposed || mine !== seq) return; // pick closed, or a newer keystroke won
         const picks = buildPicks(rows, opts?.exclude);
+        for (const p of picks) {
+          if (p.canAttach === true) {
+            p.buttons = [{ iconPath: new vscode.ThemeIcon("add"), tooltip: "Attach to Ask" }];
+          }
+        }
         qp.items =
           picks.length > 0 ? picks : [statusPick(opts?.emptyText ?? "No matching index records")];
       } catch (e) {
@@ -2106,6 +2111,22 @@ export function activateWithDeps(
         void deps.window.showInformationMessage(`No source to open for "${pick.label}".`, {});
       }
       qp.hide();
+    });
+
+    // The row's button attaches it to Ask and leaves the pick open, so several
+    // results can be attached in one go; the panel opens without taking focus.
+    qp.onDidTriggerItemButton((e) => {
+      const r = e.item.result;
+      if (e.item.canAttach !== true || r?.id === undefined) return;
+      const ctl = ensureChatController({ preserveFocus: true });
+      if (ctl === undefined) return;
+      const item: IndexItem = { id: r.id, name: r.name, service: r.service };
+      // `itemType` came from the typed client row (parseRankedItem only narrows
+      // it to a non-empty string), so it is a NimbusItem["itemType"] at runtime.
+      const itemType = r.itemType as IndexItem["itemType"];
+      if (itemType !== undefined) item.itemType = itemType;
+      if (r.url !== undefined) item.url = r.url;
+      void attachIndexItem(ctl, item, r.rawSnippet ?? "", { preserveFocus: true });
     });
 
     qp.onDidHide(() => {

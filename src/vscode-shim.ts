@@ -44,6 +44,7 @@ export interface QuickPickItemLike {
   label: string;
   description?: string;
   detail?: string;
+  buttons?: ReadonlyArray<{ iconPath: unknown; tooltip?: string }>;
 }
 
 export interface QuickPickLike<T> {
@@ -57,6 +58,7 @@ export interface QuickPickLike<T> {
   onDidChangeValue(cb: (value: string) => void): DisposableLike;
   onDidAccept(cb: () => void): DisposableLike;
   onDidHide(cb: () => void): DisposableLike;
+  onDidTriggerItemButton(cb: (e: { item: T; button: unknown }) => void): DisposableLike;
   show(): void;
   hide(): void;
   dispose(): void;

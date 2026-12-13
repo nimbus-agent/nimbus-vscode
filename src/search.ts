@@ -25,6 +25,10 @@ export interface RankedResult {
   url?: string;
   snippet?: string;
   duplicateCount?: number;
+  /** The index primary key; present only when the Gateway sent one. */
+  id?: string;
+  /** The snippet as sent, before `normalizeInline` collapsed its whitespace. */
+  rawSnippet?: string;
 }
 
 // Coerce one searchRanked row (typed by the client, parsed defensively like the
@@ -45,7 +49,10 @@ export function parseRankedItem(raw: unknown): RankedResult | undefined {
   const url = asNonEmptyString(rec["canonicalUrl"]) ?? asNonEmptyString(rec["url"]);
   if (url !== undefined) result.url = url;
   const snippet = asNonEmptyString(rec["semanticSnippet"]);
+  const id = asNonEmptyString(rec["indexPrimaryKey"]);
+  if (id !== undefined) result.id = id;
   if (snippet !== undefined) {
+    result.rawSnippet = snippet;
     const normalized = normalizeInline(snippet);
     if (normalized.length > 0) result.snippet = normalized;
   }
@@ -78,6 +85,11 @@ export interface SearchPick {
   url?: string;
   canOpen: boolean;
   isStatus?: boolean;
+  /** Present only when the row has an index id, so it can be attached to Ask. */
+  canAttach?: true;
+  result?: RankedResult;
+  /** Set by `extension.ts` (it owns the `ThemeIcon`), never here. */
+  buttons?: ReadonlyArray<{ iconPath: unknown; tooltip?: string }>;
 }
 
 // Build the QuickPick view-model for one result. alwaysShow keeps the Gateway
@@ -100,6 +112,10 @@ export function rankedResultToPick(r: RankedResult): SearchPick {
     canOpen,
   };
   if (r.url !== undefined) pick.url = r.url;
+  if (r.id !== undefined) {
+    pick.canAttach = true;
+    pick.result = r;
+  }
   return pick;
 }
 
