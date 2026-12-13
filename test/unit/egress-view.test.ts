@@ -275,6 +275,20 @@ describe("createEgressView appendLatest", () => {
     expect(p.calls).toHaveLength(2);
   });
 
+  test("after a failed first load, an append does a full reload", async () => {
+    const { view, p, changes } = setup();
+    p.next(async () => {
+      throw new Error("boom");
+    });
+    expect(await labels(view)).toEqual([expect.stringContaining("Failed to load")]);
+    const before = changes();
+    await view.appendLatest(2);
+    expect(changes()).toBe(before + 1);
+    p.next(async () => rowsOf(2, 1));
+    expect(await labels(view)).toEqual(["gmail.m2", "gmail.m1"]);
+    expect(p.calls).toEqual([{ limit: 200 }, { limit: 200 }]);
+  });
+
   test("a connection change forces the next render to reload", async () => {
     const p = programmableClient();
     const listeners = new Set<(s: ConnectionState) => void>();

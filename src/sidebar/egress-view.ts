@@ -57,11 +57,15 @@ export function createEgressView(deps: {
   const limit = deps.limit ?? EGRESS_LIMIT;
   let rows: EgressRow[] = [];
   let loadedOnThisConnection = false;
+  // The last full load failed: there are no rows to merge into, so an append
+  // reloads in full instead of waiting for a load that will never come.
+  let loadFailed = false;
   let loadSeq = 0;
 
   const invalidate = (): void => {
     loadSeq += 1;
     loadedOnThisConnection = false;
+    loadFailed = false;
   };
 
   const render = (): SidebarItem[] => {
@@ -82,11 +86,13 @@ export function createEgressView(deps: {
       if (seq === loadSeq) {
         rows = parsed;
         loadedOnThisConnection = true;
+        loadFailed = false;
       }
       if (parsed.length === 0) return [{ label: "No egress entries yet" }];
       const now = (deps.now ?? Date.now)();
       return parsed.map((row) => egressRowToItem(row, now));
     } catch (err) {
+      if (seq === loadSeq) loadFailed = true;
       return [errorRow("Failed to load the egress ledger", err)];
     }
   };
@@ -103,6 +109,10 @@ export function createEgressView(deps: {
   };
 
   const appendLatest = async (headId: number): Promise<void> => {
+    if (loadFailed) {
+      refresh();
+      return;
+    }
     if (!loadedOnThisConnection) return;
     // The highest id is the newest row: ids follow the chain's append order.
     const newest = rows.reduce<EgressRow | undefined>(

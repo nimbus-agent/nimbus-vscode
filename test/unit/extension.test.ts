@@ -6658,7 +6658,10 @@ describe("live egress ledger", () => {
 
   // A client that hands out its egress.appended handler and counts how many
   // subscriptions are still live, so a test can push events and see teardown.
-  function egressFeedClient(egressHead: () => Promise<{ head: string; count: number }>): {
+  function egressFeedClient(
+    egressHead: () => Promise<{ head: string; count: number }>,
+    egressList: (params?: unknown) => Promise<{ rows: unknown[] }> = async () => ({ rows: [] }),
+  ): {
     client: Partial<ClientLike>;
     push: Appended;
     disposed: () => number;
@@ -6673,7 +6676,7 @@ describe("live egress ledger", () => {
       disposed: () => disposed,
       client: {
         egressHead,
-        egressList: async () => ({ rows: [] }),
+        egressList,
         subscribeEgressAppended: (cb: Appended) => {
           handler = cb;
           subscribed += 1;
@@ -6710,21 +6713,66 @@ describe("live egress ledger", () => {
     }
   });
 
-  test("a reconnect disposes the old egress subscription before subscribing again", async () => {
-    const feed = egressFeedClient(async () => ({ head: "h", count: 1 }));
+  test("the Egress view's append receives the newest headId of a burst", async () => {
+    const ledgerRow = (id: number): Record<string, unknown> => ({
+      id,
+      timestamp: id * 1_000,
+      destination: "gmail",
+      method: `m${id}`,
+      resultStatus: "authorized",
+      hitlStatus: "approved",
+    });
+    const egressList = vi.fn(async (params?: unknown) =>
+      (params as { since?: number } | undefined)?.since === undefined
+        ? { rows: [ledgerRow(3)] }
+        : { rows: [ledgerRow(5)] },
+    );
+    const feed = egressFeedClient(async () => ({ head: "h", count: 1 }), egressList);
     const f = makeFixture({ openClient: makeFakeClient(feed.client) });
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
-    expect(feed.subscribed()).toBe(1);
-    expect(feed.disposed()).toBe(0);
-    await cmd(f, "nimbus.reconnect")();
     await flush();
-    expect(feed.subscribed()).toBe(2);
-    expect(feed.disposed()).toBe(1);
-    teardown(f);
+    vi.useFakeTimers();
+    try {
+      const provider = f.treeProviders.get("nimbus.egressView");
+      if (!provider) throw new Error("egress view not registered");
+      await provider.getChildren(undefined);
+      expect(egressList).toHaveBeenCalledTimes(1);
+      feed.push({ headId: 4, rowCount: 4, ts: 1 });
+      await vi.advanceTimersByTimeAsync(100);
+      feed.push({ headId: 5, rowCount: 5, ts: 2 });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(egressList).toHaveBeenCalledTimes(2);
+      expect(egressList.mock.calls[1]?.[0]).toMatchObject({ since: 0 });
+      // An append handed 4 would miss it in the read and invalidate the view,
+      // so the next render would reload in full; handed 5, it merged.
+      const rows = (await provider.getChildren(undefined)) as Array<{ label: string }>;
+      expect(rows).toHaveLength(2);
+      expect(egressList).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      teardown(f);
+    }
   });
 
-  // The disconnect case above holds even without the cancel, since the badge
+  test("a reconnect disposes the old egress subscription before subscribing again", async () => {
+    const feed = egressFeedClient(async () => ({ head: "h", count: 1 }));
+    const f = makeFixture({ openClient: makeFakeClient(feed.client) });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      expect(feed.subscribed()).toBe(1);
+      expect(feed.disposed()).toBe(0);
+      await cmd(f, "nimbus.reconnect")();
+      await flush();
+      expect(feed.subscribed()).toBe(2);
+      expect(feed.disposed()).toBe(1);
+    } finally {
+      teardown(f);
+    }
+  });
+
+  // The disconnect case below holds even without the cancel, since the badge
   // poll itself returns early while disconnected. A reconnect is the case only
   // the cancel catches: the old burst would otherwise fire against the new
   // connection, after its own connect-time poll.
@@ -6749,7 +6797,9 @@ describe("live egress ledger", () => {
     }
   });
 
-  test("a disconnect before the debounce fires cancels the poll", async () => {
+  // Vacuous for the cancel on its own (see above): it pins only that nothing
+  // reads the badge while disconnected.
+  test("no badge read while disconnected", async () => {
     const egressHead = vi.fn(async () => ({ head: "h", count: 1 }));
     const feed = egressFeedClient(egressHead);
     const f = makeFixture({ openClient: connectsOnce(makeFakeClient(feed.client)) });
