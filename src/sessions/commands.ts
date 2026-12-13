@@ -3,14 +3,13 @@ import { isJsonRpcError, type NimbusClient } from "@nimbus-dev/client";
 import type { Logger } from "../logging.js";
 import {
   type SessionSummary,
-  sessionDescription,
   sessionLabel,
   sessionPayloadOf,
   sortSessions,
 } from "../sidebar/sessions.js";
 import type { WindowApi } from "../vscode-shim.js";
+import { pickSession } from "./pick.js";
 import {
-  cleanForPick,
   describeSessionError,
   exportFileName,
   recallPicks,
@@ -113,16 +112,7 @@ export function createSessionCommands(
       info(filter === "pinned" ? "Nimbus: no pinned sessions." : "Nimbus: no unpinned sessions.");
       return STOP;
     }
-    const now = deps.now();
-    const chosen = await deps.window.showQuickPick(
-      offered.map((s) => ({
-        label: cleanForPick(sessionLabel(s), 200),
-        description: cleanForPick(sessionDescription(s, now), 200),
-        session: s,
-      })),
-      { placeHolder: "Pick a session", matchOnDescription: true },
-    );
-    return chosen === undefined ? STOP : chosen.session;
+    return (await pickSession(deps.window, offered, deps.now())) ?? STOP;
   };
 
   /**
