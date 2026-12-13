@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ReviewEntry } from "@nimbus-dev/client";
+import { JsonRpcError, type ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, test, vi } from "vitest";
 import {
   commands,
@@ -3124,6 +3124,53 @@ describe("activateWithDeps", () => {
       expect(r.diffs).toHaveLength(1);
     });
 
+    // Cancel pressed after `done` arrived, while its reply tab was still
+    // opening: nothing past the stream may run — no diff and no offer.
+    test.each([
+      ["an edit preset", FIX],
+      ["a plain preset", EXPLAIN],
+    ])("a Cancel landing as %s's reply opens leaves no diff and no offer", async (_l, pick) => {
+      const cancelSubscribers: Array<() => void> = [];
+      const reply = "```\nB\n```\nWhy.";
+      const f = makeFixture({
+        activeEditor: line2(),
+        quickPickAnswers: [pick],
+        inputBoxAnswers: ["q"],
+        cancelSubscribers,
+        openClient: makeFakeClient({
+          askStream: eventStream([{ type: "done", reply, sessionId: "s" }]),
+        } as unknown as Partial<ClientLike>),
+      });
+      f.deps.workspace.textDocuments = [
+        { uri: { fsPath: "/p/a.ts", scheme: "file" }, isDirty: false, getText: () => "a\nb\nc\n" },
+      ];
+      const base = f.deps.streamDocs;
+      if (base === undefined) throw new Error("fixture has no streamDocs");
+      f.deps.streamDocs = {
+        writerFor: (title) => {
+          const w = base.writerFor(title);
+          return {
+            ...w,
+            open: async (initial: string) => {
+              await w.open(initial);
+              for (const cb of cancelSubscribers) cb();
+            },
+          };
+        },
+      };
+      const diffs: unknown[] = [];
+      f.deps.openDiff = async (d) => {
+        diffs.push(d);
+      };
+      await run(f);
+      await flush();
+      expect(diffs).toEqual([]);
+      expect(f.infoMessages.filter((m) => m.includes("this reply has code"))).toEqual([]);
+      expect(f.openedDocs).toEqual([
+        { title: "Nimbus reply.md", content: `${reply}\n\n— stopped —` },
+      ]);
+    });
+
     // Cancel pressed on the progress notification after the first token: the
     // tab keeps what came and says it stopped; no diff, no offer, and the
     // stream is told both ways (abort AND cancel(), since the client listens on
@@ -3335,6 +3382,7 @@ describe("activateWithDeps", () => {
     const ask = async (
       askStream: ReturnType<typeof vi.fn>,
       more: Partial<Parameters<typeof makeFixture>[0]> = {},
+      setup?: (f: ReturnType<typeof makeFixture>) => void,
     ) => {
       const f = makeFixture({
         activeEditor: editor,
@@ -3367,6 +3415,7 @@ describe("activateWithDeps", () => {
           ),
         );
       }) as WindowApi["withProgress"];
+      setup?.(f);
       activateWithDeps(f.ctx, f.deps);
       await waitForConnect();
       await cmd(f, "nimbus.quickAsk")();
@@ -3427,6 +3476,56 @@ describe("activateWithDeps", () => {
       );
       expect(f.outputAppendLines.some((l) => l.includes("Gateway transport is gone"))).toBe(true);
       expect(f.warnMessages).toContain("Nimbus: couldn't answer: gone.");
+    });
+
+    // The manager's own test decides whether the message means a dead socket.
+    test("any other failed start is offered to the connection manager too", async () => {
+      const { f } = await ask(
+        eventStream([{ type: "error", code: "stream_start_failed", message: "socket hang up" }]),
+      );
+      expect(f.outputAppendLines.some((l) => l.includes("Gateway transport is gone"))).toBe(true);
+      expect(f.warnMessages).toContain("Nimbus: couldn't answer: socket hang up.");
+    });
+
+    test("a thrown transport error is reported and shown", async () => {
+      const { f } = await ask(
+        vi.fn(() => {
+          throw new Error("ECONNRESET");
+        }),
+      );
+      expect(f.outputAppendLines.some((l) => l.includes("Gateway transport is gone"))).toBe(true);
+      expect(f.warnMessages).toContain("Nimbus: couldn't answer: ECONNRESET.");
+    });
+
+    test("a thrown method-not-found gets the update copy", async () => {
+      const { f } = await ask(
+        vi.fn(() => {
+          throw new JsonRpcError("Method not found", -32601, undefined);
+        }),
+      );
+      expect(f.infoMessages).toContain("Nimbus: this Gateway can't answer — update Nimbus.");
+      expect(f.outputAppendLines.some((l) => l.includes("Gateway transport is gone"))).toBe(false);
+      expect(f.warnMessages.some((m) => m.includes("couldn't answer"))).toBe(false);
+    });
+
+    test("a Gateway lost during the preview says not connected and sends nothing", async () => {
+      const askStream = replyStream("ok");
+      const { f } = await ask(askStream, {}, (fx) => {
+        const warn = fx.deps.window.showWarningMessage;
+        fx.deps.window.showWarningMessage = vi.fn(async (m: string, ...rest: unknown[]) => {
+          const answer = await (
+            warn as (m: string, ...r: unknown[]) => Thenable<string | undefined>
+          )(m, ...rest);
+          // The modal is answered after the connection has gone.
+          if ((rest[0] as { modal?: boolean } | undefined)?.modal === true) {
+            for (const sub of fx.ctx.subscriptions) sub.dispose();
+          }
+          return answer;
+        }) as unknown as WindowApi["showWarningMessage"];
+      });
+      expect(askStream).not.toHaveBeenCalled();
+      expect(f.errorMessages).toContain("Nimbus: not connected to the Gateway.");
+      expect(f.openedDocs).toEqual([]);
     });
   });
 

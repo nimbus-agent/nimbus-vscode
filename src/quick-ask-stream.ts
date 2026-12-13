@@ -76,7 +76,11 @@ export async function consumeQuickAskStream(
           break;
         case "done": {
           const reply = (ev.reply.trim().length > 0 ? ev.reply : streamed).trim();
-          if (reply.length > 0 && !writer.isOpen()) await writer.open(reply);
+          if (reply.length > 0 && !writer.isOpen()) {
+            await writer.open(reply);
+            // Cancel can land while the tab opens; it still wins over `done`.
+            if (deps.cancelled()) return stopped();
+          }
           return { outcome: "done", reply };
         }
         case "error":

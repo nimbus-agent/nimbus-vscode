@@ -123,6 +123,23 @@ describe("consumeQuickAskStream", () => {
     expect(writer.text).toBe("half\n\n— stopped —");
   });
 
+  test("a cancel landing while a token-free done opens the tab reads as cancelled", async () => {
+    const writer = fakeWriter();
+    let cancelled = false;
+    const open = writer.open;
+    writer.open = async (initial: string) => {
+      await open(initial);
+      cancelled = true;
+    };
+    const out = await consumeQuickAskStream(stream([done("whole")]), {
+      writer,
+      cancelled: () => cancelled,
+      onHitl: () => undefined,
+    });
+    expect(out).toEqual({ outcome: "cancelled" });
+    expect(writer.text).toBe("whole\n\n— stopped —");
+  });
+
   test("a cancel before any token opens nothing", async () => {
     const writer = fakeWriter();
     const out = await consumeQuickAskStream(stream([tok("late"), done("late")]), {

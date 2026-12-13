@@ -3187,7 +3187,9 @@ export function activateWithDeps(
           }
         },
       );
-      if (result.outcome === "cancelled") return;
+      // `cancelled` as well: a Cancel landing after `done` arrived — while the
+      // tab opened or flushed — must still stop every diff and offer below.
+      if (cancelled || result.outcome === "cancelled") return;
       if (result.outcome === "error") {
         if (result.code === "transport_closed") {
           // Phrased so the connection manager's dead-transport test matches.
@@ -3199,6 +3201,10 @@ export function activateWithDeps(
         ) {
           void deps.window.showInformationMessage(QUICK_ASK_UPDATE, {});
           return;
+        }
+        // A failed start may be a dead socket; the manager's own test decides.
+        if (result.code === "stream_start_failed") {
+          connection.noteTransportFailure(new Error(result.message));
         }
         couldNotAnswer(result.message);
         return;
