@@ -113,11 +113,11 @@ const CHAT_ROOT = `
       <ul id="subtask-list"></ul>
       <span id="status"></span>
     </div>
-    <div id="mention-mount"></div>
     <div id="attach-row">
       <div id="suggest-mount"></div><div id="attach-mount"></div>
       <button type="button" id="attach-btn" title="Attach context">Attach…</button>
     </div>
+    <div id="mention-mount"></div>
     <form id="input-form">
       <textarea id="input-text" rows="2" placeholder="Ask Nimbus… (Cmd/Ctrl+Enter to send)"></textarea>
       <button type="submit" id="input-send">Send</button>

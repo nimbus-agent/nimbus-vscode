@@ -397,6 +397,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       return true;
     },
     detach(id): void {
+      // An unknown id changes nothing, so it posts nothing and fires no hook.
       if (!attached.delete(id)) return;
       postAttachments(true);
       deps.onAttachmentsChanged?.();

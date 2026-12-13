@@ -40,7 +40,7 @@ describe("createRealChatPanelFactory focus handling", () => {
     const html = ((panel.panel()?.webview ?? {}) as { html?: string }).html ?? "";
     expect(html.indexOf('id="suggest-mount"')).toBeGreaterThan(-1);
     expect(html.indexOf('id="suggest-mount"')).toBeLessThan(html.indexOf('id="attach-mount"'));
-    expect(html.indexOf('id="mention-mount"')).toBeGreaterThan(-1);
+    expect(html.indexOf('id="mention-mount"')).toBeGreaterThan(html.indexOf('id="attach-btn"'));
     expect(html.indexOf('id="mention-mount"')).toBeLessThan(html.indexOf('id="input-form"'));
 
     factory.createOrReveal({ preserveFocus: true });
