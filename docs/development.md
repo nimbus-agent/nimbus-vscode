@@ -193,6 +193,17 @@ here from the roadmap, which now holds only work that is not built.
   - Esc at any step of the *Filter Index…* picker keeping the loaded pages;
   - the transient *Failed to load index* row during *Reconnect*, and the view
     returning to page one afterwards.
+- **Sessions.** Unit tests cover the rows, the commands and their wiring; not
+  yet checked in a real editor:
+  - renaming or pinning a session created from the CLI shows the Gateway's
+    refusal as an info message, in its own words, and refreshes the view;
+  - *Clear All Sessions…* keeps the pinned sessions, and its message counts
+    them;
+  - clearing the session the chat panel is on while a reply is streaming stops
+    the reply and leaves the panel on a new conversation, with nothing written
+    back into the cleared session;
+  - whether a truncated export (`hasMore`, more than 500 turns) holds the first
+    or the latest turns — the *Incomplete* note should then say which.
 - **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics

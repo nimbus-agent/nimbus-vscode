@@ -174,12 +174,8 @@ review and its build, and reading code you did not write.
 
 ### Phase 3 — Find things faster
 
-- **Sessions** · *reachable* — name and pin a session (`sessionSetTitle`,
-  `sessionSetPinned`; the gateway lets the editor do this only on sessions its own
-  connection created, so a session from the CLI or the desktop stays read-only
-  here, and the view should say so rather than fail), search inside a session
-  (`sessionRecall`, one session at a time), export a transcript, and clear one
-  (`sessionClear`). A pinned session survives clear-all and the gateway's TTL.
+Nothing left here: Search's preview and filters, the Index view's paging and
+the Sessions view's rename, pin, search, export and clear have all shipped.
 
 ### Phase 4 — Trust you can see
 

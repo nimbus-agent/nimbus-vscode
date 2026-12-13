@@ -106,6 +106,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/hitl/` | Human-in-the-loop consent: router + modal / toast / details surfaces, and `hitl-typed.ts`, the input box for a type-to-confirm request (the only surface that can answer one). |
 | `src/status-bar/` | The egress badge, plus the status-bar item that renders `summarizeConnectorHealth` (now in `src/connectors/health.ts`, below). |
 | `src/connectors/` | The Connectors view (`nimbus.connectorsView`): pure `health.ts` (`summarizeConnectorHealth`, moved here from `src/status-bar/` once it gained a third consumer — the status bar, this view, and the context panel's Sources row all read it), `catalog.ts` (the credential-field catalog, sourced from the pinned client's JSDoc and documented as apt to drift in `docs/connectors.md`), `rows.ts` (status → icon/description/tooltip/`contextValue`, severity-then-id sort), `outcome.ts` (the `ConnectorOutcome` union — the adapter normalising four different RPC failure shapes, two of which mean *denied* rather than *broken*), `interval.ts` (human interval strings ↔ milliseconds) — plus `connector-client.ts` (the `ConnectorClientLike` seam and the outcome adapter) and `connectors-view.ts` (the `createDataView` wrapper with on-expand `loadChildren` for telemetry and health history, the same pattern `src/sidebar/`'s Workflows view established). `commands.ts` is the one file here holding injected `vscode`-shaped deps (`window`, the ops seam), mirroring `src/scm/commands.ts`. None of the twelve `connector*` RPCs takes a prompt or returns a completion, so this surface reaches no model and sits outside the pre-flight gate exactly as `searchRanked` does — see `docs/connectors.md`. |
+| `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
 | `src/branch/` | *Your branch* (`nimbus.branchView`, the build status-bar item and its notification). Pure throughout — `remote.ts` (git remote → forge service and repo, plus `nimbus.branch.forgeHosts`), `ci.ts` (a run's conclusion, read from the index), `threads.ts` (review comments → ordered threads), `watcher.ts` (one immutable `BranchState`, coalesced and fenced), `rows.ts` / `branch-view.ts`, `status-bar.ts`, `notify.ts` (when a finished build is news), `sync-now.ts` and `safety.ts` (only http(s) links, only paths inside the repository); and the review walkthrough — `handled.ts` (local *handled* marks), `walkthrough.ts` (order and stepping), `card.ts` (the hover card's text and links) and `walk-controller.ts` (the active step). `binary-file.ts` reads a file's first 8,000 bytes for a NUL, over node's `fs`, to tell a binary file from a missing one when VS Code refuses to open it. `real-branch.ts` is the only file here touching `vscode`: the step's line decoration, the two-part hover and the read-only thread documents. Every read is a local-index read that reaches no model, so the surface sits outside the pre-flight gate; see *Your branch* below. |
 | `src/logging.ts` | Output-channel logger. **Never** `console` in `src/` (Biome's `noConsole`). |
@@ -459,6 +460,62 @@ egress gate.
   palette entries for Clear and *Load More Index Items*. Service-group and leaf
   rows carry stable ids (`index:svc:<service>`, `index:item:<id>`), so a *Load
   more* keeps expansion and focus.
+
+## Sessions: name, pin, search, export, clear
+
+`src/sessions/` — pure `text.ts` (title validation, the one error mapper
+`describeSessionError`, search picks, the export Markdown) and `commands.ts`
+(the seven commands over injected deps); the rows are `src/sidebar/sessions.ts`
+and the wiring is `extension.ts`. Six RPCs — `sessionList`, `sessionSetTitle`,
+`sessionSetPinned`, `sessionRecall` (`topK: 8`), `getSessionTranscript`
+(`limit: 500`) and `sessionClear` — all on the Gateway's own session store.
+None is a completion or an agent call, so none goes through the egress gate,
+for the same reason `searchRanked` does not.
+
+- **Refusals are not predicted.** The Gateway lets the editor rename or pin
+  only the sessions its own connection created, so a session started from the
+  CLI or the desktop is read-only here. Nothing in `SessionListEntry` says who
+  created a session, and the pinned client documents neither the code nor the
+  wording of that refusal (only a connection-*kind* check, which the editor's
+  `kind: "editor"` passes). Hiding the commands on rows we guess are foreign
+  would hide ones that work; so every row offers every command, and a refusal
+  — any `JsonRpcError` other than method-not-found (`-32601`, *update Nimbus*)
+  and search warming up (`-32021`) — is shown as the Gateway's own message,
+  framed as a refusal (`the Gateway refused to <action> this session: …`),
+  never as a failure and never with a reason we made up. A refusal also
+  refreshes the view, since "not found" means the row is stale. A transport
+  failure is the only warning, and the only case logged and reported to the
+  connection manager.
+- **Export is fenced Markdown in an untitled buffer.** Nothing is written
+  until the user saves it, so there is no path handling and no save dialog.
+  The buffer is named `session-<short id>.md`, never after the title, because
+  a `?` or `#` in a title would truncate the `untitled:` URI. Each turn's text
+  sits inside a fenced block one backtick longer than its own longest backtick
+  run, so a turn cannot forge a `## You` boundary or inject a link, an image or
+  raw HTML into the preview. `hasMore` adds an *Incomplete* note under the
+  header; whether a truncated transcript holds the first or the latest turns is
+  undocumented, so the note says only that the Gateway holds more.
+- **Clearing the current session resets first.** When *Clear Session…* (or
+  *Clear All Sessions…*, for a current session that is not pinned) clears the
+  session the chat panel is on, it first runs the same reset as *New
+  Conversation* — stopping any in-flight reply, clearing the agent override and
+  the attachments — and only then calls `sessionClear`, so no late reply writes
+  back into a cleared session. With the panel closed it only clears the stored
+  session id; it never opens the panel to reset it. The reset is one helper
+  shared with *New Conversation*: `newConversation` awaits the reply's cancel,
+  which rejects on a severed connection, so a rejection is logged and the
+  reset run again (the reply is already dropped, so the second pass has nothing
+  to cancel) rather than leaving the cleared session current.
+- **Search drops `tool` chunks.** Session memory, which `sessionRecall`
+  searches, also holds tool chunks; they never appear in the chat a hit would
+  open, and they can carry raw tool output. Hits are cleaned before they reach
+  a Quick Pick — control characters stripped, `$(` neutralised so a hit cannot
+  render as an icon — and accepting one opens the session in the chat panel and
+  reveals it (*Open Session* now reveals an already-open panel too).
+- **Pinned first, client-side.** Rows sort pinned sessions first by `pinnedAt`,
+  then the Gateway's order, so an older ordering cannot bury a pin; the palette
+  Quick Pick uses the same labels and order. Every command can prompt for its
+  target, so all seven stay palette-visible while connected.
 
 ## The `src/scm/` seam
 
@@ -1068,7 +1125,7 @@ let other chat extensions and agents call Nimbus as a tool; a
 Message` (staged diff → SCM input box), `Review Changes` (all local changes →
 findings tab), and `Generate Tests` / `Generate Docstrings` (selection → test
 buffer / docstring diff), output always a suggestion; a Nimbus sidebar with
-Audit, Sessions, Index, Agents, Connectors, a **Workflows** view (saved workflows, each
+Audit, Sessions (resume, rename, pin, search, export, clear), Index, Agents, Connectors, a **Workflows** view (saved workflows, each
 one's recent runs loaded on expand) with **Run** / **Dry-Run** commands that
 stream per-step output and can be cancelled — at the next step boundary, so the
 in-flight step always finishes — and an **Egress** ledger viewer (with
