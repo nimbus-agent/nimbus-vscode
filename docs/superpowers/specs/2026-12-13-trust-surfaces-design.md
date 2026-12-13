@@ -32,35 +32,43 @@ the record holds.
 ## 1. A live egress ledger
 
 - **Subscription.** `resubscribe()` in `src/extension.ts` (where `subscribeHitl`
-  and `subscribeConnectorConfigChanged` already live) also holds
-  `subscribeEgressAppended`. It is torn down and re-attached exactly like the
-  other two.
-- **Older Gateways.** A Gateway that never sends the event changes nothing:
-  the existing poll keeps running at its existing cadence, and the subscription
-  is additive.
-- **Debounce.** The event is coalesced by a trailing debouncer of 500 ms. The
-  Gateway already coalesces into 250 ms windows; this bounds the extension's
-  own reads to two a second. Each fire does two things:
-  1. **Badge:** calls the existing `pollEgressBadge()`. The event carries a row
-     id, not the head hash the badge shows, so one `egressHead` read is still
-     needed. Its supersede guard (`egressPollSeq`) already handles overlap.
-  2. **Egress view:** calls `appendLatest()` on the view.
-- **The view's rows.** The Egress view keeps the rows it last showed.
-  - A refresh (the title button, or a connection change) is a full reload,
-    exactly as today: `egressList { limit: 200 }`.
-  - `appendLatest()` does nothing until the view has loaded once on the current
-    connection. A view nobody opened costs no reads.
-  - Otherwise it reads `egressList { since: newest − 5_000, limit: 200 }`, where
-    `newest` is the newest loaded row's `timestamp`. The 5 s overlap absorbs
-    a gateway clock that steps back. The read is merged by `id`, newest first,
-    and capped at 200.
-  - If the read returns exactly `limit` rows, a gap is possible. The view
-    then does a full reload instead of merging.
-  - A failed append read changes nothing on screen. It logs at warn and calls
-    `noteTransportFailure`.
-- **No new setting.** The live update follows the existing
-  `nimbus.egress.showStatusBarBadge` for the badge only. The view always
-  follows.
+  and `subscribeConnectorConfigChanged` live) also holds `subscribeEgressAppended`,
+  torn down and re-attached exactly like the other two. A Gateway that never
+  sends the event changes nothing: the existing poll keeps its cadence; the
+  subscription is additive. `egressView` is created **before** `resubscribe()`
+  and the state listener can reach it (the TDZ ordering `connectorsView` already
+  follows).
+- **Coalescing.** Events feed a trailing 500 ms debouncer that remembers the
+  latest `headId`. The Gateway already coalesces into 250 ms windows; this
+  bounds the extension's own reads to two a second. The debouncer is cancelled
+  on every transition away from `connected`, so a burst never fires against a
+  client that is gone. Each fire:
+  1. calls the existing `pollEgressBadge()` — the event carries a row id, not
+     the head hash the badge shows, so one `egressHead` read is still needed;
+     its supersede guard (`egressPollSeq`) handles overlap;
+  2. calls `egressView.appendLatest(headId)`.
+- **The view holds its rows.** `src/sidebar/egress-view.ts` stops being a
+  stateless `createDataView` reload and keeps the rows it last showed, plus a
+  monotonic `loadSeq` bumped by every refresh, every connection change and every
+  fetch; a fetch whose `loadSeq` is stale is discarded.
+  - A refresh (title button, connection change) is a full reload, as today:
+    `egressList { limit: 200 }`.
+  - `appendLatest(headId)` does nothing until the view has loaded once on the
+    current connection (a view nobody opened costs no reads). If the loaded
+    cache is empty, it does a full reload. Otherwise it reads
+    `egressList { since: max(0, newest - 5_000), limit: 200 }` (`newest` = the
+    newest loaded row's `timestamp`; the 5 s overlap absorbs a small gateway
+    clock step), merges by `id`, sorts by **`id` descending** (the chain's
+    append order, immune to clock steps), caps at 200 and fires the tree change
+    event from the merged cache — no second fetch.
+  - It falls back to a full reload when the read returns `limit` rows or more
+    (a gap is possible) or when `headId` is not among the merged rows (a larger
+    clock step, or rows the window missed).
+  - A failed append read changes nothing on screen; it logs at warn and calls
+    `noteTransportFailure` (which itself ignores errors that are not transport
+    deaths).
+- **No new setting.** The badge's live update follows the existing
+  `nimbus.egress.showStatusBarBadge`; the view always follows.
 
 ## 2. Approval history
 
@@ -75,13 +83,18 @@ the record holds.
 
   Esc at either stops.
 - **Paging.** `auditConsentHistory` is read with `limit: 100`, following
-  `nextCursor` until `hasMore` is false or 1,000 decisions are held. There is
-  no extension-side timeout beyond the client's.
+  `nextCursor` until 1,000 decisions are held or the page says stop. Paging
+  also stops — defensively, against a misbehaving Gateway — when `nextCursor`
+  is `null`, the page is empty, or the cursor did not move strictly downward
+  (`nextCursor.id` must be below the previous cursor's). The reads run under a
+  cancellable progress notification, *Reading approval history…*; cancelling
+  stops before the next page and shows nothing. No extension-side timeout
+  beyond the client's.
 - **Output.** A read-only Markdown document, `Approval history.md`, opened
   through the existing `openReadonlyJson` opener (it serves any file name):
   - a `#` heading;
   - one line naming the filter and the time it was read;
-  - the sentence *Metadata only: the Gateway records the decision, not the
+  - the sentence *Metadata only: approval history returns the decision, not the
     action's contents.*;
   - a table: **When** (local time, `YYYY-MM-DD HH:mm`) | **Action** |
     **Decision** | **Answered by**.
@@ -89,10 +102,13 @@ the record holds.
       standing rule*.
     - The Answered by column shows the recorded `answerSource`, or *unknown*
       when it is `null`.
-    - `actionType` is table-escaped: `|`, backslash, backtick, `<`, `>`, `*`,
-      `_`, `[`, `]`, and control characters stripped.
-  - When the cap was hit: *Showing the newest 1,000 decisions; the Gateway
-    holds more. Narrow the window to see older ones.*
+    - Every cell goes through the shared inline escaper (below): `actionType`,
+      and `answerSource` and the decision too, although both come from closed
+      sets — an unexpected value is shown escaped, not trusted.
+  - When the cap stopped the paging while the Gateway still had more
+    (`hasMore` true on the last page read): *Showing the newest 1,000 decisions;
+    the Gateway holds more. Narrow the window to see older ones.* An exact 1,000
+    with `hasMore` false gets no note.
 - **No decisions.** An info message, *Nimbus: no approval decisions in that
   window.*, and no document.
 
@@ -105,8 +121,9 @@ filter by file, so the file scope is a text match, and the output says so.
   - **From a Sessions row** (context menu, group `2_view`): that session.
   - **From the palette**, when connected, a Quick Pick of scope:
     - *The current chat session*, only when there is one;
-    - *A session…*, which opens the Sessions picker the session commands
-      already use;
+    - *A session…*, which opens the same session Quick Pick the session
+      commands use — extracted from `src/sessions/commands.ts` into a shared
+      `pickSession` helper rather than duplicated;
     - *Calls mentioning this file*, only when the active editor is a `file:`
       document inside workspace folder 0;
     - *All recent calls*.
@@ -114,10 +131,21 @@ filter by file, so the file scope is a text match, and the output says so.
   - **Session:** `auditToolCalls { sessionId, limit: 100 }`, following the
     cursor up to 500 calls.
   - **File:** `auditToolCalls { since: now − 7 days, limit: 1000 }`, following
-    the cursor up to 2,000 calls. A call is kept when
-    `JSON.stringify(params)` contains the file's repo-relative path (forward
-    slashes) or its absolute path (as recorded, both slash forms). The basename
-    alone is not matched: too loose.
+    the cursor up to 2,000 calls. A call is kept when some **string leaf** of
+    `params` (walked recursively, not a substring of `JSON.stringify`, which
+    doubles Windows backslashes) contains the file's repo-relative path or its
+    absolute path, both compared with `\` normalised to `/` and,
+    on Windows and macOS, case-insensitively. The basename alone is not matched:
+    too loose. The scan counts the calls it could not match because their
+    params were `null` or the truncation sentinel, and whether the 2,000 cap
+    was hit; both are stated in the document's header **and** in the no-match
+    message (*…no calls in the last 7 days mention this file (N had no
+    recorded parameters; the scan stopped at 2,000 calls)*), so a capped or
+    partial scan never reads as a clean negative.
+  - A session id that is empty is refused before any read: `sessionId: ""` is
+    the Gateway's filter for calls with *no* session.
+  - Paged reads run under a cancellable progress notification, *Reading tool
+    calls…*; cancelling stops before the next page and shows nothing.
   - **All recent:** `auditToolCalls { limit: 100 }`, one page.
 - **Output.** A read-only Markdown document named `Tool calls — <scope>.md`,
   where `<scope>` is `session <short id>`, the file's basename, or `recent`:
@@ -130,23 +158,31 @@ filter by file, so the file scope is a text match, and the output says so.
   - then one section per call, newest first:
     - heading `### <toolId> · <status> · <local time>`;
     - a line `<service> · <durationMs> ms · session <short id or "none">`;
-    - the params, pretty-printed JSON in a fence. A `{ truncated: true }`
-      sentinel reads *the Gateway kept no parameters for this call (too
-      large)*, and `null` reads *no parameters recorded*;
+    - the params, pretty-printed JSON in a fence, clamped to 4,000 characters
+      with a *clamped* note. The sentinel — a plain object whose only key is
+      `truncated`, set to `true` — reads *the Gateway kept no parameters for
+      this call (too large)*; `null` reads *no parameters recorded*; a real
+      params object that merely has a `truncated` field is shown as params;
     - the `resultEnvelope` in a fence, clamped to 2,000 characters with a
       *clamped* note.
 
     Every fence is one backtick longer than the longest run inside it, the
-    rule the session export already uses. `toolId` and `service` are escaped
-    like the export's title.
+    rule the session export already uses. `toolId`, `service`, `status` and the
+    short session id go through the shared inline escaper. The path in the
+    scope line is an inline code span one backtick longer than any run in the
+    path.
+  - The tab title's `<scope>` is sanitised for the virtual-document URI: `?`,
+    `#`, `/`, `\`, `%` and control characters become `_`.
   - A cap note when a cap was hit.
 - **No calls.** An info message naming the scope, and no document.
 
 ## 4. The audit chain from the editor
 
 - **Summary row.** The Audit view's first row reads
-  `<total> actions` (thousands-separated). Its description is
-  `<approved> approved · <rejected> rejected · <not_required> no consent needed`;
+  `<total> actions` (thousands-separated; `1 action`). It is omitted when
+  `total` is 0. Its description is
+  `<approved> approved · <rejected> rejected · <not_required> no consent required`
+  (the wording the rows already use);
   a status with a zero count is omitted, and any other `byOutcome` key is
   appended in the same form. The tooltip lists `byService`, the top 10 by
   count.
@@ -168,7 +204,11 @@ filter by file, so the file scope is a text match, and the output says so.
 
 ## 5. Index health in the troubleshooter
 
-- **When the checks run.** Only when the troubleshooter's ping succeeds. It then
+- **The ping is bounded too.** Today the troubleshooter awaits `gatewayPing()`
+  with only the client's 120 s timeout, so a wedged Gateway hangs it for two
+  minutes. The ping is now raced against **3 s** (timer cleared in `finally`);
+  a timeout is a failed ping, *timed out after 3 s*.
+- **When the checks run.** Only when the ping succeeds. It then
   reads, in parallel, each raced against **3 s**:
   - `diagSnapshot()`;
   - `diagGetVersion()`.
@@ -176,11 +216,12 @@ filter by file, so the file scope is a text match, and the output says so.
   If the snapshot fails or times out, it falls back to `indexMetrics()`, also
   3 s. Every read is optional. A failed or slow one drops its lines and logs
   at debug, and the modal still opens. The troubleshooter never waits more
-  than about 6 s in all.
+  than about 9 s in all (ping, then the parallel reads, then the fallback).
 - **Pure function.** `buildIndexHealth({ index, pendingConsent?, now })`
   returns `{ level: "info" | "warn"; lines: string[] }`. The lines, in order:
   - Always: `Index: <total> items from <n> sources · <coverage>% with
-    embeddings · <size>`, where size is in KB, MB or GB.
+    embeddings · <size>`, where `<n>` counts services with at least one item
+    and size is in KB, MB or GB (one decimal).
   - **Warn** when `totalItems === 0`: *The index is empty, so Search and Ask
     have nothing to draw on — connect a source in the Connectors view, or run
     `nimbus init` in a repository.*
@@ -189,22 +230,29 @@ filter by file, so the file scope is a text match, and the output says so.
     backfill finishes.*
   - **Warn** when no connector has synced in 24 hours: *No source has synced
     in the last 24 hours (newest: <connector>, <relative time>).* When none
-    has ever synced: *No source has synced yet.* Skipped when
-    `lastSuccessfulSyncByConnector` is empty.
+    has ever synced: *No source has synced yet.* Only connectors with a
+    non-null time count as candidates for *newest*. Skipped when
+    `lastSuccessfulSyncByConnector` is empty, and *No source has synced yet* is
+    skipped when the index is empty (the empty-index line already says it).
   - **Warn** when the snapshot reports `pendingConsentRequests > 0`: *<n>
-    consent request(s) are waiting on the Gateway — answer them in the Nimbus
-    CLI.* Against Gateway 7.1.0 the editor cannot receive those prompts at
-    all; see CLAUDE.md.
+    consent request(s) are waiting on the Gateway — answer them where Nimbus
+    asks: in the editor, or in the Nimbus CLI.* (Against Gateway 7.1.0 the
+    editor cannot receive those prompts at all — see CLAUDE.md — so the CLI is
+    named.)
   - **Info** when p95 query latency is over 2,000 ms: *Search is slow:
-    p95 <n> s.*
-- **Placement.** The lines go in the modal's `detail`. The headline message is
-  unchanged, except that the version line gains ` (<commit7>)` when
-  `diagGetVersion` gave a commit. A `warn` health level raises a connected
+    p95 <n> s.* (`(ms / 1000).toFixed(1)`)
+- **Placement.** `TroubleshootReport` gains an optional `detail`; the health
+  lines go there and the command passes it in the modal's options only when
+  present. The headline message is unchanged, except that the version line
+  gains ` (<commit7>)` when `diagGetVersion` gave a non-empty commit. A `warn` health level raises a connected
   report from `info` to `warn`. When the index is empty or stale, the actions
   gain *Show Connectors*, which focuses `nimbus.connectorsView`.
-- **Empty search results.** When a search returns no results and the query
-  parsed cleanly, Search's empty status row reads *No results — "Nimbus:
-  Troubleshoot Connection" shows the index's health.* The row stays
+- **Empty search results.** In `runSearch`, only when `mode === "search"`, the
+  query parsed cleanly, no filters are active, the caller passed no custom
+  `emptyText`, and the Gateway returned no rows at all (not rows that a
+  caller's `exclude` removed — that is *Find related*), the empty status row
+  reads *No results — "Nimbus: Troubleshoot Connection" shows the index's
+  health.* Every other empty state keeps its current text. The row stays
   non-selectable.
 
 ## Common rules
@@ -214,19 +262,26 @@ filter by file, so the file scope is a text match, and the output says so.
 - **Errors.**
   - A `JsonRpcError` with code `-32601` reads *Nimbus: this Gateway can't
     <verb> — update Nimbus.* The verbs are *show approval history*, *show tool
-    calls*, *summarise the audit log* and *verify the audit chain*.
-  - Any other error reads *Nimbus: couldn't <verb>: <message>.*, logs at warn
-    and calls `noteTransportFailure`. That includes the
-    `ERR_AUDIT_FORBIDDEN_CLIENT` refusal, whose message is the Gateway's own.
+    calls* and *verify the audit chain*. (The summary row has no message: its
+    failure only omits the row.)
+  - Any other error reads *Nimbus: couldn't <verb>: <message>.* and logs at
+    warn. That includes the `ERR_AUDIT_FORBIDDEN_CLIENT` refusal, whose message
+    is the Gateway's own. `noteTransportFailure` is called only for an error
+    that is not a `JsonRpcError` — a JSON-RPC reply proves the transport is
+    alive.
 - **No new settings.**
 - **Tests.** Everything new is pure and tested. The `vscode` side follows the
   existing seams:
   - new pure modules live in `src/audit/`;
   - the index-health builder lives next to the troubleshooter, in
     `src/connection/`.
-- **Shared Markdown helpers.** The fence and escape helpers move from
-  `src/sessions/text.ts` to a shared `src/markdown-text.ts`. The session export
-  re-imports them and its behaviour is unchanged.
+- **Shared Markdown helpers.** A new `src/markdown-text.ts` holds the fence
+  rule (`fenceFor`), an inline code span with the same rule, and one **inline
+  escaper** that first collapses whitespace runs (newlines included) to one
+  space and strips C0/C1 control characters, then backslash-escapes
+  `` \ ` * _ [ ] < > ! # | `` and a leading list marker (`-`, `+`, `N.`, `N)`).
+  `src/sessions/text.ts` re-imports them; the session export's output is
+  unchanged except that its title escape gains `|` and `N)`.
 
 ## Approaches considered
 
@@ -257,4 +312,7 @@ filter by file, so the file scope is a text match, and the output says so.
   - tool calls for a session that used tools;
   - the file scope;
   - the audit verify on a real chain;
-  - the troubleshooter with an empty index and with a pending consent request.
+  - the troubleshooter with an empty index, with a pending consent request, and
+    against a wedged Gateway (it opens within about 9 s).
+- On ship, this spec and its plan are deleted once their durable content has
+  moved (CLAUDE.md's rule).
