@@ -10,6 +10,8 @@ import {
   type NimbusClient,
 } from "@nimbus-dev/client";
 import * as vscode from "vscode";
+import { activeFileIn } from "./audit/active-file.js";
+import { createAuditCommands } from "./audit/commands.js";
 import { looksBinaryFile } from "./branch/binary-file.js";
 import { createBranchView } from "./branch/branch-view.js";
 import { branchRowInput } from "./branch/context-row.js";
@@ -1249,19 +1251,24 @@ export function activateWithDeps(
     egressView.refresh();
     void pollEgressBadge();
   };
-  const loadSessions = async (): Promise<SessionSummary[]> => {
+  // The bare read: throws on failure and reports nothing, so a caller with its
+  // own error mapping (Show Tool Calls) reports a failure exactly once.
+  const readSessions = async (): Promise<SessionSummary[]> => {
     const client = nimbus();
     if (client === undefined) return [];
+    const { sessions } = await client.sessionList();
+    return sessions.map((s) => ({
+      sessionId: s.sessionId,
+      lastWriteAt: s.lastWriteAt,
+      chunkCount: s.chunkCount,
+      title: s.title ?? null,
+      pinned: s.pinned ?? false,
+      pinnedAt: s.pinnedAt ?? null,
+    }));
+  };
+  const loadSessions = async (): Promise<SessionSummary[]> => {
     try {
-      const { sessions } = await client.sessionList();
-      return sessions.map((s) => ({
-        sessionId: s.sessionId,
-        lastWriteAt: s.lastWriteAt,
-        chunkCount: s.chunkCount,
-        title: s.title ?? null,
-        pinned: s.pinned ?? false,
-        pinnedAt: s.pinnedAt ?? null,
-      }));
+      return await readSessions();
     } catch (e) {
       // e.g. an older Gateway without session.list. Log a trail, then rethrow
       // so the view renders its "Failed to load sessions" row.
@@ -1988,6 +1995,33 @@ export function activateWithDeps(
   });
   for (const [id, handler] of Object.entries(sessionCommands)) {
     // Returned, not voided, so a caller (and a test) can await the command.
+    register(id, (node?: unknown) => handler(node));
+  }
+
+  // Approval history, tool calls and the audit verify read the Gateway's audit
+  // store and reach no model, so none of them is gated. The file scope's path
+  // match folds case where the file system does.
+  const caseInsensitivePaths = process.platform === "win32" || process.platform === "darwin";
+  const auditCommands = createAuditCommands({
+    window: deps.window,
+    client: () => nimbus(),
+    currentSessionId: () => sessionStore.get(),
+    activeFile: () => {
+      const editor = deps.window.activeTextEditor;
+      return editor === undefined
+        ? undefined
+        : activeFileIn(workspaceRoot(), editor.document, caseInsensitivePaths);
+    },
+    // Not loadSessions: that one logs and notes a transport failure itself,
+    // and the audit command's own error mapping would report it a second time.
+    listSessions: readSessions,
+    openMarkdown: openReadonlyJson,
+    noteTransportFailure: (e) => connection.noteTransportFailure(e),
+    log,
+    now: () => Date.now(),
+    caseInsensitivePaths,
+  });
+  for (const [id, handler] of Object.entries(auditCommands)) {
     register(id, (node?: unknown) => handler(node));
   }
 

@@ -271,6 +271,21 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showApprovalHistory",
+        "title": "Show Approval History…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showToolCalls",
+        "title": "Show Tool Calls…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.verifyAuditChain",
+        "title": "Verify Audit Chain",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.troubleshootConnection",
         "title": "Troubleshoot Connection",
         "category": "Nimbus"
@@ -782,6 +797,18 @@
           "when": "nimbus.connected"
         },
         {
+          "command": "nimbus.showApprovalHistory",
+          "when": "nimbus.connected"
+        },
+        {
+          "command": "nimbus.showToolCalls",
+          "when": "nimbus.connected"
+        },
+        {
+          "command": "nimbus.verifyAuditChain",
+          "when": "nimbus.connected"
+        },
+        {
           "command": "nimbus.openIndexItem",
           "when": "false"
         },
@@ -875,6 +902,16 @@
           "command": "nimbus.refreshAudit",
           "when": "view == nimbus.auditView",
           "group": "navigation"
+        },
+        {
+          "command": "nimbus.showApprovalHistory",
+          "when": "view == nimbus.auditView",
+          "group": "1_audit"
+        },
+        {
+          "command": "nimbus.verifyAuditChain",
+          "when": "view == nimbus.auditView",
+          "group": "1_audit"
         },
         {
           "command": "nimbus.refreshSessions",
@@ -987,6 +1024,11 @@
           "command": "nimbus.exportSession",
           "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
           "group": "2_view@2"
+        },
+        {
+          "command": "nimbus.showToolCalls",
+          "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
+          "group": "2_view@3"
         },
         {
           "command": "nimbus.clearSession",
