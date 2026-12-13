@@ -45,12 +45,21 @@ export interface QuickPickItemLike {
   description?: string;
   detail?: string;
   buttons?: ReadonlyArray<{ iconPath: unknown; tooltip?: string }>;
+  /** vscode.QuickPickItemKind: Separator = -1, Default = 0. */
+  kind?: number;
 }
 
 export interface QuickPickLike<T> {
   value: string;
   placeholder: string | undefined;
+  // `string | undefined`, not optional: an optional key would not accept the
+  // real QuickPick under exactOptionalPropertyTypes.
+  title: string | undefined;
+  /** Title-bar buttons; a click arrives through onDidTriggerButton as the same object. */
+  buttons: readonly unknown[];
   items: readonly T[];
+  activeItems: readonly T[];
+  ignoreFocusOut: boolean;
   busy: boolean;
   matchOnDescription: boolean;
   matchOnDetail: boolean;
@@ -59,6 +68,8 @@ export interface QuickPickLike<T> {
   onDidAccept(cb: () => void): DisposableLike;
   onDidHide(cb: () => void): DisposableLike;
   onDidTriggerItemButton(cb: (e: { item: T; button: unknown }) => void): DisposableLike;
+  onDidTriggerButton(cb: (button: unknown) => void): DisposableLike;
+  onDidChangeActive(cb: (items: readonly T[]) => void): DisposableLike;
   show(): void;
   hide(): void;
   dispose(): void;
@@ -266,4 +277,6 @@ export interface CommandsApi {
 export interface ExtensionContextLike {
   subscriptions: DisposableLike[];
   workspaceState: MementoLike;
+  /** Per-user, across workspaces: what follows the person, not the project. */
+  globalState: MementoLike;
 }

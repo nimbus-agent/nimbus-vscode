@@ -130,10 +130,12 @@ import {
   buildPicks,
   normalizeInline,
   type RankedResult,
+  type ResultPick,
   type SearchPick,
   sameName,
   statusPick,
 } from "./search.js";
+import { renderSearchPreview } from "./search-preview.js";
 import { createSettings } from "./settings.js";
 import { type Agent, parseAgents } from "./sidebar/agents.js";
 import { createAgentsView } from "./sidebar/agents-view.js";
@@ -180,6 +182,11 @@ const INDEX_LIMIT = 100;
 // Type-to-search debounce.
 const SEARCH_DEBOUNCE_MS = 200;
 const SELECTION_PREFILL_MAX = 150;
+// How long a row must stay highlighted before it is previewed: arrowing
+// through the list should not open and repaint a tab per row passed over.
+const SEARCH_PREVIEW_DEBOUNCE_MS = 150;
+// globalState: the preview toggle follows the person, not the workspace.
+const SEARCH_PREVIEW_KEY = "nimbus.search.preview";
 
 // Drop a subscription that belongs to a connection we have already lost. The
 // client it came from may be gone, so `dispose()` throwing is expected rather
@@ -244,6 +251,13 @@ export interface ActivateDeps {
     realpath(p: string): Promise<string | undefined>;
     isDirectory(p: string): Promise<boolean>;
   };
+  /** The search picker's preview tab; the real one is createSearchPreview. */
+  searchPreview?: SearchPreview;
+}
+
+export interface SearchPreview {
+  show(text: string): Promise<void>;
+  close(): Promise<void>;
 }
 
 const defaultAttachFs: NonNullable<ActivateDeps["fs"]> = {
@@ -834,7 +848,7 @@ export function activateWithDeps(
       const path = toRepoRelative(root, f.fsPath);
       return {
         label: `$(file) ${path}`,
-        kind: "file" as const,
+        pickKind: "file" as const,
         path,
         // The absolute path is what attaches: attachFilePath realpaths it
         // against folder 0, so the label is display only.
@@ -844,20 +858,20 @@ export function activateWithDeps(
     let indexItems: Array<{
       label: string;
       description: string;
-      kind: "index";
+      pickKind: "index";
       item: IndexItem;
       snippet: string;
     }> = [];
     // Degraded-state row: distinct from an empty `indexItems` (the index
     // genuinely has nothing for this workspace, which needs no explanation)
     // versus the index being unreachable altogether.
-    const statusItems: Array<{ label: string; description: string; kind: "status" }> = [];
+    const statusItems: Array<{ label: string; description: string; pickKind: "status" }> = [];
     const client = nimbus();
     if (client === undefined) {
       statusItems.push({
         label: "$(warning) Index unavailable",
         description: "Nimbus is not connected to the Gateway — showing files only",
-        kind: "status",
+        pickKind: "status",
       });
     } else {
       try {
@@ -873,7 +887,7 @@ export function activateWithDeps(
           return {
             label: `$(database) ${item.name}`,
             description: describeIndexItem(item),
-            kind: "index" as const,
+            pickKind: "index" as const,
             item,
             snippet: h.semanticSnippet ?? "",
           };
@@ -883,7 +897,7 @@ export function activateWithDeps(
         statusItems.push({
           label: "$(warning) Index unavailable",
           description: "The local index could not be reached — showing files only",
-          kind: "status",
+          pickKind: "status",
         });
       }
     }
@@ -891,8 +905,8 @@ export function activateWithDeps(
       placeHolder: "Attach a file or an indexed item to your question",
       matchOnDescription: true,
     });
-    if (chosen === undefined || chosen.kind === "status") return;
-    if (chosen.kind === "file") {
+    if (chosen === undefined || chosen.pickKind === "status") return;
+    if (chosen.pickKind === "file") {
       // The shared path: realpath containment, the secret-link refusal, dedup,
       // and a secret-shaped file attached unread (refused chip) — then reveal.
       const result = await attachEntry.attachFilePath(chosen.fsPath, ctl);
@@ -2058,9 +2072,27 @@ export function activateWithDeps(
     );
   });
 
+  const searchPreview = deps.searchPreview ?? createSearchPreview(ctx, log);
+
+  // `mode` decides what the box means. "search" is the Search command's own
+  // picker, where the text is the user's query; "plain" is every surface that
+  // seeds the box with text the user did not type as a query (a selection, an
+  // index item's name, a diagnostic), so nothing in it is read as anything but
+  // words. The preview belongs to both.
+  //
+  // `rawValue` seeds the box verbatim — no whitespace collapse, no truncation —
+  // for a re-open that must hand back exactly what was there; `seen` carries
+  // the services and types the previous picker's results showed.
   const runSearch = (
     initialValue?: string,
-    opts?: { placeholder?: string; emptyText?: string; exclude?: (r: RankedResult) => boolean },
+    opts?: {
+      mode?: "search" | "plain";
+      rawValue?: string;
+      seen?: { services: string[]; types: string[] };
+      placeholder?: string;
+      emptyText?: string;
+      exclude?: (r: RankedResult) => boolean;
+    },
   ): void => {
     const client = nimbus();
     if (client === undefined) {
@@ -2077,6 +2109,78 @@ export function activateWithDeps(
     let seq = 0;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+
+    // --- Preview of the highlighted row ---
+    // Anything stored other than `false` (absent, or corrupted) reads as on.
+    let previewOn = ctx.globalState.get<unknown>(SEARCH_PREVIEW_KEY) !== false;
+    let previewTimer: ReturnType<typeof setTimeout> | undefined;
+    // An accepted row opens its source; the preview tab stays for VS Code's own
+    // preview-tab rule to replace, rather than closing under the user.
+    let accepted = false;
+    const cancelPreview = (): void => {
+      if (previewTimer !== undefined) clearTimeout(previewTimer);
+      previewTimer = undefined;
+    };
+    const showPreview = (row: ResultPick): void => {
+      if (disposed || !previewOn) return;
+      searchPreview
+        .show(renderSearchPreview(row.result, Date.now()))
+        .catch((e: unknown) => log.debug(`search preview: show failed: ${errMsg(e)}`));
+    };
+    const closePreview = (): void => {
+      searchPreview
+        .close()
+        .catch((e: unknown) => log.debug(`search preview: close failed: ${errMsg(e)}`));
+    };
+    const activeResult = (): ResultPick | undefined => {
+      const row = qp.activeItems[0];
+      return row?.pickKind === "result" ? row : undefined;
+    };
+
+    // Title-bar buttons. A click arrives as the very object put in `buttons`,
+    // so dispatch is by identity — and a stale object (one replaced since)
+    // matches nothing. Preview is the one button every mode carries; a mode's
+    // own buttons go ahead of it.
+    const makePreviewButton = (): { iconPath: unknown; tooltip: string } => ({
+      iconPath: new vscode.ThemeIcon(previewOn ? "eye" : "eye-closed"),
+      tooltip: previewOn ? "Preview: on — click to turn off" : "Preview: off — click to turn on",
+    });
+    let previewButton = makePreviewButton();
+    const renderButtons = (): void => {
+      previewButton = makePreviewButton();
+      const buttons: unknown[] = [];
+      buttons.push(previewButton);
+      qp.buttons = buttons;
+    };
+    const togglePreview = (): void => {
+      previewOn = !previewOn;
+      Promise.resolve(ctx.globalState.update(SEARCH_PREVIEW_KEY, previewOn)).catch((e: unknown) =>
+        log.warn(`search preview: could not store the toggle: ${errMsg(e)}`),
+      );
+      renderButtons();
+      cancelPreview();
+      if (!previewOn) {
+        closePreview();
+        return;
+      }
+      const row = activeResult();
+      if (row !== undefined) showPreview(row);
+    };
+    renderButtons();
+    qp.onDidTriggerButton((button) => {
+      if (button === previewButton) togglePreview();
+    });
+    // VS Code highlights the first row of every new result set, so this also
+    // previews the top hit once results land.
+    qp.onDidChangeActive((items) => {
+      cancelPreview();
+      const row = items[0];
+      if (!previewOn || row?.pickKind !== "result") return;
+      previewTimer = setTimeout(() => {
+        previewTimer = undefined;
+        showPreview(row);
+      }, SEARCH_PREVIEW_DEBOUNCE_MS);
+    });
 
     const runQuery = async (value: string): Promise<void> => {
       const mine = ++seq;
@@ -2124,6 +2228,7 @@ export function activateWithDeps(
       } else {
         void deps.window.showInformationMessage(`No source to open for "${pick.label}".`, {});
       }
+      accepted = true;
       qp.hide();
     });
 
@@ -2144,11 +2249,17 @@ export function activateWithDeps(
     qp.onDidHide(() => {
       disposed = true; // guard in-flight runQuery from writing to a disposed pick
       if (timer !== undefined) clearTimeout(timer);
+      cancelPreview();
+      if (!accepted) closePreview();
       qp.dispose();
     });
 
-    if (initialValue !== undefined) {
-      const seed = normalizeInline(initialValue, SELECTION_PREFILL_MAX);
+    const seed =
+      opts?.rawValue ??
+      (initialValue === undefined
+        ? undefined
+        : normalizeInline(initialValue, SELECTION_PREFILL_MAX));
+    if (seed !== undefined) {
       qp.value = seed;
       // Query directly rather than relying on onDidChangeValue: in real VS Code,
       // setting .value may or may not fire an onDidChangeValue echo, so we can't
@@ -2161,7 +2272,7 @@ export function activateWithDeps(
   };
 
   register("nimbus.search", () => {
-    runSearch();
+    runSearch(undefined, { mode: "search" });
   });
 
   register("nimbus.searchSelection", () => {
@@ -2957,7 +3068,7 @@ export function createInlineHitlSurface(args: {
 // so VS Code re-resolves the content. The `.json` path extension drives syntax
 // highlighting. Injectable as deps.openReadonlyJson so tests don't touch vscode.
 export function createReadonlyJsonOpener(
-  ctx: ExtensionContextLike,
+  ctx: { subscriptions: DisposableLike[] },
   // Bound retained content so a long session of opening entries can't grow the
   // map without limit (Map preserves insertion order → oldest evicts first).
   // Callers that render large payloads (the egress preview) pass a small bound:
@@ -3041,9 +3152,9 @@ function createUntitledOpener(): (opts: {
 // Both virtual URIs end in the source's basename, so VS Code infers the
 // language from the extension natively — no setTextDocumentLanguage call, and
 // no language-change events fired at other extensions.
-export function createDiffOpener(
-  ctx: ExtensionContextLike,
-): (opts: { title: string; left: string; right: string; fileName: string }) => Promise<void> {
+export function createDiffOpener(ctx: {
+  subscriptions: DisposableLike[];
+}): (opts: { title: string; left: string; right: string; fileName: string }) => Promise<void> {
   // Only one of these exists today, but the collision above is a property of
   // the pattern, not of that one call site.
   const scheme = uniqueScheme("nimbus-diff");
@@ -3083,6 +3194,75 @@ export function createDiffOpener(
     const leftUri = vscode.Uri.parse(`${scheme}:${leftPath}`);
     const rightUri = vscode.Uri.parse(`${scheme}:${rightPath}`);
     await vscode.commands.executeCommand("vscode.diff", leftUri, rightUri, title);
+  };
+}
+
+// The search picker's live preview of the highlighted hit. Unlike the openers
+// above, which mint a URI per call, this one has ONE fixed URI: each highlight
+// replaces the text and fires onDidChange, so arrowing through results repaints
+// a single tab rather than opening a tab per row. `.txt` keeps it plain text —
+// the content is index data and is never rendered as Markdown or HTML.
+//
+// It opens as a preview tab in the active group without taking focus, so the
+// Quick Pick keeps the keyboard. `close` touches only that tab, and only while
+// it is still a preview the user has not pinned: a tab they chose to keep is
+// theirs.
+export function createSearchPreview(
+  ctx: { subscriptions: DisposableLike[] },
+  log: Logger,
+): SearchPreview {
+  const scheme = uniqueScheme("nimbus-search-preview");
+  const uri = vscode.Uri.parse(`${scheme}:/Search preview.txt`);
+  const key = uri.toString();
+  const changed = new vscode.EventEmitter<vscode.Uri>();
+  let text = "";
+  let registered = false;
+  const provider: vscode.TextDocumentContentProvider = {
+    onDidChange: changed.event,
+    provideTextDocumentContent: () => text,
+  };
+  const isVisible = (): boolean =>
+    vscode.window.visibleTextEditors.some((e) => e.document.uri.toString() === key);
+  return {
+    show: async (next) => {
+      if (!registered) {
+        ctx.subscriptions.push(
+          vscode.workspace.registerTextDocumentContentProvider(scheme, provider),
+          changed,
+        );
+        registered = true;
+      }
+      text = next;
+      changed.fire(uri);
+      if (isVisible()) return;
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.window.showTextDocument(doc, {
+        preview: true,
+        preserveFocus: true,
+        viewColumn: vscode.ViewColumn.Active,
+      });
+    },
+    close: async () => {
+      try {
+        // Typed as always present; read defensively all the same.
+        const groups = vscode.window.tabGroups as vscode.TabGroups | undefined;
+        if (groups === undefined) return;
+        for (const group of groups.all) {
+          for (const tab of group.tabs) {
+            if (
+              tab.input instanceof vscode.TabInputText &&
+              tab.input.uri.toString() === key &&
+              tab.isPreview &&
+              !tab.isPinned
+            ) {
+              await groups.close(tab);
+            }
+          }
+        }
+      } catch (e) {
+        log.debug(`search preview: could not close the tab: ${errMsg(e)}`);
+      }
+    },
   };
 }
 

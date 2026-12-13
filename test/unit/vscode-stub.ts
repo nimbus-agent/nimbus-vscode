@@ -27,7 +27,11 @@ export const window = {
     return {
       value: "",
       placeholder: undefined,
+      title: undefined,
+      buttons: [],
       items: [],
+      activeItems: [],
+      ignoreFocusOut: false,
       busy: false,
       matchOnDescription: false,
       matchOnDetail: false,
@@ -36,6 +40,8 @@ export const window = {
       onDidAccept: sub,
       onDidHide: sub,
       onDidTriggerItemButton: sub,
+      onDidTriggerButton: sub,
+      onDidChangeActive: sub,
       show: () => undefined,
       hide: () => undefined,
       dispose: () => undefined,
@@ -74,6 +80,20 @@ export const window = {
       }
     | undefined,
   onDidChangeActiveTextEditor: (_h: (e: unknown) => void) => ({ dispose: () => undefined }),
+  // Assignable, so a test can make a document "already visible".
+  visibleTextEditors: [] as Array<{ document: { uri: { toString(): string } } }>,
+  // Assignable, so a test can seed tabs (or remove tabGroups altogether).
+  tabGroups: {
+    all: [] as Array<{
+      tabs: Array<{ input: unknown; isPreview: boolean; isPinned: boolean }>;
+    }>,
+    close: async (_tab: unknown): Promise<boolean> => true,
+  } as
+    | {
+        all: Array<{ tabs: Array<{ input: unknown; isPreview: boolean; isPinned: boolean }> }>;
+        close: (tab: unknown) => Promise<boolean>;
+      }
+    | undefined,
   // Captured, so a test can fire it the way VS Code does when an editor closes
   // or is hidden — the step decoration is dropped with its editor.
   visibleEditorListeners: [] as Array<(editors: readonly unknown[]) => void>,
@@ -216,6 +236,14 @@ export class ThemeColor {
 }
 export class ThemeIcon {
   constructor(public id: string) {}
+}
+export enum QuickPickItemKind {
+  Separator = -1,
+  Default = 0,
+}
+// A text-editor tab's input; the preview opener matches on its uri.
+export class TabInputText {
+  constructor(public uri: { toString(): string }) {}
 }
 
 // Hover support. `isTrusted` is a plain field here, but it is load-bearing in

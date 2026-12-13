@@ -8,8 +8,10 @@ import { describe, expect, test, vi } from "vitest";
 import {
   commands,
   env,
+  TabInputText,
   ThemeIcon,
   Uri,
+  ViewColumn,
   window as vscodeWindow,
   workspace as vscodeWorkspace,
 } from "vscode";
@@ -25,11 +27,15 @@ import {
   activateWithDeps,
   createDiffOpener,
   createReadonlyJsonOpener,
+  createSearchPreview,
   createSourceOpener,
 } from "../../src/extension.js";
 import type { LmToolsDeps } from "../../src/lm-tools/lm-tools.js";
+import type { Logger } from "../../src/logging.js";
 import { noTargetNote } from "../../src/quick-ask-edit.js";
 import type { GitApiLike, GitRepositoryLike } from "../../src/scm/git-types.js";
+import type { RankedResult } from "../../src/search.js";
+import { renderSearchPreview } from "../../src/search-preview.js";
 import type { IndexItem } from "../../src/sidebar/index.js";
 import type {
   CancellationTokenLike,
@@ -79,6 +85,7 @@ function makeFakeClient(overrides: Partial<ClientLike> = {}): () => Promise<Clie
     askStream: () => ({}),
     cancelStream: async () => ({ ok: true }),
     getSessionTranscript: async () => ({ sessionId: "", turns: [], hasMore: false }),
+    connectorListStatus: async () => [],
     gatewayPing: async () => ({
       version: "0.0.0-test",
       uptime: 60_000,
@@ -200,6 +207,8 @@ interface Captured {
   treeProviders: Map<string, RegisteredProvider>;
   saveJsonCalls: Array<{ defaultName: string; content: string }>;
   quickPicks: FakeQuickPick[];
+  /** What the recording search preview was asked to do, in order. */
+  preview: { shows: string[]; closes: number };
   /** The fake `fs.realpath`: a call means the path went through attachFilePath. */
   fsRealpath: ReturnType<typeof vi.fn>;
   /** Fires every onDidChangeActiveTextEditor listener, as VS Code does. */
@@ -224,7 +233,11 @@ const okAutoStarter: AutoStarter = { spawn: async () => ({ kind: "ok" }) };
 interface FakeQuickPick {
   value: string;
   placeholder: string | undefined;
+  title: string | undefined;
+  buttons: readonly unknown[];
   items: readonly unknown[];
+  activeItems: readonly unknown[];
+  ignoreFocusOut: boolean;
   busy: boolean;
   matchOnDescription: boolean;
   matchOnDetail: boolean;
@@ -233,6 +246,8 @@ interface FakeQuickPick {
   onDidAccept(cb: () => void): { dispose(): void };
   onDidHide(cb: () => void): { dispose(): void };
   onDidTriggerItemButton(cb: (e: unknown) => void): { dispose(): void };
+  onDidTriggerButton(cb: (b: unknown) => void): { dispose(): void };
+  onDidChangeActive(cb: (items: readonly unknown[]) => void): { dispose(): void };
   show(): void;
   hide(): void;
   dispose(): void;
@@ -240,7 +255,12 @@ interface FakeQuickPick {
   disposed: boolean;
   setValueAndFire(v: string): void;
   accept(sel: readonly unknown[]): void;
+  /** An ITEM button (the row's own). */
   triggerButton(item: unknown, button: unknown): void;
+  /** A TITLE-bar button. */
+  triggerTitleButton(button: unknown): void;
+  /** Highlights rows, as arrowing through the list does. */
+  setActive(items: readonly unknown[]): void;
 }
 
 function makeFakeQuickPick(): FakeQuickPick {
@@ -248,10 +268,16 @@ function makeFakeQuickPick(): FakeQuickPick {
   const acceptCbs: Array<() => void> = [];
   const hideCbs: Array<() => void> = [];
   const buttonCbs: Array<(e: { item: unknown; button: unknown }) => void> = [];
+  const titleButtonCbs: Array<(b: unknown) => void> = [];
+  const activeCbs: Array<(items: readonly unknown[]) => void> = [];
   const qp: FakeQuickPick = {
     value: "",
     placeholder: undefined,
+    title: undefined,
+    buttons: [],
     items: [],
+    activeItems: [],
+    ignoreFocusOut: false,
     busy: false,
     matchOnDescription: false,
     matchOnDetail: false,
@@ -274,6 +300,21 @@ function makeFakeQuickPick(): FakeQuickPick {
     },
     triggerButton: (item, button) => {
       for (const cb of buttonCbs) cb({ item, button });
+    },
+    onDidTriggerButton: (cb) => {
+      titleButtonCbs.push(cb);
+      return { dispose: () => undefined };
+    },
+    triggerTitleButton: (button) => {
+      for (const cb of titleButtonCbs) cb(button);
+    },
+    onDidChangeActive: (cb) => {
+      activeCbs.push(cb);
+      return { dispose: () => undefined };
+    },
+    setActive: (items) => {
+      qp.activeItems = items;
+      for (const cb of activeCbs) cb(items);
     },
     show: () => {
       qp.shown = true;
@@ -343,9 +384,9 @@ function makeFixture(opts: {
   realProofSave?: boolean;
   quickPickAnswers?: Array<
     | { label: string; preset?: { label: string; prompt: string; edit?: true } }
-    | { label: string; kind: "file"; path: string; fsPath: string }
-    | { label: string; description?: string; kind: "index"; item: IndexItem; snippet: string }
-    | { label: string; kind: "status" }
+    | { label: string; pickKind: "file"; path: string; fsPath: string }
+    | { label: string; description?: string; pickKind: "index"; item: IndexItem; snippet: string }
+    | { label: string; pickKind: "status" }
     | undefined
   >;
   infoMessageClicks?: Array<string | undefined>;
@@ -375,11 +416,15 @@ function makeFixture(opts: {
   realpaths?: Record<string, string | undefined>;
   /** Paths the fake `fs.isDirectory` reports as directories. */
   directories?: readonly string[];
+  /** Replaces the recording preview; the real opener is tested on its own. */
+  searchPreview?: ActivateDeps["searchPreview"];
 }): Captured & { deps: ActivateDeps } {
   const ctx: ExtensionContextLike = {
     subscriptions: [],
     workspaceState: new FakeMemento(),
+    globalState: new FakeMemento(),
   };
+  const preview = { shows: [] as string[], closes: 0 };
   const commandHandlers = new Map<string, (...args: unknown[]) => unknown>();
   const outputAppendLines: string[] = [];
   let outputShown = 0;
@@ -608,6 +653,14 @@ function makeFixture(opts: {
       realpath: fsRealpath,
       isDirectory: async (p: string) => (opts.directories ?? []).includes(p),
     },
+    searchPreview: opts.searchPreview ?? {
+      show: async (text: string) => {
+        preview.shows.push(text);
+      },
+      close: async () => {
+        preview.closes += 1;
+      },
+    },
   };
 
   // Drop the injected factory so activate() falls back to the real VS Code
@@ -646,6 +699,7 @@ function makeFixture(opts: {
     treeProviders,
     saveJsonCalls,
     quickPicks,
+    preview,
     fsRealpath,
     fireActiveEditorChange: () => {
       for (const l of activeEditorListeners) l();
@@ -1207,7 +1261,7 @@ describe("activateWithDeps", () => {
       quickPickAnswers: [
         {
           label: "$(file) src/a.ts",
-          kind: "file",
+          pickKind: "file",
           path: "src/a.ts",
           fsPath: "/home/dev/proj/src/a.ts",
         },
@@ -1276,10 +1330,10 @@ describe("activateWithDeps", () => {
     const showQuickPick = f.deps.window.showQuickPick as ReturnType<typeof vi.fn>;
     const items = showQuickPick.mock.calls[0]?.[0] as Array<{
       label: string;
-      kind?: string;
+      pickKind?: string;
     }>;
     expect(items.some((i) => i.label === "$(file) src/a.ts")).toBe(true);
-    const status = items.find((i) => i.kind === "status");
+    const status = items.find((i) => i.pickKind === "status");
     expect(status?.label).toContain("Index unavailable");
   });
 
@@ -1293,7 +1347,7 @@ describe("activateWithDeps", () => {
           throw new Error("index down");
         },
       } as never),
-      quickPickAnswers: [{ label: "$(warning) Index unavailable", kind: "status" }],
+      quickPickAnswers: [{ label: "$(warning) Index unavailable", pickKind: "status" }],
     });
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
@@ -1308,7 +1362,7 @@ describe("activateWithDeps", () => {
       quickPickAnswers: [
         {
           label: "$(database) .env",
-          kind: "index",
+          pickKind: "index",
           item: { id: "x", name: ".env", service: "gdrive" },
           snippet: "SECRET=1",
         },
@@ -1336,7 +1390,7 @@ describe("activateWithDeps", () => {
       quickPickAnswers: [
         {
           label: "$(database) Report",
-          kind: "index",
+          pickKind: "index",
           item: { id: "x", name: "Report", service: "github" },
           snippet: "Already-known snippet content.",
         },
@@ -1586,7 +1640,7 @@ describe("activateWithDeps", () => {
       quickPickAnswers: [
         {
           label: "$(file) src/a.ts",
-          kind: "file",
+          pickKind: "file",
           path: "src/a.ts",
           fsPath: "/home/dev/proj/src/a.ts",
         },
@@ -1666,7 +1720,7 @@ describe("activateWithDeps", () => {
       findFilesResult: [{ fsPath: "/home/dev/proj/.env" }],
       openClient: makeFakeClient({ searchRanked: async () => [] } as never),
       quickPickAnswers: [
-        { label: "$(file) .env", kind: "file", path: ".env", fsPath: "/home/dev/proj/.env" },
+        { label: "$(file) .env", pickKind: "file", path: ".env", fsPath: "/home/dev/proj/.env" },
       ],
     });
     f.deps.workspace.openTextDocument = openTextDocument;
@@ -3925,7 +3979,11 @@ describe("activate", () => {
     ]) {
       vi.stubEnv(k, home);
     }
-    const ctx: ExtensionContextLike = { subscriptions: [], workspaceState: new FakeMemento() };
+    const ctx: ExtensionContextLike = {
+      subscriptions: [],
+      workspaceState: new FakeMemento(),
+      globalState: new FakeMemento(),
+    };
     try {
       activate(ctx as never);
       expect(registered).toContain("nimbus.refreshBranch");
@@ -3984,7 +4042,11 @@ describe("createSourceOpener", () => {
 describe("createReadonlyJsonOpener", () => {
   test("evicts oldest documents beyond the requested bound", async () => {
     const spy = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
-    const ctx: ExtensionContextLike = { subscriptions: [], workspaceState: new FakeMemento() };
+    const ctx: ExtensionContextLike = {
+      subscriptions: [],
+      workspaceState: new FakeMemento(),
+      globalState: new FakeMemento(),
+    };
     // The egress preview passes a small bound: a full outbound prompt is among
     // the largest strings this extension builds, and the shared opener keeps 50.
     const open = createReadonlyJsonOpener(ctx, 2);
@@ -4009,7 +4071,11 @@ describe("createReadonlyJsonOpener", () => {
   // path a real Uri would produce.
   test("a title containing '?' still resolves, though Uri.parse truncates the path", async () => {
     const spy = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
-    const ctx: ExtensionContextLike = { subscriptions: [], workspaceState: new FakeMemento() };
+    const ctx: ExtensionContextLike = {
+      subscriptions: [],
+      workspaceState: new FakeMemento(),
+      globalState: new FakeMemento(),
+    };
     const open = createReadonlyJsonOpener(ctx);
     await open("Nimbus — Why is this here?.md", "WHY BODY");
     const provider = spy.mock.calls[0]?.[1] as {
@@ -4040,7 +4106,11 @@ describe("createReadonlyJsonOpener", () => {
   test("two openers get their own scheme, so neither shadows the other", async () => {
     const spy = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
     const opened = vi.spyOn(vscodeWorkspace, "openTextDocument");
-    const ctx: ExtensionContextLike = { subscriptions: [], workspaceState: new FakeMemento() };
+    const ctx: ExtensionContextLike = {
+      subscriptions: [],
+      workspaceState: new FakeMemento(),
+      globalState: new FakeMemento(),
+    };
     const preview = createReadonlyJsonOpener(ctx, 5);
     const shared = createReadonlyJsonOpener(ctx);
     await preview("Nimbus outbound.md", "PREVIEW BODY");
@@ -4080,7 +4150,11 @@ describe("createReadonlyJsonOpener", () => {
 describe("createDiffOpener", () => {
   test("resolves both sides even when the file name truncates the path", async () => {
     const spy = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
-    const ctx: ExtensionContextLike = { subscriptions: [], workspaceState: new FakeMemento() };
+    const ctx: ExtensionContextLike = {
+      subscriptions: [],
+      workspaceState: new FakeMemento(),
+      globalState: new FakeMemento(),
+    };
     const openDiff = createDiffOpener(ctx);
     await openDiff({ title: "T", left: "LEFT", right: "RIGHT", fileName: "we?ird.ts" });
     const provider = spy.mock.calls[0]?.[1] as {
@@ -4098,7 +4172,11 @@ describe("createDiffOpener", () => {
 
   test("keeps the two sides distinct within one sequence", async () => {
     const spy = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
-    const ctx: ExtensionContextLike = { subscriptions: [], workspaceState: new FakeMemento() };
+    const ctx: ExtensionContextLike = {
+      subscriptions: [],
+      workspaceState: new FakeMemento(),
+      globalState: new FakeMemento(),
+    };
     const openDiff = createDiffOpener(ctx);
     await openDiff({ title: "T", left: "L1", right: "R1", fileName: "a.ts" });
     await openDiff({ title: "T", left: "L2", right: "R2", fileName: "a.ts" });
@@ -4880,7 +4958,7 @@ describe("attachments, end to end", () => {
       quickPickAnswers: [
         {
           label: "$(file) src/a.ts",
-          kind: "file",
+          pickKind: "file",
           path: "src/a.ts",
           fsPath: "/home/dev/proj/src/a.ts",
         },
@@ -4908,7 +4986,7 @@ describe("attachments, end to end", () => {
       findFilesResult: [{ fsPath: "/home/dev/proj/.env" }],
       openClient: makeFakeClient({ askStream, searchRanked: async () => [] } as never),
       quickPickAnswers: [
-        { label: "$(file) .env", kind: "file", path: ".env", fsPath: "/home/dev/proj/.env" },
+        { label: "$(file) .env", pickKind: "file", path: ".env", fsPath: "/home/dev/proj/.env" },
       ],
       inputBoxAnswers: ["what is in it?"],
     });
@@ -5983,6 +6061,301 @@ describe("search picker lifecycle", () => {
   });
 });
 
+describe("search modes and the preview", () => {
+  const HIT = { name: "a.ts", service: "github", semanticSnippet: "hello\nworld", score: 1 };
+
+  async function openSearch(
+    command: string,
+    fixture: Parameters<typeof makeFixture>[0] = {},
+    ...args: unknown[]
+  ): Promise<{ f: ReturnType<typeof makeFixture>; qp: FakeQuickPick; calls: unknown[] }> {
+    const calls: unknown[] = [];
+    const f = makeFixture({
+      searchDebounceMs: 0,
+      openSource: async () => undefined,
+      openClient: makeFakeClient({
+        searchRanked: async (p: unknown) => {
+          calls.push(p);
+          return [HIT];
+        },
+      } as never),
+      ...fixture,
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, command)(...args);
+    const qp = f.quickPicks[0];
+    if (qp === undefined) throw new Error("no quick pick opened");
+    return { f, qp, calls };
+  }
+
+  async function searchWithHit(): Promise<{
+    f: ReturnType<typeof makeFixture>;
+    qp: FakeQuickPick;
+    hit: { pickKind: string; result: RankedResult };
+  }> {
+    const { f, qp } = await openSearch("nimbus.search");
+    qp.setValueAndFire("auth");
+    await flush();
+    const hit = qp.items[0] as { pickKind: string; result: RankedResult } | undefined;
+    if (hit?.pickKind !== "result") throw new Error("no result row");
+    return { f, qp, hit };
+  }
+
+  const iconOf = (b: unknown): string | undefined =>
+    ((b as { iconPath?: unknown }).iconPath as ThemeIcon | undefined)?.id;
+
+  const TOKENS = "type:string foo";
+  test.each([
+    [
+      "Search Selection",
+      "nimbus.searchSelection",
+      { activeEditor: { text: TOKENS, selectionText: TOKENS, empty: false } },
+      undefined,
+    ],
+    [
+      "Find related (selection)",
+      "nimbus.findRelated",
+      { activeEditor: { text: TOKENS, selectionText: TOKENS, empty: false } },
+      undefined,
+    ],
+    [
+      "Find related (index row)",
+      "nimbus.findRelatedFromIndex",
+      {},
+      { payload: { id: "1", name: TOKENS, service: "gdrive" } },
+    ],
+    [
+      "prior occurrences",
+      DIAGNOSTIC_COMMANDS.priorOccurrences,
+      {},
+      { context: {}, fullText: "", query: TOKENS, documentPath: "/p/a.ts" },
+    ],
+  ])("plain mode ignores tokens: %s", async (_label, command, fixture, arg) => {
+    const { qp, calls } = await openSearch(command, fixture, arg);
+    await flush();
+    const sent = calls[0] as Record<string, unknown> | undefined;
+    expect(sent?.["name"]).toBe(TOKENS);
+    expect(sent !== undefined && "itemType" in sent).toBe(false);
+    // Plain mode carries only the Preview button.
+    expect(qp.buttons).toHaveLength(1);
+    expect(iconOf(qp.buttons[0])).toBe("eye");
+  });
+
+  test("search mode carries the Preview button, on by default", async () => {
+    const { qp } = await openSearch("nimbus.search");
+    expect(qp.buttons.map(iconOf)).toContain("eye");
+  });
+
+  describe("with fake timers", () => {
+    test("a highlighted result is previewed once, 150 ms later", async () => {
+      const { f, qp, hit } = await searchWithHit();
+      vi.useFakeTimers();
+      try {
+        qp.setActive([hit]);
+        await vi.advanceTimersByTimeAsync(149);
+        expect(f.preview.shows).toEqual([]);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(f.preview.shows).toEqual([renderSearchPreview(hit.result, Date.now())]);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(f.preview.shows).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("a status row is never previewed, and cancels a pending preview", async () => {
+      const { f, qp, hit } = await searchWithHit();
+      vi.useFakeTimers();
+      try {
+        qp.setActive([hit]);
+        await vi.advanceTimersByTimeAsync(100);
+        qp.setActive([{ pickKind: "status", label: "No matching index records" }]);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(f.preview.shows).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("hiding cancels a pending preview and closes the preview tab", async () => {
+      const { f, qp, hit } = await searchWithHit();
+      vi.useFakeTimers();
+      try {
+        qp.setActive([hit]);
+        qp.hide();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(f.preview.shows).toEqual([]);
+        expect(f.preview.closes).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  test("accepting a row leaves the preview open", async () => {
+    const { f, qp, hit } = await searchWithHit();
+    qp.accept([hit]);
+    await flush();
+    expect(qp.disposed).toBe(true);
+    expect(f.preview.closes).toBe(0);
+  });
+
+  test("the Preview button toggles, persists, closes when off and shows at once when on", async () => {
+    const { f, qp, hit } = await searchWithHit();
+    qp.setActive([hit]);
+    qp.triggerTitleButton(qp.buttons[0]);
+    expect(f.ctx.globalState.get("nimbus.search.preview")).toBe(false);
+    expect(f.preview.closes).toBe(1);
+    expect(qp.buttons.map(iconOf)).toEqual(["eye-closed"]);
+    // Off: a highlight previews nothing.
+    qp.setActive([hit]);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(f.preview.shows).toEqual([]);
+    // On again: the current row is previewed immediately, without a debounce.
+    qp.triggerTitleButton(qp.buttons[0]);
+    expect(f.ctx.globalState.get("nimbus.search.preview")).toBe(true);
+    expect(f.preview.shows).toHaveLength(1);
+    expect(qp.buttons.map(iconOf)).toEqual(["eye"]);
+  });
+
+  test("a stored off is honoured by the next picker", async () => {
+    const { f, qp } = await searchWithHit();
+    qp.triggerTitleButton(qp.buttons[0]);
+    qp.hide();
+    await cmd(f, "nimbus.search")();
+    const next = f.quickPicks[1];
+    expect(next?.buttons.map(iconOf)).toEqual(["eye-closed"]);
+  });
+
+  test("a title button the picker did not create does nothing", async () => {
+    const { f, qp } = await searchWithHit();
+    qp.triggerTitleButton({ iconPath: new ThemeIcon("eye"), tooltip: "lookalike" });
+    expect(f.ctx.globalState.get("nimbus.search.preview")).toBeUndefined();
+    expect(f.preview.closes).toBe(0);
+  });
+});
+
+describe("createSearchPreview", () => {
+  const silentLog = (): Logger => ({
+    error: vi.fn(),
+    warn: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn(),
+  });
+
+  test("one fixed URI for every item; a plain-text preview tab that keeps focus", async () => {
+    const register = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
+    const open = vi.spyOn(vscodeWorkspace, "openTextDocument");
+    const showDoc = vi.spyOn(vscodeWindow, "showTextDocument");
+    try {
+      const ctx = { subscriptions: [] as Array<{ dispose(): void }> };
+      const preview = createSearchPreview(ctx, silentLog());
+      await preview.show("first");
+      await preview.show("second");
+      expect(register).toHaveBeenCalledTimes(1);
+      const uris = open.mock.calls.map((c) => String(c[0]));
+      expect(uris).toHaveLength(2);
+      expect(uris[0]).toBe(uris[1]);
+      expect(uris[0]).toMatch(/^nimbus-search-preview(-\d+)?:\/Search preview\.txt$/);
+      expect(showDoc.mock.calls[0]?.[1]).toEqual({
+        preview: true,
+        preserveFocus: true,
+        viewColumn: ViewColumn.Active,
+      });
+      const provider = register.mock.calls[0]?.[1] as {
+        provideTextDocumentContent(uri: unknown): string;
+      };
+      expect(provider.provideTextDocumentContent(open.mock.calls[0]?.[0])).toBe("second");
+      expect(ctx.subscriptions.length).toBeGreaterThan(0);
+    } finally {
+      register.mockRestore();
+      open.mockRestore();
+      showDoc.mockRestore();
+    }
+  });
+
+  test("an already-visible preview is refreshed in place, not reopened", async () => {
+    const register = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
+    const open = vi.spyOn(vscodeWorkspace, "openTextDocument");
+    const showDoc = vi.spyOn(vscodeWindow, "showTextDocument");
+    try {
+      const preview = createSearchPreview({ subscriptions: [] }, silentLog());
+      await preview.show("first");
+      const uri = open.mock.calls[0]?.[0] as { toString(): string };
+      const provider = register.mock.calls[0]?.[1] as {
+        onDidChange(cb: (u: unknown) => void): unknown;
+        provideTextDocumentContent(uri: unknown): string;
+      };
+      const changed: string[] = [];
+      provider.onDidChange((u) => changed.push(String(u)));
+      stubWindow.visibleTextEditors = [{ document: { uri } }];
+      await preview.show("second");
+      expect(showDoc).toHaveBeenCalledTimes(1);
+      expect(changed).toEqual([uri.toString()]);
+      expect(provider.provideTextDocumentContent(uri)).toBe("second");
+    } finally {
+      stubWindow.visibleTextEditors = [];
+      register.mockRestore();
+      open.mockRestore();
+      showDoc.mockRestore();
+    }
+  });
+
+  test("close closes only its own unpinned preview tab", async () => {
+    const open = vi.spyOn(vscodeWorkspace, "openTextDocument");
+    const saved = stubWindow.tabGroups;
+    try {
+      const preview = createSearchPreview({ subscriptions: [] }, silentLog());
+      await preview.show("x");
+      const uri = open.mock.calls[0]?.[0] as Uri;
+      const mine = { input: new TabInputText(uri), isPreview: true, isPinned: false };
+      const kept = { input: new TabInputText(uri), isPreview: false, isPinned: false };
+      const pinned = { input: new TabInputText(uri), isPreview: true, isPinned: true };
+      const other = {
+        input: new TabInputText(Uri.parse("file:///other.txt")),
+        isPreview: true,
+        isPinned: false,
+      };
+      const notText = { input: { uri }, isPreview: true, isPinned: false };
+      const close = vi.fn(async (_t: unknown) => true);
+      stubWindow.tabGroups = {
+        all: [{ tabs: [kept, other] }, { tabs: [pinned, notText, mine] }],
+        close,
+      };
+      await preview.close();
+      expect(close.mock.calls.map((c) => c[0])).toEqual([mine]);
+    } finally {
+      stubWindow.tabGroups = saved;
+      open.mockRestore();
+    }
+  });
+
+  test("close swallows a rejecting close, and is a no-op without tabGroups", async () => {
+    const open = vi.spyOn(vscodeWorkspace, "openTextDocument");
+    const saved = stubWindow.tabGroups;
+    try {
+      const log = silentLog();
+      const preview = createSearchPreview({ subscriptions: [] }, log);
+      await preview.show("x");
+      const uri = open.mock.calls[0]?.[0] as Uri;
+      stubWindow.tabGroups = {
+        all: [{ tabs: [{ input: new TabInputText(uri), isPreview: true, isPinned: false }] }],
+        close: async () => {
+          throw new Error("tab gone");
+        },
+      };
+      await expect(preview.close()).resolves.toBeUndefined();
+      expect(log.debug).toHaveBeenCalled();
+      stubWindow.tabGroups = undefined;
+      await expect(preview.close()).resolves.toBeUndefined();
+    } finally {
+      stubWindow.tabGroups = saved;
+      open.mockRestore();
+    }
+  });
+});
+
 describe("quick ask — the question box", () => {
   test.each([
     ["dismissed", undefined],
@@ -6130,7 +6503,11 @@ describe("openers: edges of the virtual documents", () => {
   test("the read-only opener resolves an unknown or malformed URI to an empty document", async () => {
     const spy = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
     try {
-      const ctx: ExtensionContextLike = { subscriptions: [], workspaceState: new FakeMemento() };
+      const ctx: ExtensionContextLike = {
+        subscriptions: [],
+        workspaceState: new FakeMemento(),
+        globalState: new FakeMemento(),
+      };
       await createReadonlyJsonOpener(ctx)("a.md", "AAA");
       const provider = spy.mock.calls[0]?.[1] as {
         provideTextDocumentContent(uri: { path: string }): string;
@@ -6146,7 +6523,11 @@ describe("openers: edges of the virtual documents", () => {
   test("the diff opener keeps the newest ten diffs and forgets older ones", async () => {
     const spy = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
     try {
-      const ctx: ExtensionContextLike = { subscriptions: [], workspaceState: new FakeMemento() };
+      const ctx: ExtensionContextLike = {
+        subscriptions: [],
+        workspaceState: new FakeMemento(),
+        globalState: new FakeMemento(),
+      };
       const openDiff = createDiffOpener(ctx);
       for (let i = 1; i <= 11; i += 1) {
         await openDiff({ title: "T", left: `L${i}`, right: `R${i}`, fileName: "a.ts" });
@@ -7720,7 +8101,12 @@ describe("faster attaching: mentions, suggestion, drop", () => {
   });
 
   test("attach picker picks the same file twice: one chip", async () => {
-    const pick = { label: "$(file) src/a.ts", kind: "file" as const, path: "src/a.ts", fsPath: A };
+    const pick = {
+      label: "$(file) src/a.ts",
+      pickKind: "file" as const,
+      path: "src/a.ts",
+      fsPath: A,
+    };
     const { f } = await setup({ quickPickAnswers: [pick, pick] });
     await cmd(f, "nimbus.attachContext")();
     await cmd(f, "nimbus.attachContext")();
@@ -7841,7 +8227,12 @@ describe("faster attaching: mentions, suggestion, drop", () => {
   });
 
   test("attach picker: an unresolvable file says it could not be found", async () => {
-    const pick = { label: "$(file) src/a.ts", kind: "file" as const, path: "src/a.ts", fsPath: A };
+    const pick = {
+      label: "$(file) src/a.ts",
+      pickKind: "file" as const,
+      path: "src/a.ts",
+      fsPath: A,
+    };
     const { f } = await setup({ quickPickAnswers: [pick], realpaths: { [A]: undefined } });
     await cmd(f, "nimbus.attachContext")();
     expect(f.warnMessages).toContain('Nimbus: "src/a.ts" could not be found and was not attached.');
@@ -7889,7 +8280,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
       const { f, fire } = await setup({
         activeEditor: { text: "", fileName: A },
         quickPickAnswers: [
-          { label: "$(file) src/a.ts", kind: "file", path: "src/a.ts", fsPath: A },
+          { label: "$(file) src/a.ts", pickKind: "file", path: "src/a.ts", fsPath: A },
         ],
       });
       await run(f, fire);
@@ -7949,7 +8340,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     const indexSetup = (name: string) => {
       const answer = {
         label: `$(database) ${name}`,
-        kind: "index" as const,
+        pickKind: "index" as const,
         item: { ...INDEX_ITEM, name } as IndexItem,
         snippet: "Quarterly numbers.",
       };
