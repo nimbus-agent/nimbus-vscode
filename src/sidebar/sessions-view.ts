@@ -1,4 +1,4 @@
-import { type SessionSummary, sessionToItem } from "./sessions.js";
+import { type SessionSummary, sessionToItem, sortSessions } from "./sessions.js";
 import { createDataView, errorRow, type SidebarConnection, type SidebarView } from "./tree-view.js";
 
 // Session history browser (design surface #6). Lists persisted sessions; each
@@ -18,7 +18,7 @@ export function createSessionsView(deps: {
         const sessions = await deps.loadSessions();
         if (sessions.length === 0) return [{ label: "No saved sessions yet" }];
         const now = (deps.now ?? Date.now)();
-        return sessions.map((session) => sessionToItem(session, now));
+        return sortSessions(sessions).map((session) => sessionToItem(session, now));
       } catch (err) {
         return [errorRow("Failed to load sessions", err)];
       }

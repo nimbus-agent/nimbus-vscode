@@ -1215,11 +1215,19 @@ export function activateWithDeps(
     if (client === undefined) return [];
     try {
       const { sessions } = await client.sessionList();
-      return sessions;
+      return sessions.map((s) => ({
+        sessionId: s.sessionId,
+        lastWriteAt: s.lastWriteAt,
+        chunkCount: s.chunkCount,
+        title: s.title ?? null,
+        pinned: s.pinned ?? false,
+        pinnedAt: s.pinnedAt ?? null,
+      }));
     } catch (e) {
       // e.g. an older Gateway without session.list. Log a trail, then rethrow
       // so the view renders its "Failed to load sessions" row.
       log.warn(`loadSessions sessionList failed: ${errMsg(e)}`);
+      connection.noteTransportFailure(e);
       throw e;
     }
   };

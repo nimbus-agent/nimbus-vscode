@@ -1094,7 +1094,16 @@ describe("activateWithDeps", () => {
 
   test("the registered sessions provider lists sessions via sessionList", async () => {
     const sessionList = vi.fn(async () => ({
-      sessions: [{ sessionId: "s1", lastWriteAt: 1, chunkCount: 2 }],
+      sessions: [
+        {
+          sessionId: "s1",
+          lastWriteAt: 1,
+          chunkCount: 2,
+          title: null,
+          pinned: false,
+          pinnedAt: null,
+        },
+      ],
     }));
     const f = makeFixture({
       openClient: makeFakeClient({ sessionList } as unknown as Partial<ClientLike>),
@@ -1122,6 +1131,21 @@ describe("activateWithDeps", () => {
     const rows = (await provider.getChildren(undefined)) as Array<{ label: string }>;
     expect(sessionList).toHaveBeenCalled();
     expect(rows[0]?.label).toMatch(/failed to load/i);
+  });
+
+  test("a sessionList transport failure is reported to the connection manager", async () => {
+    const sessionList = vi.fn(async () => {
+      throw new Error("socket closed");
+    });
+    const f = makeFixture({
+      openClient: makeFakeClient({ sessionList } as unknown as Partial<ClientLike>),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    const provider = f.treeProviders.get("nimbus.sessionsView");
+    if (provider === undefined) throw new Error("sessions provider not registered");
+    await provider.getChildren(undefined);
+    expect(f.outputAppendLines.some((l) => l.includes("Gateway transport is gone"))).toBe(true);
   });
 
   test("nimbus.openSession resumes the chosen session in the chat panel", async () => {

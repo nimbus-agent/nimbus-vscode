@@ -29,7 +29,14 @@ function makeConnection(initial: ConnectionState): {
 }
 
 const connected: ConnectionState = { kind: "connected", socketPath: "/s" };
-const summary: SessionSummary = { sessionId: "sess-1", lastWriteAt: 1000, chunkCount: 2 };
+const summary: SessionSummary = {
+  sessionId: "sess-1",
+  lastWriteAt: 1000,
+  chunkCount: 2,
+  title: null,
+  pinned: false,
+  pinnedAt: null,
+};
 
 describe("createSessionsView", () => {
   test("shows a placeholder and never loads when disconnected", async () => {
@@ -57,6 +64,19 @@ describe("createSessionsView", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.label).toBe("Session sess-1");
     expect(rows[0]?.command?.command).toBe("nimbus.openSession");
+  });
+
+  test("renders pinned sessions first", async () => {
+    const c = makeConnection(connected);
+    const view = createSessionsView({
+      connection: c.connection,
+      loadSessions: async () => [
+        summary,
+        { ...summary, sessionId: "sess-2", pinned: true, pinnedAt: 9 },
+      ],
+    });
+    const rows = await view.getChildren();
+    expect(rows.map((r) => r.id)).toEqual(["session:sess-2", "session:sess-1"]);
   });
 
   test("shows an empty-state row when there are no sessions", async () => {
