@@ -19,6 +19,8 @@ describe("parseSearchQuery", () => {
     ["t:pr", "", { itemType: "pr" }],
     ["TODO: fix", "TODO: fix", {}],
     ["http://x", "http://x", {}],
+    ["constructor: x", "constructor: x", {}],
+    ["__proto__:y z", "__proto__:y z", {}],
     ['service:"my svc" q', "q", { service: "my svc" }],
     ['service:"my svc', "", { service: "my svc" }],
     ["service:", "", {}],
@@ -68,6 +70,12 @@ describe("parseSearchQuery", () => {
     },
   );
 
+  test("until parse error", () => {
+    const p = parseSearchQuery("until:2026-02-31", now);
+    expect(p.until).toBeUndefined();
+    expect(p.errors).toHaveLength(1);
+  });
+
   test("until before since drops both with one error", () => {
     const p = parseSearchQuery("since:2026-12-10 until:2026-12-01", now);
     expect(p.since).toBeUndefined();
@@ -111,6 +119,7 @@ describe("withToken", () => {
   test.each([
     ["a s:x b", "service", "y z", 'a b service:"y z"'],
     ["a t:pr", "type", undefined, "a"],
+    ["a t:pr", "type", "  ", "a"],
     ["q until:2026-12-10", "since", "7d", "q until:2026-12-10 since:7d"],
     ["a service:x t:pr", "service", "y", "a t:pr service:y"],
   ] as const)("%s", (text, key, value, expected) => {

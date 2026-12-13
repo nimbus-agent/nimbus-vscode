@@ -49,7 +49,10 @@ function tokenize(text: string): Segment[] {
     let key: TokenKey | undefined;
     if (colon > i) {
       const word = text.slice(i, colon);
-      if (!/\s/.test(word)) key = KEY_ALIASES[word.toLowerCase()];
+      if (!/\s/.test(word)) {
+        const w = word.toLowerCase();
+        key = Object.hasOwn(KEY_ALIASES, w) ? KEY_ALIASES[w] : undefined;
+      }
     }
     if (key === undefined) {
       while (i < text.length && !/\s/.test(text.charAt(i))) i++;
@@ -194,8 +197,8 @@ export function withToken(text: string, key: TokenKey, value: string | undefined
     .filter((s) => s.key !== key)
     .map((s) => s.raw);
   if (value !== undefined) {
-    const clean = value.replaceAll('"', "");
-    kept.push(/\s/.test(clean) ? `${key}:"${clean}"` : `${key}:${clean}`);
+    const clean = value.replaceAll('"', "").trim();
+    if (clean !== "") kept.push(/\s/.test(clean) ? `${key}:"${clean}"` : `${key}:${clean}`);
   }
   return kept.join(" ");
 }
