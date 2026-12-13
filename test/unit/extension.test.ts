@@ -7521,7 +7521,8 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     f.postedToWebview.filter(
       (m): m is Msg => typeof m === "object" && m !== null && (m as Msg).type === type,
     );
-  const fileChips = (f: Captured): readonly WireChip[] => lastAttachments(f)?.chips ?? [];
+  // Every chip on the last attachments post: file, selection and index alike.
+  const chips = (f: Captured): readonly WireChip[] => lastAttachments(f)?.chips ?? [];
 
   // Activates, connects, and opens the panel (New Conversation creates it and
   // registers its message handler); returns that handler.
@@ -7595,7 +7596,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     fire({ type: "mentionPick", key: 42 }); // not a string: ignored
     fire({ type: "mentionPick", key: keyFor(f, "src/b.ts") });
     await flush();
-    expect(fileChips(f).map((c) => c.label)).toEqual(["src/b.ts"]);
+    expect(chips(f).map((c) => c.label)).toEqual(["src/b.ts"]);
     expect(f.fsRealpath).toHaveBeenCalledWith(B);
   });
 
@@ -7618,10 +7619,10 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     fire({ type: "acceptSuggestion", gen: String(s.gen) }); // wrong type: ignored
     fire({ type: "acceptSuggestion", gen: s.gen + 0.5 }); // not an integer: ignored
     await flush();
-    expect(fileChips(f)).toEqual([]);
+    expect(chips(f)).toEqual([]);
     fire({ type: "acceptSuggestion", gen: s.gen });
     await flush();
-    expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+    expect(chips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
     // onAttachmentsChanged → postSuggestion: the file is attached now, so the
     // newest suggestion carries no chip.
     const after = ofType(f, "suggestion").at(-1) as { chip?: unknown } | undefined;
@@ -7664,12 +7665,12 @@ describe("faster attaching: mentions, suggestion, drop", () => {
       }),
     ).not.toThrow();
     await flush();
-    expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+    expect(chips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
     expect(f.infoMessages.length).toBeGreaterThan(0);
 
     fire({ type: "dropFiles", uris: `file://${B}` }); // not an array: ignored
     await flush();
-    expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+    expect(chips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
   });
 
   test("dropFiles with 25 entries handles 20", async () => {
@@ -7678,7 +7679,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     fire({ type: "dropFiles", uris });
     await flush();
     await flush();
-    expect(fileChips(f)).toHaveLength(20);
+    expect(chips(f)).toHaveLength(20);
     expect(f.fsRealpath).not.toHaveBeenCalledWith(`${ROOT}/f20.ts`);
   });
 
@@ -7687,7 +7688,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     const { f } = await setup({ quickPickAnswers: [pick, pick] });
     await cmd(f, "nimbus.attachContext")();
     await cmd(f, "nimbus.attachContext")();
-    expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+    expect(chips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
   });
 
   test("attaching an already-attached index item makes no searchRanked call", async () => {
@@ -7699,7 +7700,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     const revealed = f.panelRevealedCount;
     await cmd(f, "nimbus.attachIndexItemToAsk")(row);
     expect(searchRanked).toHaveBeenCalledTimes(1);
-    expect(fileChips(f)).toHaveLength(1);
+    expect(chips(f)).toHaveLength(1);
     // A duplicate still reveals, so the attach never looks like it did nothing.
     expect(f.panelRevealedCount).toBe(revealed + 1);
   });
@@ -7712,7 +7713,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     await cmd(f, "nimbus.newConversation")();
     fire({ type: "mentionPick", key });
     await flush();
-    expect(fileChips(f)).toEqual([]);
+    expect(chips(f)).toEqual([]);
     // The seq counter reset too: a low seq is answered again.
     fire({ type: "mentionQuery", seq: 1, query: "" });
     await flush();
@@ -7722,7 +7723,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     await cmd(f, "nimbus.openSession")("sess-1");
     fire({ type: "mentionPick", key: key2 });
     await flush();
-    expect(fileChips(f)).toEqual([]);
+    expect(chips(f)).toEqual([]);
 
     fire({ type: "mentionQuery", seq: 1, query: "" });
     await flush();
@@ -7741,7 +7742,15 @@ describe("faster attaching: mentions, suggestion, drop", () => {
     await cmd(f, "nimbus.openAgentChat")({ id: "coder", label: "Coder" });
     fire({ type: "mentionPick", key });
     await flush();
-    expect(fileChips(f)).toEqual([]);
+    expect(chips(f)).toEqual([]);
+  });
+
+  test("attach picker: an unresolvable file says it could not be found", async () => {
+    const pick = { label: "$(file) src/a.ts", kind: "file" as const, path: "src/a.ts", fsPath: A };
+    const { f } = await setup({ quickPickAnswers: [pick], realpaths: { [A]: undefined } });
+    await cmd(f, "nimbus.attachContext")();
+    expect(f.warnMessages).toContain('Nimbus: "src/a.ts" could not be found and was not attached.');
+    expect(chips(f)).toEqual([]);
   });
 
   describe("every attach entry point reaches the shared path", () => {
@@ -7790,7 +7799,7 @@ describe("faster attaching: mentions, suggestion, drop", () => {
       });
       await run(f, fire);
       expect(f.fsRealpath).toHaveBeenCalledWith(A);
-      expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+      expect(chips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
     });
 
     // Each runs against an item named `name`: the picker and the Index view
@@ -7850,13 +7859,13 @@ describe("faster attaching: mentions, suggestion, drop", () => {
       expect(secret.f.warnMessages.some((m) => m.includes(".env") && m.includes("secret"))).toBe(
         true,
       );
-      expect(fileChips(secret.f)).toEqual([]);
+      expect(chips(secret.f)).toEqual([]);
 
       const { f, fire } = await indexSetup("Q3 Deck");
       await run(f, fire, "Q3 Deck");
-      expect(fileChips(f)).toHaveLength(1);
+      expect(chips(f)).toHaveLength(1);
       for (const [, other] of indexEntries) await other(f, fire, "Q3 Deck");
-      expect(fileChips(f)).toHaveLength(1);
+      expect(chips(f)).toHaveLength(1);
     });
   });
 });

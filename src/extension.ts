@@ -268,9 +268,9 @@ const defaultAttachFs: NonNullable<ActivateDeps["fs"]> = {
 // `files.exclude`, whose default covers only VCS metadata.
 const ATTACH_FILE_EXCLUDE = "**/{node_modules,dist,out,build,.git,coverage}/**";
 
-/** A webview-supplied number that is a safe integer (so finite). */
+/** A webview-supplied number that is a safe integer: finite, whole and within ±2^53−1. */
 function isInt(v: unknown): v is number {
-  return typeof v === "number" && Number.isInteger(v);
+  return typeof v === "number" && Number.isSafeInteger(v);
 }
 
 export function activateWithDeps(
@@ -887,9 +887,13 @@ export function activateWithDeps(
       // The shared path: realpath containment, the secret-link refusal, dedup,
       // and a secret-shaped file attached unread (refused chip) — then reveal.
       const result = await attachEntry.attachFilePath(chosen.fsPath, ctl);
-      if (result === "outside" || result === "unresolved") {
+      if (result === "outside") {
         void deps.window.showWarningMessage(
           `Nimbus: "${chosen.path}" resolves outside the workspace folder and was not attached.`,
+        );
+      } else if (result === "unresolved") {
+        void deps.window.showWarningMessage(
+          `Nimbus: "${chosen.path}" could not be found and was not attached.`,
         );
       }
     } else {
