@@ -31,6 +31,8 @@ export interface ChatControllerDeps {
   agent?: () => string;
   /** Reads a repo-relative path, or undefined when it cannot be read. */
   readFile(path: string): string | undefined;
+  /** Fired after the attachment set changes (attach, detach, conversation switch). */
+  onAttachmentsChanged?: () => void;
 }
 
 export interface ChatController {
@@ -40,7 +42,8 @@ export interface ChatController {
   rehydrateIfNeeded(limit: number): Promise<void>;
   resume(sessionId: string, limit: number): Promise<void>;
   isStreaming(): boolean;
-  attach(attachment: Attachment): void;
+  /** Returns false (changing nothing) for a duplicate file path or index item. */
+  attach(attachment: Attachment): boolean;
   detach(id: string): void;
   attachments(): readonly Attachment[];
 }
@@ -236,6 +239,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
   const leaveConversation = (): Promise<void> | undefined => {
     attached.clear();
     postAttachments(true);
+    deps.onAttachmentsChanged?.();
     generation += 1;
     if (active === undefined) return undefined;
     const handle = active;
@@ -373,14 +377,29 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       await hydrate(sessionId, limit);
     },
     isStreaming: () => active !== undefined,
-    attach(attachment): void {
+    attach(attachment): boolean {
+      for (const existing of attached.values()) {
+        if (
+          (attachment.kind === "file" &&
+            existing.kind === "file" &&
+            existing.path === attachment.path) ||
+          (attachment.kind === "index" &&
+            existing.kind === "index" &&
+            existing.itemId === attachment.itemId)
+        ) {
+          return false;
+        }
+      }
       attachSeq += 1;
       attached.set(`a${attachSeq}`, attachment);
       postAttachments(true);
+      deps.onAttachmentsChanged?.();
+      return true;
     },
     detach(id): void {
-      attached.delete(id);
+      if (!attached.delete(id)) return;
       postAttachments(true);
+      deps.onAttachmentsChanged?.();
     },
     attachments(): readonly Attachment[] {
       return [...attached.values()];

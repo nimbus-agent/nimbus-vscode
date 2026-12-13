@@ -4,7 +4,7 @@ import type { Attachment } from "../../src/chat/attachments.js";
 import { createChatController } from "../../src/chat/chat-controller.js";
 import type { ExtensionToWebview } from "../../src/chat/chat-protocol.js";
 
-function harness(files: Record<string, string> = {}) {
+function harness(files: Record<string, string> = {}, onAttachmentsChanged?: () => void) {
   const posted: ExtensionToWebview[] = [];
   const order: string[] = [];
   // AskStreamHandle is `AsyncIterable<StreamEvent> & { streamId, cancel() }` —
@@ -50,6 +50,7 @@ function harness(files: Record<string, string> = {}) {
     unregisterStreamWithHitl: () => {},
     log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } as never,
     readFile: (p: string) => files[p],
+    ...(onAttachmentsChanged ? { onAttachmentsChanged } : {}),
   });
   return { ctl, client, posted, order };
 }
@@ -193,5 +194,63 @@ describe("sending", () => {
     h.ctl.attach(file(".env"));
     await h.ctl.start("q");
     expect(h.client.askStream.mock.calls[0]?.[0]).toBe("q");
+  });
+});
+
+describe("attachment dedup and change hook", () => {
+  test("attaching the same file twice keeps one chip and returns false", () => {
+    const h = harness({ "a.ts": "x\n" });
+    expect(h.ctl.attach(file("a.ts"))).toBe(true);
+    const before = h.posted.length;
+    expect(h.ctl.attach(file("a.ts"))).toBe(false);
+    expect(h.ctl.attachments()).toHaveLength(1);
+    expect(h.posted).toHaveLength(before);
+  });
+
+  test("attaching the same index item twice keeps one", () => {
+    const h = harness();
+    const idx = (): Attachment => ({
+      kind: "index",
+      itemId: "i1",
+      name: "n",
+      service: "s",
+      snippet: "",
+    });
+    expect(h.ctl.attach(idx())).toBe(true);
+    expect(h.ctl.attach(idx())).toBe(false);
+    expect(h.ctl.attachments()).toHaveLength(1);
+  });
+
+  test("two identical selections both attach", () => {
+    const h = harness();
+    const sel = (): Attachment => ({
+      kind: "selection",
+      path: "a.ts",
+      startLine: 1,
+      endLine: 2,
+      text: "t",
+    });
+    expect(h.ctl.attach(sel())).toBe(true);
+    expect(h.ctl.attach(sel())).toBe(true);
+    expect(h.ctl.attachments()).toHaveLength(2);
+  });
+
+  test("onAttachmentsChanged fires on change, not on a no-op", async () => {
+    const hook = vi.fn();
+    const h = harness({ "a.ts": "x\n" }, hook);
+    h.ctl.attach(file("a.ts"));
+    expect(hook).toHaveBeenCalledTimes(1);
+    h.ctl.attach(file("a.ts"));
+    expect(hook).toHaveBeenCalledTimes(1);
+    h.ctl.detach("nope");
+    expect(hook).toHaveBeenCalledTimes(1);
+    const id = h.posted.flatMap((m) => (m.type === "attachments" ? m.chips : []))[0]?.id;
+    if (id === undefined) throw new Error("no chip id");
+    h.ctl.detach(id);
+    expect(hook).toHaveBeenCalledTimes(2);
+    await h.ctl.newConversation();
+    expect(hook).toHaveBeenCalledTimes(3);
+    await h.ctl.resume("s1", 10);
+    expect(hook).toHaveBeenCalledTimes(4);
   });
 });
