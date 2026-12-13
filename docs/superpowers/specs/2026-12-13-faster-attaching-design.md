@@ -61,9 +61,8 @@ The four:
   and its chip says `possible secret · not sent`.
 - **A symlink read as if it were the file it is named.** A path inside the
   workspace can be a symlink leading out of it, or to a secret under an innocent
-  name. `attachFilePath` resolves it with `resolveContained`
-  (`src/scm/contain-path.ts`, realpath on both root and target), as every other
-  surface that reads an untrusted path already does.
+  name. `attachFilePath` realpaths both root and target before reading, as every
+  other surface that reads an untrusted path already does.
 - **Duplicate chips.** Attaching a `file` already attached (same path) or an
   `index` item already attached (same `itemId`) is a no-op, from every entry
   point including the existing picker. Selections are never deduplicated (two
@@ -204,14 +203,17 @@ The picker's file and index branches are extracted into two shared functions
 the suggested chip, search and drop all call. `attachFilePath(abs)`:
 
 1. Requires a folder 0; else returns `"no-folder"`.
-2. `resolveContained(realpath, folder0, abs)`: `outside`/`unresolved` → not
-   attached (returns the reason); `secret` (the *target* is secret-shaped, even
-   under an innocent link name) → not attached, warning message as
-   `attachIndexItem` gives for a secret item.
-3. The repo-relative path is the `relative(realRoot, target)` that check
-   computed (forward slashes) — so case and symlinks are already resolved, and
-   Windows drive-letter case can't make a real file look outside.
-4. Already attached as a `file` with that path → no-op.
+2. Realpaths both folder 0 and the file. The *real* relative path must stay
+   inside the real root, else not attached (`outside` / `unresolved`); the root
+   itself or a directory is `folder`.
+3. If the real target is secret-shaped but the name the user picked is not (a
+   link with an innocent name to a secret), it is not attached and a warning
+   says so. (`resolveContained` can't make that distinction — it reports
+   `secret` for a plain `.env` too — so `attachFilePath` does its own two
+   realpaths, the same principle.)
+4. The repo-relative path is the real one (forward slashes), so case and
+   symlinks are already resolved and Windows drive-letter case can't make a
+   real file look outside. Already attached as a `file` with that path → no-op.
 5. `isSecretPath(rel)` → attach **without** `cacheFile` (refused chip, never
    read), else `await cacheFile(rel)`; then `ctl.attach({kind:"file", path: rel})`.
 
