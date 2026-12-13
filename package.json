@@ -84,6 +84,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.clearSearchHistory",
+        "title": "Clear Search History",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.quickAsk",
         "title": "Quick Ask…",
         "category": "Nimbus"

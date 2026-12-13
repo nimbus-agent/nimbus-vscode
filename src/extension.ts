@@ -128,6 +128,7 @@ import { createRealGitApi } from "./scm/real-git.js";
 import { repoContaining } from "./scm/repo-select.js";
 import {
   buildPicks,
+  type HistoryPick,
   normalizeInline,
   type RankedResult,
   type ResultPick,
@@ -2304,6 +2305,69 @@ export function activateWithDeps(
       }
     };
     renderButtons();
+
+    // --- Recent and saved searches, on the empty box (search mode only) ---
+    // One object per button kind, shared by every row: a click arrives as the
+    // object itself, so dispatch is by identity, and the row says which query.
+    const unsaveButton = { iconPath: new vscode.ThemeIcon("close"), tooltip: "Remove from saved" };
+    const saveRowButton = { iconPath: new vscode.ThemeIcon("star-empty"), tooltip: "Save" };
+    const forgetButton = { iconPath: new vscode.ThemeIcon("close"), tooltip: "Remove" };
+    const historyPick = (query: string, saved: boolean): HistoryPick => ({
+      pickKind: "history",
+      label: `$(${saved ? "star-full" : "history"}) ${query}`,
+      description: describeFilters(parseSearchQuery(query, Date.now())),
+      query,
+      saved,
+      alwaysShow: true,
+      buttons: saved ? [unsaveButton] : [saveRowButton, forgetButton],
+    });
+    const renderHistory = (): void => {
+      const saved = searchHistory.saved();
+      const savedKeys = new Set(saved.map((q) => q.toLowerCase()));
+      const recent = searchHistory.recent().filter((q) => !savedKeys.has(q.toLowerCase()));
+      const items: SearchPick[] = [];
+      if (saved.length > 0) {
+        items.push({ pickKind: "separator", label: "Saved", kind: -1 });
+        for (const q of saved) items.push(historyPick(q, true));
+      }
+      if (recent.length > 0) {
+        items.push({ pickKind: "separator", label: "Recent", kind: -1 });
+        for (const q of recent) items.push(historyPick(q, false));
+      }
+      qp.items = items;
+    };
+    // The rows belong to the empty box only; a change that lands after the
+    // user has typed (or the picker has gone) leaves the list alone.
+    const rerenderHistory = (): void => {
+      if (!disposed && qp.value.trim() === "") renderHistory();
+    };
+    const changeHistory = async (row: HistoryPick, button: unknown): Promise<void> => {
+      try {
+        if (row.saved && button === unsaveButton) await searchHistory.unsave(row.query);
+        else if (!row.saved && button === forgetButton) await searchHistory.forget(row.query);
+        else if (!row.saved && button === saveRowButton) {
+          if ((await searchHistory.save(row.query)) === "limit") {
+            void deps.window.showInformationMessage(
+              "Nimbus: 50 saved searches is the limit — remove one first.",
+              {},
+            );
+          }
+        } else return;
+      } catch (e) {
+        log.warn(`search history: could not update "${row.query}": ${errMsg(e)}`);
+      }
+      rerenderHistory();
+    };
+    // Recorded on use of a result — accept or Attach to Ask — in search mode
+    // only, and only a query long enough to be worth offering again.
+    const recordQuery = (): void => {
+      const q = qp.value.trim();
+      if (mode !== "search" || q.length < 2) return;
+      searchHistory
+        .record(q)
+        .catch((e: unknown) => log.warn(`search history: could not record "${q}": ${errMsg(e)}`));
+    };
+
     qp.onDidTriggerButton((button) => {
       if (button === previewButton) togglePreview();
       else if (mode === "search" && button === filterButton) openFilter();
@@ -2325,8 +2389,10 @@ export function activateWithDeps(
       const mine = ++seq;
       const q = value.trim();
       if (q.length === 0) {
-        if (mode === "search") qp.title = "Nimbus Search";
-        qp.items = [];
+        if (mode === "search") {
+          qp.title = "Nimbus Search";
+          renderHistory();
+        } else qp.items = [];
         qp.busy = false;
         return;
       }
@@ -2385,13 +2451,26 @@ export function activateWithDeps(
     };
 
     qp.onDidChangeValue((value) => {
+      // History rows go the moment the box holds text, not after the debounce,
+      // so Enter in between can't pick a stale row.
+      if (value.trim() !== "" && qp.items.some((i) => i.pickKind === "history")) qp.items = [];
       if (timer !== undefined) clearTimeout(timer);
       timer = setTimeout(() => void runQuery(value), debounceMs);
     });
 
     qp.onDidAccept(() => {
       const pick = qp.selectedItems[0];
+      if (pick?.pickKind === "history") {
+        // Run it in place: setting value may not echo onDidChangeValue, so
+        // query directly; the picker stays open on the results.
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+        qp.value = pick.query;
+        void runQuery(pick.query);
+        return;
+      }
       if (pick === undefined || pick.pickKind !== "result") return;
+      recordQuery();
       if (pick.canOpen && pick.url !== undefined) {
         const url = pick.url;
         void openSource({ url }).catch((e) => {
@@ -2407,9 +2486,14 @@ export function activateWithDeps(
     // The row's button attaches it to Ask and leaves the pick open, so several
     // results can be attached in one go; the panel opens without taking focus.
     qp.onDidTriggerItemButton((e) => {
+      if (e.item.pickKind === "history") {
+        void changeHistory(e.item, e.button);
+        return;
+      }
       if (e.item.pickKind !== "result") return;
       const r = e.item.result;
       if (e.item.canAttach !== true || r.id === undefined) return;
+      recordQuery();
       const ctl = ensureChatController({ preserveFocus: true });
       if (ctl === undefined) return;
       const item: IndexItem = { id: r.id, name: r.name, service: r.service };
@@ -2440,12 +2524,32 @@ export function activateWithDeps(
       // duplicate runQuery("...") is harmless — the latest-wins `seq` guard
       // dedupes it against this call.
       void runQuery(seed);
-    }
+    } else if (mode === "search") renderHistory();
     qp.show();
   };
 
   register("nimbus.search", () => {
     runSearch(undefined, { mode: "search" });
+  });
+
+  // Recent searches only: saved ones are the user's deliberate keep.
+  register("nimbus.clearSearchHistory", async () => {
+    const count = searchHistory.recent().length;
+    if (count === 0) {
+      void deps.window.showInformationMessage("Nimbus: there are no recent searches to clear.", {});
+      return;
+    }
+    const choice = await deps.window.showWarningMessage(
+      `Clear ${count} recent search${count === 1 ? "" : "es"}? Saved searches are kept.`,
+      { modal: true },
+      "Clear",
+    );
+    if (choice !== "Clear") return;
+    try {
+      await searchHistory.clearRecent();
+    } catch (e) {
+      log.warn(`search history: could not clear: ${errMsg(e)}`);
+    }
   });
 
   register("nimbus.searchSelection", () => {
