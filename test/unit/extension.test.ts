@@ -1191,6 +1191,186 @@ describe("activateWithDeps", () => {
     teardown(f);
   });
 
+  describe("index filter and load-more commands", () => {
+    const CURSOR = { modifiedAt: 5, indexPrimaryKey: 9 };
+    const ROWS = [
+      { id: "a", name: "Doc", service: "github", itemType: "pr" },
+      { id: "b", name: "Note", service: "slack", itemType: "message" },
+    ];
+    type Picked = { labels: string[]; placeHolder: string | undefined };
+
+    function indexFixture(
+      queryItems: ReturnType<typeof vi.fn>,
+      extra: Record<string, unknown> = {},
+    ): ReturnType<typeof makeFixture> {
+      return makeFixture({
+        openClient: makeFakeClient({
+          queryItems,
+          connectorListStatus: async () => [],
+          ...extra,
+        } as unknown as Partial<ClientLike>),
+      });
+    }
+
+    function scriptIndexPicks(
+      f: ReturnType<typeof makeFixture>,
+      answers: Array<string | undefined>,
+    ): Picked[] {
+      const offered: Picked[] = [];
+      f.deps.window.showQuickPick = vi.fn(
+        async (items: readonly { label: string }[], opts?: { placeHolder?: string }) => {
+          offered.push({ labels: items.map((i) => i.label), placeHolder: opts?.placeHolder });
+          const want = answers.shift();
+          return want === undefined ? undefined : items.find((i) => i.label === want);
+        },
+      ) as unknown as typeof f.deps.window.showQuickPick;
+      return offered;
+    }
+
+    async function rootRows(f: ReturnType<typeof makeFixture>): Promise<Array<{ label: string }>> {
+      const provider = f.treeProviders.get("nimbus.indexView");
+      if (provider === undefined) throw new Error("index provider not registered");
+      return (await provider.getChildren(undefined)) as Array<{ label: string }>;
+    }
+
+    const contextFlags = (f: ReturnType<typeof makeFixture>, key: string): unknown[] =>
+      (f.deps.commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mock.calls
+        .filter((c) => c[0] === "setContext" && c[1] === key)
+        .map((c) => c[2]);
+
+    test("Filter Index while disconnected says so and opens no picker", async () => {
+      const f = makeFixture({ openClient: disconnectedClient() });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      const offered = scriptIndexPicks(f, []);
+      await cmd(f, "nimbus.filterIndex")();
+      expect(f.errorMessages).toEqual(["Nimbus: not connected to Gateway."]);
+      expect(offered).toEqual([]);
+      teardown(f);
+    });
+
+    test("Filter Index offers the seen services in index wording and applies the pick", async () => {
+      const queryItems = vi.fn(async () => ({ items: ROWS }));
+      const f = indexFixture(queryItems);
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await rootRows(f);
+      const offered = scriptIndexPicks(f, ["Service…", "github"]);
+      await cmd(f, "nimbus.filterIndex")();
+      expect(offered[0]).toEqual({
+        labels: ["Service…", "Type…", "Modified…", "Clear filters"],
+        placeHolder: "Filter the index by…",
+      });
+      expect(offered[1]).toEqual({
+        labels: ["github", "slack", "Any service"],
+        placeHolder: "Only items from this service",
+      });
+      const rows = await rootRows(f);
+      expect(queryItems).toHaveBeenLastCalledWith({ services: ["github"], limit: 100 });
+      expect(rows[0]?.label).toBe("Filtered: service github");
+      expect(contextFlags(f, "nimbus.indexFiltered").at(-1)).toBe(true);
+      teardown(f);
+    });
+
+    test("Filter Index starts from the view's current filter", async () => {
+      const queryItems = vi.fn(async () => ({ items: ROWS }));
+      const f = indexFixture(queryItems);
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await rootRows(f);
+      scriptIndexPicks(f, ["Type…", "pr"]);
+      await cmd(f, "nimbus.filterIndex")();
+      scriptIndexPicks(f, ["Service…", "slack"]);
+      await cmd(f, "nimbus.filterIndex")();
+      await rootRows(f);
+      expect(queryItems).toHaveBeenLastCalledWith({
+        services: ["slack"],
+        types: ["pr"],
+        limit: 100,
+      });
+      teardown(f);
+    });
+
+    test("Other… in the Filter Index type picker asks in index wording", async () => {
+      const queryItems = vi.fn(async () => ({ items: ROWS }));
+      const f = indexFixture(queryItems);
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await rootRows(f);
+      const offered = scriptIndexPicks(f, ["Type…", "Other…"]);
+      const prompts: unknown[] = [];
+      f.deps.window.showInputBox = vi.fn(async (o: unknown) => {
+        prompts.push(o);
+        return "issue";
+      }) as unknown as typeof f.deps.window.showInputBox;
+      await cmd(f, "nimbus.filterIndex")();
+      expect(offered[1]?.placeHolder).toBe("Only items of this type");
+      expect(prompts[0]).toMatchObject({ prompt: "Item type to filter the index by" });
+      await rootRows(f);
+      expect(queryItems).toHaveBeenLastCalledWith({ types: ["issue"], limit: 100 });
+      teardown(f);
+    });
+
+    test("Esc in the Filter Index picker keeps the loaded pages", async () => {
+      const queryItems = vi.fn(async () => ({ items: ROWS }));
+      const f = indexFixture(queryItems);
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await rootRows(f);
+      const calls = queryItems.mock.calls.length;
+      scriptIndexPicks(f, [undefined]);
+      await cmd(f, "nimbus.filterIndex")();
+      await rootRows(f);
+      expect(queryItems.mock.calls.length).toBe(calls);
+      teardown(f);
+    });
+
+    test("Clear Index Filter drops the filter", async () => {
+      const queryItems = vi.fn(async () => ({ items: ROWS }));
+      const f = indexFixture(queryItems);
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await rootRows(f);
+      scriptIndexPicks(f, ["Service…", "github"]);
+      await cmd(f, "nimbus.filterIndex")();
+      await rootRows(f);
+      await cmd(f, "nimbus.clearIndexFilter")();
+      const rows = await rootRows(f);
+      expect(queryItems).toHaveBeenLastCalledWith({ limit: 100 });
+      expect(rows.some((r) => r.label.startsWith("Filtered:"))).toBe(false);
+      expect(contextFlags(f, "nimbus.indexFiltered").at(-1)).toBe(false);
+      teardown(f);
+    });
+
+    test("both context keys start false and follow the view", async () => {
+      const queryItems = vi.fn(async () => ({ items: ROWS, hasMore: true, nextCursor: CURSOR }));
+      const f = indexFixture(queryItems);
+      activateWithDeps(f.ctx, f.deps);
+      expect(contextFlags(f, "nimbus.indexFiltered")[0]).toBe(false);
+      expect(contextFlags(f, "nimbus.indexHasMore")[0]).toBe(false);
+      await waitForConnect();
+      await rootRows(f);
+      expect(contextFlags(f, "nimbus.indexHasMore").at(-1)).toBe(true);
+      teardown(f);
+    });
+
+    test("Load More Index Items fetches the next page through the view", async () => {
+      const queryItems = vi.fn(async (q: { cursor?: unknown }) =>
+        q.cursor === undefined
+          ? { items: ROWS, hasMore: true, nextCursor: CURSOR }
+          : { items: [{ id: "c", name: "More", service: "github" }], hasMore: false },
+      );
+      const f = indexFixture(queryItems);
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await rootRows(f);
+      await cmd(f, "nimbus.indexLoadMore")();
+      expect(queryItems).toHaveBeenLastCalledWith({ limit: 100, cursor: CURSOR });
+      expect(contextFlags(f, "nimbus.indexHasMore").at(-1)).toBe(false);
+      teardown(f);
+    });
+  });
+
   test("nimbus.openIndexItem opens a url via the injected opener", async () => {
     const opened: string[] = [];
     const f = makeFixture({});
@@ -6401,6 +6581,31 @@ describe("search mode filters", () => {
     expect(again.offered[1]).toEqual(["pr", "Other…", "Any type"]);
     const third = await filterVia(f, again.next, ["Service…", undefined]);
     expect(third.offered[1]).toEqual(["github", "linear", "slack", "Any service"]);
+  });
+
+  test("the facet pickers keep Search's own wording", async () => {
+    const { f, qp } = await open();
+    await type(qp, "auth");
+    const placeHolders: Array<string | undefined> = [];
+    const answers = ["Type…", "Other…"];
+    f.deps.window.showQuickPick = vi.fn(
+      async (items: readonly { label: string }[], o?: { placeHolder?: string }) => {
+        placeHolders.push(o?.placeHolder);
+        const want = answers.shift();
+        return items.find((i) => i.label === want);
+      },
+    ) as unknown as typeof f.deps.window.showQuickPick;
+    const prompts: unknown[] = [];
+    f.deps.window.showInputBox = vi.fn(async (o: unknown) => {
+      prompts.push(o);
+      return undefined;
+    }) as unknown as typeof f.deps.window.showInputBox;
+    qp.triggerTitleButton(buttonOf(qp, "filter"));
+    await flush();
+    expect(placeHolders).toEqual(["Filter the search by…", "Only results of this type"]);
+    expect(prompts).toEqual([
+      { prompt: "Item type to search for", placeHolder: "e.g. pr, issue, file, email" },
+    ]);
   });
 
   test("Service… on a connector-list failure offers only the seen services", async () => {

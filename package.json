@@ -162,6 +162,23 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "nimbus.filterIndex",
+        "title": "Filter Index…",
+        "category": "Nimbus",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "nimbus.clearIndexFilter",
+        "title": "Clear Index Filter",
+        "category": "Nimbus",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "nimbus.indexLoadMore",
+        "title": "Load More Index Items",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.openIndexItem",
         "title": "Open Indexed Item",
         "category": "Nimbus"
@@ -707,6 +724,18 @@
           "when": "false"
         },
         {
+          "command": "nimbus.filterIndex",
+          "when": "nimbus.connected"
+        },
+        {
+          "command": "nimbus.clearIndexFilter",
+          "when": "nimbus.indexFiltered"
+        },
+        {
+          "command": "nimbus.indexLoadMore",
+          "when": "nimbus.indexHasMore"
+        },
+        {
           "command": "nimbus.openAgentChat",
           "when": "false"
         },
@@ -787,9 +816,19 @@
           "group": "navigation"
         },
         {
+          "command": "nimbus.filterIndex",
+          "when": "view == nimbus.indexView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "nimbus.clearIndexFilter",
+          "when": "view == nimbus.indexView && nimbus.indexFiltered",
+          "group": "navigation@2"
+        },
+        {
           "command": "nimbus.refreshIndex",
           "when": "view == nimbus.indexView",
-          "group": "navigation"
+          "group": "navigation@3"
         },
         {
           "command": "nimbus.refreshEgress",

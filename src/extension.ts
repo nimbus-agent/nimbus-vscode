@@ -1232,7 +1232,26 @@ export function activateWithDeps(
     log,
     noteTransportFailure: (e) => connection.noteTransportFailure(e),
   });
-  const indexView = createIndexView({ connection, loadPage, limit: INDEX_LIMIT, now: Date.now });
+  // The view reports its state on every reset and settle, often unchanged;
+  // only a change reaches setContext. Both keys start false at activation.
+  const indexContext = { filtered: false, hasMore: false };
+  const setIndexContext = (key: "filtered" | "hasMore", value: boolean): void => {
+    indexContext[key] = value;
+    const name = key === "filtered" ? "nimbus.indexFiltered" : "nimbus.indexHasMore";
+    void deps.commands.executeCommand("setContext", name, value);
+  };
+  setIndexContext("filtered", false);
+  setIndexContext("hasMore", false);
+  const indexView = createIndexView({
+    connection,
+    loadPage,
+    limit: INDEX_LIMIT,
+    now: Date.now,
+    onState: ({ filtered, hasMore }) => {
+      if (filtered !== indexContext.filtered) setIndexContext("filtered", filtered);
+      if (hasMore !== indexContext.hasMore) setIndexContext("hasMore", hasMore);
+    },
+  });
   const loadAgents = (): Agent[] => parseAgents(settings.agents());
   const agentsView = createAgentsView({
     connection,
@@ -2078,10 +2097,17 @@ export function activateWithDeps(
   // The Filter button's facet flow. It runs after the search picker has hidden
   // (VS Code shows one quick input at a time) and returns the query to re-open
   // with — the same text on Esc anywhere, since nothing was chosen.
+  //
+  // `noun` words the pickers for the surface asking: Search (the default) or
+  // the Index view's Filter command. Only the wording differs.
   const chooseFilter = async (
     value: string,
     seen: { services: string[]; types: string[] },
+    opts?: { noun?: "search" | "index" },
   ): Promise<string> => {
+    const index = opts?.noun === "index";
+    const logPrefix = index ? "index filter" : "search filter";
+    const things = index ? "items" : "results";
     type Facet = { label: string; facet: "service" | "type" | "modified" | "clear" };
     const facet = await deps.window.showQuickPick<Facet>(
       [
@@ -2090,7 +2116,7 @@ export function activateWithDeps(
         { label: "Modified…", facet: "modified" },
         { label: "Clear filters", facet: "clear" },
       ],
-      { placeHolder: "Filter the search by…" },
+      { placeHolder: index ? "Filter the index by…" : "Filter the search by…" },
     );
     if (facet === undefined) return value;
     type Choice = { label: string; value: string | undefined };
@@ -2122,13 +2148,13 @@ export function activateWithDeps(
           ]);
           if (listed === timedOut) {
             log.debug(
-              `search filter: connectorListStatus took over ${SERVICE_LIST_WAIT_MS} ms; offering the seen services`,
+              `${logPrefix}: connectorListStatus took over ${SERVICE_LIST_WAIT_MS} ms; offering the seen services`,
             );
           } else {
             configured = listed.filter((c) => !isUnconfigured(c)).map((c) => c.serviceId);
           }
         } catch (e) {
-          log.warn(`search filter: connectorListStatus failed: ${errMsg(e)}`);
+          log.warn(`${logPrefix}: connectorListStatus failed: ${errMsg(e)}`);
         } finally {
           if (waited !== undefined) clearTimeout(waited);
         }
@@ -2140,7 +2166,7 @@ export function activateWithDeps(
             ...services.map((s) => ({ label: s, value: s })),
             { label: "Any service", value: undefined },
           ],
-          { placeHolder: "Only results from this service" },
+          { placeHolder: `Only ${things} from this service` },
         );
         return pick === undefined ? value : withToken(value, "service", pick.value);
       }
@@ -2151,12 +2177,12 @@ export function activateWithDeps(
             { label: "Other…", value: undefined, other: true },
             { label: "Any type", value: undefined },
           ],
-          { placeHolder: "Only results of this type" },
+          { placeHolder: `Only ${things} of this type` },
         );
         if (pick === undefined) return value;
         if (pick.other !== true) return withToken(value, "type", pick.value);
         const typed = await deps.window.showInputBox({
-          prompt: "Item type to search for",
+          prompt: index ? "Item type to filter the index by" : "Item type to search for",
           placeHolder: "e.g. pr, issue, file, email",
         });
         const t = typed?.trim() ?? "";
@@ -2170,7 +2196,7 @@ export function activateWithDeps(
             { label: "Last 30 days", value: "30d" },
             { label: "Any time", value: undefined },
           ],
-          { placeHolder: "Only results modified within" },
+          { placeHolder: `Only ${things} modified within` },
         );
         if (pick === undefined) return value;
         // withToken touches one key, so the window's other end goes separately.
@@ -3076,6 +3102,31 @@ export function activateWithDeps(
 
   register("nimbus.refreshIndex", () => {
     indexView.refresh();
+  });
+
+  // The facet picker Search uses, worded for the index. An unchanged filter
+  // (Esc anywhere included) is a no-op in the view, so the loaded pages stay.
+  register("nimbus.filterIndex", async () => {
+    if (nimbus() === undefined) {
+      void deps.window.showErrorMessage("Nimbus: not connected to Gateway.");
+      return;
+    }
+    const current = indexView.filter();
+    const next = await chooseFilter(current, indexView.seen(), { noun: "index" }).catch(
+      (e: unknown) => {
+        log.warn(`index filter failed: ${errMsg(e)}`);
+        return current;
+      },
+    );
+    indexView.setFilter(next);
+  });
+
+  register("nimbus.clearIndexFilter", () => {
+    indexView.setFilter("");
+  });
+
+  register("nimbus.indexLoadMore", async () => {
+    await indexView.loadMore();
   });
 
   register("nimbus.refreshWorkflows", () => {
