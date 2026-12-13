@@ -152,7 +152,7 @@ import {
   type IndexItem,
   parseIndexRow,
 } from "./sidebar/index.js";
-import { createIndexView } from "./sidebar/index-view.js";
+import { createIndexView, type IndexPage, type IndexPageQuery } from "./sidebar/index-view.js";
 import { nodePayload, parseAll } from "./sidebar/parse-helpers.js";
 import { createQuickActions } from "./sidebar/quick-actions.js";
 import type { SessionSummary } from "./sidebar/sessions.js";
@@ -1224,21 +1224,15 @@ export function activateWithDeps(
     }
   };
   const sessionsView = createSessionsView({ connection, loadSessions });
-  // Indexed items come from the Gateway via the public queryItems IPC. The
-  // schema coupling (field names) is isolated here so the view stays pure; swap
-  // for a typed client method once one exists.
-  const loadIndex = async (): Promise<IndexItem[]> => {
-    const client = nimbus();
-    if (client === undefined) return [];
-    try {
-      const { items } = await client.queryItems({ limit: INDEX_LIMIT });
-      return parseAll(items, parseIndexRow);
-    } catch (e) {
-      log.warn(`loadIndex queryItems failed: ${errMsg(e)}`);
-      throw e;
-    }
-  };
-  const indexView = createIndexView({ connection, loadIndex });
+  // Indexed items come from the Gateway via the public queryItems IPC, a page
+  // at a time; the schema coupling (field names) stays here so the view is pure.
+  const loadPage = createIndexPageLoader({
+    client: nimbus,
+    limit: INDEX_LIMIT,
+    log,
+    noteTransportFailure: (e) => connection.noteTransportFailure(e),
+  });
+  const indexView = createIndexView({ connection, loadPage, limit: INDEX_LIMIT, now: Date.now });
   const loadAgents = (): Agent[] => parseAgents(settings.agents());
   const agentsView = createAgentsView({
     connection,
@@ -3598,6 +3592,47 @@ export function createSearchPreview(
         log.debug(`search preview: could not close the tab: ${errMsg(e)}`);
       }
     },
+  };
+}
+
+// The Index view's page loader. Throws without a client rather than returning
+// an empty page, which the view would read as "nothing more to load". Page one
+// carries no cursor key at all; a later page carries the previous nextCursor.
+export function createIndexPageLoader(deps: {
+  client: () => Pick<NimbusClient, "queryItems"> | undefined;
+  limit: number;
+  log: Pick<Logger, "warn">;
+  noteTransportFailure: (e: unknown) => void;
+}): (q: IndexPageQuery) => Promise<IndexPage> {
+  return async (q) => {
+    const client = deps.client();
+    if (client === undefined) throw new Error("not connected");
+    const { cursor, ...filter } = q;
+    try {
+      const res = await client.queryItems({
+        ...filter,
+        limit: deps.limit,
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+      const seen = new Set<string>();
+      const items = parseAll(res.items, parseIndexRow).filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+      return {
+        items,
+        rawCount: res.items.length,
+        hasMore: res.hasMore,
+        nextCursor: res.nextCursor ?? undefined,
+      };
+    } catch (e) {
+      deps.log.warn(`Index queryItems failed: ${errMsg(e)}`);
+      // A restarted Gateway leaves this client bound to a dead pipe; report it
+      // so the connection manager reconnects (issue #82).
+      deps.noteTransportFailure(e);
+      throw e;
+    }
   };
 }
 

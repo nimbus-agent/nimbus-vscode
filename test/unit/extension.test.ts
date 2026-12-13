@@ -26,6 +26,7 @@ import {
   activate,
   activateWithDeps,
   createDiffOpener,
+  createIndexPageLoader,
   createReadonlyJsonOpener,
   createSearchPreview,
   createSourceOpener,
@@ -1168,7 +1169,9 @@ describe("activateWithDeps", () => {
     if (provider === undefined) throw new Error("index provider not registered");
     const groups = await provider.getChildren(undefined);
     expect(queryItems).toHaveBeenCalledTimes(1);
+    expect(queryItems).toHaveBeenCalledWith({ limit: 100 });
     expect(groups[0]).toMatchObject({ label: "Google Drive", description: "2" });
+    teardown(f);
   });
 
   test("the index provider shows an error row when queryItems fails", async () => {
@@ -1184,6 +1187,8 @@ describe("activateWithDeps", () => {
     if (provider === undefined) throw new Error("index provider not registered");
     const rows = (await provider.getChildren(undefined)) as Array<{ label: string }>;
     expect(rows[0]?.label).toMatch(/failed to load index/i);
+    // The failure is reported as a transport failure, which schedules a reconnect.
+    teardown(f);
   });
 
   test("nimbus.openIndexItem opens a url via the injected opener", async () => {
@@ -7223,6 +7228,8 @@ describe("gateway lifecycle and settings wiring", () => {
 describe("views racing deactivation", () => {
   // teardown() closes the client but leaves the manager's last state —
   // "connected" — in place: the window a load can still land in.
+  // Index says it failed rather than showing an empty index: an empty page would
+  // read as "nothing more to load".
   test("the Sessions and Index views load nothing once the client is gone, rather than throwing", async () => {
     const sessionList = vi.fn(async () => ({ sessions: [] }));
     const queryItems = vi.fn(async () => ({ items: [] }));
@@ -7235,9 +7242,10 @@ describe("views racing deactivation", () => {
     const index = f.treeProviders.get("nimbus.indexView");
     teardown(f);
     const sessionRows = (await sessions?.getChildren()) as Array<{ label: string }>;
-    const indexRows = (await index?.getChildren()) as Array<{ label: string }>;
+    const indexRows = (await index?.getChildren()) as Array<{ label: string; tooltip?: string }>;
     expect(sessionRows.map((r) => r.label)).toEqual(["No saved sessions yet"]);
-    expect(indexRows.map((r) => r.label)).toEqual(["No indexed items yet"]);
+    expect(indexRows.map((r) => r.label)).toEqual(["Failed to load index"]);
+    expect(indexRows[0]?.tooltip).toBe("not connected");
     expect(sessionList).not.toHaveBeenCalled();
     expect(queryItems).not.toHaveBeenCalled();
   });
@@ -9114,5 +9122,87 @@ describe("faster attaching: mentions, suggestion, drop", () => {
       for (const [, other] of indexEntries) await other(f, fire, "Q3 Deck");
       expect(chips(f)).toHaveLength(1);
     });
+  });
+});
+
+describe("createIndexPageLoader", () => {
+  type Query = Parameters<ClientLike["queryItems"]>[0];
+  type Result = Awaited<ReturnType<ClientLike["queryItems"]>>;
+  const log = (): Pick<Logger, "warn"> & { warns: string[] } => {
+    const warns: string[] = [];
+    return { warns, warn: (m: string) => warns.push(m) };
+  };
+  function loaderWith(queryItems: (q: Query) => Promise<Result>) {
+    const spy = vi.fn(queryItems);
+    const l = log();
+    const failures: unknown[] = [];
+    const load = createIndexPageLoader({
+      client: () => ({ queryItems: spy }),
+      limit: 100,
+      log: l,
+      noteTransportFailure: (e) => failures.push(e),
+    });
+    return { load, spy, warns: l.warns, failures };
+  }
+  const row = (key: string) => ({ indexPrimaryKey: key, id: key, name: key, service: "github" });
+
+  test("throws rather than returning an empty page when there is no client", async () => {
+    const failures: unknown[] = [];
+    const load = createIndexPageLoader({
+      client: () => undefined,
+      limit: 100,
+      log: log(),
+      noteTransportFailure: (e) => failures.push(e),
+    });
+    await expect(load({})).rejects.toThrow("not connected");
+    expect(failures).toEqual([]);
+  });
+
+  test("sends the query and the limit, with no cursor key on page one", async () => {
+    const t = loaderWith(async () => ({ items: [], meta: { limit: 100, total: 0 } }));
+    await t.load({ services: ["github"], sinceMs: 5 });
+    const sent = t.spy.mock.calls[0]?.[0];
+    expect(sent).toEqual({ services: ["github"], sinceMs: 5, limit: 100 });
+    expect(sent !== undefined && "cursor" in sent).toBe(false);
+    expect(sent !== undefined && "types" in sent).toBe(false);
+  });
+
+  test("passes the cursor on a later page and maps the result", async () => {
+    const t = loaderWith(async () => ({
+      items: [row("github:a"), { nope: true }, row("github:a"), row("github:b")] as Result["items"],
+      meta: { limit: 100, total: 4 },
+      hasMore: true,
+      nextCursor: { modifiedAt: 3, indexPrimaryKey: "github:b" },
+    }));
+    const page = await t.load({ cursor: { modifiedAt: 9, indexPrimaryKey: "github:z" } });
+    expect(t.spy.mock.calls[0]?.[0]).toEqual({
+      limit: 100,
+      cursor: { modifiedAt: 9, indexPrimaryKey: "github:z" },
+    });
+    expect(page.items.map((i) => i.id)).toEqual(["github:a", "github:b"]);
+    expect(page.rawCount).toBe(4);
+    expect(page.hasMore).toBe(true);
+    expect(page.nextCursor).toEqual({ modifiedAt: 3, indexPrimaryKey: "github:b" });
+  });
+
+  test("a null nextCursor and an absent hasMore come back undefined", async () => {
+    const t = loaderWith(async () => ({
+      items: [row("github:a")] as Result["items"],
+      meta: { limit: 100, total: 1 },
+      nextCursor: null,
+    }));
+    const page = await t.load({});
+    expect(page.nextCursor).toBeUndefined();
+    expect(page.hasMore).toBeUndefined();
+  });
+
+  test("a rejection is logged, reported as a transport failure, and rethrown", async () => {
+    const boom = new Error("pipe closed");
+    const t = loaderWith(async () => {
+      throw boom;
+    });
+    await expect(t.load({})).rejects.toBe(boom);
+    expect(t.failures).toEqual([boom]);
+    expect(t.warns.join("\n")).toMatch(/queryItems failed: pipe closed/);
   });
 });

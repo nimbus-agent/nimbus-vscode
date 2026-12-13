@@ -176,9 +176,19 @@ export function createDataView(deps: {
    * Omitted, `getChildren` behaves exactly as it always has.
    */
   loadChildren?: (item: SidebarItem) => Promise<SidebarItem[]>;
+  /**
+   * Called on every connection-state change, before the refresh fires, so a
+   * view holding state (the Index view's pages and cursor) can drop it first.
+   * The real ConnectionManager calls its listener synchronously on subscribe,
+   * so this can run while `createDataView` itself is still constructing.
+   */
+  onConnectionChange?: () => void;
 }): SidebarView {
   const emitter = createEmitter<SidebarItem | undefined>();
-  const sub = deps.connection.onState(() => emitter.fire(undefined));
+  const sub = deps.connection.onState(() => {
+    deps.onConnectionChange?.();
+    emitter.fire(undefined);
+  });
   const loadRows = async (): Promise<SidebarItem[]> => {
     const placeholder = connectionPlaceholder(deps.connection.current());
     return placeholder ?? (await deps.loadData());
