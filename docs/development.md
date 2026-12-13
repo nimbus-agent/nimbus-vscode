@@ -108,7 +108,7 @@ aliased to a stub (`test/unit/vscode-stub.ts`) in
 [`vitest.config.ts`](../vitest.config.ts), so tests exercise the real `src/`
 logic without a running editor — this is the payoff of keeping the logic behind
 the narrow `*Like` interfaces in [`src/vscode-shim.ts`](../src/vscode-shim.ts)
-and confining the real `vscode` import to `src/extension.ts` and the seven
+and confining the real `vscode` import to `src/extension.ts` and the ten
 `real-*.ts` adapters. Because the alias applies to every test, an adapter *can*
 be unit-tested too where that is worth it
 (`test/unit/diagnostics-provider.test.ts`, `briefs-real-hover.test.ts`,
@@ -226,6 +226,27 @@ here from the roadmap, which now holds only work that is not built.
   - *Verify Audit Chain* on a real chain;
   - the troubleshooter with an empty index, with a consent request pending,
     and against a wedged Gateway (it should open within about 9 s).
+- **Agent-kit hint.** Unit tests cover the `mcp.json` check, the hint's
+  conditions and both commands; not yet checked in a real editor:
+  - the hint showing once per session after connect, and not again after a
+    reconnect;
+  - *Open in Terminal* typing `nimbus agent install vscode --scope project`
+    into a `Nimbus` terminal in folder 0 without running it;
+  - *Not for This Workspace* and *Never* each keeping it away next session;
+  - a workspace opened untrusted: no hint until trust is granted, then one;
+    and *Check Agent Kit* there reporting with no *Open in Terminal*;
+  - *Check Agent Kit* while disconnected, and with a hand-edited (drifted)
+    and a broken `.vscode/mcp.json`.
+- **Open Referenced Item.** Unit tests cover detection, resolution and the
+  fetch flow; not yet checked in a real editor against an indexed repository:
+  - a GitHub pull-request URL, `#n`, `GH-n` and `owner/repo#n`, and a GitLab
+    `!n` in a comment, each opening the indexed item;
+  - an unindexed URL's *Fetch It Now* — the progress notification, a row in
+    the egress ledger, then the item opening — and *Open in Browser*;
+  - an ambiguous reference's Quick Pick.
+  Right after startup, `#n` may read *no GitHub or GitLab remote* until the
+  git extension finishes scanning the repository; trying again a moment later
+  should resolve it.
 - **Streaming Quick Ask.** Unit tests cover the stream consumer, the gate and
   the command's wiring; not yet checked in a real editor:
   - the reply tab opening beside the editor on the first token, keeping focus,

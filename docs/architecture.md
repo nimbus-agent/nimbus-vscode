@@ -71,14 +71,15 @@ consumed by [`src/settings.ts`](../src/settings.ts)) rather than on the global
 it is interfaces plus `PROGRESS_LOCATION_NOTIFICATION = 15`, the one enum value a
 pure module cannot import.
 
-`import * as vscode from "vscode"` appears in exactly **ten** files:
-`src/extension.ts`, which wires everything together, and the nine `real-*.ts`
+`import * as vscode from "vscode"` appears in exactly **eleven** files:
+`src/extension.ts`, which wires everything together, and the ten `real-*.ts`
 adapters — `branch/real-branch.ts`, `briefs/real-hover.ts`, `chat/real-chat-panel.ts`,
 `codelens/real-code-lens.ts`,
 `chat-participant/real-participant.ts`, `context/real-context-view.ts`,
-`diagnostics/real-provider.ts`, `lm-tools/real-lm-tools.ts`, `scm/real-git.ts`.
+`diagnostics/real-provider.ts`, `lm-tools/real-lm-tools.ts`, `real-stream-doc.ts`,
+`scm/real-git.ts`.
 **New `vscode` surface goes in an adapter**, and the logic that uses it takes an
-interface. Nothing enforces that ten-file list — it is convention, not a gate.
+interface. Nothing enforces that eleven-file list — it is convention, not a gate.
 
 That is what keeps the logic unit-testable: tests alias `vscode` to a stub
 (`test/unit/vscode-stub.ts`, wired in `vitest.config.ts`) and exercise the real
@@ -100,6 +101,9 @@ code paths without a running editor — including, where it is worth it, a
 | `src/search.ts` | Pure parse/rank helpers behind Search and Find related (`searchRanked` results → Quick Pick items). |
 | `src/search-query.ts`, `src/search-history.ts`, `src/search-preview.ts` | The Search picker's pure parts — filter-token parsing, recent/saved queries over a memento, plain-text preview rendering. The preview tab opener is in `src/extension.ts` (`createSearchPreview`). See *Search: preview, filters and history*. |
 | `src/quick-ask.ts` | Pure quick-ask helpers: context clamping, path redaction, prompt building, reply extraction, plus the one-shot `agentInvoke` options and the empty-reply notice (`oneShotInvokeOptions`, `replyOrNotify`). Shared by quick-ask, ask-about-selection and the chat participant — and, for the one-shot pieces, by the SCM trio, the diagnostic actions and the `nimbus_ask` LM tool, so every one-shot surface sends the same options and reports an empty answer the same way. |
+| `src/quick-ask-stream.ts`, `src/real-stream-doc.ts` | Quick Ask's stream: the pure consumer that reads an `askStream` handle into a `StreamWriter`, and the updatable read-only tab behind it, the one top-level `real-*.ts` adapter. See *Streaming Quick Ask*. |
+| `src/references.ts`, `src/reference-commands.ts` | *Open Referenced Item*: pure detection of a link or pull-request reference at the cursor, and the resolve / fetch / open flow over injected deps. See *Open Referenced Item*. |
+| `src/agent-kit.ts`, `src/agent-kit-commands.ts` | The agent-kit hint: the pure `.vscode/mcp.json` check and its copy, and the hint and *Check Agent Kit* over injected deps. See *The agent-kit hint*. |
 | `src/quick-ask-edit.ts` | Quick Ask replies as a diff: `captureQuickAsk` (the context sent and the whole-line target a diff replaces, from one snapshot), `splitFirstFence` (a reply's first code block and its prose), `editInstruction` / `editOmission`, and `planEditReply` (diff, or text with a note saying why not). Pure; `extension.ts` executes the plan. |
 | `src/quick-ask-presets.ts` | Resolves the configurable quick-ask preset actions (Explain / Fix / Review / Docstring / Write tests), plus the infra-file ops presets (Blast radius / Ownership / Recent changes) prepended to them. |
 | `src/connection/` | Connection manager, the troubleshooter, and optional `nimbus start` auto-start. |
@@ -138,7 +142,7 @@ truth:
 
 | Surface | Kind | Call | Gate behaviour |
 | --- | --- | --- | --- |
-| Quick Ask | `quickAsk` | `agentInvoke` | **prompts** — extension picks the context (a whole file, when there is no selection) |
+| Quick Ask | `quickAsk` | `askStream` | **prompts** — extension picks the context (a whole file, when there is no selection). Through `gateCheckedAskStream`, which awaits the check before it starts the stream; see *Streaming Quick Ask* |
 | SCM trio (4 commands) | `scm` | `agentInvoke` | **prompts** — extension picks the context (diffs of up to 100 files) |
 | Draft Pull Request Description | `prDescription` | `agentInvoke` | **prompts** — extension picks the context (the branch's diff against a base, its commit messages, the repository's pull-request template). A kind of its own, not `scm`: it sends more than the trio does, so an *Always send here* granted to the trio must not silently cover it. Its commit messages and template are listed in the preview as **inputs** (`EgressMeta.inputs`) — non-file lines after the headline, never elided or counted as files |
 | Built-in briefs (6 commands) | `brief` | `agents*` | **prompts** — extension derives the parameters from the editor |
@@ -235,6 +239,147 @@ example snippet into a misleading one. The decisions:
   command does not await, and its assumption — that the first code block
   replaces the whole selection or file — is in the message itself, since a
   non-modal message renders no `detail`.
+
+## Streaming Quick Ask
+
+Quick Ask's reply streams into its read-only tab and can be cancelled. The
+decisions:
+
+- **`askStream`, not `agentInvoke({ stream: true })`.** The latter streams over
+  `agent.chunk` notifications, but the pinned client exposes no typed way to
+  read them — the call still resolves only with the whole reply — and the
+  non-negotiable forbids reaching past the typed client. `askStream` is typed,
+  takes `agent`, yields `token` events and can be cancelled, so Quick Ask moved
+  to it.
+- **Still a modal preview.** The extension chooses Quick Ask's content, so it
+  keeps prompting under the unchanged `quickAsk` kind and its *Always send
+  here*. `gateCheckedAskStream` in `src/egress/gated-client.ts` awaits
+  `gate.check` first and only then resolves the **live** client, so a reconnect
+  while the modal is open sends through the new connection, a cancel at the
+  preview starts nothing, and no client left at all throws
+  `GatewayNotConnected`. The consumer receives that function, never a client,
+  so `.askStream(` stays inside `gated-client.ts` and the choke-point allowlist
+  did not widen.
+- **Progress after the gate.** *Nimbus is answering…* starts only once the
+  preview has cleared, so it never sits over a modal still asking whether to
+  send. A `hitlBatch` event sets it to *Waiting for your approval…* (the
+  request itself still reaches the HITL router); `subTaskProgress` is ignored.
+- **Cancel.** An `AbortController` passed as the stream's `signal`, plus the
+  handle's `cancel()`, because the client honours the signal only once the
+  Gateway has named the stream. A synchronous flag, read before every event and
+  again after the stream ends, makes any later `token` or `done` a no-op — no
+  diff and no *Show as diff*, even for a Cancel that lands while the tab is
+  opening. *— stopped —* is appended only to a tab that had opened; a cancel
+  before the first token opens nothing.
+- **One tab.** The tab opens once, on the first token (or at `done` for a reply
+  that arrives whole, and not at all for an empty one, which gets the usual
+  no-reply notice), beside the editor and without taking focus, behind a single
+  `opening` promise every later write awaits. `src/real-stream-doc.ts` — a
+  content provider on its own scheme, keyed by a sequence number rather than
+  the title — fires `onDidChange` at most every 100 ms, and the throttle is
+  flushed on `done`, cancel and error. For an edit preset the streaming tab
+  *is* the reply tab: at `done` its content is replaced by the prose (or the
+  whole reply, when the plan refuses or the diff fails) instead of a second
+  `Nimbus reply.md`.
+- **The diff waits for `done`.** It is built from the whole reply with the rules
+  of *Quick Ask as a diff* above, re-read by path included; a cancelled or
+  failed reply opens none.
+- **Errors arrive as events.** An `error` event carries a `code`, not a
+  `JsonRpcError`: `transport_closed` is reported to the connection manager, a
+  `stream_start_failed` naming method-not-found or `-32601` gets the
+  update-Nimbus copy, anything else reads *couldn't answer*. *— error: … —* is
+  appended only to an open tab.
+- **Sessions.** `askStream` takes no `sessionId` here, so each Quick Ask is its
+  own Gateway session, as it was with `agentInvoke`. Whether that now adds a row
+  to the Sessions view is a real-editor check still owed (see
+  `docs/development.md`); if it does, it is to be documented here, and
+  refreshing the view on `done` as the Ask panel does is a follow-up.
+
+## Open Referenced Item
+
+`nimbus.openReference` turns a link or pull-request reference in a comment, a
+commit message or a TODO into the item the local index already holds, instead
+of a trip to the browser. `src/references.ts` detects; `src/reference-commands.ts`
+resolves and opens. The decisions:
+
+- **An explicit command, not a link provider or hover.** A
+  `DocumentLinkProvider` or hover is always on and would decorate every `#1` in
+  every file; a command is predictable. A lens or hover can follow if the
+  command gets used.
+- **What counts as a reference.** An http(s) URL first, so a `#12` inside a URL
+  belongs to the URL (trailing `.,;:` trimmed, and a `)` only when unbalanced).
+  Then, by forge: `#n`, `GH-n` and `owner/repo#n` on GitHub; `!n` and
+  `group/sub/repo!n` on GitLab, where `#n` is an issue this lookup cannot
+  resolve. `#`, `!` and `GH-` need a non-word character or the line start before
+  them, `#` must not follow `/` or `.`, the number is positive, below 10⁹ and
+  has no leading zero (ruling out `#000000`), and a hex-colour-shaped number is
+  refused in CSS, SCSS, Less, HTML and SVG. `!n` counts only on a comment line or
+  in a commit message, Markdown or plain text, since in code it is negation. A
+  single-line selection is parsed whole; a multi-line one is no reference.
+- **The forge is the file's remote.** `service` and `repo` come from the active
+  file's repository remote, parsed as *Your branch* parses it
+  (`src/branch/remote.ts`, `nimbus.branch.forgeHosts` included), through the git
+  API awaited at the call rather than *Your branch*'s cached handle. A numeric
+  reference with no GitHub or GitLab remote says so. Right after startup that
+  can read as *no remote* until the git extension finishes scanning.
+- **Opening is `safeExternalUrl` + `openExternal`, never `openSource`.** An
+  indexed item's URL is third-party data, and `openSource` accepts any scheme
+  and opens local files. Anything not http(s) is refused with a warning.
+- **Ambiguous** results are a Quick Pick; a truncated one says *more matches than
+  shown*, and a truncated one with no candidates at all says *too many matches*.
+- **Fetch It Now.** An unindexed URL the Gateway reports as fetchable offers
+  `itemsFetch` under a *Fetching…* progress notification; the message says the
+  Gateway asks the service for that one item and records it in the egress
+  ledger. After `indexed` the URL is resolved again and opened; every other
+  status gets one plain sentence, and an error — a forbidden-client refusal
+  included — reads *couldn't fetch that item* with the Gateway's own message.
+  Otherwise *Open in Browser* — for a number, the forge
+  page built by `forgeItemUrl` in `src/scm/pr-url.ts` from the compare link's
+  host and path rules (GitHub and GitLab only).
+- **Ungated.** Nothing reaches a model. `itemsFetch` leaves the machine, but
+  only on the user's click and ledgered by the Gateway — the standing of *Sync
+  Branch Now*.
+
+## The agent-kit hint
+
+Copilot and other agents in VS Code reach Nimbus only through an MCP server
+entry, which `nimbus agent install vscode --scope project` writes along with
+steering rules — a command most users never learn exists. `src/agent-kit.ts`
+checks for it; `src/agent-kit-commands.ts` holds the hint and *Check Agent
+Kit*. The decisions:
+
+- **A local file read, not `nimbus agent status --json`.** The CLI is accurate,
+  but spawning it on every activation for a hint costs too much. The check reads
+  folder 0's `.vscode/mcp.json` once — through `resolveContained` and
+  `readRegularFile`, capped at 64 KB, so a symlink out of the folder, a
+  non-regular file or an oversized one is *unreadable* — strips the comments
+  and trailing commas VS Code allows, and compares `servers.nimbus` with what
+  the CLI writes (learned from its `--dry-run` on 12.7.4): command `nimbus` (or
+  a path ending in `nimbus` / `nimbus.exe`), args `mcp-server --stdio --agent
+  vscode`, a `type` if present of `stdio`. A missing file or entry is *absent*;
+  any other entry *drifted*; a broken root or `servers` *unreadable*. The
+  steering block in `.github/copilot-instructions.md` is not checked — its hash
+  covers content this repo cannot reproduce without reaching into the CLI — so
+  the messages point to `nimbus agent status` for it.
+- **The extension writes nothing.** *Open in Terminal* opens a terminal named
+  `Nimbus` in folder 0 and types the command with `sendText(cmd, false)`: the
+  user runs it, and the CLI shows its own diff and asks before writing.
+- **When.** Once per session, as a non-modal message, after the first connect
+  (so Nimbus is installed), with folder 0 open, in a **trusted** workspace
+  (the install writes into the repository), for *absent* or *drifted* only, and
+  not dismissed. A workspace that starts untrusted gets the check on
+  `onDidGrantWorkspaceTrust`. In a multi-root window the copy names folder 0.
+- **Two dismiss flags instead of a setting.** *Not for This Workspace* stores a
+  `workspaceState` flag, *Never* a `globalState` one; dismissing the message any
+  other way shows it again next session.
+- **`Check Agent Kit` always answers.** It ignores the flags and the
+  connection, since it reads only a local file; it offers *Open in Terminal*
+  alone (the dismiss buttons belong to the unsolicited hint), and in Restricted
+  Mode none, saying setting it up is off there.
+- **Caveat: the file format may move.** The CLI notes that VS Code's
+  documentation says the `.vscode/mcp.json` "Local harness format" is removed
+  in **February 2027**. The check follows whatever the CLI writes; when the CLI
+  changes, this check changes with it.
 
 ## The Ask Nimbus lens
 
@@ -1329,8 +1474,9 @@ Implemented: **Ask** (streaming chat panel, with a Stop affordance that cancels
 an in-flight generation, and file / selection / index-item attachments shown as
 sized chips before they are sent), **Search** (Quick Pick over the local index),
 **Ask/Search Selection**, **Find related** (pivot from a selection or Index item
-to ranked neighbors), **Quick Ask** (one-shot editor quick-ask over
-`agentInvoke`, reply in a read-only tab); a native `@nimbus` **Chat participant**
+to ranked neighbors), **Open Referenced Item** (a link or pull-request reference
+at the cursor, opened from the local index), **Quick Ask** (editor quick-ask
+streaming over `askStream` into a read-only tab, cancellable); a native `@nimbus` **Chat participant**
 in VS Code's built-in Chat view (the ops slash commands `/incident`, `/deploys`,
 `/owns`, `/blast`, `#file`/selection context, streaming answers, local-index
 citations with the Gateway's own notes when that search was incomplete — the
@@ -1350,6 +1496,7 @@ Verify-ledger and Prove-window commands) plus an **egress status-bar badge**,
 both following the ledger live; a **connection troubleshooter** (state-aware
 modal, every read bounded, with the index's health when connected); a **Get Started
 walkthrough** (first-run onboarding via the VS Code Walkthroughs API, no RPC);
+the **agent-kit hint** and *Check Agent Kit*;
 a **Connectors** view (`nimbus.connectorsView`, `src/connectors/`, see
 *Module map* above and [connectors.md](./connectors.md)) — one row per
 registered connector sorted unhealthy-first, sync telemetry and health-state
@@ -1367,7 +1514,8 @@ connection + HITL plumbing and **Restricted Mode** support
 an untrusted workspace the workspace-level `nimbus.socketPath`,
 `nimbus.autoStartGateway` and `nimbus.branch.forgeHosts` settings are ignored, so
 a workspace cannot redirect the IPC socket, spawn a process, or remap which
-forge a remote's host is read as).
+forge a remote's host is read as, and the agent-kit hint and its *Open in
+Terminal* are off, since the install writes into the repository).
 
 The **share** surface is **not** implemented — it is blocked upstream, not
 deferred by choice: no published `@nimbus-dev/client` exposes those RPCs (checked

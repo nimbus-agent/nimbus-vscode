@@ -193,15 +193,6 @@ in the troubleshooter have all shipped.
   `steps_json` is opaque to the gateway at save time, so a malformed workflow
   saves cleanly and fails only when it runs. Needs its own validation design
   first.
-- **Agent-kit hint** — when `.vscode/mcp.json` lacks the Nimbus entry or it has
-  drifted, point to `nimbus agent install vscode --scope project`. A local file
-  read; nothing written.
-- **Reference pivot** — a PR, issue or build reference in a commit trailer or a
-  comment opens the indexed item, found exactly by `itemsResolveUrl` /
-  `itemsResolveRef`.
-- **Streaming, cancellable Quick Ask** — Quick Ask waits for the whole reply.
-  `agentInvoke` already takes a `stream` option and the client has
-  `cancelStream`; confirm they cover a Quick Ask before calling it a gateway ask.
 
 ## Part 2 — Needs a client release
 
