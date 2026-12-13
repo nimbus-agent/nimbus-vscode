@@ -377,6 +377,8 @@ function makeFixture(opts: {
     languageId?: string;
     /** Zero-based cursor line, as VS Code reports it. Defaults to 0. */
     line?: number;
+    /** Zero-based cursor column. Defaults to 0. */
+    character?: number;
     /** Zero-based selection range endpoints. Default to `line` when omitted. */
     startLine?: number;
     endLine?: number;
@@ -560,7 +562,10 @@ function makeFixture(opts: {
         : {
             selection: {
               isEmpty: opts.activeEditor.empty ?? false,
-              active: { line: opts.activeEditor.line ?? 0 },
+              active: {
+                line: opts.activeEditor.line ?? 0,
+                character: opts.activeEditor.character ?? 0,
+              },
               start: {
                 line: opts.activeEditor.startLine ?? opts.activeEditor.line ?? 0,
                 character: opts.activeEditor.startCharacter ?? 0,
@@ -578,6 +583,10 @@ function makeFixture(opts: {
               fileName: opts.activeEditor?.fileName ?? "untitled",
               languageId: opts.activeEditor?.languageId ?? "plaintext",
               uri: { scheme: opts.activeEditor?.scheme ?? "file" },
+              // Zero-based, like VS Code; a line past the text is empty.
+              lineAt: (line: number) => ({
+                text: (opts.activeEditor?.text ?? "").split("\n")[line] ?? "",
+              }),
             },
           },
     // Invoked exactly as real VS Code invokes it: `task(progress, token)`,
@@ -6101,7 +6110,7 @@ describe("editor integrations reach the Gateway through extension.ts", () => {
         languageId: "typescript",
         isDirty: false,
         getText: () => "",
-        lineAt: () => ({ range: { end: {} } }),
+        lineAt: () => ({ text: "", range: { end: {} } }),
       },
       selection: { isEmpty: true, active: { line: 3 }, start: { line: 3 }, end: { line: 3 } },
     };
@@ -8568,7 +8577,7 @@ describe("Your branch wiring", () => {
         languageId: "typescript",
         isDirty: false,
         getText: () => "",
-        lineAt: () => ({ range: { end: {} } }),
+        lineAt: () => ({ text: "", range: { end: {} } }),
       },
       selection: { isEmpty: true, active: { line: 0 }, start: { line: 0 }, end: { line: 0 } },
     };
@@ -9313,7 +9322,7 @@ describe("Your branch wiring", () => {
             languageId: "typescript",
             isDirty: false,
             getText: () => "",
-            lineAt: () => ({ range: { end: {} } }),
+            lineAt: () => ({ text: "", range: { end: {} } }),
           },
           selection: { isEmpty: true, active: { line: 0 }, start: { line: 0 }, end: { line: 0 } },
         };
@@ -10302,6 +10311,81 @@ describe("agent-kit hint wiring", () => {
       await waitForConnect();
       await cmd(f, "nimbus.checkAgentKit")();
       expect(f.infoMessages.some((m) => m.includes("couldn't be parsed"))).toBe(true);
+    } finally {
+      teardown(f);
+    }
+  });
+});
+
+describe("Open Referenced Item wiring", () => {
+  // Just enough of a repository for the forge lookup; the branch watcher also
+  // sees it, so it carries the calls the watcher makes too.
+  const repoAt = (rootPath: string, fetchUrl: string): GitRepositoryLike =>
+    ({
+      rootPath,
+      remotes: () => [{ name: "origin", fetchUrl }],
+      upstreamRemote: () => undefined,
+      branch: () => "main",
+      onDidChange: () => ({ dispose: () => undefined }),
+    }) as unknown as GitRepositoryLike;
+
+  test("nimbus.openReference is registered and returns its promise", async () => {
+    const f = makeFixture({});
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      const result = cmd(f, "nimbus.openReference")();
+      expect(result).toBeInstanceOf(Promise);
+      await result;
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("a #n resolves against the active file's repository remote", async () => {
+    const itemsResolveRef = vi.fn(async () => ({ found: false as const }));
+    const f = makeFixture({
+      openClient: makeFakeClient({ itemsResolveRef } as never),
+      activeEditor: {
+        text: "// fixes #42",
+        empty: true,
+        character: 10,
+        fileName: "/w/proj/src/a.ts",
+        languageId: "typescript",
+      },
+    });
+    f.deps.git = async () => ({
+      repositories: () => [repoAt("/w/proj", "git@github.com:acme/widgets.git")],
+      onDidOpenRepository: () => ({ dispose: () => undefined }),
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.openReference")();
+      expect(itemsResolveRef).toHaveBeenCalledWith({
+        number: 42,
+        service: "github",
+        repo: "acme/widgets",
+        type: "pr",
+      });
+      expect(f.infoMessages).toContain("No pull request #42 in the local index for acme/widgets.");
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("disconnected, it says so", async () => {
+    const f = makeFixture({
+      activeEditor: { text: "// fixes #42", character: 10 },
+      openClient: async () => {
+        throw new Error("no gateway");
+      },
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.openReference")();
+      expect(f.warnMessages).toContain("Nimbus: not connected to the Gateway.");
     } finally {
       teardown(f);
     }

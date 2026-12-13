@@ -333,6 +333,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.openReference",
+        "title": "Open Referenced Item",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.generateDocstrings",
         "title": "Generate Docstrings",
         "category": "Nimbus"
@@ -862,6 +867,10 @@
           "when": "editorIsOpen"
         },
         {
+          "command": "nimbus.openReference",
+          "when": "editorIsOpen"
+        },
+        {
           "command": "nimbus.diagnosticExplain",
           "when": "false"
         },
@@ -1191,6 +1200,11 @@
           "command": "nimbus.attachEnclosingFunctionToAsk",
           "when": "editorTextFocus && resourceScheme == file",
           "group": "nimbus@11"
+        },
+        {
+          "command": "nimbus.openReference",
+          "when": "editorTextFocus",
+          "group": "nimbus@12"
         }
       ],
       "scm/title": [

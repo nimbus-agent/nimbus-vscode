@@ -122,6 +122,8 @@ export interface TextEditorLike {
     languageId: string;
     /** Scheme only. Briefs run against files in a repo; see real-hover.ts. */
     uri: { scheme: string };
+    /** One line's text, zero-based; Open Referenced Item reads the cursor's line. */
+    lineAt(line: number): { text: string };
   };
   // `active` is the cursor end of the selection — zero-based, straight from
   // vscode.Selection. agentsWhy({ref, line}) needs it; nothing else does yet.
@@ -130,9 +132,10 @@ export interface TextEditorLike {
   // startLine/endLine (`active` alone is just the cursor end, not the range).
   // `character` (zero-based) lets Quick Ask widen a selection to whole lines and
   // tell a selection ending at column 0 of a line from one that includes it.
+  // `active.character` is the cursor column Open Referenced Item looks under.
   selection: {
     isEmpty: boolean;
-    active: { line: number };
+    active: { line: number; character: number };
     start: { line: number; character: number };
     end: { line: number; character: number };
   };

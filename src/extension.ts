@@ -21,7 +21,7 @@ import { isFileDirty } from "./branch/dirty.js";
 import { createHandledStore, type HandledMarks, markOf, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
-import { chooseRemote } from "./branch/remote.js";
+import { chooseRemote, parseRemote } from "./branch/remote.js";
 import { createReviewCommands } from "./branch/review-commands.js";
 import { safeExternalUrl } from "./branch/safety.js";
 import { markSource, newerShown, threadToMark } from "./branch/shown.js";
@@ -124,6 +124,7 @@ import {
   splitFirstFence,
 } from "./quick-ask-edit.js";
 import { filePresetsFor, type QuickAskPreset, resolvePresets } from "./quick-ask-presets.js";
+import { createOpenReference } from "./reference-commands.js";
 import { createScmCommands } from "./scm/commands.js";
 import { resolveContained } from "./scm/contain-path.js";
 import { isSecretPath } from "./scm/diff.js";
@@ -3628,6 +3629,29 @@ export function activateWithDeps(
   register("nimbus.draftPrDescription", (arg) => prCommands.draftPrDescription(arg));
   // Reads only the local file, so it works disconnected.
   register("nimbus.checkAgentKit", () => agentKit.check());
+
+  // Open Referenced Item: the local index only (items.resolve), plus an
+  // items.fetch the user clicks for, which the Gateway ledgers — no model, so
+  // no gate. The forge comes from the active file's repository remote, read
+  // through the git API awaited here rather than Your branch's cached handle,
+  // which is unset until its own wiring resolves.
+  const openReference = createOpenReference({
+    window: deps.window,
+    activeEditor: () => deps.window.activeTextEditor,
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    forgeFor: async (fileName) => {
+      const api = await gitApi();
+      const repo = repoContaining(api?.repositories() ?? [], fileName);
+      if (repo === undefined) return undefined;
+      const remote = chooseRemote(repo.remotes(), repo.upstreamRemote());
+      if (remote?.fetchUrl === undefined) return undefined;
+      return parseRemote(remote.fetchUrl, settings.branchForgeHosts());
+    },
+    openExternalUrl,
+    noteTransportFailure: (e) => connection.noteTransportFailure(e),
+    log,
+  });
+  register("nimbus.openReference", () => openReference());
   register("nimbus.generateTests", () => scm.generateTests());
   register("nimbus.generateDocstrings", () => scm.generateDocstrings());
 

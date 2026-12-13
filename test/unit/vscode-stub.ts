@@ -89,7 +89,7 @@ export const window = {
           languageId: string;
           isDirty: boolean;
           getText: (range?: unknown) => string;
-          lineAt: (line: number) => { range: { end: unknown } };
+          lineAt: (line: number) => { text: string; range: { end: unknown } };
         };
         selection: { isEmpty: boolean; active: unknown; start: unknown; end: unknown };
       }
