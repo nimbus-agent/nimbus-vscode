@@ -58,6 +58,28 @@ describe("mentionsFile", () => {
     expect(mentionsFile(null, paths, false)).toBe(false);
     expect(mentionsFile({ n: 5 }, paths, false)).toBe(false);
   });
+  it("needs a path boundary on both sides of a root-level relative path", () => {
+    const root = { relative: "a.ts", absolute: "/w/a.ts" };
+    expect(mentionsFile({ p: "data.ts" }, root, false)).toBe(false);
+    expect(mentionsFile({ p: "a.tsx" }, root, false)).toBe(false);
+    expect(mentionsFile({ p: "open a.ts now" }, root, false)).toBe(true);
+  });
+  it("does not match a relative path that is the suffix of another path", () => {
+    const rel = { relative: "src/a.ts", absolute: "/w/src/a.ts" };
+    expect(mentionsFile({ p: "mysrc/a.ts" }, rel, false)).toBe(false);
+    expect(mentionsFile({ p: "/home/u/other/src/a.ts" }, rel, false)).toBe(false);
+  });
+  it("still matches a bounded relative path", () => {
+    const rel = { relative: "src/a.ts", absolute: "/w/src/a.ts" };
+    expect(mentionsFile({ p: "see src/a.ts:12" }, rel, false)).toBe(true);
+    expect(mentionsFile({ p: "src/a.ts" }, rel, false)).toBe(true);
+    expect(mentionsFile({ p: '"src/a.ts"' }, rel, false)).toBe(true);
+  });
+  it("matches an absolute path inside a longer command line, with a trailing boundary", () => {
+    const rel = { relative: "src/a.ts", absolute: "/w/src/a.ts" };
+    expect(mentionsFile({ cmd: "cat /w/src/a.ts | wc -l" }, rel, false)).toBe(true);
+    expect(mentionsFile({ cmd: "cat /w/src/a.tsx" }, rel, false)).toBe(false);
+  });
   it("stops at depth 32", () => {
     let deep: unknown = "src/a.ts";
     for (let i = 0; i < 40; i++) deep = [deep];
@@ -86,7 +108,12 @@ describe("toolCallsTitle", () => {
 });
 
 describe("renderToolCalls", () => {
-  const base = { readAt: Date.UTC(2026, 11, 13, 12, 0), capHit: false, unmatchable: 0 };
+  const base = {
+    readAt: Date.UTC(2026, 11, 13, 12, 0),
+    capHit: false,
+    partial: false,
+    unmatchable: 0,
+  };
 
   it("renders newest first from oldest-first input", () => {
     const md = renderToolCalls({
@@ -102,6 +129,24 @@ describe("renderToolCalls", () => {
     expect(md).toContain(
       "Parameters are shown as the Gateway recorded them, after its own redaction.",
     );
+  });
+
+  it("renders newest first whatever the input order", () => {
+    const older = call({ id: 7, toolId: "older", calledAt: Date.UTC(2026, 11, 13, 9, 0) });
+    const newer = call({ id: 3, toolId: "newer", calledAt: Date.UTC(2026, 11, 13, 11, 0) });
+    const tieLow = call({ id: 4, toolId: "tieLow", calledAt: Date.UTC(2026, 11, 13, 10, 0) });
+    const tieHigh = call({ id: 5, toolId: "tieHigh", calledAt: Date.UTC(2026, 11, 13, 10, 0) });
+    for (const calls of [
+      [older, tieLow, tieHigh, newer],
+      [newer, tieHigh, tieLow, older],
+    ]) {
+      const md = renderToolCalls({ ...base, scope: recentScope, calls });
+      const order = md
+        .split("\n")
+        .filter((l) => l.startsWith("### "))
+        .map((l) => l.slice(4).split(" ")[0]);
+      expect(order).toEqual(["newer", "tieHigh", "tieLow", "older"]);
+    }
   });
 
   it("keeps a hostile toolId inside its heading line", () => {
@@ -171,9 +216,30 @@ describe("renderToolCalls", () => {
     expect(md).toContain("a text match, not a Gateway filter");
   });
 
+  it("collapses whitespace and strips controls in the file path of the scope line", () => {
+    const md = renderToolCalls({
+      ...base,
+      scope: { kind: "file", relative: "src/a\n#  b\u0007.ts", basename: "b.ts" },
+      calls: [call()],
+    });
+    expect(md).toContain("mention `src/a # b.ts` — a text match");
+    expect(md).not.toContain("\u0007");
+  });
+
   it("adds the session cap note when capHit", () => {
     const md = renderToolCalls({ ...base, scope: sessionScope, capHit: true, calls: [call()] });
-    expect(md).toContain("Showing the newest 500 calls; the Gateway holds more.");
+    expect(md).toContain("Showing the first 500 calls the Gateway returned; it holds more.");
+    expect(md).not.toContain("newest");
+  });
+
+  it("says when the Gateway's paging stopped early", () => {
+    const sentence = "The Gateway's paging stopped early; older calls were not checked.";
+    expect(
+      renderToolCalls({ ...base, scope: sessionScope, partial: true, calls: [call()] }),
+    ).toContain(sentence);
+    expect(renderToolCalls({ ...base, scope: sessionScope, calls: [call()] })).not.toContain(
+      sentence,
+    );
   });
 
   it("adds the file cap note and unmatchable count", () => {
@@ -198,19 +264,27 @@ describe("renderToolCalls", () => {
 
 describe("noMatchMessage", () => {
   it("covers session and recent", () => {
-    expect(noMatchMessage(sessionScope, 0, false)).toBe(
+    expect(noMatchMessage(sessionScope, 0, false, false)).toBe(
       "Nimbus: no tool calls recorded for this session.",
     );
-    expect(noMatchMessage(recentScope, 0, false)).toBe("Nimbus: no tool calls recorded.");
+    expect(noMatchMessage(recentScope, 0, false, false)).toBe("Nimbus: no tool calls recorded.");
   });
   it("lists both file qualifiers", () => {
-    expect(noMatchMessage(fileScope, 3, true)).toBe(
+    expect(noMatchMessage(fileScope, 3, true, false)).toBe(
       "Nimbus: no calls in the last 7 days mention this file (3 had no recorded parameters; the scan stopped at 2,000 calls).",
     );
   });
   it("omits qualifiers when there are none", () => {
-    expect(noMatchMessage(fileScope, 0, false)).toBe(
+    expect(noMatchMessage(fileScope, 0, false, false)).toBe(
       "Nimbus: no calls in the last 7 days mention this file.",
+    );
+  });
+  it("qualifies an early paging stop", () => {
+    expect(noMatchMessage(fileScope, 2, false, true)).toBe(
+      "Nimbus: no calls in the last 7 days mention this file (2 had no recorded parameters; the Gateway's paging stopped early).",
+    );
+    expect(noMatchMessage(sessionScope, 0, false, true)).toBe(
+      "Nimbus: no tool calls recorded for this session (the Gateway's paging stopped early).",
     );
   });
 });

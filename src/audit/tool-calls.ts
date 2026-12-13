@@ -2,7 +2,7 @@ import type { ToolCallLogEntry } from "@nimbus-dev/client";
 
 import { clampText, escapeInline, fenceFor, inlineCode } from "../markdown-text.js";
 import { shortId } from "../sidebar/sessions.js";
-import { formatLocalTime } from "./approvals.js";
+import { formatLocalTime, PAGING_STOPPED_EARLY } from "./approvals.js";
 
 // The file match and Markdown rendering behind "Show Tool Calls…". Pure: the
 // command does the Gateway reads.
@@ -32,7 +32,30 @@ function normalise(s: string, lower: boolean): string {
   return lower ? slashed.toLowerCase() : slashed;
 }
 
-/** Whether some string leaf of `params` contains the file's relative or absolute path. */
+const PATH_CHAR = /[A-Za-z0-9._-]/;
+
+/**
+ * Whether `needle` occurs in `hay` as a whole path: the character after it is
+ * not a path character, nor is the one before. With `rejectSlashBefore`, a
+ * preceding `/` also fails, since a relative path there is the tail of some
+ * other path.
+ */
+function containsPath(hay: string, needle: string, rejectSlashBefore: boolean): boolean {
+  for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + 1)) {
+    const before = at === 0 ? "" : hay.charAt(at - 1);
+    const after = hay.charAt(at + needle.length);
+    const startOk =
+      before === "" || (!PATH_CHAR.test(before) && !(rejectSlashBefore && before === "/"));
+    const endOk = after === "" || !PATH_CHAR.test(after);
+    if (startOk && endOk) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether some string leaf of `params` names the file by its relative or
+ * absolute path, with a path boundary on both sides.
+ */
 export function mentionsFile(
   params: unknown,
   paths: { relative: string; absolute: string },
@@ -44,7 +67,10 @@ export function mentionsFile(
     if (depth > MAX_DEPTH) return false;
     if (typeof value === "string") {
       const leaf = normalise(value, caseInsensitive);
-      return (rel !== "" && leaf.includes(rel)) || (abs !== "" && leaf.includes(abs));
+      return (
+        (rel !== "" && containsPath(leaf, rel, true)) ||
+        (abs !== "" && containsPath(leaf, abs, false))
+      );
     }
     if (Array.isArray(value)) return value.some((v) => walk(v, depth + 1));
     if (typeof value === "object" && value !== null) {
@@ -81,12 +107,18 @@ function clampNote(original: number, max: number): string {
   return `*Output clamped: showing the first ${max.toLocaleString("en-US")} of ${original.toLocaleString("en-US")} characters.*`;
 }
 
+/** A path for one line: whitespace runs collapsed, controls stripped. */
+function onePathLine(path: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping controls is the point
+  return path.replace(/\s+/g, " ").replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+}
+
 function scopeLine(scope: ToolCallScope): string {
   switch (scope.kind) {
     case "session":
       return `Calls recorded for session ${escapeInline(shortId(scope.sessionId))}.`;
     case "file":
-      return `Calls in the last 7 days whose recorded parameters mention ${inlineCode(scope.relative)} — a text match, not a Gateway filter.`;
+      return `Calls in the last 7 days whose recorded parameters mention ${inlineCode(onePathLine(scope.relative))} — a text match, not a Gateway filter.`;
     case "recent":
       return "The most recent calls the Gateway recorded.";
   }
@@ -108,6 +140,8 @@ export function renderToolCalls(input: {
   scope: ToolCallScope;
   readAt: number;
   capHit: boolean;
+  /** The Gateway's paging stopped while it still reported more. */
+  partial: boolean;
   unmatchable: number;
   timeZoneOffsetMin?: number;
 }): string {
@@ -124,14 +158,18 @@ export function renderToolCalls(input: {
     out.push(
       input.scope.kind === "file"
         ? "The scan stopped at 2,000 calls; older calls in the window were not checked."
-        : "Showing the newest 500 calls; the Gateway holds more.",
+        : "Showing the first 500 calls the Gateway returned; it holds more.",
       "",
     );
   }
+  if (input.partial) out.push(`${PAGING_STOPPED_EARLY}; older calls were not checked.`, "");
   if (input.scope.kind === "file" && input.unmatchable > 0) {
     out.push(`${input.unmatchable} calls had no recorded parameters and could not be matched.`, "");
   }
-  for (const c of [...input.calls].reverse()) {
+  // The client does not document the page order, so sort here: newest first,
+  // the higher id first on a tie.
+  const newestFirst = [...input.calls].sort((a, b) => b.calledAt - a.calledAt || b.id - a.id);
+  for (const c of newestFirst) {
     out.push(
       `### ${escapeInline(c.toolId)} · ${escapeInline(c.status)} · ${formatLocalTime(c.calledAt, tz)}`,
       "",
@@ -148,17 +186,23 @@ export function renderToolCalls(input: {
   return `${out.join("\n")}\n`;
 }
 
-export function noMatchMessage(scope: ToolCallScope, unmatchable: number, capHit: boolean): string {
+export function noMatchMessage(
+  scope: ToolCallScope,
+  unmatchable: number,
+  capHit: boolean,
+  partial: boolean,
+): string {
+  const q: string[] = [];
+  if (scope.kind === "file" && unmatchable > 0) q.push(`${unmatchable} had no recorded parameters`);
+  if (scope.kind === "file" && capHit) q.push("the scan stopped at 2,000 calls");
+  if (partial) q.push("the Gateway's paging stopped early");
+  const qualifier = q.length > 0 ? ` (${q.join("; ")})` : "";
   switch (scope.kind) {
     case "session":
-      return "Nimbus: no tool calls recorded for this session.";
+      return `Nimbus: no tool calls recorded for this session${qualifier}.`;
     case "recent":
-      return "Nimbus: no tool calls recorded.";
-    case "file": {
-      const q: string[] = [];
-      if (unmatchable > 0) q.push(`${unmatchable} had no recorded parameters`);
-      if (capHit) q.push("the scan stopped at 2,000 calls");
-      return `Nimbus: no calls in the last 7 days mention this file${q.length > 0 ? ` (${q.join("; ")})` : ""}.`;
-    }
+      return `Nimbus: no tool calls recorded${qualifier}.`;
+    case "file":
+      return `Nimbus: no calls in the last 7 days mention this file${qualifier}.`;
   }
 }

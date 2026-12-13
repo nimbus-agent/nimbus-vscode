@@ -23,12 +23,13 @@ function dec(over: Partial<ConsentDecision> = {}): ConsentDecision {
   };
 }
 
-function render(decisions: ConsentDecision[], moreOnGateway = false): string {
+function render(decisions: ConsentDecision[], moreOnGateway = false, partial = false): string {
   return renderApprovalHistory({
     decisions,
     filterLabel: "Last 7 days",
     readAt: NOW,
     moreOnGateway,
+    partial,
     timeZoneOffsetMin: 0,
   });
 }
@@ -119,5 +120,10 @@ describe("renderApprovalHistory", () => {
       "Showing the newest 1,000 decisions; the Gateway holds more. Narrow the window to see older ones.";
     expect(render([dec()], true)).toContain(note);
     expect(render([dec()], false)).not.toContain(note);
+  });
+  it("says when the Gateway's paging stopped early", () => {
+    const sentence = "The Gateway's paging stopped early; older decisions were not checked.";
+    expect(render([dec()], false, true)).toContain(sentence);
+    expect(render([dec()], false, false)).not.toContain(sentence);
   });
 });

@@ -205,8 +205,18 @@ describe("approval history", () => {
     await h.commands["nimbus.showApprovalHistory"]();
     expect(auditConsentHistory).toHaveBeenCalledTimes(2);
     expect(h.openMarkdown).toHaveBeenCalledTimes(1);
-    // Stopped by the repeat, not the cap: no "Gateway holds more" note.
+    // Stopped by the repeat, not the cap: no "Gateway holds more" note, but
+    // the early stop is said.
     expect(h.openMarkdown.mock.calls[0]?.[1]).not.toContain("the Gateway holds more");
+    expect(h.openMarkdown.mock.calls[0]?.[1]).toContain(
+      "The Gateway's paging stopped early; older decisions were not checked.",
+    );
+  });
+
+  test("a last page with hasMore false is not an early stop", async () => {
+    const h = harness();
+    await h.commands["nimbus.showApprovalHistory"]();
+    expect(h.openMarkdown.mock.calls[0]?.[1]).not.toContain("paging stopped early");
   });
 
   test("the 1,000 cap with more on the Gateway says so", async () => {
@@ -267,6 +277,8 @@ describe("approval history", () => {
 });
 
 describe("tool calls", () => {
+  const FILE = { relative: "src/a.ts", absolute: "/w/src/a.ts", basename: "a.ts" };
+
   const row = (s: Partial<SessionSummary> = {}) => ({
     label: "x",
     contextValue: "nimbusSession",
@@ -391,19 +403,104 @@ describe("tool calls", () => {
       limit: 100,
       cursor: { calledAt: NOW - 100_000, id: 9901 },
     });
-    expect(h.openMarkdown.mock.calls[0]?.[1]).toContain("Showing the newest 500 calls");
+    expect(h.openMarkdown.mock.calls[0]?.[1]).toContain(
+      "Showing the first 500 calls the Gateway returned; it holds more.",
+    );
   });
 
-  test("a tool-call cursor that does not move older stops the loop", async () => {
+  // The client does not document the page order, so paging follows any
+  // cursor it has not seen before, in either direction.
+  test.each([
+    ["descending", (n: number) => ({ calledAt: NOW - n * 1000, id: 100 - n })],
+    ["ascending", (n: number) => ({ calledAt: NOW + n * 1000, id: 100 + n })],
+  ])("tool-call paging follows %s cursors to the last page", async (_dir, cursorAt) => {
+    let page = 0;
+    const auditToolCalls = vi.fn(async (..._a: unknown[]) => {
+      page += 1;
+      return {
+        toolCalls: [call(page, { a: 1 })],
+        hasMore: page < 3,
+        nextCursor: page < 3 ? cursorAt(page) : null,
+      };
+    });
+    const h = harness({ client: { auditToolCalls } });
+    await h.commands["nimbus.showToolCalls"](row());
+    expect(auditToolCalls).toHaveBeenCalledTimes(3);
+    expect(auditToolCalls.mock.calls[2]?.[0]).toEqual({
+      sessionId: "s1",
+      limit: 100,
+      cursor: cursorAt(2),
+    });
+    const md = h.openMarkdown.mock.calls[0]?.[1];
+    expect(md).toContain("tool-1");
+    expect(md).toContain("tool-3");
+    expect(md).not.toContain("paging stopped early");
+  });
+
+  test("a tool-call cursor seen before stops the loop and says so", async () => {
+    const cursors = [
+      { calledAt: NOW - 3000, id: 3 },
+      { calledAt: NOW - 4000, id: 4 },
+      { calledAt: NOW - 3000, id: 3 },
+    ];
+    let page = 0;
+    const auditToolCalls = vi.fn(async (..._a: unknown[]) => {
+      const nextCursor = cursors[page] ?? null;
+      page += 1;
+      return { toolCalls: [call(page, { a: 1 })], hasMore: true, nextCursor };
+    });
+    const h = harness({ client: { auditToolCalls } });
+    await h.commands["nimbus.showToolCalls"](row());
+    expect(auditToolCalls).toHaveBeenCalledTimes(3);
+    const md = h.openMarkdown.mock.calls[0]?.[1];
+    expect(md).not.toContain("first 500");
+    expect(md).toContain("The Gateway's paging stopped early; older calls were not checked.");
+  });
+
+  test("a null tool-call cursor with hasMore stops the loop and says so", async () => {
     const auditToolCalls = vi.fn(async (..._a: unknown[]) => ({
       toolCalls: [call(3, { a: 1 })],
       hasMore: true,
-      nextCursor: { calledAt: NOW - 3000, id: 3 },
+      nextCursor: null,
     }));
     const h = harness({ client: { auditToolCalls } });
     await h.commands["nimbus.showToolCalls"](row());
+    expect(auditToolCalls).toHaveBeenCalledTimes(1);
+    expect(h.openMarkdown.mock.calls[0]?.[1]).toContain("paging stopped early");
+  });
+
+  test("an empty tool-call page with hasMore stops the loop and says so", async () => {
+    let page = 0;
+    const auditToolCalls = vi.fn(async (..._a: unknown[]) => {
+      page += 1;
+      return {
+        toolCalls: page === 1 ? [call(1, { a: 1 })] : [],
+        hasMore: true,
+        nextCursor: { calledAt: NOW - page * 1000, id: 10 - page },
+      };
+    });
+    const h = harness({ client: { auditToolCalls } });
+    await h.commands["nimbus.showToolCalls"](row());
     expect(auditToolCalls).toHaveBeenCalledTimes(2);
-    expect(h.openMarkdown.mock.calls[0]?.[1]).not.toContain("newest 500");
+    expect(h.openMarkdown.mock.calls[0]?.[1]).toContain("paging stopped early");
+  });
+
+  test("an early stop with no file match qualifies the message", async () => {
+    const auditToolCalls = vi.fn(async (..._a: unknown[]) => ({
+      toolCalls: [call(4, { path: "src/b.ts" })],
+      hasMore: true,
+      nextCursor: null,
+    }));
+    const h = harness({
+      pick: byLabel("Calls mentioning this file"),
+      activeFile: FILE,
+      client: { auditToolCalls },
+    });
+    await h.commands["nimbus.showToolCalls"]();
+    expect(h.window.showInformationMessage).toHaveBeenCalledWith(
+      "Nimbus: no calls in the last 7 days mention this file (the Gateway's paging stopped early).",
+      {},
+    );
   });
 
   test("cancel during tool-call paging opens nothing", async () => {
@@ -421,8 +518,6 @@ describe("tool calls", () => {
     expect(auditToolCalls).toHaveBeenCalledTimes(1);
     expect(h.openMarkdown).not.toHaveBeenCalled();
   });
-
-  const FILE = { relative: "src/a.ts", absolute: "/w/src/a.ts", basename: "a.ts" };
 
   test("the file scope keeps only matches and counts unmatchable calls", async () => {
     const auditToolCalls = vi.fn(async (..._a: unknown[]) => ({
@@ -527,6 +622,19 @@ describe("verify", () => {
       "Audit chain intact — 42 rows verified.",
       {},
     );
+  });
+
+  test.each([
+    [1, "Audit chain intact — 1 row verified."],
+    [12_345, "Audit chain intact — 12,345 rows verified."],
+  ])("%d verified rows read as a counted noun", async (verifiedRows, text) => {
+    const h = harness({
+      client: {
+        auditVerify: vi.fn(async () => ({ ok: true, verifiedRows, lastVerifiedId: verifiedRows })),
+      },
+    });
+    await h.commands["nimbus.verifyAuditChain"]();
+    expect(h.window.showInformationMessage).toHaveBeenCalledWith(text, {});
   });
 
   test("a broken chain with a reason", async () => {

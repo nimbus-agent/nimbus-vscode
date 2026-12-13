@@ -78,12 +78,6 @@ type Cursor = { calledAt: number; id: number };
 
 type ResolvedScope = { scope: ToolCallScope; absolute: string };
 
-/** True when `next` sorts strictly older than `prev` (newest-first paging). */
-function movesOlder(next: Cursor, prev: Cursor | undefined): boolean {
-  if (prev === undefined) return true;
-  return next.calledAt < prev.calledAt || (next.calledAt === prev.calledAt && next.id < prev.id);
-}
-
 /** Runs `task` with a flag that turns true once the user cancels the notification. */
 async function withCancelFlag<R>(
   token: CancellationTokenLike,
@@ -129,7 +123,9 @@ export function createAuditCommands(
   const readApprovals = (
     client: AuditClientLike,
     base: ConsentHistoryParams,
-  ): Promise<{ decisions: ConsentDecision[]; moreOnGateway: boolean } | undefined> =>
+  ): Promise<
+    { decisions: ConsentDecision[]; moreOnGateway: boolean; partial: boolean } | undefined
+  > =>
     Promise.resolve(
       deps.window.withProgress(
         {
@@ -154,7 +150,10 @@ export function createAuditCommands(
                 page.nextCursor === null
               ) {
                 const moreOnGateway = held >= APPROVAL_CAP && page.hasMore;
-                return { decisions: decisions.slice(0, APPROVAL_CAP), moreOnGateway };
+                // Stopped with more reported and below the cap: a null cursor,
+                // an empty page or a cursor that did not move.
+                const partial = held < APPROVAL_CAP && page.hasMore;
+                return { decisions: decisions.slice(0, APPROVAL_CAP), moreOnGateway, partial };
               }
               cursor = page.nextCursor;
             }
@@ -165,7 +164,7 @@ export function createAuditCommands(
   const readToolCalls = (
     client: AuditClientLike,
     scope: ToolCallScope,
-  ): Promise<{ calls: ToolCallLogEntry[]; capHit: boolean } | undefined> =>
+  ): Promise<{ calls: ToolCallLogEntry[]; capHit: boolean; partial: boolean } | undefined> =>
     Promise.resolve(
       deps.window.withProgress(
         {
@@ -177,7 +176,9 @@ export function createAuditCommands(
           withCancelFlag(token, async (cancelled) => {
             if (scope.kind === "recent") {
               const page = await client.auditToolCalls({ limit: RECENT_PAGE });
-              return cancelled() ? undefined : { calls: page.toolCalls, capHit: false };
+              return cancelled()
+                ? undefined
+                : { calls: page.toolCalls, capHit: false, partial: false };
             }
             // `since` is fixed once, so every page reads the same window.
             const base =
@@ -186,7 +187,15 @@ export function createAuditCommands(
                 : { since: deps.now() - FILE_WINDOW_MS, limit: FILE_PAGE };
             const cap = scope.kind === "session" ? SESSION_CAP : FILE_CAP;
             const calls: ToolCallLogEntry[] = [];
+            // The client documents no page order, so paging takes no
+            // direction: it follows any cursor it has not sent before.
+            const seen = new Set<string>();
             let cursor: Cursor | undefined;
+            const done = (capHit: boolean, partial: boolean) => ({
+              calls: calls.slice(0, cap),
+              capHit,
+              partial,
+            });
             for (;;) {
               if (cancelled()) return undefined;
               const page = await client.auditToolCalls(
@@ -194,16 +203,13 @@ export function createAuditCommands(
               );
               if (cancelled()) return undefined;
               calls.push(...page.toolCalls);
+              if (!page.hasMore) return done(false, false);
+              if (calls.length >= cap) return done(true, false);
               const next = page.nextCursor;
-              if (
-                !page.hasMore ||
-                next === null ||
-                page.toolCalls.length === 0 ||
-                !movesOlder(next, cursor)
-              ) {
-                return { calls: calls.slice(0, cap), capHit: false };
-              }
-              if (calls.length >= cap) return { calls: calls.slice(0, cap), capHit: true };
+              if (next === null || page.toolCalls.length === 0) return done(false, true);
+              const key = `${next.calledAt}:${next.id}`;
+              if (seen.has(key)) return done(false, true);
+              seen.add(key);
               cursor = next;
             }
           }),
@@ -296,6 +302,7 @@ export function createAuditCommands(
           filterLabel: `${window.label} · ${filter.label}`,
           readAt: deps.now(),
           moreOnGateway: result.moreOnGateway,
+          partial: result.partial,
         }),
       );
     }),
@@ -319,7 +326,7 @@ export function createAuditCommands(
         });
       }
       if (calls.length === 0) {
-        info(noMatchMessage(scope, unmatchable, result.capHit));
+        info(noMatchMessage(scope, unmatchable, result.capHit, result.partial));
         return;
       }
       await deps.openMarkdown(
@@ -329,6 +336,7 @@ export function createAuditCommands(
           scope,
           readAt: deps.now(),
           capHit: result.capHit,
+          partial: result.partial,
           unmatchable,
         }),
       );
@@ -340,7 +348,10 @@ export function createAuditCommands(
         () => client.auditVerify({ full: true }),
       );
       if (res.ok) {
-        info(`Audit chain intact — ${res.verifiedRows} rows verified.`);
+        const n = res.verifiedRows;
+        info(
+          `Audit chain intact — ${n.toLocaleString("en-US")} ${n === 1 ? "row" : "rows"} verified.`,
+        );
         return;
       }
       const reason = res.reason !== undefined && res.reason !== "" ? `: ${res.reason}` : "";

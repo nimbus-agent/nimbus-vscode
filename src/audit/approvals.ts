@@ -48,6 +48,9 @@ export function shouldContinuePaging(
   return held < cap;
 }
 
+/** The start of the note for paging that stopped while the Gateway reported more. */
+export const PAGING_STOPPED_EARLY = "The Gateway's paging stopped early";
+
 export function decisionLabel(d: string): string {
   return d === "standing_approved" ? "approved by a standing rule" : d;
 }
@@ -74,6 +77,8 @@ export function renderApprovalHistory(input: {
   filterLabel: string;
   readAt: number;
   moreOnGateway: boolean;
+  /** The Gateway's paging stopped while it still reported more. */
+  partial: boolean;
   timeZoneOffsetMin?: number;
 }): string {
   const tz = input.timeZoneOffsetMin;
@@ -91,6 +96,7 @@ export function renderApprovalHistory(input: {
       "",
     );
   }
+  if (input.partial) out.push(`${PAGING_STOPPED_EARLY}; older decisions were not checked.`, "");
   out.push("| When | Action | Decision | Answered by |", "| --- | --- | --- | --- |");
   for (const d of input.decisions) {
     out.push(
