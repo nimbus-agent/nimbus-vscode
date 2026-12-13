@@ -1,5 +1,16 @@
+/** One row of the `@` mention dropdown. `description` is `""` for a file, `service · itemType` (or the service) for an index item. */
+export type MentionItem = {
+  key: string;
+  kind: "file" | "index";
+  label: string;
+  description: string;
+};
+export type IndexState = "ok" | "unavailable" | "skipped";
+
 export type ExtensionToWebview =
   | { type: "reset" }
+  | { type: "mentionResults"; seq: number; items: MentionItem[]; indexState: IndexState }
+  | { type: "suggestion"; gen: number; chip?: { label: string } }
   | {
       type: "hydrate";
       turns: Array<{ role: "user" | "assistant"; text: string; timestamp: number }>;
@@ -60,4 +71,8 @@ export type WebviewToExtension =
   | { type: "startGateway" }
   | { type: "openExternal"; url: string }
   | { type: "detachContext"; id: string }
-  | { type: "openAttachPicker" };
+  | { type: "openAttachPicker" }
+  | { type: "mentionQuery"; seq: number; query: string }
+  | { type: "mentionPick"; key: string }
+  | { type: "acceptSuggestion"; gen: number }
+  | { type: "dropFiles"; uris: string[] };
