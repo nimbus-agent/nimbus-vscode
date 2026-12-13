@@ -235,7 +235,10 @@ export function buildIndexRows(s: IndexRowsState): SidebarItem[] {
     });
   }
   if (s.error !== undefined) {
-    rows.push(errorRow("Failed to load index", s.error));
+    rows.push({
+      ...errorRow("Failed to load index", s.error),
+      command: { command: "nimbus.refreshIndex", title: "Retry" },
+    });
     return rows;
   }
   if (s.groups.length === 0) {
@@ -246,15 +249,17 @@ export function buildIndexRows(s: IndexRowsState): SidebarItem[] {
   const loadMore = { command: "nimbus.indexLoadMore", title: "Load More Index Items" };
   if (s.more === "more") {
     rows.push({
+      id: "index:more",
       label: "Load more",
       description: `${s.loadedCount} loaded`,
       iconId: "ellipsis",
       command: loadMore,
     });
   } else if (s.more === "loading") {
-    rows.push({ label: "Loading more…", iconId: "ellipsis" });
+    rows.push({ id: "index:more", label: "Loading more…", iconId: "ellipsis" });
   } else if (s.more !== "none") {
     rows.push({
+      id: "index:more",
       label: "Couldn't load more — click to retry",
       iconId: "warning",
       tooltip: s.more.error,

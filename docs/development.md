@@ -183,6 +183,11 @@ here from the roadmap, which now holds only work that is not built.
 - **Index view filters and paging.** Unit tests cover the view state, the rows
   and the commands; not yet checked in a real editor:
   - *Load more* keeping expanded service groups expanded, and focus in place;
+  - keyboard focus staying on the *Load more* row when it turns into
+    *Loading more…*;
+  - against a pre-12.3.0 Gateway, whether it honours the `services` / `types`
+    / `sinceMs` / `untilMs` filters on `index.queryItems` (if it ignores them
+    the view would say *Filtered:* over unfiltered rows);
   - the `Showing the first 100 items` note against a Gateway older than
     12.3.0;
   - Esc at any step of the *Filter Index…* picker keeping the loaded pages;

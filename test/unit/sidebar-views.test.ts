@@ -441,14 +441,18 @@ describe("createIndexView", () => {
   test("setFilter with an equivalent filter keeps the pages and fetches nothing", async () => {
     const s = setup();
     s.view.setFilter("service:github");
-    await firstRender(s, page([item("a")]));
+    await firstRender(s, page([item("a")], { hasMore: true, nextCursor: cursor("a") }));
+    const more = s.view.loadMore();
+    call(s.l.calls, 1).d.resolve(page([item("b")]));
+    await more;
     s.view.setFilter("service:github some free text");
     expect(s.view.filter()).toBe("service:github");
-    expect(labels((await s.view.getChildren()) as Array<{ label: string }>)).toEqual([
-      "Filtered: service github",
-      "GitHub",
-    ]);
-    expect(s.l.loadPage).toHaveBeenCalledTimes(1);
+    const rows = (await s.view.getChildren()) as Array<{ label: string }>;
+    expect(labels(rows)).toEqual(["Filtered: service github", "GitHub"]);
+    const [, group] = rows;
+    if (group === undefined) throw new Error("expected a group");
+    expect(labels(await s.view.getChildren(group))).toEqual(["a", "b"]);
+    expect(s.l.loadPage).toHaveBeenCalledTimes(2);
   });
 
   test("setFilter with a changed filter starts over from page one", async () => {

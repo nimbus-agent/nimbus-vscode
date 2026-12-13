@@ -300,6 +300,9 @@ describe("buildIndexRows", () => {
       tooltip: "boom",
     });
     expect(retry?.command?.command).toBe("nimbus.indexLoadMore");
+    expect(more?.id).toBe("index:more");
+    expect(retry?.id).toBe("index:more");
+    expect(buildIndexRows({ ...base, more: "loading" }).at(-1)?.id).toBe("index:more");
   });
   test("older-gateway note", () => {
     const note = buildIndexRows({ ...base, truncatedOldGateway: { limit: 100 } }).at(-1);
@@ -329,6 +332,7 @@ describe("buildIndexRows", () => {
     });
     expect(rows.map((r) => r.label)).toEqual(["Filtered: type pr", "Failed to load index"]);
     expect(rows[1]).toMatchObject({ tooltip: "down", iconId: "error" });
+    expect(rows[1]?.command).toEqual({ command: "nimbus.refreshIndex", title: "Retry" });
     expect(buildIndexRows({ ...base, groups: [], error: "x" }).map((r) => r.label)).toEqual([
       "Failed to load index",
     ]);

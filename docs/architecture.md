@@ -450,7 +450,9 @@ egress gate.
   page one only, by the **raw** row count the Gateway returned — not the count
   after parsing and de-duplication, which a few malformed rows would push under
   the limit — and only when `hasMore` is absent, which is how a pre-12.3.0
-  Gateway answers (it ignores `cursor` too).
+  Gateway answers (it ignores `cursor` too). (Defensive: the pinned client
+  rejects a malformed page outright, so today `rawCount` equals the parsed
+  count.)
 - **Context keys.** `nimbus.indexFiltered` and `nimbus.indexHasMore` start
   `false` at activation and follow the view's `onState`, changed only when the
   value changes. They gate the *Clear Index Filter* title button and the
