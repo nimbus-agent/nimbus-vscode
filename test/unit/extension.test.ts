@@ -40,6 +40,7 @@ import type {
   ProgressLike,
   QuickPickLike,
   StatusBarItemHandle,
+  TextEditorLike,
   WindowApi,
   WorkspaceApi,
 } from "../../src/vscode-shim.js";
@@ -198,6 +199,12 @@ interface Captured {
   treeProviders: Map<string, RegisteredProvider>;
   saveJsonCalls: Array<{ defaultName: string; content: string }>;
   quickPicks: FakeQuickPick[];
+  /** The fake `fs.realpath`: a call means the path went through attachFilePath. */
+  fsRealpath: ReturnType<typeof vi.fn>;
+  /** Fires every onDidChangeActiveTextEditor listener, as VS Code does. */
+  fireActiveEditorChange: () => void;
+  /** Fires every onDidCloseTextDocument listener for a document. */
+  fireDocumentClosed: (d: { uri: { fsPath: string; scheme: string } }) => void;
 }
 
 // The minimal shape the extension registers per tree view, captured so tests
@@ -224,6 +231,7 @@ interface FakeQuickPick {
   onDidChangeValue(cb: (v: string) => void): { dispose(): void };
   onDidAccept(cb: () => void): { dispose(): void };
   onDidHide(cb: () => void): { dispose(): void };
+  onDidTriggerItemButton(cb: (e: unknown) => void): { dispose(): void };
   show(): void;
   hide(): void;
   dispose(): void;
@@ -257,6 +265,7 @@ function makeFakeQuickPick(): FakeQuickPick {
       hideCbs.push(cb);
       return { dispose: () => undefined };
     },
+    onDidTriggerItemButton: (_cb) => ({ dispose: () => undefined }),
     show: () => {
       qp.shown = true;
     },
@@ -325,7 +334,7 @@ function makeFixture(opts: {
   realProofSave?: boolean;
   quickPickAnswers?: Array<
     | { label: string; preset?: { label: string; prompt: string; edit?: true } }
-    | { label: string; kind: "file"; path: string }
+    | { label: string; kind: "file"; path: string; fsPath: string }
     | { label: string; description?: string; kind: "index"; item: IndexItem; snippet: string }
     | { label: string; kind: "status" }
     | undefined
@@ -353,6 +362,10 @@ function makeFixture(opts: {
    * the "file deleted since indexed" case the cache already tolerates.
    */
   fileContents?: Record<string, string>;
+  /** Overrides the fake `fs.realpath` per path (identity otherwise); undefined = cannot resolve. */
+  realpaths?: Record<string, string | undefined>;
+  /** Paths the fake `fs.isDirectory` reports as directories. */
+  directories?: readonly string[];
 }): Captured & { deps: ActivateDeps } {
   const ctx: ExtensionContextLike = {
     subscriptions: [],
@@ -382,6 +395,12 @@ function makeFixture(opts: {
 
   const webviewMessageHandlers: Array<(msg: unknown) => void> = [];
   const postedToWebview: unknown[] = [];
+  const activeEditorListeners: Array<() => void> = [];
+  const closeDocListeners: Array<(d: { uri: { fsPath: string; scheme: string } }) => void> = [];
+  const fsRealpath = vi.fn(async (p: string): Promise<string | undefined> => {
+    const map = opts.realpaths ?? {};
+    return p in map ? map[p] : p;
+  });
   const openedDocs: Array<{ title: string; content: string }> = [];
   const treeProviders = new Map<string, RegisteredProvider>();
   const panelDisposeListeners: Array<() => void> = [];
@@ -459,7 +478,10 @@ function makeFixture(opts: {
       treeProviders.set(viewId, options.treeDataProvider as RegisteredProvider);
       return { reveal: vi.fn(async () => undefined), dispose: () => undefined };
     }) as unknown as WindowApi["createTreeView"],
-    onDidChangeActiveTextEditor: vi.fn((_listener: () => void) => ({ dispose: () => undefined })),
+    onDidChangeActiveTextEditor: vi.fn((listener: () => void) => {
+      activeEditorListeners.push(listener);
+      return { dispose: () => undefined };
+    }),
     activeTextEditor:
       opts.activeEditor === undefined
         ? undefined
@@ -530,6 +552,10 @@ function makeFixture(opts: {
     findFiles: vi.fn((_include: string, _exclude: string | undefined, _max: number) =>
       Promise.resolve([...(opts.findFilesResult ?? [])]),
     ),
+    onDidCloseTextDocument: (listener) => {
+      closeDocListeners.push(listener);
+      return { dispose: () => undefined };
+    },
   };
 
   const commands: CommandsApi = {
@@ -566,6 +592,10 @@ function makeFixture(opts: {
     saveJson: async (defaultName: string, content: string) => {
       saveJsonCalls.push({ defaultName, content });
       return opts.saveJsonResult;
+    },
+    fs: {
+      realpath: fsRealpath,
+      isDirectory: async (p: string) => (opts.directories ?? []).includes(p),
     },
   };
 
@@ -604,6 +634,13 @@ function makeFixture(opts: {
     treeProviders,
     saveJsonCalls,
     quickPicks,
+    fsRealpath,
+    fireActiveEditorChange: () => {
+      for (const l of activeEditorListeners) l();
+    },
+    fireDocumentClosed: (d) => {
+      for (const l of closeDocListeners) l(d);
+    },
     deps,
   };
 }
@@ -1155,7 +1192,14 @@ describe("activateWithDeps", () => {
       findFilesResult: [{ fsPath: "/home/dev/proj/src/a.ts" }],
       fileContents: { "/home/dev/proj/src/a.ts": "console.log('hi');\n" },
       openClient: makeFakeClient({ searchRanked: async () => [] } as never),
-      quickPickAnswers: [{ label: "$(file) src/a.ts", kind: "file", path: "src/a.ts" }],
+      quickPickAnswers: [
+        {
+          label: "$(file) src/a.ts",
+          kind: "file",
+          path: "src/a.ts",
+          fsPath: "/home/dev/proj/src/a.ts",
+        },
+      ],
     });
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
@@ -1527,7 +1571,14 @@ describe("activateWithDeps", () => {
         searchRanked: async () => [],
       } as unknown as Partial<ClientLike>),
       inputBoxAnswers: ["hi"],
-      quickPickAnswers: [{ label: "$(file) src/a.ts", kind: "file", path: "src/a.ts" }],
+      quickPickAnswers: [
+        {
+          label: "$(file) src/a.ts",
+          kind: "file",
+          path: "src/a.ts",
+          fsPath: "/home/dev/proj/src/a.ts",
+        },
+      ],
     });
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
@@ -1602,7 +1653,9 @@ describe("activateWithDeps", () => {
       workspaceFolders: [{ uri: { fsPath: "/home/dev/proj" } }],
       findFilesResult: [{ fsPath: "/home/dev/proj/.env" }],
       openClient: makeFakeClient({ searchRanked: async () => [] } as never),
-      quickPickAnswers: [{ label: "$(file) .env", kind: "file", path: ".env" }],
+      quickPickAnswers: [
+        { label: "$(file) .env", kind: "file", path: ".env", fsPath: "/home/dev/proj/.env" },
+      ],
     });
     f.deps.workspace.openTextDocument = openTextDocument;
     activateWithDeps(f.ctx, f.deps);
@@ -4812,7 +4865,14 @@ describe("attachments, end to end", () => {
       findFilesResult: [{ fsPath: "/home/dev/proj/src/a.ts" }],
       fileContents,
       openClient: makeFakeClient({ askStream, searchRanked: async () => [] } as never),
-      quickPickAnswers: [{ label: "$(file) src/a.ts", kind: "file", path: "src/a.ts" }],
+      quickPickAnswers: [
+        {
+          label: "$(file) src/a.ts",
+          kind: "file",
+          path: "src/a.ts",
+          fsPath: "/home/dev/proj/src/a.ts",
+        },
+      ],
       inputBoxAnswers: ["what does this export?"],
     });
     activateWithDeps(f.ctx, f.deps);
@@ -7439,6 +7499,364 @@ describe("Your branch wiring", () => {
           expect(state.resolveCalls).toBeGreaterThan(before);
         }, 20_000);
       });
+    });
+  });
+});
+
+describe("faster attaching: mentions, suggestion, drop", () => {
+  const ROOT = "/home/dev/proj";
+  const A = `${ROOT}/src/a.ts`;
+  const B = `${ROOT}/src/b.ts`;
+  const INDEX_ITEM = { id: "gdrive:1", name: "Q3 Deck", service: "gdrive", itemType: "file" };
+  const INDEX_HIT = {
+    indexPrimaryKey: "gdrive:1",
+    name: "Q3 Deck",
+    service: "gdrive",
+    itemType: "file",
+    semanticSnippet: "Quarterly numbers.",
+  };
+
+  type Msg = { type: string } & Record<string, unknown>;
+  const ofType = (f: Captured, type: string): Msg[] =>
+    f.postedToWebview.filter(
+      (m): m is Msg => typeof m === "object" && m !== null && (m as Msg).type === type,
+    );
+  const fileChips = (f: Captured): readonly WireChip[] => lastAttachments(f)?.chips ?? [];
+
+  // Activates, connects, and opens the panel (New Conversation creates it and
+  // registers its message handler); returns that handler.
+  async function setup(
+    extra: Parameters<typeof makeFixture>[0] = {},
+  ): Promise<{ f: ReturnType<typeof makeFixture>; fire: (m: unknown) => void }> {
+    const f = makeFixture({
+      workspaceFolders: [{ uri: { fsPath: ROOT } }],
+      findFilesResult: [{ fsPath: A }, { fsPath: B }],
+      fileContents: { [A]: "export const a = 1;\n", [B]: "export const b = 2;\n" },
+      openClient: makeFakeClient({ searchRanked: async () => [INDEX_HIT] } as never),
+      ...extra,
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.newConversation")();
+    const fire = f.webviewMessageHandlers[0];
+    if (fire === undefined) throw new Error("no webview message handler registered");
+    return { f, fire };
+  }
+
+  const keyFor = (f: Captured, label: string): string => {
+    const res = ofType(f, "mentionResults").at(-1) as
+      | { items: Array<{ key: string; label: string }> }
+      | undefined;
+    const key = res?.items.find((i) => i.label === label)?.key;
+    if (key === undefined) throw new Error(`no mention row for ${label}`);
+    return key;
+  };
+
+  test("mentionQuery message posts mentionResults", async () => {
+    const { f, fire } = await setup();
+    fire({ type: "mentionQuery", seq: 1, query: "Q3" });
+    await flush();
+    const res = ofType(f, "mentionResults").at(-1) as
+      | { seq: number; items: Array<{ kind: string; label: string }>; indexState: string }
+      | undefined;
+    expect(res?.seq).toBe(1);
+    expect(res?.indexState).toBe("ok");
+    expect(res?.items.some((i) => i.kind === "index" && i.label === "Q3 Deck")).toBe(true);
+    expect(f.deps.workspace.findFiles).toHaveBeenCalledWith(
+      "**/*",
+      "**/{node_modules,dist,out,build,.git,coverage}/**",
+      5000,
+    );
+
+    fire({ type: "mentionQuery", seq: 2, query: "" });
+    await flush();
+    const files = ofType(f, "mentionResults").at(-1) as
+      | { items: Array<{ label: string }> }
+      | undefined;
+    expect(files?.items.map((i) => i.label)).toEqual(["src/a.ts", "src/b.ts"]);
+  });
+
+  test("mentionQuery with a non-integer seq is ignored", async () => {
+    const { f, fire } = await setup();
+    fire({ type: "mentionQuery", seq: 1.5, query: "a" });
+    fire({ type: "mentionQuery", seq: "1", query: "a" });
+    fire({ type: "mentionQuery", seq: -1, query: "a" });
+    fire({ type: "mentionQuery", seq: Number.POSITIVE_INFINITY, query: "a" });
+    fire({ type: "mentionQuery", seq: 1, query: 42 });
+    fire({ type: "mentionQuery", seq: 1 });
+    await flush();
+    expect(ofType(f, "mentionResults")).toEqual([]);
+  });
+
+  test("mentionPick message attaches the picked file", async () => {
+    const { f, fire } = await setup();
+    fire({ type: "mentionQuery", seq: 1, query: "" });
+    await flush();
+    fire({ type: "mentionPick", key: 42 }); // not a string: ignored
+    fire({ type: "mentionPick", key: keyFor(f, "src/b.ts") });
+    await flush();
+    expect(fileChips(f).map((c) => c.label)).toEqual(["src/b.ts"]);
+    expect(f.fsRealpath).toHaveBeenCalledWith(B);
+  });
+
+  test("ready posts a suggestion for the active file", async () => {
+    const { f, fire } = await setup({ activeEditor: { text: "", fileName: A } });
+    fire({ type: "ready" });
+    await flush();
+    const s = ofType(f, "suggestion").at(-1) as
+      | { gen: number; chip?: { label: string } }
+      | undefined;
+    expect(s?.chip).toEqual({ label: "src/a.ts" });
+  });
+
+  test("acceptSuggestion message attaches the active file, and the suggestion then clears", async () => {
+    const { f, fire } = await setup({ activeEditor: { text: "", fileName: A } });
+    fire({ type: "ready" });
+    await flush();
+    const s = ofType(f, "suggestion").at(-1) as { gen: number } | undefined;
+    if (s === undefined) throw new Error("no suggestion posted");
+    fire({ type: "acceptSuggestion", gen: String(s.gen) }); // wrong type: ignored
+    fire({ type: "acceptSuggestion", gen: s.gen + 0.5 }); // not an integer: ignored
+    await flush();
+    expect(fileChips(f)).toEqual([]);
+    fire({ type: "acceptSuggestion", gen: s.gen });
+    await flush();
+    expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+    // onAttachmentsChanged → postSuggestion: the file is attached now, so the
+    // newest suggestion carries no chip.
+    const after = ofType(f, "suggestion").at(-1) as { chip?: unknown } | undefined;
+    expect(after).toBeDefined();
+    expect(after && "chip" in after).toBe(false);
+  });
+
+  test("the suggestion follows file editors and ignores undefined and non-file ones", async () => {
+    const { f, fire } = await setup({ activeEditor: { text: "", fileName: A } });
+    const win = f.deps.window as { activeTextEditor: TextEditorLike | undefined };
+    const base = win.activeTextEditor;
+    if (base === undefined) throw new Error("no editor");
+    const editorFor = (fileName: string, scheme: string): TextEditorLike => {
+      return { ...base, document: { ...base.document, fileName, uri: { scheme } } };
+    };
+    const lastLabel = (): string | undefined =>
+      (ofType(f, "suggestion").at(-1) as { chip?: { label: string } } | undefined)?.chip?.label;
+
+    win.activeTextEditor = editorFor(B, "file");
+    f.fireActiveEditorChange();
+    expect(lastLabel()).toBe("src/b.ts");
+    win.activeTextEditor = undefined; // the chat webview took focus
+    f.fireActiveEditorChange();
+    win.activeTextEditor = editorFor("Untitled-1", "untitled");
+    f.fireActiveEditorChange();
+    fire({ type: "ready" });
+    await flush();
+    expect(lastLabel()).toBe("src/b.ts");
+
+    f.fireDocumentClosed({ uri: { fsPath: B, scheme: "file" } });
+    expect(lastLabel()).toBeUndefined();
+  });
+
+  test("dropFiles with a malformed URI does not throw and attaches the valid ones", async () => {
+    const { f, fire } = await setup();
+    expect(() =>
+      fire({
+        type: "dropFiles",
+        uris: [`file://${A}`, "no scheme here", 42, `file://${ROOT}/${"x".repeat(2100)}`],
+      }),
+    ).not.toThrow();
+    await flush();
+    expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+    expect(f.infoMessages.length).toBeGreaterThan(0);
+
+    fire({ type: "dropFiles", uris: `file://${B}` }); // not an array: ignored
+    await flush();
+    expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+  });
+
+  test("dropFiles with 25 entries handles 20", async () => {
+    const { f, fire } = await setup();
+    const uris = Array.from({ length: 25 }, (_, i) => `file://${ROOT}/f${i}.ts`);
+    fire({ type: "dropFiles", uris });
+    await flush();
+    await flush();
+    expect(fileChips(f)).toHaveLength(20);
+    expect(f.fsRealpath).not.toHaveBeenCalledWith(`${ROOT}/f20.ts`);
+  });
+
+  test("attach picker picks the same file twice: one chip", async () => {
+    const pick = { label: "$(file) src/a.ts", kind: "file" as const, path: "src/a.ts", fsPath: A };
+    const { f } = await setup({ quickPickAnswers: [pick, pick] });
+    await cmd(f, "nimbus.attachContext")();
+    await cmd(f, "nimbus.attachContext")();
+    expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+  });
+
+  test("attaching an already-attached index item makes no searchRanked call", async () => {
+    const searchRanked = vi.fn(async (_p: { name?: string; limit?: number }) => []);
+    const { f } = await setup({ openClient: makeFakeClient({ searchRanked } as never) });
+    const row = { label: "Q3 Deck", contextValue: "nimbusIndexItem", payload: INDEX_ITEM };
+    await cmd(f, "nimbus.attachIndexItemToAsk")(row);
+    expect(searchRanked).toHaveBeenCalledTimes(1);
+    const revealed = f.panelRevealedCount;
+    await cmd(f, "nimbus.attachIndexItemToAsk")(row);
+    expect(searchRanked).toHaveBeenCalledTimes(1);
+    expect(fileChips(f)).toHaveLength(1);
+    // A duplicate still reveals, so the attach never looks like it did nothing.
+    expect(f.panelRevealedCount).toBe(revealed + 1);
+  });
+
+  test("New Conversation and open session reset mention keys", async () => {
+    const { f, fire } = await setup();
+    fire({ type: "mentionQuery", seq: 5, query: "" });
+    await flush();
+    const key = keyFor(f, "src/a.ts");
+    await cmd(f, "nimbus.newConversation")();
+    fire({ type: "mentionPick", key });
+    await flush();
+    expect(fileChips(f)).toEqual([]);
+    // The seq counter reset too: a low seq is answered again.
+    fire({ type: "mentionQuery", seq: 1, query: "" });
+    await flush();
+    expect((ofType(f, "mentionResults").at(-1) as unknown as { seq: number }).seq).toBe(1);
+
+    const key2 = keyFor(f, "src/a.ts");
+    await cmd(f, "nimbus.openSession")("sess-1");
+    fire({ type: "mentionPick", key: key2 });
+    await flush();
+    expect(fileChips(f)).toEqual([]);
+
+    fire({ type: "mentionQuery", seq: 1, query: "" });
+    await flush();
+    const key3 = keyFor(f, "src/a.ts");
+    f.disposeChatPanel();
+    fire({ type: "mentionPick", key: key3 });
+    await flush();
+    expect(f.fsRealpath).not.toHaveBeenCalledWith(A);
+  });
+
+  test("open agent chat resets mention keys", async () => {
+    const { f, fire } = await setup();
+    fire({ type: "mentionQuery", seq: 1, query: "" });
+    await flush();
+    const key = keyFor(f, "src/a.ts");
+    await cmd(f, "nimbus.openAgentChat")({ id: "coder", label: "Coder" });
+    fire({ type: "mentionPick", key });
+    await flush();
+    expect(fileChips(f)).toEqual([]);
+  });
+
+  describe("every attach entry point reaches the shared path", () => {
+    const fileEntries: Array<[string, (f: Captured, fire: (m: unknown) => void) => Promise<void>]> =
+      [
+        [
+          "attach picker, file row",
+          async (f) => {
+            await cmd(f, "nimbus.attachContext")();
+          },
+        ],
+        [
+          "@ mention, file row",
+          async (f, fire) => {
+            fire({ type: "mentionQuery", seq: 1, query: "" });
+            await flush();
+            fire({ type: "mentionPick", key: keyFor(f, "src/a.ts") });
+            await flush();
+          },
+        ],
+        [
+          "suggested chip",
+          async (f, fire) => {
+            fire({ type: "ready" });
+            await flush();
+            const s = ofType(f, "suggestion").at(-1) as unknown as { gen: number };
+            fire({ type: "acceptSuggestion", gen: s.gen });
+            await flush();
+          },
+        ],
+        [
+          "drop",
+          async (_f, fire) => {
+            fire({ type: "dropFiles", uris: [`file://${A}`] });
+            await flush();
+          },
+        ],
+      ];
+
+    test.each(fileEntries)("%s goes through attachFilePath", async (_name, run) => {
+      const { f, fire } = await setup({
+        activeEditor: { text: "", fileName: A },
+        quickPickAnswers: [
+          { label: "$(file) src/a.ts", kind: "file", path: "src/a.ts", fsPath: A },
+        ],
+      });
+      await run(f, fire);
+      expect(f.fsRealpath).toHaveBeenCalledWith(A);
+      expect(fileChips(f).map((c) => c.label)).toEqual(["src/a.ts"]);
+    });
+
+    // Each runs against an item named `name`: the picker and the Index view
+    // are handed it directly, `@` finds it through searchRanked.
+    type IndexRun = (f: Captured, fire: (m: unknown) => void, name: string) => Promise<void>;
+    const indexEntries: Array<[string, IndexRun]> = [
+      [
+        "attach picker, index row",
+        async (f) => {
+          await cmd(f, "nimbus.attachContext")();
+        },
+      ],
+      [
+        "@ mention, index row",
+        async (f, fire, name) => {
+          fire({ type: "mentionQuery", seq: 1, query: "Q3" });
+          await flush();
+          fire({ type: "mentionPick", key: keyFor(f, name) });
+          await flush();
+        },
+      ],
+      [
+        "Index view, Attach to Ask",
+        async (f, _fire, name) => {
+          await cmd(
+            f,
+            "nimbus.attachIndexItemToAsk",
+          )({
+            label: name,
+            contextValue: "nimbusIndexItem",
+            payload: { ...INDEX_ITEM, name },
+          });
+        },
+      ],
+    ];
+    const indexSetup = (name: string) => {
+      const answer = {
+        label: `$(database) ${name}`,
+        kind: "index" as const,
+        item: { ...INDEX_ITEM, name } as IndexItem,
+        snippet: "Quarterly numbers.",
+      };
+      return setup({
+        openClient: makeFakeClient({
+          searchRanked: async () => [{ ...INDEX_HIT, name }],
+        } as never),
+        quickPickAnswers: [answer, answer, answer],
+      });
+    };
+
+    // Two observations only attachIndexItem makes: its secret-name refusal
+    // (a warning and no chip), and its dedup — each entry point attaching an
+    // item that another one already attached still leaves one chip.
+    test.each(indexEntries)("%s goes through attachIndexItem", async (_name, run) => {
+      const secret = await indexSetup(".env");
+      await run(secret.f, secret.fire, ".env");
+      expect(secret.f.warnMessages.some((m) => m.includes(".env") && m.includes("secret"))).toBe(
+        true,
+      );
+      expect(fileChips(secret.f)).toEqual([]);
+
+      const { f, fire } = await indexSetup("Q3 Deck");
+      await run(f, fire, "Q3 Deck");
+      expect(fileChips(f)).toHaveLength(1);
+      for (const [, other] of indexEntries) await other(f, fire, "Q3 Deck");
+      expect(fileChips(f)).toHaveLength(1);
     });
   });
 });

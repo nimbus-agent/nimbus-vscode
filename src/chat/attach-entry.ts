@@ -115,10 +115,13 @@ function lexicalRel(root: string, abs: string): string | undefined {
   return isInsideRel(p, rel) ? toSlash(rel) : undefined;
 }
 
+/** Present and non-empty: the one test for an optional hit field, everywhere. */
+function present(v: string | undefined): v is string {
+  return v !== undefined && v !== "";
+}
+
 function describeHit(hit: IndexHit): string {
-  return hit.itemType !== undefined && hit.itemType !== ""
-    ? `${hit.service} · ${hit.itemType}`
-    : hit.service;
+  return present(hit.itemType) ? `${hit.service} · ${hit.itemType}` : hit.service;
 }
 
 export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
@@ -250,8 +253,8 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
       id: hit.indexPrimaryKey,
       name: hit.name,
       service: hit.service,
-      ...(hit.itemType !== undefined ? { itemType: hit.itemType } : {}),
-      ...(hit.url !== undefined ? { url: hit.url } : {}),
+      ...(present(hit.itemType) ? { itemType: hit.itemType } : {}),
+      ...(present(hit.url) ? { url: hit.url } : {}),
     };
     await deps.attachIndexItem(item, hit.semanticSnippet ?? "");
   }

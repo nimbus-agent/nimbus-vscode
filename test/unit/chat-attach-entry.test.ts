@@ -353,6 +353,20 @@ describe("mentionQuery", () => {
     expect(Object.keys((call?.[0] ?? {}) as object)).toEqual(["id", "name", "service"]);
   });
 
+  test("an empty itemType or url is treated as absent in both the row and the pick", async () => {
+    h.searchRanked.mockResolvedValueOnce([
+      { indexPrimaryKey: "c", name: "Blank", service: "slack", itemType: "", url: "" },
+    ]);
+    const e = createAttachEntry(h.deps);
+    await e.mentionQuery(3, "bl");
+    expect(lastMention(h.posted).items).toEqual([
+      { key: "m3:0", kind: "index", label: "Blank", description: "slack" },
+    ]);
+    await e.mentionPick("m3:0");
+    const call = h.attachIndexItem.mock.calls.at(-1);
+    expect(Object.keys((call?.[0] ?? {}) as object)).toEqual(["id", "name", "service"]);
+  });
+
   test("keeps at most 5 index rows", async () => {
     h.searchRanked.mockResolvedValueOnce(
       Array.from({ length: 7 }, (_, i) => ({

@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
-import { realpath as nodeRealpath } from "node:fs/promises";
+import { realpath as nodeRealpath, stat as nodeStat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 
 import {
@@ -32,6 +32,7 @@ import { createNamespaceStore } from "./briefs/namespace-store.js";
 import { sameFile, toRelativeRef, whyParams } from "./briefs/params.js";
 import { createPeekHover } from "./briefs/peek-hover.js";
 import { registerWhyPeekHover } from "./briefs/real-hover.js";
+import { createAttachEntry, type DropEntry, type IndexHit } from "./chat/attach-entry.js";
 import { createAttachmentCache } from "./chat/attachment-cache.js";
 import { toRepoRelative } from "./chat/attachment-paths.js";
 import {
@@ -40,6 +41,7 @@ import {
   createChatController,
 } from "./chat/chat-controller.js";
 import type { ChatPanel, ChatPanelFactory } from "./chat/chat-panel.js";
+import { DROP_MAX, DROP_URI_MAX } from "./chat/drop.js";
 import { createRealChatPanelFactory } from "./chat/real-chat-panel.js";
 import { createSessionStore } from "./chat/session-store.js";
 import type {
@@ -234,6 +236,41 @@ export interface ActivateDeps {
   ) => DisposableLike;
   /** Draft reply's "Copy and open"; the real one is the system clipboard. */
   writeClipboard?: (text: string) => Promise<void>;
+  /**
+   * The disk checks behind Ask's shared attach path. The defaults wrap
+   * `node:fs/promises` and answer `undefined` / `false` on any error.
+   */
+  fs?: {
+    realpath(p: string): Promise<string | undefined>;
+    isDirectory(p: string): Promise<boolean>;
+  };
+}
+
+const defaultAttachFs: NonNullable<ActivateDeps["fs"]> = {
+  realpath: async (p) => {
+    try {
+      return await nodeRealpath(p);
+    } catch {
+      return undefined;
+    }
+  },
+  isDirectory: async (p) => {
+    try {
+      return (await nodeStat(p)).isDirectory();
+    } catch {
+      return false;
+    }
+  },
+};
+
+// The workspace walk every file source of Ask shares: the picker and the
+// mention list. Passing `undefined` instead would fall back to the user's
+// `files.exclude`, whose default covers only VCS metadata.
+const ATTACH_FILE_EXCLUDE = "**/{node_modules,dist,out,build,.git,coverage}/**";
+
+/** A webview-supplied number that is a safe integer (so finite). */
+function isInt(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v);
 }
 
 export function activateWithDeps(
@@ -532,7 +569,7 @@ export function activateWithDeps(
   let activeAgent: string | undefined;
   const registeredHitlStreams = new Set<string>();
 
-  const ensureChatController = (): ChatController | undefined => {
+  const ensureChatController = (opts?: { preserveFocus?: boolean }): ChatController | undefined => {
     if (chatController !== undefined) return chatController;
     const c = connection.client();
     if (c === undefined) {
@@ -541,7 +578,7 @@ export function activateWithDeps(
       );
       return undefined;
     }
-    const panel = chatPanelFactory.createOrReveal();
+    const panel = chatPanelFactory.createOrReveal(opts);
     // Pass-through: the user typed this, so the gate records rather than
     // prompts. Routing it anyway is what makes "no call site bypasses the
     // seam" true rather than aspirational.
@@ -601,6 +638,9 @@ export function activateWithDeps(
       log,
       agent: () => activeAgent ?? settings.askAgent(),
       readFile: readAttachment,
+      // Keeps the suggested chip honest: a file attached by any route stops
+      // being suggested, and one detached is offered again.
+      onAttachmentsChanged: () => attachEntry.postSuggestion(),
     });
     panel.onMessage((msg) => {
       if (msg === null || typeof msg !== "object") return;
@@ -611,6 +651,7 @@ export function activateWithDeps(
     });
     panel.onDispose(() => {
       chatController = undefined;
+      attachEntry.reset();
       for (const [, resolve] of pendingInlineHitl) resolve(undefined);
       pendingInlineHitl.clear();
     });
@@ -646,11 +687,18 @@ export function activateWithDeps(
     ctl: ChatController,
     item: IndexItem,
     known: string,
+    opts?: { preserveFocus?: boolean },
   ): Promise<void> => {
     if (isSecretPath(item.name)) {
       void deps.window.showWarningMessage(
         `Nimbus: "${item.name}" looks like it may hold a secret and was not attached.`,
       );
+      return;
+    }
+    // Checked before the snippet lookup, so attaching the same item again from
+    // any entry point costs no RPC; it still reveals, as a fresh attach would.
+    if (ctl.attachments().some((a) => a.kind === "index" && a.itemId === item.id)) {
+      chatPanelFactory.current()?.reveal(opts);
       return;
     }
     let snippet = known;
@@ -676,8 +724,70 @@ export function activateWithDeps(
     // already exists) it returns the cached controller with no reveal, so an
     // attach from a background tab group would otherwise look like nothing
     // happened.
-    chatPanelFactory.current()?.reveal();
+    chatPanelFactory.current()?.reveal(opts);
   };
+
+  // The shared attach path for files (and the host side of `@` mentions, the
+  // suggested chip and drop). Every file attach — picker, mention, suggestion,
+  // drop — goes through `attachEntry.attachFilePath`, which realpaths the
+  // target against folder 0 before anything is read; every index attach goes
+  // through `attachIndexItem` above.
+  const attachFs = deps.fs ?? defaultAttachFs;
+  const attachEntry = createAttachEntry({
+    root: workspaceRoot,
+    realpath: (p) => attachFs.realpath(p),
+    isDirectory: (p) => attachFs.isDirectory(p),
+    listFiles: async () =>
+      (await deps.workspace.findFiles("**/*", ATTACH_FILE_EXCLUDE, 5000)).map((f) => f.fsPath),
+    cacheFile,
+    controller: () => ensureChatController(),
+    attachedPaths: () =>
+      chatController?.attachments().flatMap((a) => (a.kind === "file" ? [a.path] : [])) ?? [],
+    reveal: (opts) => chatPanelFactory.current()?.reveal(opts),
+    attachIndexItem: async (item, snippet) => {
+      const ctl = ensureChatController();
+      if (ctl !== undefined) await attachIndexItem(ctl, item, snippet);
+    },
+    searchRanked: async (query, limit) => {
+      const client = nimbus();
+      if (client === undefined) return undefined;
+      const hits = await client.searchRanked({ name: query, limit });
+      return hits.map((h): IndexHit => {
+        const hit: IndexHit = {
+          indexPrimaryKey: h.indexPrimaryKey,
+          name: h.name,
+          service: h.service,
+        };
+        if (h.itemType !== undefined) hit.itemType = h.itemType;
+        if (h.url !== undefined) hit.url = h.url;
+        if (h.semanticSnippet !== undefined) hit.semanticSnippet = h.semanticSnippet;
+        return hit;
+      });
+    },
+    post: (msg) => {
+      void chatPanelFactory.current()?.postMessage(msg);
+    },
+    warn: (message) => void deps.window.showWarningMessage(message),
+    info: (message) => void deps.window.showInformationMessage(message, {}),
+    log,
+    now: () => Date.now(),
+  });
+
+  // The suggested chip tracks the last `file:` editor. Seeded here because the
+  // change event does not fire for an editor already open at activation; an
+  // `undefined` editor (the chat webview itself took focus) and a non-file one
+  // leave the last file in place.
+  const trackActiveEditor = (): void => {
+    const editor = deps.window.activeTextEditor;
+    if (editor === undefined || editor.document.uri.scheme !== "file") return;
+    attachEntry.setActiveEditor(editor.document.fileName);
+  };
+  trackActiveEditor();
+  ctx.subscriptions.push(deps.window.onDidChangeActiveTextEditor(trackActiveEditor));
+  const closeDocSub = deps.workspace.onDidCloseTextDocument?.((d) => {
+    if (d.uri.scheme === "file") attachEntry.documentClosed(d.uri.fsPath);
+  });
+  if (closeDocSub !== undefined) ctx.subscriptions.push(closeDocSub);
 
   // service · itemType, so a same-named hit from two services (or a doc vs a
   // PR of the same title) is never ambiguous in the list — and so
@@ -709,11 +819,7 @@ export function activateWithDeps(
     // it; the exclude is what keeps that count meaningful in a large
     // repository, where VS Code fills the 200 slots in walk order rather than
     // by relevance.
-    const files = await deps.workspace.findFiles(
-      "**/*",
-      "**/{node_modules,dist,out,build,.git,coverage}/**",
-      200,
-    );
+    const files = await deps.workspace.findFiles("**/*", ATTACH_FILE_EXCLUDE, 200);
     const root = workspaceRoot();
     const fileItems = files.map((f) => {
       const path = toRepoRelative(root, f.fsPath);
@@ -721,6 +827,9 @@ export function activateWithDeps(
         label: `$(file) ${path}`,
         kind: "file" as const,
         path,
+        // The absolute path is what attaches: attachFilePath realpaths it
+        // against folder 0, so the label is display only.
+        fsPath: f.fsPath,
       };
     });
     let indexItems: Array<{
@@ -775,18 +884,14 @@ export function activateWithDeps(
     });
     if (chosen === undefined || chosen.kind === "status") return;
     if (chosen.kind === "file") {
-      // Never even read: `attachments.ts` promises a secret-shaped path is
-      // refused before any read, and cacheFile() would otherwise pull its
-      // bytes into the extension host's memory for a file that can never
-      // actually be sent — the check belongs at the pick site, not only at
-      // the assembler that decides what leaves.
-      if (!isSecretPath(chosen.path)) {
-        await cacheFile(chosen.path);
+      // The shared path: realpath containment, the secret-link refusal, dedup,
+      // and a secret-shaped file attached unread (refused chip) — then reveal.
+      const result = await attachEntry.attachFilePath(chosen.fsPath, ctl);
+      if (result === "outside" || result === "unresolved") {
+        void deps.window.showWarningMessage(
+          `Nimbus: "${chosen.path}" resolves outside the workspace folder and was not attached.`,
+        );
       }
-      ctl.attach({ kind: "file", path: chosen.path });
-      // ensureChatController() only creates+reveals the panel on FIRST use;
-      // see the matching comment in attachIndexItem.
-      chatPanelFactory.current()?.reveal();
     } else {
       await attachIndexItem(ctl, chosen.item, chosen.snippet);
     }
@@ -851,8 +956,58 @@ export function activateWithDeps(
     }
   };
 
+  // The webview is untrusted: every field is checked here before attachEntry,
+  // which trusts its argument types, sees it. A message that does not conform
+  // is ignored.
+  const onMentionQuery = async (msg: Record<string, unknown>): Promise<void> => {
+    const seq = msg["seq"];
+    const query = msg["query"];
+    if (!isInt(seq) || seq < 0 || typeof query !== "string") return;
+    await attachEntry.mentionQuery(seq, query);
+  };
+
+  const onDropFiles = async (msg: Record<string, unknown>): Promise<void> => {
+    const uris = msg["uris"];
+    if (!Array.isArray(uris)) return;
+    const entries = uris.slice(0, DROP_MAX).map((u: unknown): DropEntry => {
+      if (typeof u !== "string" || u.length > DROP_URI_MAX) return "invalid";
+      try {
+        const parsed = vscode.Uri.parse(u, true);
+        return { scheme: parsed.scheme, authority: parsed.authority, fsPath: parsed.fsPath };
+      } catch {
+        return "invalid";
+      }
+    });
+    await attachEntry.dropFiles(entries);
+  };
+
+  // Mirrors onOpenAttachPicker: panel.onMessage void-s these, so a throw would
+  // otherwise vanish without a trace.
+  const logged =
+    (name: string, fn: (msg: Record<string, unknown>) => Promise<void>) =>
+    async (msg: Record<string, unknown>): Promise<void> => {
+      try {
+        await fn(msg);
+      } catch (e) {
+        log.error(`${name} failed: ${errMsg(e)}`);
+      }
+    };
+
   const messageHandlers: Record<string, (msg: Record<string, unknown>) => unknown> = {
-    ready: onReady,
+    ready: () => {
+      onReady();
+      attachEntry.postSuggestion();
+    },
+    mentionQuery: logged("mentionQuery", onMentionQuery),
+    mentionPick: logged("mentionPick", async (msg) => {
+      const key = msg["key"];
+      if (typeof key === "string") await attachEntry.mentionPick(key);
+    }),
+    acceptSuggestion: logged("acceptSuggestion", async (msg) => {
+      const gen = msg["gen"];
+      if (isInt(gen)) await attachEntry.acceptSuggestion(gen);
+    }),
+    dropFiles: logged("dropFiles", onDropFiles),
     requestRehydrate: onReady,
     submitAsk: onSubmitAsk,
     stopStream: onStopStream,
@@ -2361,6 +2516,7 @@ export function activateWithDeps(
     const ctl = ensureChatController();
     if (ctl === undefined) return;
     activeAgent = undefined;
+    attachEntry.reset();
     await ctl.newConversation();
     agentsView.refresh();
   });
@@ -2376,6 +2532,7 @@ export function activateWithDeps(
     // Set the override only once we know a chat will actually start, so a
     // disconnected click can't silently pin activeAgent for the next chat.
     activeAgent = agent.id;
+    attachEntry.reset();
     // ensureChatController() creates+reveals the panel on first use; for an
     // already-open panel it returns early, so current()?.reveal() reveals it.
     await ctl.newConversation();
@@ -2512,6 +2669,7 @@ export function activateWithDeps(
     if (sessionId.length === 0) return;
     const ctl = ensureChatController();
     if (ctl === undefined) return;
+    attachEntry.reset();
     await ctl.resume(sessionId, settings.transcriptHistoryLimit());
   });
 

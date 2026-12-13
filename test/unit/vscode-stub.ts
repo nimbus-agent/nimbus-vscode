@@ -35,6 +35,7 @@ export const window = {
       onDidChangeValue: sub,
       onDidAccept: sub,
       onDidHide: sub,
+      onDidTriggerItemButton: sub,
       show: () => undefined,
       hide: () => undefined,
       dispose: () => undefined,
@@ -375,16 +376,37 @@ export const Uri = {
   // serves "". That shipped once — the brief titles end in "?", so their
   // read-only tabs opened empty — precisely because this stub used to hand back
   // the whole string as `path` and no unit test could reproduce it.
-  parse: (s: string) => {
+  //
+  // `authority` and `fsPath` are split out too (the drop handler reads both),
+  // and a strict parse of a string with no scheme throws, as the real one does.
+  // fsPath only drops the leading "/" before a drive letter; separators are
+  // left alone so tests read the same on every platform.
+  parse: (s: string, strict?: boolean) => {
+    const m = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(s);
+    if (strict === true && m === null) throw new Error(`[UriError]: Scheme is missing: ${s}`);
     const scheme = s.split(":")[0] ?? "";
-    const rest = s.slice(scheme.length + 1);
+    let rest = s.slice(scheme.length + 1);
     const hash = rest.indexOf("#");
-    const withoutFragment = hash >= 0 ? rest.slice(0, hash) : rest;
     const fragment = hash >= 0 ? rest.slice(hash + 1) : "";
-    const q = withoutFragment.indexOf("?");
-    const path = q >= 0 ? withoutFragment.slice(0, q) : withoutFragment;
-    const query = q >= 0 ? withoutFragment.slice(q + 1) : "";
-    return { toString: () => s, scheme, path, query, fragment };
+    rest = hash >= 0 ? rest.slice(0, hash) : rest;
+    const q = rest.indexOf("?");
+    const query = q >= 0 ? rest.slice(q + 1) : "";
+    rest = q >= 0 ? rest.slice(0, q) : rest;
+    let authority = "";
+    let path = rest;
+    if (rest.startsWith("//")) {
+      const slash = rest.indexOf("/", 2);
+      authority = slash >= 0 ? rest.slice(2, slash) : rest.slice(2);
+      path = slash >= 0 ? rest.slice(slash) : "";
+    }
+    let decoded = path;
+    try {
+      decoded = decodeURIComponent(path);
+    } catch {
+      // Leave a malformed escape as written.
+    }
+    const fsPath = /^\/[A-Za-z]:/.test(decoded) ? decoded.slice(1) : decoded;
+    return { toString: () => s, scheme, authority, path, fsPath, query, fragment };
   },
   file: (p: string) => ({ toString: () => p, fsPath: p, scheme: "file" }),
   joinPath: (base: { toString(): string }, ...segments: string[]) => ({
