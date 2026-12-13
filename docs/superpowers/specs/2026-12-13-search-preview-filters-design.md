@@ -111,7 +111,7 @@ type ParsedQuery = {
   errors: string[];             // e.g. 'since: "7x" is not a duration or date'
 };
 export function parseSearchQuery(text: string, now: number): ParsedQuery;
-export function toSearchParams(p: ParsedQuery): { name: string; service?: string; itemType?: string; sinceMs?: number; untilMs?: number };
+export function toSearchParams(p: ParsedQuery): { name?: string; service?: string; itemType?: string; sinceMs?: number; untilMs?: number };
 export function describeFilters(p: ParsedQuery): string;
 export function withToken(text: string, key: "service" | "type" | "since" | "until", value: string | undefined): string;
 ```
@@ -138,7 +138,8 @@ Grammar:
   2026-12-01`, `until 2026-12-10`.
 - `withToken` removes every token of that key **and its alias**, then appends
   `key:value` (quoted if it contains whitespace or a quote is needed) when
-  `value` is given. Setting `since` via a preset also removes `until`.
+  `value` is given. It never touches another key; the *Modified…* preset
+  removes `until` with a second call.
 
 ### 2. Search modes — `runSearch` in `src/extension.ts`
 
@@ -168,8 +169,7 @@ In `"search"` mode:
   button. `onDidTriggerButton` dispatches by button identity.
 
 `SearchPick` becomes a discriminated union so separators, status, history and
-result rows are told apart (`kind: "result" | "status" | "history" |
-"separator"`, separators also carrying `QuickPickItemKind.Separator`);
+result rows are told apart (a `pickKind: "result" | "status" | "history" | "separator"` discriminator — not `kind`, which `QuickPickItem` already uses — with separators also carrying `kind: QuickPickItemKind.Separator`);
 `onDidAccept`, `onDidChangeActive` and item-button handlers act only on the
 kinds they handle. `rankedResultToPick` always sets `result` (preview needs it
 even without an id); `canAttach` stays gated on `id`.
