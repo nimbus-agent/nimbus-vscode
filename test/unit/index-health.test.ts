@@ -21,7 +21,7 @@ function metrics(over: Partial<IndexMetrics> = {}): IndexMetrics {
 }
 
 const EMPTY_LINE =
-  "The index is empty, so Search and Ask have nothing to draw on — connect a source in the Connectors view, or run `nimbus init` in a repository.";
+  'The index is empty, so Search and Ask have nothing to draw on — connect a source in the Connectors view, or run "nimbus init" in a repository.';
 
 describe("formatBytes", () => {
   test("bytes below 1,024 read as B; above, one decimal in base 1024", () => {
@@ -29,6 +29,13 @@ describe("formatBytes", () => {
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(41 * 1024 * 1024)).toBe("41.0 MB");
     expect(formatBytes(2.3 * 1024 ** 3)).toBe("2.3 GB");
+  });
+
+  test("a value that rounds up to 1024.0 moves to the next unit", () => {
+    // 1,048,550 / 1024 = 1023.97 KB, which one decimal rounds to 1024.0.
+    expect(formatBytes(1_048_550)).toBe("1.0 MB");
+    expect(formatBytes(1024 ** 3 - 1)).toBe("1.0 GB");
+    expect(formatBytes(1_048_000)).toBe("1023.4 KB");
   });
 
   test("GB is the largest unit", () => {
@@ -80,6 +87,13 @@ describe("buildIndexHealth", () => {
       "Only 30% of items have embeddings yet, so search leans on keyword matching until the backfill finishes.",
     );
     expect(h.suggestConnectors).toBe(false);
+  });
+
+  test("the coverage warning rounds down, so it never reads 50%", () => {
+    const h = buildIndexHealth({ index: metrics({ embeddingCoveragePercent: 49.6 }), now: NOW });
+    expect(h.lines).toContain(
+      "Only 49% of items have embeddings yet, so search leans on keyword matching until the backfill finishes.",
+    );
   });
 
   test("all syncs older than 24 h name the newest", () => {

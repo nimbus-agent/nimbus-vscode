@@ -121,7 +121,7 @@ otherwise switch to.
 | Preview what leaves, before it leaves | — | ✅ the pre-flight gate |
 | Egress ledger, verify, prove a window | `nimbus egress`, `nimbus prove` | ✅ ledger view, status-bar badge |
 | Audit chain summary and verify | `nimbus audit` | ✅ Audit view, *Verify Audit Chain* |
-| What Nimbus sent about this file or session | — | ✅ *Show Tool Calls…* |
+| What Nimbus did in a session or that mentions a file | — | ✅ *Show Tool Calls…* (tool calls; what left the machine is the egress ledger) |
 | A live egress feed; the history of approval requests | — | ✅ live Egress view and badge, *Show Approval History…* |
 | Answer a consent prompt raised by the editor's own call | — | ✅ |
 | Approve an outside agent's proposal | `nimbus approvals` | Shown here, done at the terminal ([Later](#later-part-2) shows it) |

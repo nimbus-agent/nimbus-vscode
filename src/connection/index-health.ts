@@ -22,7 +22,8 @@ export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   let value = n / 1024;
   let unit = 0;
-  while (value >= 1024 && unit < UNITS.length - 1) {
+  // Compare what one decimal will show, so 1023.97 KB reads 1.0 MB, not 1024.0 KB.
+  while (Number(value.toFixed(1)) >= 1024 && unit < UNITS.length - 1) {
     value /= 1024;
     unit += 1;
   }
@@ -74,12 +75,13 @@ export function buildIndexHealth(input: {
   if (empty) {
     warn = true;
     lines.push(
-      "The index is empty, so Search and Ask have nothing to draw on — connect a source in the Connectors view, or run `nimbus init` in a repository.",
+      'The index is empty, so Search and Ask have nothing to draw on — connect a source in the Connectors view, or run "nimbus init" in a repository.',
     );
   } else if (index.embeddingCoveragePercent < LOW_COVERAGE_PERCENT) {
     warn = true;
     lines.push(
-      `Only ${coverage}% of items have embeddings yet, so search leans on keyword matching until the backfill finishes.`,
+      // Rounded down: 49.6 must not read as the 50% that clears the warning.
+      `Only ${Math.floor(index.embeddingCoveragePercent)}% of items have embeddings yet, so search leans on keyword matching until the backfill finishes.`,
     );
   }
   const stale = syncLine(index.lastSuccessfulSyncByConnector, now, empty);

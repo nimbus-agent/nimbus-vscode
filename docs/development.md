@@ -218,6 +218,9 @@ here from the roadmap, which now holds only work that is not built.
     including a standing rule;
   - *Show Tool Calls…* for a session that used tools, from a Sessions row and
     from the palette;
+  - the order the Gateway returns tool-call pages in (newest or oldest
+    first), and that a session with more than 100 calls pages through to the
+    end rather than stopping at the first page;
   - the *Calls mentioning this file* scope, on a file a tool read, and its
     no-match message;
   - *Verify Audit Chain* on a real chain;

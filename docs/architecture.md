@@ -1154,9 +1154,10 @@ troubleshooter that hangs on the half-broken Gateway it is opened for.
   timestamp, which a clock step back would push later. The 5 s overlap absorbs
   a small clock step; a read returning `limit` rows or more (a gap is
   possible), or one that does not contain `headId`, falls back to a full
-  reload. A failed append read changes nothing on screen and logs at warn; a
-  failed full load leaves the view unloaded, so an error row is never merged
-  over.
+  reload. A failed append read changes nothing on screen, logs at warn and
+  notes a transport failure; a failed full load leaves the view unloaded, so
+  an error row is never merged over, and marks it failed, so the next append
+  reloads in full rather than waiting on a load nobody asked for.
 - **No new setting.** The badge's live update follows
   `nimbus.egress.showStatusBarBadge`; the view always follows.
 - **Rejected: a full reload per event.** Simpler, but it re-reads 200 rows up
@@ -1172,7 +1173,9 @@ stops before the next page and shows nothing.
 
 - **Paging trusts nothing it does not have to.** It stops at the cap, on
   `hasMore` false, on a `null` cursor, on an empty page, or when the cursor did
-  not move strictly downward — a misbehaving Gateway cannot loop it.
+  not move strictly downward — a misbehaving Gateway cannot loop it. A stop
+  other than the cap while `hasMore` is still true says *The Gateway's paging
+  stopped early; older decisions were not checked.*
 - **Metadata only, and it says so.** The Gateway returns the decision, not the
   action's contents, and the document's header says exactly that. Every table
   cell goes through the shared inline escaper, including the decision and
@@ -1193,12 +1196,27 @@ or *All recent calls* (one page of 100).
 - **A session id is never empty.** `sessionId: ""` is the Gateway's filter for
   calls with *no* session, so an empty id is refused before any read. A
   session reads up to 500 calls, 100 a page.
+- **Paging assumes no order.** The client does not document which way
+  tool-call pages run, so nothing here assumes one: paging continues while
+  `hasMore` is true, the cursor is not `null`, the page is not empty and the
+  cursor (`<calledAt>:<id>`) has not been sent before, and the document sorts
+  calls itself, by `calledAt` then `id`, newest first. The session cap note
+  therefore reads *Showing the first 500 calls the Gateway returned; it holds
+  more.* rather than claiming the newest. A stop other than `hasMore` false or
+  the cap is an early stop, said in the header (*The Gateway's paging stopped
+  early; older calls were not checked.*) and in the no-match message.
+  **Rejected:** requiring each cursor to move strictly older, which an
+  ascending Gateway would have cut off after one page.
 - **The file scope is a labelled text match.** `auditToolCalls` cannot filter
   by file. So the scope reads the last 7 days (1,000 a page, up to 2,000) and
   keeps a call when some **string leaf** of its recorded `params` — walked
   recursively, not a substring of `JSON.stringify`, which doubles Windows
-  backslashes — contains the file's repo-relative or absolute path, `\`
-  normalised to `/` and case-folded on Windows and macOS. The scope line says
+  backslashes — contains the file's repo-relative or absolute path as a whole
+  path, `\` normalised to `/` and case-folded on Windows and macOS. Neither
+  neighbour of the match may be a path character (`[A-Za-z0-9._-]`), so
+  `a.ts` matches neither `data.ts` nor `a.tsx`; and the relative form may not
+  follow a `/`, so `src/a.ts` does not match `/home/u/other/src/a.ts`. The
+  path in the scope line is collapsed to one line before it is quoted. The scope line says
   *a text match, not a Gateway filter*. The basename alone is not matched: too
   loose. Calls whose params were `null` or the Gateway's truncation sentinel (a
   plain object whose only key is `truncated: true`) cannot be matched; their
@@ -1274,15 +1292,21 @@ The connection troubleshooter's modal carries the index's health as its
   so the modal opens in about 9 s at worst, never the client's 120 s.
 - **What it says.** One line always (items, sources with at least one item,
   embedding coverage, size), then a warning each for an empty index, coverage
-  under 50 %, no sync in 24 hours (naming the newest, or *No source has synced
-  yet*, skipped on an empty index), and pending consent requests — answered in
+  under 50 % (the percentage rounded down, so 49.6 never reads as 50), no sync
+  in 24 hours (naming the newest, or *No source has synced yet*, skipped on an
+  empty index), and pending consent requests — answered in
   the editor *or in the Nimbus CLI*, since against Gateway 7.1.0 the editor
   never receives them — and an info line when p95 search latency is over 2 s.
   A warning raises a connected report from `info` to `warn`; an empty or stale
-  index adds *Show Connectors*. The headline is unchanged, except that the
+  index adds *Show Connectors*. The stale-sync warning also fires when every
+  connector is paused or disabled, or syncs on an interval over 24 hours; that
+  is accepted, since the metrics carry no interval or pause state to tell the
+  cases apart. The empty-index line quotes *"nimbus init"* rather than using
+  backticks: the modal detail is plain text. The headline is unchanged, except that the
   version gains its 7-character commit when `diagGetVersion` gives one.
 - **`formatBytes` keeps bytes as `B` below 1,024** (`512 B`, not `0.5 KB`),
-  then base 1024 with one decimal up to GB. A near-empty index reads as what
+  then base 1024 with one decimal up to GB; a value that one decimal would
+  round to 1024.0 moves up a unit (`1.0 MB`, not `1024.0 KB`). A near-empty index reads as what
   it is.
 - **Counts agree in number** (`1 source`, `1 consent request is`), where the
   spec's template wrote the plural.

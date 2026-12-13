@@ -86,7 +86,10 @@ the record holds.
   `nextCursor` until 1,000 decisions are held or the page says stop. Paging
   also stops — defensively, against a misbehaving Gateway — when `nextCursor`
   is `null`, the page is empty, or the cursor did not move strictly downward
-  (`nextCursor.id` must be below the previous cursor's). The reads run under a
+  (`nextCursor.id` must be below the previous cursor's). A stop of that kind
+  while the Gateway still reports `hasMore`, below the cap, adds *The
+  Gateway's paging stopped early; older decisions were not checked.* to the
+  document. The reads run under a
   cancellable progress notification, *Reading approval history…*; cancelling
   stops before the next page and shows nothing. No extension-side timeout
   beyond the client's.
@@ -130,11 +133,21 @@ filter by file, so the file scope is a text match, and the output says so.
 - **Reads.**
   - **Session:** `auditToolCalls { sessionId, limit: 100 }`, following the
     cursor up to 500 calls.
+  - **Paging takes no direction.** The client does not document the page
+    order, so paging continues while `hasMore` is true, `nextCursor` is not
+    `null`, the page is not empty and the cursor (`<calledAt>:<id>`) has not
+    been sent before. A stop on any of those while `hasMore` is still true is
+    an early stop: the document says *The Gateway's paging stopped early;
+    older calls were not checked.* and the no-match message adds *the
+    Gateway's paging stopped early* to its qualifiers.
   - **File:** `auditToolCalls { since: now − 7 days, limit: 1000 }`, following
     the cursor up to 2,000 calls. A call is kept when some **string leaf** of
     `params` (walked recursively, not a substring of `JSON.stringify`, which
     doubles Windows backslashes) contains the file's repo-relative path or its
-    absolute path, both compared with `\` normalised to `/` and,
+    absolute path **as a whole path**: the characters on either side are not
+    path characters (`[A-Za-z0-9._-]`), and the relative path must not follow
+    a `/`, where it would be the tail of another path. Both are compared with
+    `\` normalised to `/` and,
     on Windows and macOS, case-insensitively. The basename alone is not matched:
     too loose. The scan counts the calls it could not match because their
     params were `null` or the truncation sentinel, and whether the 2,000 cap
@@ -155,7 +168,8 @@ filter by file, so the file scope is a text match, and the output says so.
     text match, not a Gateway filter.*;
   - the sentence *Parameters are shown as the Gateway recorded them, after its
     own redaction.*;
-  - then one section per call, newest first:
+  - then one section per call, newest first (sorted by `calledAt`, then `id`,
+    descending — not trusted to the page order):
     - heading `### <toolId> · <status> · <local time>`;
     - a line `<service> · <durationMs> ms · session <short id or "none">`;
     - the params, pretty-printed JSON in a fence, clamped to 4,000 characters
@@ -169,11 +183,14 @@ filter by file, so the file scope is a text match, and the output says so.
     Every fence is one backtick longer than the longest run inside it, the
     rule the session export already uses. `toolId`, `service`, `status` and the
     short session id go through the shared inline escaper. The path in the
-    scope line is an inline code span one backtick longer than any run in the
-    path.
+    scope line has its whitespace runs collapsed and its control characters
+    stripped, then is an inline code span one backtick longer than any run in
+    the path.
   - The tab title's `<scope>` is sanitised for the virtual-document URI: `?`,
     `#`, `/`, `\`, `%` and control characters become `_`.
-  - A cap note when a cap was hit.
+  - A cap note when a cap was hit. The session cap reads *Showing the first 500
+    calls the Gateway returned; it holds more.* — not "newest", since the page
+    order is undocumented.
 - **No calls.** An info message naming the scope, and no document.
 
 ## 4. The audit chain from the editor
@@ -197,7 +214,8 @@ filter by file, so the file scope is a text match, and the output says so.
   - `full: true` is deliberate. The default incremental verify advances a
     watermark on the Gateway, so the editor would change what the next CLI
     verify checks. The whole-chain verify is idempotent.
-  - **Intact:** info *Audit chain intact — <n> rows verified.*
+  - **Intact:** info *Audit chain intact — <n> rows verified.*, the count
+    thousands-separated and *1 row verified* for one.
   - **Broken:** error *Audit chain broke at row <id>: <reason>.* The id and
     reason come from `firstBreakAtId` and `reason`, with `?` and no reason
     when they are absent, mirroring *Verify Egress Ledger*.
@@ -221,13 +239,16 @@ filter by file, so the file scope is a text match, and the output says so.
   returns `{ level: "info" | "warn"; lines: string[] }`. The lines, in order:
   - Always: `Index: <total> items from <n> sources · <coverage>% with
     embeddings · <size>`, where `<n>` counts services with at least one item
-    and size is in KB, MB or GB (one decimal).
+    and size is in KB, MB or GB (one decimal; a value that rounds to 1024.0
+    moves up a unit).
   - **Warn** when `totalItems === 0`: *The index is empty, so Search and Ask
     have nothing to draw on — connect a source in the Connectors view, or run
-    `nimbus init` in a repository.*
+    "nimbus init" in a repository.* (Quotes, not backticks: the modal detail
+    is plain text.)
   - **Warn** when the coverage is below 50 and there are items: *Only <n>% of
     items have embeddings yet, so search leans on keyword matching until the
-    backfill finishes.*
+    backfill finishes.*, `<n>` rounded down so 49.6 reads 49, never the 50
+    that clears the warning.
   - **Warn** when no connector has synced in 24 hours: *No source has synced
     in the last 24 hours (newest: <connector>, <relative time>).* When none
     has ever synced: *No source has synced yet.* Only connectors with a
