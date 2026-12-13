@@ -90,7 +90,7 @@ describe("cleanForPick", () => {
   test("neutralises $( so it cannot render as an icon", () => {
     const out = cleanForPick("see $(alert) here", 100);
     expect(out).not.toContain("$(");
-    expect(out).toBe("see $​(alert) here");
+    expect(out).toBe("see $\u200b(alert) here");
   });
   test("clamps with an ellipsis", () => {
     expect(cleanForPick("abcdefghij", 5)).toBe("abcd…");
@@ -142,7 +142,7 @@ describe("recallPicks", () => {
     expect(p?.label.length).toBe("$(account) ".length + 120);
     expect(p?.detail?.length).toBe(200);
     const [pick] = recallPicks([chunk("user", "$(bug)")], now);
-    expect(pick?.label).toBe("$(account) $​(bug)");
+    expect(pick?.label).toBe("$(account) $\u200b(bug)");
   });
 });
 
@@ -230,7 +230,25 @@ describe("renderTranscriptMarkdown", () => {
       at,
     );
     expect(md).toContain(
-      `Exported ${iso(at)} · 1 turns\n\n> Incomplete: 1 turns shown; the Gateway holds more.\n\n## You`,
+      `Exported ${iso(at)} · 1 turn\n\n> Incomplete: 1 turn shown; the Gateway holds more.\n\n## You`,
+    );
+  });
+
+  test("the header and the incomplete note pluralise past one turn", () => {
+    const md = renderTranscriptMarkdown(
+      {
+        title: null,
+        sessionId: "s",
+        turns: [
+          { role: "user", text: "a", timestamp: at },
+          { role: "assistant", text: "b", timestamp: at },
+        ],
+        hasMore: true,
+      },
+      at,
+    );
+    expect(md).toContain(
+      `Exported ${iso(at)} · 2 turns\n\n> Incomplete: 2 turns shown; the Gateway holds more.`,
     );
   });
 });

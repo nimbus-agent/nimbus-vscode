@@ -124,13 +124,14 @@ function fenceFor(text: string): string {
 export function renderTranscriptMarkdown(t: TranscriptForExport, exportedAt: number): string {
   const title = (t.title ?? "").replace(/\s+/g, " ").trim();
   const n = t.turns.length;
+  const turns = `${n} ${n === 1 ? "turn" : "turns"}`;
   const out: string[] = [
     `# ${title === "" ? `Session ${shortId(t.sessionId)}` : title}`,
     "",
-    `Exported ${new Date(exportedAt).toISOString()} · ${n} turns`,
+    `Exported ${new Date(exportedAt).toISOString()} · ${turns}`,
     "",
   ];
-  if (t.hasMore) out.push(`> Incomplete: ${n} turns shown; the Gateway holds more.`, "");
+  if (t.hasMore) out.push(`> Incomplete: ${turns} shown; the Gateway holds more.`, "");
   for (const turn of t.turns) {
     const who = turn.role === "user" ? "You" : "Nimbus";
     const fence = fenceFor(turn.text);

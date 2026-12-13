@@ -578,3 +578,43 @@ describe("clear all", () => {
     expect(h.client.sessionClear).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the per-session lock is released", () => {
+  test("after Esc: a second invoke reaches the RPC", async () => {
+    const answers: Array<string | undefined> = [undefined, "New name"];
+    const h = harness({ window: { showInputBox: vi.fn(async () => answers.shift()) } });
+    await h.run("nimbus.renameSession", row());
+    expect(h.client.sessionSetTitle).not.toHaveBeenCalled();
+    await h.run("nimbus.renameSession", row());
+    expect(h.client.sessionSetTitle).toHaveBeenCalledWith({ sessionId: ID_A, title: "New name" });
+  });
+
+  test("after an error: a second invoke reaches the RPC", async () => {
+    let calls = 0;
+    const sessionSetPinned = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("ECONNRESET");
+      return { ok: true };
+    });
+    const h = harness({ client: { sessionSetPinned } });
+    await h.run("nimbus.pinSession", row());
+    await h.run("nimbus.pinSession", row());
+    expect(sessionSetPinned).toHaveBeenCalledTimes(2);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("clear all: refusal", () => {
+  test("a refused clear → info + refresh, and the guard is released", async () => {
+    const sessionClear = vi.fn(async () => {
+      throw new JsonRpcError("forbidden", -32003, undefined);
+    });
+    const h = harness({ client: { sessionClear } });
+    await h.run("nimbus.clearAllSessions");
+    expect(infos(h)).toEqual(["Nimbus: the Gateway refused to clear this session: forbidden"]);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(h.noteTransportFailure).not.toHaveBeenCalled();
+    await h.run("nimbus.clearAllSessions");
+    expect(sessionClear).toHaveBeenCalledTimes(2);
+  });
+});
