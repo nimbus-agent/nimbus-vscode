@@ -303,16 +303,21 @@ A permanent hint "Hold Shift to drop files here" sits in the attach row's
 tooltip / empty-chip-row placeholder **only if** the spike confirms Shift is
 required.
 
-**Spike first (task 1 of the plan).** Before any drop code is written, confirm
-in a real VS Code (and Antigravity) window: (a) does an Explorer drag reach a
-webview *panel* at all, with or without Shift; (b) which MIME types the
-`DataTransfer` carries. Outcomes:
+**Decided in the real-editor round, not up front.** Web sources (2026-12-13)
+don't settle whether an Explorer drag reaches a webview *panel* with or without
+Shift — community reports say a webview receives it once it handles `dragover`
+with `preventDefault()`, and that `text/uri-list` carries `\r\n`-separated URIs.
+The owner chose to run every manual check in one round after Part 1 is built,
+so the drop code is built now (it is small and isolated) and the F5 round
+decides:
 
-- Reaches it (with or without Shift) → build as above, hint text matching what
-  was found.
-- Never reaches it → drop piece is cut; record in `docs/architecture.md` and
-  leave a ROADMAP note under *Faster attaching* with the finding. The other three
-  pieces ship regardless.
+- Reaches the panel without Shift → hint "Drop files here".
+- Only with Shift → hint "Hold Shift to drop files here".
+- Never → the drop handlers and `dropFiles` message are removed in a follow-up,
+  the finding is recorded in `docs/architecture.md`, and a ROADMAP note is left
+  under *Faster attaching*. The other three pieces ship regardless.
+
+Until then the hover hint reads "Drop to attach" and no permanent hint is shown.
 
 ## Protocol summary (`src/chat/chat-protocol.ts`)
 
