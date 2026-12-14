@@ -82,7 +82,7 @@ function renderRisks(brief: PremortemBrief): string {
     return "## Risks\nNo risks — the cohort is empty or no service was found.";
   }
   const lines = brief.risks.map((r) => {
-    const label = RISK_LABELS[r.kind] ?? text(String(r.kind));
+    const label = Object.hasOwn(RISK_LABELS, r.kind) ? RISK_LABELS[r.kind] : text(String(r.kind));
     const value = r.value === null ? " — not enough comparable history to say" : "";
     const young = r.expectationOnly ? " (an expectation for a young epic, not a comparison)" : "";
     return `- **${label}** — ${text(r.summary)}${value}${young}`;

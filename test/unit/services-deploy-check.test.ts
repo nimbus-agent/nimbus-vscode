@@ -256,6 +256,13 @@ describe("deployRiskMarkdown", () => {
     expect(md).toContain("- new\\_\\*thing: low — e");
     expect(md.indexOf("System state")).toBeLessThan(md.indexOf("Change velocity"));
   });
+  it("falls back to the raw id for a prototype key like constructor", () => {
+    const md = deployRiskMarkdown(
+      mk({ factors: [{ id: "constructor", level: "low", evidence: "e", known: true }] }),
+    );
+    expect(md).toContain("- constructor: low — e");
+    expect(md).not.toContain("native code");
+  });
   it("absent", () => {
     expect(deployRiskMarkdown(undefined)).toContain("This Gateway does not report deploy risk.");
   });

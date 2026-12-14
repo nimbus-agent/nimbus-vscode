@@ -144,7 +144,7 @@ export function deployRiskMarkdown(risk: DeployRisk | undefined): string {
       ? "Risk never changes the verdict here."
       : `The verdict changes at: ${escapeInline(risk.fail_at)} ([preflight.risk] fail_at).`;
   const factors = risk.factors.map((f) => {
-    const label = FACTOR_LABELS[f.id] ?? escapeInline(f.id);
+    const label = Object.hasOwn(FACTOR_LABELS, f.id) ? FACTOR_LABELS[f.id] : escapeInline(f.id);
     const level = f.known ? escapeInline(f.level) : "couldn't tell";
     return `- ${label}: ${level} — ${escapeInline(f.evidence)}`;
   });

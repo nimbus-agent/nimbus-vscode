@@ -116,6 +116,20 @@ describe("renderScan", () => {
     const t = render([lf({ url: "https://x.test/a(b)c" })]);
     expect(t).toContain("[open link](https://x.test/a%28b%29c)");
   });
+  it("percent-encodes whitespace in a link as UTF-8", () => {
+    const t = render([lf({ url: "https://x.test/a b\u00A0c\u2028d" })]);
+    expect(t).toContain("[open link](https://x.test/a%20b%C2%A0c%E2%80%A8d)");
+  });
+  it("escapes a source label in the empty state", () => {
+    const t = renderScan({
+      scope: { kind: "source", service: "mcp_my_server", items: 3 },
+      outcome,
+      rows: [],
+      now,
+      safeUrl,
+    });
+    expect(t).toContain("No likely secrets in mcp\\_my\\_server.");
+  });
   it("strips format characters from titles", () => {
     const t = render([lf({ title: "ab\u202Ecd" })]);
     expect(t).not.toContain("\u202E");

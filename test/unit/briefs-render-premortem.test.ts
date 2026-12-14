@@ -108,6 +108,24 @@ describe("renderPremortem", () => {
     expect(out).toContain("(an expectation for a young epic, not a comparison)");
   });
 
+  it("falls back to the raw kind for a prototype key like constructor", () => {
+    const out = renderPremortem(
+      brief({
+        risks: [
+          {
+            kind: "constructor" as PremortemBrief["risks"][number]["kind"],
+            summary: "Odd",
+            value: 1,
+            expectationOnly: false,
+          },
+        ],
+      }),
+      NOW,
+    );
+    expect(out).toContain("- **constructor** — Odd");
+    expect(out).not.toContain("native code");
+  });
+
   it("says when there are no risks", () => {
     expect(renderPremortem(brief(), NOW)).toContain(
       "No risks — the cohort is empty or no service was found.",

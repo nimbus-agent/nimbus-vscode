@@ -48,7 +48,10 @@ function make(over: Partial<PremortemDeps> = {}) {
   return { deps, gated, input, error, open, update, store };
 }
 
-vi.mock("../../src/briefs/render-premortem.js", () => ({ renderPremortem: () => "# rendered" }));
+const { renderPremortem } = vi.hoisted(() => ({
+  renderPremortem: vi.fn((_b: unknown, _now: number) => "# rendered"),
+}));
+vi.mock("../../src/briefs/render-premortem.js", () => ({ renderPremortem }));
 
 describe("runPremortem", () => {
   test("prefills the stored ref, else empty", async () => {
@@ -101,11 +104,17 @@ describe("runPremortem", () => {
   });
 
   test("a UI failure after the send never re-sends and never offers Retry", async () => {
+    renderPremortem.mockClear();
     const t = make();
-    t.open.mockRejectedValue(new Error("tab"));
+    t.open.mockRejectedValue(new Error("tab\nbroke"));
     await runPremortem(t.deps);
     expect(t.gated).toHaveBeenCalledTimes(1);
-    expect(t.error).not.toHaveBeenCalled();
+    expect(renderPremortem).toHaveBeenCalledWith(BRIEF, 0);
+    expect(t.open).toHaveBeenCalledWith("Pre-mortem — PROJ-1.md", "# rendered");
+    expect(t.error).toHaveBeenCalledTimes(1);
+    expect(t.error.mock.calls[0]).toEqual([
+      "The pre-mortem ran and may have written watchers, but its report could not be shown: tab broke",
+    ]);
     const u = make();
     u.update.mockRejectedValue(new Error("memento"));
     await runPremortem(u.deps);

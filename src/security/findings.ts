@@ -59,8 +59,34 @@ function relative(ms: number, now: number): string {
   return `${Math.round(hours / 24)} days ago`;
 }
 
+/** Percent-encodes `(`, `)` and whitespace as UTF-8, so a URL cannot end a Markdown link early. */
+function encodeLinkChars(u: string): string {
+  // encodeURIComponent leaves parentheses alone, so they are spelled out.
+  return u.replace(/[()\s]/g, (c) => {
+    if (c === "(") return "%28";
+    if (c === ")") return "%29";
+    return encodeURIComponent(c);
+  });
+}
+
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Why a finding's location is unknown, in words; shared by the tab and Go to. */
+export function unknownLocationText(
+  reason: Extract<FindingLocation, { kind: "unknown" }>["reason"],
+): string {
+  switch (reason) {
+    case "not-looked-up":
+      return "location not looked up (more than the editor resolves per scan)";
+    case "changed":
+      return "location unknown — the item has changed since it was scanned";
+    case "unsupported":
+      return "location unknown — this Gateway does not return it";
+    case "no-metadata":
+      return "location unknown";
+  }
 }
 
 function locationText(f: LocatedFinding, safeUrl: (u: string) => string | undefined): string {
@@ -71,22 +97,10 @@ function locationText(f: LocatedFinding, safeUrl: (u: string) => string | undefi
       return f.openable ? base : `${base} (not in this window)`;
     }
     case "unknown":
-      switch (loc.reason) {
-        case "not-looked-up":
-          return "location not looked up (more than the editor resolves per scan)";
-        case "changed":
-          return "location unknown — the item has changed since it was scanned";
-        case "unsupported":
-          return "location unknown — this Gateway does not return it";
-        case "no-metadata":
-          return "location unknown";
-      }
-      return "location unknown";
+      return unknownLocationText(loc.reason);
     case "none": {
       const url = f.finding.url === null ? undefined : safeUrl(f.finding.url);
-      return url === undefined
-        ? "no link"
-        : `[open link](${url.replace(/[()\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)})`;
+      return url === undefined ? "no link" : `[open link](${encodeLinkChars(url)})`;
     }
   }
 }
@@ -120,7 +134,7 @@ export function renderScan(r: {
   const rows = sortFindings(r.rows);
   const shown = rows.slice(0, SCAN_SHOWN_MAX);
   if (rows.length === 0) {
-    out.push(`No likely secrets in ${label}.`, "");
+    out.push(`No likely secrets in ${escapeInline(oneLine(label))}.`, "");
   } else {
     out.push(`## Findings (${rows.length})`, "");
     if (shown.some((s) => s.location.kind === "code")) {

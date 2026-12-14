@@ -417,6 +417,25 @@ describe("scan: running", () => {
     expect(allMessages(t.info)).toContain("The scan had already finished.");
     expect(t.open).toHaveBeenCalledTimes(1);
   });
+
+  test("cancel rejected → The scan could not be stopped, so it ran to the end.", async () => {
+    const t = make();
+    t.cancelFn.mockRejectedValueOnce(new Error("cancel failed"));
+    let resolve: (o: SecurityScanOutcome) => void = () => {};
+    t.setDone(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const run = createSecretScan(t.deps).scan();
+    await vi.waitFor(() => expect(t.progresses).toHaveLength(2));
+    t.progresses[1]?.cancel?.();
+    resolve(outcome([]));
+    await run;
+    expect(allMessages(t.info)).toContain("The scan could not be stopped, so it ran to the end.");
+    expect(allMessages(t.info)).not.toContain("The scan had already finished.");
+    expect(t.open).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("scan: errors", () => {

@@ -137,6 +137,9 @@ export async function runPremortem(deps: PremortemDeps): Promise<void> {
     );
   } catch (e) {
     deps.log?.(`pre-mortem succeeded but opening the tab failed: ${errText(e)}`);
+    await deps.error(
+      `The pre-mortem ran and may have written watchers, but its report could not be shown: ${oneLine(errText(e))}`,
+    );
   }
 }
 

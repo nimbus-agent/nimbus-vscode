@@ -375,8 +375,8 @@ export function gateRawParticipantBriefs(
 // ---------------------------------------------------------------------------
 // Pre-mortem.
 //
-// Read-only on the Gateway, but model-bound and slow, so it has its own kind
-// and an always-prompt gate. Only `epicRef` is ever sent: nothing else the
+// Writes on the Gateway (paused watchers) and may reach a model, so it has its
+// own kind and an always-prompt gate. Only `epicRef` is ever sent: nothing else the
 // params could carry is reachable from here. The client is resolved AFTER the
 // gate clears, so a reconnect while the preview (or its Show full text tab) was
 // open sends through the live client rather than a closed one.

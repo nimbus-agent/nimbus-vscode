@@ -24,6 +24,7 @@ import {
   renderScan,
   scanTitle,
   sortFindings,
+  unknownLocationText,
 } from "./findings.js";
 import { type LocateClientLike, locateFindings } from "./locate.js";
 import { resolveFindingFile } from "./open-finding.js";
@@ -77,6 +78,7 @@ const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const NO_SCAN = "This Gateway has no secret scan";
 const ALREADY_RUNNING = "A scan is already running.";
 const ALREADY_FINISHED = "The scan had already finished.";
+const COULD_NOT_STOP = "The scan could not be stopped, so it ran to the end.";
 const TIMEOUT =
   "The editor stopped waiting after 10 minutes. The Gateway may still be scanning; its result will not reach this window. Try a narrower source.";
 const CLOSED = "The connection to the Gateway closed during the scan.";
@@ -111,6 +113,9 @@ type ScanRecord = { scope: ScanScope; rows: LocatedFinding[] };
 
 type Ran = { outcome: SecurityScanOutcome; rows: LocatedFinding[] };
 
+/** What a cancel request came to: stopped, too late, or the cancel RPC itself failed. */
+type CancelAnswer = "stopped" | "finished" | "failed";
+
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -129,17 +134,7 @@ function reasonFor(
     case "code":
       return row.openable ? undefined : "not in this window";
     case "unknown":
-      switch (loc.reason) {
-        case "not-looked-up":
-          return "location not looked up (more than the editor resolves per scan)";
-        case "changed":
-          return "location unknown — the item has changed since it was scanned";
-        case "unsupported":
-          return "location unknown — this Gateway does not return it";
-        case "no-metadata":
-          return "location unknown";
-      }
-      return "location unknown";
+      return unknownLocationText(loc.reason);
     case "none":
       return row.finding.url !== null && safeUrl(row.finding.url) !== undefined
         ? undefined
@@ -230,9 +225,12 @@ export function createSecretScan(deps: SecretScanDeps): {
       `Scanning ${oneLine(label)} for secrets — Cancel stops the scan.`,
       async (token, r) => {
         report = r;
-        let asked: Promise<boolean> | undefined;
+        let asked: Promise<CancelAnswer> | undefined;
         const sub = token.onCancellationRequested(() => {
-          asked ??= handle.cancel().catch(() => false);
+          asked ??= handle.cancel().then(
+            (stopped): CancelAnswer => (stopped ? "stopped" : "finished"),
+            (): CancelAnswer => "failed",
+          );
         });
         try {
           const o = await handle.done;
@@ -242,7 +240,8 @@ export function createSecretScan(deps: SecretScanDeps): {
         }
       },
     );
-    if (cancelled === false) void deps.info(ALREADY_FINISHED);
+    if (cancelled === "finished") void deps.info(ALREADY_FINISHED);
+    if (cancelled === "failed") void deps.info(COULD_NOT_STOP);
     // A notification cannot become non-cancellable, so the lookup gets its own.
     return await deps.withProgress(LOOKING_UP, () => locate(client, outcome));
   }
@@ -260,6 +259,8 @@ export function createSecretScan(deps: SecretScanDeps): {
       return;
     }
     const message = errText(e);
+    // These prefixes are the messages @nimbus-dev/client's ipc-transport.js
+    // throws; the client exports no error classes for them.
     if (message.startsWith("IPC request timed out after")) {
       deps.log("secret scan: timed out waiting for the Gateway");
       await deps.error(TIMEOUT);

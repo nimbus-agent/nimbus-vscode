@@ -353,12 +353,11 @@ item below says only "VS Code" is unchecked, that is why.
     cancelling at the preview sends nothing; running it again after a write
     does not send by itself;
   - *Scan the Index for Secrets…*: the modal warns the Gateway pauses; the
-    three scopes; on 12.7.4 whether VS Code closes the cancellable
-    notification when *Cancel* is pressed (cancel is inert there, so the scan
-    should still finish and say so); a result with no findings, and one with
+    three scopes; on 12.7.4 only the non-cancellable notification appears; the
+    Cancel path needs a Gateway that acknowledges before finishing; a result with no findings, and one with
     findings, where no snippet appears anywhere, the tab or the output channel;
   - *Go to Secret Finding…*: a code finding opens at *near line N*, a
-    non-code finding says why it cannot; a file moved or deleted since the scan
+    non-code finding opens its link when safe, else says no link; a file moved or deleted since the scan
     refuses; **a real symlink swapped to point outside the workspace after the
     scan, before the click, is refused** (the check runs again at the click);
     a secret-named file does open; nothing appears in the Problems panel.
