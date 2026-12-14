@@ -1,5 +1,5 @@
 import type { ServiceView } from "@nimbus-dev/client";
-import type { ServiceArg, TermArg } from "../context/protocol.js";
+import { parseServiceArg, type ServiceArg, type TermArg } from "../context/protocol.js";
 import { type GatedBriefs, isEgressCancelled } from "../egress/gated-client.js";
 import type { EgressMeta } from "../egress/preflight.js";
 import { errMsg, type Logger } from "../logging.js";
@@ -54,9 +54,9 @@ export interface BriefCommandDeps {
    * services, and every service. undefined when disconnected, the read failed
    * or the catalog is empty — the picker then offers only *All services*.
    */
+  services(): Promise<{ repo: readonly ServiceView[]; all: readonly ServiceView[] } | undefined>;
   /** The word under the cursor of the active editor, to prefill the glossary prompt. */
   wordAtCursor(): string | undefined;
-  services(): Promise<{ repo: readonly ServiceView[]; all: readonly ServiceView[] } | undefined>;
   /** Injected so relative times in rendered briefs stay deterministic in tests. */
   now(): number;
   openReadonly(title: string, content: string): Promise<void>;
@@ -277,7 +277,9 @@ export function createBriefCommands(deps: BriefCommandDeps): BriefCommands {
     const items: Array<{ label: string; service?: string; description?: string }> = [];
     const add = (list: readonly ServiceView[], description: string | undefined): void => {
       for (const s of list) {
-        if (seen.has(s.id)) continue;
+        // Catalog data: an id the Gateway would refuse (empty, over 64
+        // characters, or with a control character) is never offered.
+        if (seen.has(s.id) || parseServiceArg({ service: s.id }) === undefined) continue;
         seen.add(s.id);
         items.push({
           label: s.id,

@@ -415,8 +415,7 @@
       {
         "command": "nimbus.refreshServices",
         "title": "Refresh Services",
-        "category": "Nimbus",
-        "icon": "$(refresh)"
+        "category": "Nimbus"
       },
       {
         "command": "nimbus.refreshConnectors",

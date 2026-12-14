@@ -316,7 +316,7 @@ function glossaryEntry(e: GlossaryEntryRow, full: boolean): string {
   lines.push(
     e.definition === null || e.definition.length === 0
       ? "  - No definition yet."
-      : `  - ${escapeInline(e.definition)}${e.definitionSource === null ? "" : ` _(${e.definitionSource})_`}`,
+      : `  - ${escapeInline(e.definition)}${e.definitionSource === null ? "" : ` _(${escapeInline(e.definitionSource)})_`}`,
   );
   if (full) {
     if (e.synonyms.length > 0) {

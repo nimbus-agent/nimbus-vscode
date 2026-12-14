@@ -23,7 +23,6 @@ function row(f: FlagView, safeUrl: (u: string) => string | undefined): string {
 export function renderFlagList(
   service: string | undefined,
   result: FlagsListResult,
-  _now: number,
   safeUrl: (u: string) => string | undefined,
 ): string {
   const r = result.report;

@@ -20,7 +20,6 @@ export interface ShowFlagsDeps {
   };
   open(title: string, content: string): Promise<void>;
   safeUrl(u: string): string | undefined;
-  now(): number;
 }
 
 type Item = { label: string; service?: string; description?: string };
@@ -71,6 +70,6 @@ export async function showFlags(deps: ShowFlagsDeps): Promise<void> {
   }
   await deps.open(
     service === undefined ? "Feature flags.md" : `Feature flags — ${service}.md`,
-    renderFlagList(service, result, deps.now(), deps.safeUrl),
+    renderFlagList(service, result, deps.safeUrl),
   );
 }

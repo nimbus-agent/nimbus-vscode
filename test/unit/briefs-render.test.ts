@@ -828,6 +828,14 @@ describe("renderGlossary", () => {
     expect(out).toContain("No definition yet");
   });
 
+  test("escapes the definition source", () => {
+    const out = renderGlossary(
+      brief({ entries: [entry({ definitionSource: "[x](http://evil)" })] }),
+    );
+    expect(out).not.toContain("[x](http://evil)");
+    expect(out).toContain("\\[x\\]");
+  });
+
   test("escapes a term so it cannot inject Markdown", () => {
     expect(renderGlossary(brief({ entries: [entry({ term: "[x](http://evil)" })] }))).not.toContain(
       "[x](http://evil)",

@@ -10,6 +10,7 @@ import {
   type HitlRequest,
   isJsonRpcError,
   type NimbusClient,
+  type ServiceView,
 } from "@nimbus-dev/client";
 import * as vscode from "vscode";
 import { createAgentKit, type McpJsonRead } from "./agent-kit-commands.js";
@@ -1995,6 +1996,28 @@ export function activateWithDeps(
     return editor?.document.uri.scheme === "file" ? editor : undefined;
   };
 
+  // The catalog behind the service pickers (the per-service briefs and Show
+  // Feature Flags): the active file's repository's services, then every one.
+  // Never rejects. undefined — only *All services* / *All flags* offered — when
+  // disconnected, on an older Gateway with no catalog (`unsupported`), when the
+  // read failed, or when the catalog is empty.
+  const servicePickCatalog = async (): Promise<
+    { repo: readonly ServiceView[]; all: readonly ServiceView[] } | undefined
+  > => {
+    try {
+      const read = await catalogCache.get();
+      if (read.kind !== "ok") return undefined; // disconnected, unsupported or failed
+      const all = read.read.services;
+      if (all.length === 0) return undefined;
+      const editor = activeFileEditor();
+      const forge = editor === undefined ? undefined : await forgeForPath(editor.document.fileName);
+      return { repo: forge === undefined ? [] : servicesForRepo(all, repoUrn(forge)), all };
+    } catch (e) {
+      log.debug(`service picker catalog failed: ${errMsg(e)}`);
+      return undefined;
+    }
+  };
+
   const briefCommands = createBriefCommands({
     briefs: () => {
       const client = nimbus();
@@ -2013,16 +2036,7 @@ export function activateWithDeps(
       const range = editor.document.getWordRangeAtPosition(editor.selection.active);
       return range === undefined ? undefined : editor.document.getText(range);
     },
-    services: async () => {
-      const read = await catalogCache.get();
-      if (read.kind !== "ok" || read.read.services.length === 0) return undefined;
-      const editor = activeFileEditor();
-      const forge = editor === undefined ? undefined : await forgeForPath(editor.document.fileName);
-      return {
-        repo: forge === undefined ? [] : servicesForRepo(read.read.services, repoUrn(forge)),
-        all: read.read.services,
-      };
-    },
+    services: servicePickCatalog,
     now: () => Date.now(),
     openReadonly: openReadonlyJson,
     namespaces: briefNamespaces,
@@ -2354,17 +2368,7 @@ export function activateWithDeps(
   register("nimbus.showFlags", () =>
     showFlags({
       client: () => nimbus(),
-      services: async () => {
-        const read = await catalogCache.get();
-        if (read.kind !== "ok" || read.read.services.length === 0) return undefined;
-        const editor = activeFileEditor();
-        const forge =
-          editor === undefined ? undefined : await forgeForPath(editor.document.fileName);
-        return {
-          repo: forge === undefined ? [] : servicesForRepo(read.read.services, repoUrn(forge)),
-          all: read.read.services,
-        };
-      },
+      services: servicePickCatalog,
       window: {
         showQuickPick: (items, options) => deps.window.showQuickPick(items, options),
         showErrorMessage: (m) => deps.window.showErrorMessage(m),
@@ -2372,7 +2376,6 @@ export function activateWithDeps(
       },
       open: openReadonlyJson,
       safeUrl: safeExternalUrl,
-      now: () => Date.now(),
     }),
   );
   register("nimbus.refreshServices", () => {

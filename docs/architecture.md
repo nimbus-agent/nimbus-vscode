@@ -1411,12 +1411,12 @@ the blame hover, *Your branch* and the *Who owns this?* flow.
   show nothing. Any other failure backs off for 30 s before the next call, and
   the panel's row says *Couldn't read the service catalog* — the RPC message
   goes to the log, not the row.
-- **Reconnect and refresh.** Both caches belong to the Gateway that produced
-  them, so a reconnect clears them beside `resubscribe()` — the read, the
-  `unsupported` latch, the failure backoff, and *Your branch*'s last-known
-  service lists with them, so a new Gateway never shows the old one's
-  services; *Nimbus: Refresh Services* does the same and refreshes *Your
-  branch* and the panel.
+- **Reconnect and refresh.** The catalog, deploy-check and flags caches
+  belong to the Gateway that produced them, so a reconnect clears all three
+  beside `resubscribe()` — the read, the `unsupported` latch, the failure
+  backoff — and *Your branch*'s last-known service lists with them, so a new
+  Gateway never shows the old one's services; *Nimbus: Refresh Services* does
+  the same and refreshes *Your branch* and the panel.
 
 ## Know the code you're reading
 

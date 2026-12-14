@@ -383,6 +383,17 @@ describe("brief commands", () => {
     expect(h.opened).toEqual([]);
   });
 
+  test("never offers a catalog id the Gateway would refuse", async () => {
+    const h = harness({
+      services: async () => ({
+        repo: [svc(""), svc("pay")],
+        all: [svc("x".repeat(65)), svc("bad\u0007id"), svc("ok\nline"), svc("x".repeat(64))],
+      }),
+    });
+    await createBriefCommands(h.deps).decisions();
+    expect(h.picks).toEqual([["pay", "x".repeat(64), "All services"]]);
+  });
+
   test("without a catalog the picker still offers All services alone", async () => {
     const h = harness({ services: async () => undefined });
     h.pickLabel = "All services";

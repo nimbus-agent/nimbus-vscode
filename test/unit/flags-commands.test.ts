@@ -36,7 +36,6 @@ function setup(o: {
     },
     open: async (t, c) => void opened.push(`${t}\n${c}`),
     safeUrl: () => undefined,
-    now: () => 0,
   };
   return { deps, flagsList, opened, shown, labels };
 }

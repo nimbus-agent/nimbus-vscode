@@ -31,7 +31,6 @@ describe("renderFlagList", () => {
         flag({ id: "a", key: "fresh-one" }),
         flag({ id: "b", key: "stale-one", verdict: "stale", rules: ["unleash-stale"] }),
       ]),
-      0,
       safe,
     );
     expect(md).toContain("1 stale");
@@ -40,7 +39,7 @@ describe("renderFlagList", () => {
   });
   it("says only 500 of 900 are shown when truncated", () => {
     const flags = Array.from({ length: 500 }, (_, i) => flag({ id: `x${i}`, key: `k${i}` }));
-    const md = renderFlagList(undefined, result(flags, { matched: 900 }), 0, safe);
+    const md = renderFlagList(undefined, result(flags, { matched: 900 }), safe);
     expect(md).toContain("500 of 900");
     expect(md).toContain("provider");
   });
@@ -51,7 +50,6 @@ describe("renderFlagList", () => {
         flag({ id: "a", key: "<b>k</b>", title: "[x](javascript:1)", url: "javascript:alert(1)" }),
         flag({ id: "b", key: "ok", title: "Ok", url: "https://e.test/f" }),
       ]),
-      0,
       safe,
     );
     expect(md).not.toContain("<b>");
@@ -59,7 +57,7 @@ describe("renderFlagList", () => {
     expect(md).toContain("](https://e.test/f)");
   });
   it("shows the note verbatim but escaped", () => {
-    const md = renderFlagList("svc", result([], { note: "no <flags> bound" }), 0, safe);
+    const md = renderFlagList("svc", result([], { note: "no <flags> bound" }), safe);
     expect(md).not.toContain("<flags>");
     expect(md).toContain("no");
   });
