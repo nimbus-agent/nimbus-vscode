@@ -20,6 +20,10 @@ const MAX_DEPLOY_CHECKS = 3;
 const OWNERSHIP_COMMAND = "nimbus.brief.ownership";
 
 export const NO_SERVICE = "No service in the catalog for this repository";
+/** An older Gateway with no `services.list`: a fact about it, not an error. */
+export const NO_CATALOG = "This Gateway has no service catalog";
+/** The detail is logged by the catalog cache; the row never carries the raw RPC message. */
+export const CATALOG_FAILED = "Couldn't read the service catalog";
 export const TRUNCATED_NOTE =
   "The service list was cut at 1,000; this repository's service may be missing";
 
@@ -38,12 +42,9 @@ export async function serviceSection(
   if (result.kind === "disconnected") {
     return { ...base, rows: [], empty: NEEDS_GATEWAY, transient: true };
   }
+  if (result.kind === "unsupported") return { ...base, rows: [{ label: NO_CATALOG }] };
   if (result.kind === "failed") {
-    return {
-      ...base,
-      rows: [{ label: `Services unavailable: ${result.message}`, iconId: "error" }],
-      transient: true,
-    };
+    return { ...base, rows: [{ label: CATALOG_FAILED, iconId: "error" }], transient: true };
   }
   const matched = servicesForRepo(result.read.services, urn);
   const shown = matched.slice(0, MAX_ROWS);

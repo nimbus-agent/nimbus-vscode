@@ -477,6 +477,29 @@ describe("renderOwnership", () => {
       ...over,
     }) as OwnershipBrief;
 
+  test("escapes a hostile owner label and keeps a hostile path in its code span", () => {
+    const base = ownership();
+    const target = base.target;
+    if (target === null) throw new Error("fixture has a target");
+    const out = renderOwnership(
+      ownership({
+        target: {
+          ...target,
+          displayPath: "a`b\n\n# x",
+          owners: [
+            { externalId: "e", label: "[x](command:nimbus.evil)", share: 1, resolved: true },
+          ],
+        },
+        service: { ambiguous: ["s`1"] },
+      }),
+    );
+    expect(out).toContain("\\[x\\]");
+    expect(out).not.toContain("[x](");
+    expect(out).toContain("``a`b # x``");
+    expect(out).not.toContain("\n# x");
+    expect(out).toContain("``s`1``");
+  });
+
   test("shows the target, its owners with their share, and coverage", () => {
     const out = renderOwnership(ownership());
     expect(out).toContain("`src/pay.ts`");

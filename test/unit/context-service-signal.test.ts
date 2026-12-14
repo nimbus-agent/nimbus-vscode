@@ -112,10 +112,20 @@ describe("serviceSection", () => {
   test("failed is transient; disconnected is the placeholder", async () => {
     const f = await serviceSection(snap(), build({ kind: "failed", message: "boom" }).deps);
     expect(f.transient).toBe(true);
-    expect(f.rows[0]?.label).toContain("boom");
+    expect(f.rows.map((r) => r.label)).toEqual(["Couldn't read the service catalog"]);
+    expect(JSON.stringify(f)).not.toContain("boom");
     const d = await serviceSection(snap(), build({ kind: "disconnected" }).deps);
     expect(d.empty).toBe("Needs the Nimbus Gateway.");
     expect(d.transient).toBe(true);
+  });
+});
+
+describe("serviceSection on an older Gateway", () => {
+  test("unsupported is one plain, non-transient row", async () => {
+    const u = await serviceSection(snap(), build({ kind: "unsupported" }).deps);
+    expect(u.rows).toEqual([{ label: "This Gateway has no service catalog" }]);
+    expect(u.transient).toBeUndefined();
+    expect(u.empty).toBeUndefined();
   });
 });
 

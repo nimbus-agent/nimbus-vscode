@@ -98,7 +98,14 @@ export function createPeekHover(deps: PeekHoverDeps): PeekHover {
       if (seqByDoc.get(docKey) !== mine) return undefined;
       const trusted = renderPeek(peek, target, deps.now());
       if (trusted === undefined) return undefined;
-      const line = deps.serviceLine?.(raw.ref);
+      let line: string | undefined;
+      try {
+        line = deps.serviceLine?.(raw.ref);
+      } catch (e) {
+        // The service line is an extra; its failure never costs the blame.
+        deps.log.debug(`hover service line failed: ${errMsg(e)}`);
+        line = undefined;
+      }
       return line === undefined ? { trusted } : { trusted, untrusted: escapeInline(line) };
     },
   };

@@ -103,6 +103,16 @@ describe("createDeclaredServices", () => {
     expect(get).toHaveBeenCalledOnce();
   });
 
+  it("forgets the last known list on clear, so a cold catalog shows no group", () => {
+    let read: CatalogRead | undefined = { services: [svc("pay")], truncated: false };
+    const get = vi.fn(async () => ({ kind: "disconnected" }) as CatalogResult);
+    const declared = createDeclaredServices({ catalog: { peek: () => read, get } });
+    expect(declared(state)?.map((s) => s.id)).toEqual(["pay"]);
+    declared.clear();
+    read = undefined;
+    expect(declared(state)).toBeUndefined();
+  });
+
   it("is undefined when never known, and [] for a non-ready state", () => {
     const get = vi.fn(async () => ({ kind: "disconnected" }) as CatalogResult);
     const declared = createDeclaredServices({ catalog: { peek: () => undefined, get } });

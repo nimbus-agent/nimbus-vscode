@@ -311,6 +311,21 @@ describe("createPeekHover", () => {
       expect(called).toBe(0);
     });
 
+    test("a throwing service line still yields the blame hover", async () => {
+      const h = harness({
+        serviceLine: () => {
+          throw new Error("catalog exploded");
+        },
+      });
+      const out = await createPeekHover(h.deps).provide({
+        target: TARGET,
+        docKey: "d1",
+        token: live(),
+      });
+      expect(out?.trusted).toBeDefined();
+      expect(out?.untrusted).toBeUndefined();
+    });
+
     test("an undefined line leaves no untrusted part", async () => {
       const h = harness({ serviceLine: () => undefined });
       const out = await createPeekHover(h.deps).provide({
