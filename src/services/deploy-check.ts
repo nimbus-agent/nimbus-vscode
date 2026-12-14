@@ -47,8 +47,6 @@ export function createDeployCheckCache(deps: CacheDeps): DeployCheckCache {
       }
       deps.log.debug(`deploy check failed for ${service}: ${errMsg(e)}`);
       return { kind: "failed", message: errMsg(e) };
-    } finally {
-      if (mine === epoch) inflight.delete(key);
     }
   };
 
@@ -62,6 +60,12 @@ export function createDeployCheckCache(deps: CacheDeps): DeployCheckCache {
       if (pending !== undefined) return await pending;
       const p = run(key, service.id, branch);
       inflight.set(key, p);
+      // Cleanup hangs off the stored promise itself, so no early-return path in
+      // `run` can leave a settled promise behind. `run` never rejects.
+      const mine = epoch;
+      void p.then(() => {
+        if (mine === epoch && inflight.get(key) === p) inflight.delete(key);
+      });
       return await p;
     },
     invalidate: (branch) => {
