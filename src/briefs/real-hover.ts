@@ -19,18 +19,21 @@ export function registerWhyPeekHover(opts: { hover: PeekHover; log: Logger }): {
       // Raw editor coordinates. Relativising the path and the 0→1-based line
       // conversion happen in the deps wired in extension.ts, so this file holds
       // no logic worth testing.
-      const md = await opts.hover.provide({
+      const out = await opts.hover.provide({
         target: { ref: document.uri.fsPath, line: position.line },
         docKey: document.uri.toString(),
         token,
       });
-      if (md === undefined) return undefined;
-      const content = new vscode.MarkdownString(md);
+      if (out === undefined) return undefined;
+      const content = new vscode.MarkdownString(out.trusted);
       // Required for the `command:` link to be clickable. Safe: every byte of
       // this string is built by renderPeek from typed Gateway fields — no user
       // HTML, no untrusted markup.
       content.isTrusted = true;
-      return new vscode.Hover(content);
+      if (out.untrusted === undefined) return new vscode.Hover(content);
+      // Catalog text: a separate string that is never trusted, so nothing in it
+      // can be a command link.
+      return new vscode.Hover([content, new vscode.MarkdownString(out.untrusted)]);
     },
   });
 }

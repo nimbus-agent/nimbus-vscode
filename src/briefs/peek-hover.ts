@@ -1,6 +1,7 @@
 import type { WhyPeek } from "@nimbus-dev/client";
 
 import { errMsg, type Logger } from "../logging.js";
+import { escapeInline } from "../markdown-text.js";
 import type { EditorTarget } from "./params.js";
 import { renderPeek } from "./peek.js";
 
@@ -33,10 +34,23 @@ export interface PeekHoverDeps {
    * line), before relativising, so it compares like with like. No RPC is made.
    */
   suppressed?(target: EditorTarget): boolean;
+  /**
+   * The one-line service and owners for the file, from the catalog already held
+   * in memory. Given the RAW absolute path, before relativising. Synchronous: it
+   * must never make the hover wait on the Gateway. Its text is catalog data, so
+   * it is rendered escaped and in a part that is not trusted.
+   */
+  serviceLine?(absPath: string): string | undefined;
   /** Injected so tests do not wait in real time. */
   settle(ms: number): Promise<void>;
   now(): number;
   log: Logger;
+}
+
+/** `trusted` carries the command link; `untrusted` is third-party text, already escaped. */
+export interface PeekHoverContent {
+  trusted: string;
+  untrusted?: string;
 }
 
 export interface PeekHover {
@@ -45,7 +59,7 @@ export interface PeekHover {
     /** Identifies the document, so hovers in different files do not supersede each other. */
     docKey: string;
     token: CancellationLike;
-  }): Promise<string | undefined>;
+  }): Promise<PeekHoverContent | undefined>;
 }
 
 export function createPeekHover(deps: PeekHoverDeps): PeekHover {
@@ -82,7 +96,10 @@ export function createPeekHover(deps: PeekHoverDeps): PeekHover {
 
       if (token.isCancellationRequested) return undefined;
       if (seqByDoc.get(docKey) !== mine) return undefined;
-      return renderPeek(peek, target, deps.now());
+      const trusted = renderPeek(peek, target, deps.now());
+      if (trusted === undefined) return undefined;
+      const line = deps.serviceLine?.(raw.ref);
+      return line === undefined ? { trusted } : { trusted, untrusted: escapeInline(line) };
     },
   };
 }

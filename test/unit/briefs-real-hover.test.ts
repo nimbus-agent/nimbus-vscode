@@ -46,7 +46,7 @@ describe("registerWhyPeekHover", () => {
   });
 
   test("a trusted MarkdownString carries the markdown, so the command link works", async () => {
-    const provider = drive(async () => "**why** [Why? →](command:nimbus.brief.why)");
+    const provider = drive(async () => ({ trusted: "**why** [Why? →](command:nimbus.brief.why)" }));
     const hover = (await provider.provideHover(
       document("/repo/src/a.ts"),
       { line: 41 },
@@ -59,6 +59,23 @@ describe("registerWhyPeekHover", () => {
     expect(content.value).toContain("command:nimbus.brief.why");
     // The whole reason this glue exists rather than returning a bare string.
     expect(content.isTrusted).toBe(true);
+  });
+
+  test("an untrusted part becomes a second, untrusted MarkdownString", async () => {
+    const provider = drive(async () => ({
+      trusted: "**why** [Why? →](command:nimbus.brief.why)",
+      untrusted: "Service: pay",
+    }));
+    const hover = (await provider.provideHover(
+      document("/repo/src/a.ts"),
+      { line: 1 },
+      undefined,
+    )) as Hover;
+    const [first, second] = hover.contents as MarkdownString[];
+    expect(first?.isTrusted).toBe(true);
+    expect(second).toBeInstanceOf(MarkdownString);
+    expect(second?.value).toBe("Service: pay");
+    expect(second?.isTrusted).toBe(false);
   });
 
   test("no peek means no hover at all, not an empty one", async () => {
@@ -76,7 +93,7 @@ describe("registerWhyPeekHover", () => {
     const token = { isCancellationRequested: false };
     const provider = drive(async (req) => {
       seen.push(req);
-      return "x";
+      return { trusted: "x" };
     });
     await provider.provideHover(document("/repo/src/a.ts"), { line: 41 }, token);
     expect(seen[0]).toEqual({

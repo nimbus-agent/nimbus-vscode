@@ -152,7 +152,8 @@ import { renderSearchPreview } from "./search-preview.js";
 import { describeFilters, parseSearchQuery, toSearchParams, withToken } from "./search-query.js";
 import { createCatalogCache } from "./services/catalog-cache.js";
 import { createDeployCheckCache } from "./services/deploy-check.js";
-import { repoUrn } from "./services/repo-urn.js";
+import { ownerSummary } from "./services/owners.js";
+import { repoUrn, servicesForRepo } from "./services/repo-urn.js";
 import { createSessionCommands } from "./sessions/commands.js";
 import { createSettings } from "./settings.js";
 import { type Agent, parseAgents } from "./sidebar/agents.js";
@@ -1419,13 +1420,19 @@ export function activateWithDeps(
   // The forge repository a path (a file, or a repository root) belongs to, read
   // from its repository's remote. Shared by Open Referenced Item and the
   // context panel's Service signal.
-  const forgeForPath = async (fileName: string): Promise<ForgeRepo | undefined> => {
-    const api = await gitApi();
-    const repo = repoContaining(api?.repositories() ?? [], fileName);
+  const forgeInRepos = (
+    repos: readonly GitRepositoryLike[],
+    fileName: string,
+  ): ForgeRepo | undefined => {
+    const repo = repoContaining(repos, fileName);
     if (repo === undefined) return undefined;
     const remote = chooseRemote(repo.remotes(), repo.upstreamRemote());
     if (remote?.fetchUrl === undefined) return undefined;
     return parseRemote(remote.fetchUrl, settings.branchForgeHosts());
+  };
+  const forgeForPath = async (fileName: string): Promise<ForgeRepo | undefined> => {
+    const api = await gitApi();
+    return forgeInRepos(api?.repositories() ?? [], fileName);
   };
   // The service catalog and deploy checks: read-only Gateway calls that reach
   // no model, so outside the egress gate. Built once; the context panel, hover,
@@ -2014,6 +2021,20 @@ export function activateWithDeps(
       return await client.agentsWhyPeek(whyParams(p));
     },
     enabled: () => settings.showHoverBlame(),
+    // Synchronous on purpose: the git API reference and the catalog cache are
+    // both already in memory, so the hover never waits on the Gateway for this
+    // line. A cold cache is filled in the background for the next hover.
+    serviceLine: (absPath) => {
+      const forge = forgeInRepos(branchGit?.repositories() ?? [], absPath);
+      if (forge === undefined) return undefined;
+      const read = catalogCache.peek();
+      if (read === undefined) {
+        void catalogCache.get();
+        return undefined;
+      }
+      const summary = ownerSummary(servicesForRepo(read.services, repoUrn(forge)));
+      return summary === undefined ? undefined : `Service: ${summary}`;
+    },
     // The review card owns the walkthrough's active line; blame yields
     // exactly where the card answers, and nowhere else.
     suppressed: (t) => walk.card(t.ref, t.line) !== undefined,
