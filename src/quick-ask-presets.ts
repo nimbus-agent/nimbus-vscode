@@ -1,3 +1,4 @@
+import { isTerraformFile } from "./iac/terraform.js";
 import { asNonEmptyString, asRecord } from "./sidebar/parse-helpers.js";
 
 // One preset quick-ask action, projected from the untrusted
@@ -62,8 +63,7 @@ export function filePresetsFor(
   contentHead = "",
 ): QuickAskPreset[] {
   const base = fileName.replaceAll("\\", "/").toLowerCase();
-  const isTerraform =
-    languageId === "terraform" || base.endsWith(".tf") || base.endsWith(".tfvars");
+  const isTerraform = isTerraformFile(fileName, languageId);
   const isDockerfile = languageId === "dockerfile" || /(^|\/)dockerfile[^/]*$/.test(base);
   const isWorkflow = /\.github\/workflows\/[^/]+\.ya?ml$/.test(base);
   const isK8sYaml =
