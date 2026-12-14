@@ -39,6 +39,7 @@ import { createBriefCommands } from "./briefs/commands.js";
 import { createNamespaceStore } from "./briefs/namespace-store.js";
 import { sameFile, toRelativeRef, whyParams } from "./briefs/params.js";
 import { createPeekHover } from "./briefs/peek-hover.js";
+import { runPremortem } from "./briefs/premortem-command.js";
 import { registerWhyPeekHover } from "./briefs/real-hover.js";
 import { createAttachEntry, type DropEntry, type IndexHit } from "./chat/attach-entry.js";
 import { createAttachmentCache } from "./chat/attachment-cache.js";
@@ -90,6 +91,7 @@ import {
   GatewayNotConnected,
   gateCheckedAskStream,
   gateLazyAskStream,
+  gatePremortem,
   gateRawAgentInvoke,
   gateRawAskStream,
   gateRawBriefs,
@@ -2499,6 +2501,20 @@ export function activateWithDeps(
       },
       now: () => Date.now(),
       safeUrl: safeExternalUrl,
+    }),
+  );
+
+  register("nimbus.premortem", () =>
+    runPremortem({
+      gated: gatePremortem(() => nimbus(), egressGate, runWithProgress),
+      connected: () => nimbus() !== undefined,
+      latch: unsupportedLatch,
+      input: (opts) => deps.window.showInputBox(opts),
+      memento: ctx.workspaceState,
+      open: openReadonlyJson,
+      error: (m, ...items) => deps.window.showErrorMessage(m, {}, ...items),
+      now: () => Date.now(),
+      log: (m) => log.debug(m),
     }),
   );
 

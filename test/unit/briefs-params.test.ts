@@ -9,6 +9,7 @@ import {
   sameFile,
   toOneBased,
   toRelativeRef,
+  validateEpicRef,
   whyParams,
 } from "../../src/briefs/params.js";
 
@@ -170,5 +171,17 @@ describe("isGlossaryTerm", () => {
     expect(isGlossaryTerm("x".repeat(65))).toBe(false);
     expect(isGlossaryTerm("a\nb")).toBe(false);
     expect(isGlossaryTerm("a\u0007b")).toBe(false);
+  });
+});
+
+describe("validateEpicRef", () => {
+  test("trims and accepts", () => {
+    expect(validateEpicRef("  PROJ-1 ")).toEqual({ ok: true, epicRef: "PROJ-1" });
+  });
+  test.each(["", "   ", "x".repeat(1025), "a\nb", "a\u0007"])("rejects %j", (raw) => {
+    expect(validateEpicRef(raw).ok).toBe(false);
+  });
+  test("accepts 1,024 characters", () => {
+    expect(validateEpicRef("x".repeat(1024)).ok).toBe(true);
   });
 });

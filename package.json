@@ -514,6 +514,12 @@
         "icon": "$(checklist)"
       },
       {
+        "command": "nimbus.premortem",
+        "title": "Pre-mortem an Epic…",
+        "category": "Nimbus",
+        "icon": "$(telescope)"
+      },
+      {
         "command": "nimbus.showIacDrift",
         "title": "Show IaC Drift",
         "category": "Nimbus",

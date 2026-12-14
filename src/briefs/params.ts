@@ -136,3 +136,24 @@ const GLOSSARY_CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 export function isGlossaryTerm(s: string): boolean {
   return s.length > 0 && s.length <= MAX_GLOSSARY_TERM_CHARS && !GLOSSARY_CONTROL_CHARS.test(s);
 }
+
+const EPIC_REF_MAX = 1024;
+const CONTROL_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/**
+ * An epic reference the way the Gateway reads it (trimmed, 1–1,024 characters),
+ * and stricter: a single line with no control characters.
+ */
+export function validateEpicRef(
+  raw: string,
+): { ok: true; epicRef: string } | { ok: false; reason: string } {
+  const epicRef = raw.trim();
+  if (epicRef.length === 0) return { ok: false, reason: "Enter an epic reference." };
+  if (epicRef.length > EPIC_REF_MAX) {
+    return { ok: false, reason: `An epic reference is at most ${EPIC_REF_MAX} characters.` };
+  }
+  if (CONTROL_CHARS.test(epicRef)) {
+    return { ok: false, reason: "An epic reference is a single line of plain text." };
+  }
+  return { ok: true, epicRef };
+}
