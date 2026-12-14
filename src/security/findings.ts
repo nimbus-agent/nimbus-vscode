@@ -1,0 +1,172 @@
+// The secret-scan results tab. Pure: no `vscode`. `context_snippet` never reaches here.
+
+import type { SecurityScanOutcome } from "@nimbus-dev/client";
+import { escapeInline, inlineCode, oneLine } from "../markdown-text.js";
+import { codeUnitCompare } from "../services/repo-urn.js";
+import { type ScanFinding, type ScanScope, scopeLabel } from "./scope.js";
+
+export type FindingLocation =
+  | { kind: "code"; repoRoot: string; file: string; startLine: number }
+  | { kind: "unknown"; reason: "not-looked-up" | "changed" | "no-metadata" | "unsupported" }
+  | { kind: "none" };
+
+export type LocatedFinding = {
+  finding: ScanFinding;
+  location: FindingLocation;
+  openable: boolean;
+};
+
+export const SCAN_SHOWN_MAX = 500;
+
+const CATEGORY_RANK = new Map<string, number>([
+  ["private_key", 0],
+  ["api_key", 1],
+  ["token", 2],
+]);
+
+function rank(category: string): number {
+  return CATEGORY_RANK.get(category) ?? 3;
+}
+
+export function sortFindings(rows: readonly LocatedFinding[]): LocatedFinding[] {
+  return [...rows].sort((a, b) => {
+    const byCat = rank(a.finding.pattern_category) - rank(b.finding.pattern_category);
+    if (byCat !== 0) return byCat;
+    if (a.openable !== b.openable) return a.openable ? -1 : 1;
+    const bySvc = codeUnitCompare(a.finding.service, b.finding.service);
+    if (bySvc !== 0) return bySvc;
+    return codeUnitCompare(a.finding.title, b.finding.title);
+  });
+}
+
+export function scanTitle(scope: ScanScope): string {
+  return `Secret scan — ${scopeLabel(scope)}.md`;
+}
+
+function isoDate(ms: number | null): string | undefined {
+  if (ms === null) return undefined;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+function relative(ms: number, now: number): string {
+  const secs = Math.max(0, Math.round((now - ms) / 1000));
+  if (secs < 60) return "just now";
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function locationText(f: LocatedFinding, safeUrl: (u: string) => string | undefined): string {
+  const loc = f.location;
+  switch (loc.kind) {
+    case "code": {
+      const base = `${inlineCode(oneLine(loc.file))} near line ${loc.startLine}`;
+      return f.openable ? base : `${base} (not in this window)`;
+    }
+    case "unknown":
+      switch (loc.reason) {
+        case "not-looked-up":
+          return "location not looked up (more than the editor resolves per scan)";
+        case "changed":
+          return "location unknown — the item has changed since it was scanned";
+        case "unsupported":
+          return "location unknown — this Gateway does not return it";
+        case "no-metadata":
+          return "location unknown";
+      }
+      return "location unknown";
+    case "none": {
+      const url = f.finding.url === null ? undefined : safeUrl(f.finding.url);
+      return url === undefined
+        ? "no link"
+        : `[open link](${url.replace(/[()\s]/g, encodeURIComponent)})`;
+    }
+  }
+}
+
+export function renderScan(r: {
+  scope: ScanScope;
+  outcome: Omit<SecurityScanOutcome, "findings">;
+  rows: readonly LocatedFinding[];
+  now: number;
+  safeUrl(u: string): string | undefined;
+}): string {
+  const o = r.outcome;
+  const label = scopeLabel(r.scope);
+  const out: string[] = [`# Secret scan — ${escapeInline(label)}`, ""];
+  const iso = isoDate(o.scanned_at_ms);
+  const when = iso === undefined ? "unknown time" : `${relative(o.scanned_at_ms, r.now)} (${iso})`;
+  out.push(`- Scope: ${escapeInline(label)}`);
+  out.push(`- Scanned at: ${when}`);
+  out.push(`- Items scanned: ${o.items_scanned}`);
+  out.push(`- Findings: ${o.findings_count}`);
+  out.push(`- Duration: ${(o.durationMs / 1000).toFixed(1)} s`);
+  if (o.cancelled === true) out.push("- Result: partial — the scan was stopped before it finished");
+  out.push("");
+  out.push(
+    "From the local index, as of each source's last sync — not your working tree. Unsaved edits, files the index does not hold, and anything changed since the last sync are not reflected.",
+  );
+  out.push("");
+  out.push("Nimbus recorded this scan in its audit log.");
+  out.push("");
+
+  const rows = sortFindings(r.rows);
+  const shown = rows.slice(0, SCAN_SHOWN_MAX);
+  if (rows.length === 0) {
+    out.push(`No likely secrets in ${label}.`, "");
+  } else {
+    out.push(`## Findings (${rows.length})`, "");
+    if (shown.some((s) => s.location.kind === "code")) {
+      out.push(
+        "_Lines are where the indexed excerpt that holds the match begins; the secret is within its next few lines. The index may be older than the file on disk._",
+        "",
+      );
+    }
+    for (const row of shown) {
+      const f = row.finding;
+      out.push(
+        `### ${escapeInline(f.title) || "(untitled)"} · ${escapeInline(f.service)} · ${escapeInline(f.type)}`,
+      );
+      out.push(`- Pattern: ${escapeInline(f.pattern_name)} (${escapeInline(f.pattern_category)})`);
+      out.push(`- Match: ${inlineCode(oneLine(f.match_redacted))}`);
+      out.push(`- Where: ${locationText(row, r.safeUrl)}`);
+      if (f.blame !== null) {
+        const parts: string[] = [];
+        if (f.blame.author_name !== null && oneLine(f.blame.author_name) !== "") {
+          parts.push(escapeInline(f.blame.author_name));
+        }
+        parts.push(inlineCode(oneLine(f.blame.commit_sha.slice(0, 7))));
+        const d = isoDate(f.blame.author_time_ms);
+        if (d !== undefined) parts.push(d.slice(0, 10));
+        out.push(`- Blame: ${parts.join(" · ")}`);
+      }
+      out.push(
+        `- Fingerprint: ${inlineCode(oneLine(f.fingerprint))} — to mute it, add it to \`[security] allowlist_fingerprints\` in nimbus.toml`,
+      );
+      out.push("");
+    }
+    if (rows.length > shown.length) {
+      out.push(`${rows.length - shown.length} more not shown — scan a narrower source`, "");
+    }
+  }
+
+  const foot: string[] = [];
+  if (o.muted_count > 0) {
+    foot.push(`- ${plural(o.muted_count, "finding", "findings")} allowlisted in nimbus.toml`);
+  }
+  for (const c of o.skipped_connectors) {
+    foot.push(`- ${escapeInline(c.service)} indexes metadata only, so its content was not scanned`);
+  }
+  if (o.items_skipped_depth > 0) {
+    foot.push(`- ${plural(o.items_skipped_depth, "item", "items")} skipped (metadata-only depth)`);
+  }
+  if (foot.length > 0) out.push("---", "", ...foot, "");
+  return out.join("\n");
+}
