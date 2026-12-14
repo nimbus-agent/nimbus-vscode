@@ -1381,7 +1381,7 @@ the blame hover, *Your branch* and the *Who owns this?* flow.
   already own freshness and in-flight coalescing; a third would pin a stale
   verdict. Rows are capped at five, deploy checks at three, a catalog cut at
   1,000 says so, and an owner list that is empty says why from `codeowners`
-  (*owner unknown, CODEOWNERS fetch failed*), never "unowned".
+  (*owner unknown — CODEOWNERS fetch failed*), never "unowned".
 - **The hover has two parts.** The blame line and its `Why? →` link stay in
   the trusted `MarkdownString`; the `Service: … · owners: …` line is a
   second, untrusted one, escaped with `escapeInline`, because service ids and
@@ -1401,9 +1401,21 @@ the blame hover, *Your branch* and the *Who owns this?* flow.
   minutes. Its rows open `nimbus.branch.openDeployCheck` (hidden from the
   palette), which re-reads the check through the cache and trusts nothing from
   the row but two strings.
+- **An older Gateway is not an error.** A Gateway without `services.list`
+  answers `-32601` (method not found, read from the JSON-RPC code, never the
+  message). The catalog cache latches that as `unsupported` until a reconnect
+  or *Refresh Services*, so it is asked once rather than on every panel
+  collection, hover and *Your branch* render; the panel says *This Gateway has
+  no service catalog* as a plain, settled row, and the hover and *Your branch*
+  show nothing. Any other failure backs off for 30 s before the next call, and
+  the panel's row says *Couldn't read the service catalog* — the RPC message
+  goes to the log, not the row.
 - **Reconnect and refresh.** Both caches belong to the Gateway that produced
-  them, so a reconnect clears them beside `resubscribe()`; *Nimbus: Refresh
-  Services* clears them and refreshes *Your branch* and the panel.
+  them, so a reconnect clears them beside `resubscribe()` — the read, the
+  `unsupported` latch, the failure backoff, and *Your branch*'s last-known
+  service lists with them, so a new Gateway never shows the old one's
+  services; *Nimbus: Refresh Services* does the same and refreshes *Your
+  branch* and the panel.
 
 ## Trust you can see
 
