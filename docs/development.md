@@ -303,7 +303,12 @@ item below says only "VS Code" is unchecked, that is why.
     row, and keeps its rows after the catalog expires and refills;
   - *Who owns this?* from a panel row: the preview shows a repo-relative
     path, never an absolute one;
-  - *Nimbus: Refresh Services* and a reconnect: the section re-reads.
+  - *Nimbus: Refresh Services* and a reconnect: the section re-reads, and a
+    collapsed *Deploy check* group stays collapsed after a refresh;
+  - a Gateway that lacks `services.list` (`-32601`): the section shows one
+    plain *This Gateway has no service catalog* row, the hover and *Your
+    branch* show no service, and the output channel logs the read once, not
+    on every cursor move, until a reconnect or *Refresh Services*.
 
 ## Conventions
 
