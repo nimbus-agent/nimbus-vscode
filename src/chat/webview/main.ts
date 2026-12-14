@@ -340,6 +340,9 @@ function updateMention(r: Refs): void {
     closeMention(r);
     return;
   }
+  // A different `@` (one edit can move it, e.g. a paste) is a new trigger:
+  // the old one's rows and in-flight replies must not be pickable for it.
+  if (mention.start !== undefined && mention.start !== m.start) closeMention(r);
   mention.start = m.start;
   const scheduledKey = `${m.start}:${m.query}`;
   if (mention.scheduled === scheduledKey) return;

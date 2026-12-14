@@ -595,6 +595,18 @@ describe("@ mentions", () => {
     expect($("#mention-mount").innerHTML).toBe("");
   });
 
+  test("a trigger that moves in one edit closes the old trigger's rows and replies", () => {
+    type("@a");
+    vi.advanceTimersByTime(120);
+    const { seq } = lastQuery();
+    dispatch({ type: "mentionResults", seq, items: [fileItem], indexState: "skipped" });
+    expect($("#mention-mount").innerHTML).not.toBe("");
+    type("@a @b"); // pasted: the active `@` moves from 0 to 3 in one input event
+    expect($("#mention-mount").innerHTML).toBe("");
+    dispatch({ type: "mentionResults", seq, items: [fileItem], indexState: "skipped" });
+    expect($("#mention-mount").innerHTML).toBe("");
+  });
+
   test("rows stay on screen while the same trigger's next query is in flight", () => {
     openWith("@a");
     type("@ab");
