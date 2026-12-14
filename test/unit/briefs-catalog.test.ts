@@ -3,11 +3,12 @@ import { describe, expect, test } from "vitest";
 import { BRIEF_CATALOG, type BriefId, briefSpec, needsEditor } from "../../src/briefs/catalog.js";
 
 describe("brief catalog", () => {
-  test("carries all six briefs", () => {
+  test("carries all seven briefs", () => {
     expect(BRIEF_CATALOG.map((b) => b.id)).toEqual([
       "why",
       "ghost",
       "conflicts",
+      "ownership",
       "huddle",
       "janitor",
       "preflight",
@@ -48,6 +49,8 @@ describe("brief catalog", () => {
     expect(briefSpec("why").context).toBe("fileAndLine");
     expect(briefSpec("ghost").context).toBe("file");
     expect(briefSpec("conflicts").context).toBe("file");
+    expect(briefSpec("ownership").context).toBe("repoFile");
+    expect(briefSpec("ownership").label).toBe("Who owns this?");
     expect(briefSpec("huddle").context).toBe("none");
     expect(briefSpec("janitor").context).toBe("prompted");
     expect(briefSpec("preflight").context).toBe("prompted");
@@ -62,6 +65,7 @@ describe("brief catalog", () => {
       "why",
       "ghost",
       "conflicts",
+      "ownership",
     ]);
   });
 });

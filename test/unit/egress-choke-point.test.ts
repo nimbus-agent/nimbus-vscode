@@ -39,6 +39,7 @@ const CALLS = [".agentInvoke(", ".askStream(", ".workflowRunStream("];
 const GATED_BRIEF_CALLS = [
   ".agentsWhy(",
   ".agentsGhost(",
+  ".agentsOwnership(",
   ".agentsConflicts(",
   ".agentsHuddle(",
   ".agentsJanitor(",

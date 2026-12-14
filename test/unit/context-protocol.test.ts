@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { BRIEF_CATALOG, needsEditor } from "../../src/briefs/catalog.js";
+import { BRIEF_CATALOG } from "../../src/briefs/catalog.js";
 import {
   allowedCommandIds,
   isValidRef,
@@ -118,21 +118,33 @@ describe("validateInbound", () => {
 // through needsEditor rather than hand-written, so the panel can never render a
 // pre-filled button whose message this validator then refuses. A seventh brief
 // with `context: "file"` used to be exactly that trap; this pins it shut.
+const takesTarget = (spec: { context: string }): boolean =>
+  spec.context === "file" || spec.context === "fileAndLine";
+
 describe("which commands may carry an editor target", () => {
   const target = { ref: "src/a.ts", line: 4 };
 
-  test("accepts one exactly for the catalog commands needsEditor names", () => {
+  test("accepts one exactly for the catalog commands whose context is file or fileAndLine", () => {
     const accepts = BRIEF_CATALOG.filter(
       (spec) =>
         validateInbound({ type: "run", command: spec.command, args: [target] }).kind === "run",
     ).map((spec) => spec.command);
-    expect(accepts).toEqual(
-      BRIEF_CATALOG.filter((spec) => needsEditor(spec)).map((s) => s.command),
-    );
+    expect(accepts).toEqual(BRIEF_CATALOG.filter(takesTarget).map((s) => s.command));
+  });
+
+  test("ownership runs bare and refuses an editor target", () => {
+    expect(validateInbound({ type: "run", command: "nimbus.brief.ownership" })).toEqual({
+      kind: "run",
+      command: "nimbus.brief.ownership",
+      args: [],
+    });
+    expect(
+      validateInbound({ type: "run", command: "nimbus.brief.ownership", args: [target] }).kind,
+    ).toBe("rejected");
   });
 
   test("that set is neither empty nor the whole catalog, so the test can fail", () => {
-    const editorBacked = BRIEF_CATALOG.filter((spec) => needsEditor(spec));
+    const editorBacked = BRIEF_CATALOG.filter(takesTarget);
     expect(editorBacked.length).toBeGreaterThan(0);
     expect(editorBacked.length).toBeLessThan(BRIEF_CATALOG.length);
   });

@@ -31,6 +31,10 @@ function offerFor(spec: BriefSpec, snapshot: ContextSnapshot): Offer | undefined
       if (snapshot.path === undefined || snapshot.line === undefined) return undefined;
       return { ...base, args: [{ ref: snapshot.path, line: snapshot.line }] };
     }
+    case "repoFile":
+      // Bare: the command works the repo-relative path out itself, and a
+      // workspace-relative one from here would be the wrong path to send.
+      return snapshot.path === undefined ? undefined : base;
     case "none":
       return base;
     case "prompted": {

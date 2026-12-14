@@ -3,6 +3,7 @@ import type {
   GhostBrief,
   HuddleBrief,
   JanitorBrief,
+  OwnershipBrief,
   PreflightBrief,
   WhyBrief,
 } from "@nimbus-dev/client";
@@ -168,4 +169,85 @@ export function renderPreflight(brief: PreflightBrief): string {
     (d) => `- **${d.who ?? d.peerId}** — ${PREFLIGHT_STATUS[d.status]}: ${d.summary}`,
   );
   return `${headline}\n${lines.join("\n")}${gapsFooter(brief)}`;
+}
+
+type OwnershipTarget = NonNullable<OwnershipBrief["target"]>;
+
+function ownershipTarget(view: OwnershipTarget): string {
+  const owners =
+    view.owners.length === 0
+      ? ["- no owners recorded"]
+      : view.owners.map((o) => {
+          const share = `${Math.round(o.share * 100)}%`;
+          return `- **${o.label}** — ${share}${o.resolved ? "" : " (not matched to a person)"}`;
+        });
+  const more =
+    view.truncated === true
+      ? [
+          `_Showing the top ${view.owners.length}${view.ownerCount === null ? "" : ` of ${view.ownerCount}`}._`,
+        ]
+      : [];
+  return [`\`${view.displayPath}\``, ...owners, ...more].join("\n");
+}
+
+function ownershipService(service: NonNullable<OwnershipBrief["service"]>): string {
+  if ("ambiguous" in service) {
+    return `Service: this repository is bound to more than one — ${service.ambiguous.map((s) => `\`${s}\``).join(", ")}.`;
+  }
+  const owners = service.owners ?? [];
+  const who = owners.length === 0 ? "no owners recorded" : owners.map((o) => o.value).join(", ");
+  return `Service \`${service.id}\`: ${who}`;
+}
+
+// Only `no_match` says a path has no CODEOWNERS owner. Every other non-found
+// status means the answer is unknown, and must never read as "unowned".
+function ownershipCodeowners(answer: NonNullable<OwnershipBrief["codeowners"]>): string {
+  switch (answer.status) {
+    case "found":
+      return `CODEOWNERS: ${answer.owners.join(", ")} (\`${answer.file}\`, line ${answer.line})`;
+    case "no_match":
+      return `CODEOWNERS: no CODEOWNERS rule matches this path (\`${answer.file}\`).`;
+    case "fetch_failed":
+      return `CODEOWNERS: not checked — the file could not be fetched (${answer.detail}).`;
+    case "no_file":
+      return "CODEOWNERS: not checked — the repository has no CODEOWNERS file the index knows of.";
+    case "not_fetched":
+      return "CODEOWNERS: not checked — the file has not been fetched yet.";
+    case "not_bound":
+      return "CODEOWNERS: not checked — this path is not bound to a repository.";
+    case "unsupported_provider":
+      return "CODEOWNERS: not checked — the repository's provider is not supported.";
+    case "no_repo":
+      return "CODEOWNERS: not checked — no repository was found for this path.";
+    default: {
+      const exhaustive: never = answer;
+      return exhaustive;
+    }
+  }
+}
+
+export function renderOwnership(brief: OwnershipBrief): string {
+  const sections: string[] = [];
+  if (brief.target === null) {
+    const asked = brief.query.path ?? brief.query.service ?? brief.query.itemUrl;
+    sections.push(
+      asked === null
+        ? "The request resolved to nothing in the index."
+        : `\`${asked}\` resolved to nothing in the index.`,
+    );
+  } else {
+    sections.push(ownershipTarget(brief.target));
+  }
+  if (brief.parentDirectory !== null) {
+    sections.push(`Parent directory:\n${ownershipTarget(brief.parentDirectory)}`);
+  }
+  if (brief.service !== null) sections.push(ownershipService(brief.service));
+  if (brief.codeowners !== undefined && brief.codeowners !== null) {
+    sections.push(ownershipCodeowners(brief.codeowners));
+  }
+  const c = brief.coverage;
+  sections.push(
+    `_Coverage: ${c.rootsCovered} of ${c.rootsTotal} roots, ${c.filesCovered} files, ${c.servicesBound} services bound._`,
+  );
+  return `Who owns this:\n\n${sections.join("\n\n")}${gapsFooter(brief)}`;
 }

@@ -358,6 +358,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.brief.ownership",
+        "title": "Who owns this?",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.brief.huddle",
         "title": "Team huddle",
         "category": "Nimbus"
@@ -773,6 +778,10 @@
         },
         {
           "command": "nimbus.brief.conflicts",
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "nimbus.brief.ownership",
           "when": "editorIsOpen"
         },
         {
@@ -1197,6 +1206,11 @@
         },
         {
           "command": "nimbus.brief.conflicts",
+          "when": "editorTextFocus",
+          "group": "nimbus@9"
+        },
+        {
+          "command": "nimbus.brief.ownership",
           "when": "editorTextFocus",
           "group": "nimbus@9"
         },

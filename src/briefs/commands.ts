@@ -19,6 +19,7 @@ import {
   renderGhost,
   renderHuddle,
   renderJanitor,
+  renderOwnership,
   renderPreflight,
   renderWhy,
 } from "./render.js";
@@ -36,6 +37,12 @@ export interface BriefCommandDeps {
   activeEditor(): TextEditorLike | undefined;
   /** Workspace folder paths, for relativising the editor's file name. */
   roots(): readonly string[];
+  /**
+   * The path of a file relative to the git repository containing it, forward
+   * slashes; undefined outside any repository. The ownership brief wants this,
+   * not the workspace-relative ref, since the Gateway indexes by repository.
+   */
+  repoRelative(fileName: string): Promise<string | undefined>;
   /** Injected so relative times in rendered briefs stay deterministic in tests. */
   now(): number;
   openReadonly(title: string, content: string): Promise<void>;
@@ -69,6 +76,8 @@ export interface BriefCommands {
   ghost(args?: EditorTarget): Promise<void>;
   conflicts(args?: EditorTarget): Promise<void>;
   huddle(): Promise<void>;
+  /** Always the active editor's file: the palette, the menu and the panel's Service row run it bare. */
+  ownership(): Promise<void>;
   janitor(): Promise<void>;
   /** `prefill.ref` starts the ref prompt; the user still edits and confirms it. */
   preflight(prefill?: { ref: string }): Promise<void>;
@@ -285,6 +294,28 @@ export function createBriefCommands(deps: BriefCommandDeps): BriefCommands {
       );
       if (brief === undefined) return;
       await afterSend("conflicts", () => show("conflicts", renderConflicts(brief, deps.now())));
+    },
+
+    ownership: async () => {
+      const editor = deps.activeEditor();
+      if (editor === undefined) {
+        void deps.window.showInformationMessage(
+          `Nimbus: Open a file to run "${briefSpec("ownership").label}".`,
+        );
+        return;
+      }
+      const fileName = editor.document.fileName;
+      // Resolved once, before the send, so a Retry sends the same path.
+      const path = (await deps.repoRelative(fileName)) ?? toRelativeRef(fileName, deps.roots());
+      const brief = await contain("ownership", async () =>
+        connected()?.ownership(
+          { path },
+          meta("ownership", { ref: path, line: 0 }),
+          "Nimbus: finding who owns this…",
+        ),
+      );
+      if (brief === undefined) return;
+      await afterSend("ownership", () => show("ownership", renderOwnership(brief)));
     },
 
     huddle: async () => {

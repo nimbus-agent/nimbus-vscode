@@ -1979,6 +1979,11 @@ export function activateWithDeps(
     },
     activeEditor: activeFileEditor,
     roots: egressRoots,
+    repoRelative: async (fileName) => {
+      const api = await gitApi();
+      const repo = repoContaining(api?.repositories() ?? [], fileName);
+      return repo === undefined ? undefined : toRelativeRef(fileName, [repo.rootPath]);
+    },
     now: () => Date.now(),
     openReadonly: openReadonlyJson,
     namespaces: briefNamespaces,
@@ -3849,6 +3854,7 @@ export function activateWithDeps(
 
   register("nimbus.brief.why", (args) => briefCommands.why(briefArgs(args)));
   register("nimbus.brief.ghost", (args) => briefCommands.ghost(briefArgs(args)));
+  register("nimbus.brief.ownership", () => briefCommands.ownership());
   register("nimbus.brief.conflicts", (args) => briefCommands.conflicts(briefArgs(args)));
   register("nimbus.brief.huddle", () => briefCommands.huddle());
   register("nimbus.brief.janitor", () => briefCommands.janitor());
