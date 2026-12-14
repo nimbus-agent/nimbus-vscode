@@ -580,12 +580,9 @@ describe("Deploy check group", () => {
   it("is absent by default and for an idle state", () => {
     expect(branchRows(ready(), NOW).some((r) => r.id === "nimbus.branch.deployCheck")).toBe(false);
     expect(
-      branchRows(
-        { kind: "idle", reason: { kind: "no-repo" }, checkedAt: NOW },
-        NOW,
-        undefined,
-        [svc("pay")],
-      ),
+      branchRows({ kind: "idle", reason: { kind: "no-repo" }, checkedAt: NOW }, NOW, undefined, [
+        svc("pay"),
+      ]),
     ).toEqual([{ label: "Open a folder with a git repository", iconId: "info" }]);
   });
 
