@@ -279,13 +279,35 @@ describe("symbolLine", () => {
     expect(symbolLine(at, file.length, 2, "missing")).toBe(2);
   });
 
-  test("a symbol further than the window is not chased", () => {
-    const lines = [...Array.from({ length: 20 }, () => "x"), "function far() {}"];
+  test("past the window, a moved declaration is found by its declaration", () => {
+    // renderDiffBlock, indexed at 174 (excerpt start) and now on 207.
+    const lines = [
+      ...Array.from({ length: 20 }, () => "x"),
+      "  renderDiffBlock(files);",
+      ...Array.from({ length: 10 }, () => "x"),
+      "export function renderDiffBlock(files: string[]): string {",
+    ];
+    expect(symbolLine((n) => lines[n] ?? "", lines.length, 0, "renderDiffBlock")).toBe(31);
+  });
+
+  test("past the window with no declaration, the start line stays", () => {
+    const lines = [...Array.from({ length: 20 }, () => "x"), "far();"];
     expect(symbolLine((n) => lines[n] ?? "", lines.length, 0, "far")).toBe(0);
   });
 
-  test("a start past the end clamps to the last line", () => {
-    expect(symbolLine(at, file.length, 99, "escapeHtml")).toBe(file.length - 1);
+  test("of two declarations, the one nearest the indexed line wins", () => {
+    const lines = [
+      "function dup() {}",
+      ...Array.from({ length: 30 }, () => "x"),
+      "function dup() {}",
+      ...Array.from({ length: 30 }, () => "x"),
+    ];
+    expect(symbolLine((n) => lines[n] ?? "", lines.length, 45, "dup")).toBe(31);
+  });
+
+  test("a start past the end clamps to the last line, then finds the declaration", () => {
+    expect(symbolLine(at, file.length, 99, undefined)).toBe(file.length - 1);
+    expect(symbolLine(at, file.length, 99, "escapeHtml")).toBe(7);
   });
 
   test("a $-named symbol matches literally, and odd names are not used as patterns", () => {

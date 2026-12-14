@@ -84,8 +84,9 @@ export const SYMBOL_SCAN_LINES = 12;
  * 515 symbols in this repository sit exactly 6 lines below it, and those near
  * the top of a file fewer, since the excerpt cannot start before line 1. So the
  * line alone opens 6 lines above the function; the name, looked for in that
- * window, lands on it, and an edit since indexing that moved it a little does
- * not matter.
+ * window, lands on it. When the file has changed since indexing and the name
+ * is not in the window, the declaration of it nearest that line, anywhere in
+ * the file, is used instead.
  */
 export function symbolLine(
   lineAt: (n: number) => string,
@@ -95,12 +96,28 @@ export function symbolLine(
 ): number {
   const start = Math.min(Math.max(0, from), Math.max(0, lineCount - 1));
   if (symbol === undefined || !/^[\w$]+$/.test(symbol)) return start;
-  const word = new RegExp(`(^|[^\\w$])${symbol.replaceAll("$", "\\$")}(?![\\w$])`);
+  const escaped = symbol.replaceAll("$", "\\$");
+  const word = new RegExp(`(^|[^\\w$])${escaped}(?![\\w$])`);
   const end = Math.min(lineCount, start + SYMBOL_SCAN_LINES + 1);
   for (let n = start; n < end; n++) {
     if (word.test(lineAt(n))) return n;
   }
-  return start;
+  // Not there: the file has changed since it was indexed. Its declaration
+  // nearest the indexed line, anywhere in the file, rather than any mention,
+  // which a call or an import would be.
+  const decl = new RegExp(
+    `\\b(?:function\\*?|class|interface|type|enum|const|let|var|def|fn|struct|trait|func)\\s+${escaped}(?![\\w$])`,
+  );
+  let best: number | undefined;
+  for (let n = 0; n < lineCount; n++) {
+    if (
+      decl.test(lineAt(n)) &&
+      (best === undefined || Math.abs(n - start) < Math.abs(best - start))
+    ) {
+      best = n;
+    }
+  }
+  return best ?? start;
 }
 
 export interface ActionTable {
