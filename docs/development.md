@@ -127,6 +127,10 @@ Shipped surfaces whose real-editor pass left something unchecked. Unit tests
 cover the logic; these are the cases only a running editor can answer. Moved
 here from the roadmap, which now holds only work that is not built.
 
+The round of 2026-12-14 ran in an Extension Development Host of **Antigravity
+IDE** (a VS Code fork), not VS Code itself, against Gateway 12.7.4. Where an
+item below says only "VS Code" is unchecked, that is why.
+
 - **Ambient context panel.** The passes of 2026-08-17 and 2026-08-18 against
   Gateway 2.2.0 confirmed the panel's fixes. Not checked in a real editor:
   - multi-root windows;
@@ -155,28 +159,35 @@ here from the roadmap, which now holds only work that is not built.
   the step's line, and a secret, binary and symlinked file refusing. The round
   of 2026-12-14 against Gateway 12.7.4 drove the Phase 1 polish: no draft label
   on a non-draft PR, a handled mark dropping the count, the unsaved-edit drift
-  note. Not checked:
-  - GitLab or Bitbucket remotes;
-  - a draft PR converted to ready (the label should go after the next sync);
+  note. A second pass that day converted a draft PR to ready: the draft label
+  went after *Sync Branch Now*. On a GitLab remote the view resolves the repo
+  and, with no merge request indexed, now says so in GitLab's words; on a
+  Bitbucket remote it says no pull request is indexed. Not checked:
+  - a GitLab or Bitbucket remote with an indexed merge or pull request;
   - a new reply on the forge re-opening a handled thread.
 - **Draft Pull Request Description.** Not checked: whether a GitLab fork's
   merge request link lands on the right target project on a real fork. A
   Bitbucket fork's cross-repository link is a roadmap item, not a check.
 - **Quick Ask as a diff.** The round of 2026-12-14 confirmed *Fix* opening a
-  diff against the real file and writing nothing. Not checked:
-  - *Show as diff* on a non-edit preset (*Explain*), and editing the file
-    before clicking it refusing the diff;
-  - *Docstring* on a small file with no selection: a whole-file diff that
-    keeps the code;
-  - a CRLF file showing only the changed lines;
-  - an untitled buffer: text only, no offer.
+  diff against the real file and writing nothing, *Fix* on a CRLF file
+  diffing only the changed line, *Docstring* with no selection giving a
+  whole-file diff that keeps every line of code, *Explain* with no code in its
+  reply offering nothing, a custom question whose reply had code offering
+  *Show as diff* — and an edit made before the click refusing it ("changed
+  while Nimbus was answering") — and an untitled buffer opening the reply as
+  text with a note saying why. Nothing here is left unchecked.
 - **Ask Nimbus lens.** The round of 2026-12-14 confirmed a click attaching the
-  right lines. Not checked: whether TypeScript reports `const f = () => {}` as
-  a Function symbol (if not, arrow-function components get no lens), and lens
-  refresh on large files.
-- **Faster attaching.** The round of 2026-12-14 drove the `@` dropdown in VS
-  Code, the suggested chip and Search's *Attach to Ask*. Not yet checked:
-  - the `@` dropdown in Antigravity (keys, scrolling, focus staying in the
+  right lines. It also found that `export const f = () => …` gets **no lens**:
+  in a file holding two arrow-function consts and one `function`, only the
+  `function` had one, so TypeScript reports those consts as variables, not
+  functions. Arrow-function components therefore have only *Attach Enclosing
+  Function to Ask*, which uses the same symbols and so also misses them. A
+  lens for a variable initialised with a function is a roadmap item. Not
+  checked: lens refresh on large files.
+- **Faster attaching.** The round of 2026-12-14 drove the `@` dropdown, the
+  suggested chip and Search's *Attach to Ask*, in Antigravity. Not yet
+  checked:
+  - the `@` dropdown in VS Code itself (keys, scrolling, focus staying in the
     textarea);
   - dropping files from the Explorer with and without Shift. The result
     decides the hint: reaching the panel without Shift → *Drop files here*;
@@ -191,9 +202,9 @@ here from the roadmap, which now holds only work that is not built.
   - pressing Enter while a newer mention query is still pending;
   - IME composition: Enter commits the composition and does not pick a row.
 - **Search preview, filters and history.** The round of 2026-12-14 drove, in
-  VS Code, the filters, the preview following the highlight with the picker
-  open, a saved search and *Attach to Ask*. Not yet checked:
-  - any of it in Antigravity;
+  Antigravity, the filters, the preview following the highlight with the
+  picker open, a saved search and *Attach to Ask*. Not yet checked:
+  - any of it in VS Code itself;
   - the preview tab closing when the search is hidden, including when a hit
     was accepted (one with an https URL or no source as well as a file);
   - `workbench.editor.enablePreview: false` still yielding a single preview
@@ -231,8 +242,8 @@ here from the roadmap, which now holds only work that is not built.
     or the latest turns — the *Incomplete* note should then say which.
 - **Trust you can see.** The round of 2026-12-14 drove approval history,
   tool calls, *Verify Audit Chain*, the troubleshooter's index health, and the
-  Egress view's newest rows and live append. Not yet checked:
-  - the status-bar badge moving on an append, without a refresh;
+  Egress view's newest rows and live append, and the status-bar badge moving
+  on an append without a refresh. Not yet checked:
   - against an older Gateway that never sends `egress.appended`, the badge
     still polls;
   - *Show Approval History…* listing a decision made by a standing rule;
@@ -252,11 +263,17 @@ here from the roadmap, which now holds only work that is not built.
   - a workspace opened untrusted: no hint until trust is granted, then one;
     and *Check Agent Kit* there reporting with no *Open in Terminal*;
   - *Check Agent Kit* while disconnected, and with a hand-edited (drifted)
-    and a broken `.vscode/mcp.json`.
+    `.vscode/mcp.json`. A broken one ("couldn't be parsed, so Nimbus can't
+    tell") and one with comments, a trailing comma and no Nimbus entry (the
+    hint, with *Open in Terminal*) were confirmed on 2026-12-14.
 - **Open Referenced Item.** The round of 2026-12-14 opened GitHub references,
   ran *Fetch It Now* to an opened item, and opened a cross-repository
-  reference in the browser. Not yet checked:
-  - a GitLab `!n` in a comment, and `group/sub/repo!n`;
+  reference in the browser. A second pass on a GitLab remote resolved `!12` in
+  a comment and `other-group/sub/proj!7`, offered the forge page for each
+  (`…/-/merge_requests/12`, which the editor's own trusted-domain prompt then
+  guarded), and treated `!12` in code as negation. Its message said "pull
+  request #12"; it now says "merge request !12". A Bitbucket remote offers no
+  `!n`, as designed. Not yet checked:
   - an ambiguous reference's Quick Pick.
   Right after startup, `#n` may read *no GitHub or GitLab remote* until the
   git extension finishes scanning the repository; trying again a moment later
