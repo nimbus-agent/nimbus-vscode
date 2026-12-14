@@ -8,6 +8,7 @@ import type {
   WhyBrief,
 } from "@nimbus-dev/client";
 
+import { escapeInline, inlineCode } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 
 // Pure brief → markdown. Sink-agnostic by design: the editor surfaces pipe these
@@ -173,13 +174,21 @@ export function renderPreflight(brief: PreflightBrief): string {
 
 type OwnershipTarget = NonNullable<OwnershipBrief["target"]>;
 
+// Every string below comes from the Gateway or the service catalog. Bare text
+// goes through `escapeInline`; a value shown as code goes into a code span
+// sized by `inlineCode`, on one line, since escapes are literal inside one.
+function codeValue(text: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping controls is the point
+  return inlineCode(text.replace(/\s+/g, " ").replace(/[\u0000-\u001f\u007f-\u009f]/g, ""));
+}
+
 function ownershipTarget(view: OwnershipTarget): string {
   const owners =
     view.owners.length === 0
       ? ["- no owners recorded"]
       : view.owners.map((o) => {
           const share = `${Math.round(o.share * 100)}%`;
-          return `- **${o.label}** — ${share}${o.resolved ? "" : " (not matched to a person)"}`;
+          return `- **${escapeInline(o.label)}** — ${share}${o.resolved ? "" : " (not matched to a person)"}`;
         });
   const more =
     view.truncated === true
@@ -187,16 +196,19 @@ function ownershipTarget(view: OwnershipTarget): string {
           `_Showing the top ${view.owners.length}${view.ownerCount === null ? "" : ` of ${view.ownerCount}`}._`,
         ]
       : [];
-  return [`\`${view.displayPath}\``, ...owners, ...more].join("\n");
+  return [codeValue(view.displayPath), ...owners, ...more].join("\n");
 }
 
 function ownershipService(service: NonNullable<OwnershipBrief["service"]>): string {
   if ("ambiguous" in service) {
-    return `Service: this repository is bound to more than one — ${service.ambiguous.map((s) => `\`${s}\``).join(", ")}.`;
+    return `Service: this repository is bound to more than one — ${service.ambiguous.map((s) => codeValue(s)).join(", ")}.`;
   }
   const owners = service.owners ?? [];
-  const who = owners.length === 0 ? "no owners recorded" : owners.map((o) => o.value).join(", ");
-  return `Service \`${service.id}\`: ${who}`;
+  const who =
+    owners.length === 0
+      ? "no owners recorded"
+      : owners.map((o) => escapeInline(o.value)).join(", ");
+  return `Service ${codeValue(service.id)}: ${who}`;
 }
 
 // Only `no_match` says a path has no CODEOWNERS owner. Every other non-found
@@ -204,11 +216,11 @@ function ownershipService(service: NonNullable<OwnershipBrief["service"]>): stri
 function ownershipCodeowners(answer: NonNullable<OwnershipBrief["codeowners"]>): string {
   switch (answer.status) {
     case "found":
-      return `CODEOWNERS: ${answer.owners.join(", ")} (\`${answer.file}\`, line ${answer.line})`;
+      return `CODEOWNERS: ${answer.owners.map(escapeInline).join(", ")} (${codeValue(answer.file)}, line ${answer.line})`;
     case "no_match":
-      return `CODEOWNERS: no CODEOWNERS rule matches this path (\`${answer.file}\`).`;
+      return `CODEOWNERS: no CODEOWNERS rule matches this path (${codeValue(answer.file)}).`;
     case "fetch_failed":
-      return `CODEOWNERS: not checked — the file could not be fetched (${answer.detail}).`;
+      return `CODEOWNERS: not checked — the file could not be fetched (${escapeInline(answer.detail)}).`;
     case "no_file":
       return "CODEOWNERS: not checked — the repository has no CODEOWNERS file the index knows of.";
     case "not_fetched":
@@ -233,7 +245,7 @@ export function renderOwnership(brief: OwnershipBrief): string {
     sections.push(
       asked === null
         ? "The request resolved to nothing in the index."
-        : `\`${asked}\` resolved to nothing in the index.`,
+        : `${codeValue(asked)} resolved to nothing in the index.`,
     );
   } else {
     sections.push(ownershipTarget(brief.target));

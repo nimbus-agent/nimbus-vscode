@@ -1451,9 +1451,13 @@ export function activateWithDeps(
     now: () => Date.now(),
     log,
   });
+  // Your branch's Deploy check group, from the catalog; its last-known lists
+  // are dropped with the caches so a new Gateway never shows the old one's.
+  const declaredServices = createDeclaredServices({ catalog: catalogCache });
   dropServiceCaches = (): void => {
     catalogCache.clear();
     deployCheckCache.clear();
+    declaredServices.clear();
   };
 
   // Your branch. Every read is the LOCAL index (items.resolve, items.reviews,
@@ -1620,7 +1624,6 @@ export function activateWithDeps(
     },
     now: () => Date.now(),
   });
-  const declaredServices = createDeclaredServices({ catalog: catalogCache });
   const branchView = createBranchView({
     connection,
     watcher: branchWatcher,

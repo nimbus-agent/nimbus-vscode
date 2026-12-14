@@ -9,18 +9,25 @@ import { repoUrn, servicesForRepo } from "../services/repo-urn.js";
 import { deployCheckArgs } from "./rows.js";
 import type { BranchState } from "./state.js";
 
+/** `createDeclaredServices`' result: the lookup, plus `clear()` for a reconnect or refresh. */
+export interface DeclaredServices {
+  (state: BranchState): readonly ServiceView[] | undefined;
+  /** Forgets every last-known list, so a new Gateway never shows the old one's services. */
+  clear(): void;
+}
+
 /**
  * The declared services for the branch view's repository, synchronously. The
  * fresh catalog read when there is one; when it has expired, a refill starts
  * (never awaited) and the last list known for that repository stands in, so
  * the group does not vanish and reappear on every TTL. Undefined only when
- * that repository has never been read.
+ * that repository has not been read since the last `clear()`.
  */
 export function createDeclaredServices(deps: {
   catalog: Pick<CatalogCache, "peek" | "get">;
-}): (state: BranchState) => readonly ServiceView[] | undefined {
+}): DeclaredServices {
   const lastKnown = new Map<string, readonly ServiceView[]>();
-  return (state) => {
+  const lookup = (state: BranchState): readonly ServiceView[] | undefined => {
     if (state.kind !== "ready") return [];
     const urn = repoUrn(state.forge);
     const read = deps.catalog.peek();
@@ -32,6 +39,7 @@ export function createDeclaredServices(deps: {
     lastKnown.set(urn, declared);
     return declared;
   };
+  return Object.assign(lookup, { clear: () => lastKnown.clear() });
 }
 
 export interface OpenDeployCheckDeps {
