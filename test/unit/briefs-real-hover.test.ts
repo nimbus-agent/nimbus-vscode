@@ -1,6 +1,11 @@
+import type { WhyPeek } from "@nimbus-dev/client";
 import { beforeEach, describe, expect, test } from "vitest";
 
-import type { PeekHover } from "../../src/briefs/peek-hover.js";
+import {
+  createPeekHover,
+  type PeekHover,
+  type PeekHoverDeps,
+} from "../../src/briefs/peek-hover.js";
 import { registerWhyPeekHover } from "../../src/briefs/real-hover.js";
 import { Hover, languages, MarkdownString } from "./vscode-stub.js";
 
@@ -101,5 +106,44 @@ describe("registerWhyPeekHover", () => {
       docKey: "file:///repo/src/a.ts",
       token,
     });
+  });
+
+  // End to end: a hostile catalog value goes through the real controller and the
+  // real adapter. Pins that the escape holds AND that only the first part is trusted.
+  test("a hostile service line never becomes a trusted command link", async () => {
+    const hover = createPeekHover({
+      peek: async (): Promise<WhyPeek> => ({
+        subject: { repoRoot: "/r", filePath: "src/a.ts", lineNo: 4 },
+        author: "Robin Hale",
+        authorEmail: null,
+        commitSha: "abcdef1234",
+        committedAt: 0,
+        commitSubject: "fix: thing",
+        pr: null,
+        ticket: null,
+        hasMore: false,
+      }),
+      relativise: (ref) => ref,
+      enabled: () => true,
+      serviceLine: () => "Service: [x](command:nimbus.evil)",
+      settle: async () => undefined,
+      now: () => 0,
+      log,
+    } satisfies PeekHoverDeps);
+    const provider = drive(hover.provide);
+    const out = (await provider.provideHover(
+      document("/repo/src/a.ts"),
+      { line: 1 },
+      { isCancellationRequested: false },
+    )) as Hover;
+    const parts = out.contents as MarkdownString[];
+    expect(parts).toHaveLength(2);
+    const [first, second] = parts;
+    expect(first?.isTrusted).toBe(true);
+    expect(first?.value).not.toContain("nimbus.evil");
+    expect(second?.isTrusted).toBe(false);
+    // `\\](command:` is escaped text, not a link; an unescaped `](command:` would be.
+    expect(second?.value).not.toMatch(/(?<!\\)\]\(command:/);
+    expect(second?.value).toContain("\\[x\\]");
   });
 });
