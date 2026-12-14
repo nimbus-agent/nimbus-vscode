@@ -13,6 +13,8 @@ import type {
   ImpactParams,
   JanitorBrief,
   JanitorParams,
+  OwnershipBrief,
+  OwnershipParams,
   PreflightBrief,
   PreflightParams,
   WhyBrief,
@@ -221,6 +223,7 @@ export interface RawBriefClient {
   agentsHuddle(p?: HuddleParams, o?: { timeoutMs?: number }): Promise<HuddleBrief>;
   agentsJanitor(p: JanitorParams, o?: { timeoutMs?: number }): Promise<JanitorBrief>;
   agentsPreflight(p: PreflightParams, o?: { timeoutMs?: number }): Promise<PreflightBrief>;
+  agentsOwnership(p: OwnershipParams, o?: { timeoutMs?: number }): Promise<OwnershipBrief>;
 }
 
 /** A brief call that has already passed the gate. Throws EgressCancelled if not. */
@@ -233,6 +236,7 @@ export interface GatedBriefs {
   huddle: GatedBrief<HuddleParams, HuddleBrief>;
   janitor: GatedBrief<JanitorParams, JanitorBrief>;
   preflight: GatedBrief<PreflightParams, PreflightBrief>;
+  ownership: GatedBrief<OwnershipParams, OwnershipBrief>;
 }
 
 export function gateRawBriefs(
@@ -263,6 +267,8 @@ export function gateRawBriefs(
     janitor: (p, meta, title) => run((q: JanitorParams) => client.agentsJanitor(q), p, meta, title),
     preflight: (p, meta, title) =>
       run((q: PreflightParams) => client.agentsPreflight(q), p, meta, title),
+    ownership: (p, meta, title) =>
+      run((q: OwnershipParams) => client.agentsOwnership(q), p, meta, title),
   };
 }
 

@@ -6,7 +6,14 @@
 // a row, and stays out of this catalog — see
 // `git show edc2c81:docs/superpowers/specs/2026-08-10-built-in-briefs-design.md`.
 
-export type BriefId = "why" | "ghost" | "conflicts" | "huddle" | "janitor" | "preflight";
+export type BriefId =
+  | "why"
+  | "ghost"
+  | "conflicts"
+  | "huddle"
+  | "janitor"
+  | "preflight"
+  | "ownership";
 
 /** What the caller must supply before the brief can run. */
 export type BriefContext =
@@ -14,6 +21,12 @@ export type BriefContext =
   | "fileAndLine"
   /** agentsGhost / agentsConflicts — need the file only. */
   | "file"
+  /**
+   * agentsOwnership — the active file as a path relative to its git repository.
+   * Runs bare from the panel and the palette: the command resolves the path
+   * itself, so no EditorTarget travels with it.
+   */
+  | "repoFile"
   /** agentsHuddle — every parameter is optional. */
   | "none"
   /**
@@ -51,6 +64,7 @@ export const BRIEF_CATALOG: readonly BriefSpec[] = [
   gatedBrief("why", "Why is this here?", "history", "fileAndLine"),
   gatedBrief("ghost", "Who knew this code?", "person", "file"),
   gatedBrief("conflicts", "Who else is touching this?", "git-merge", "file"),
+  gatedBrief("ownership", "Who owns this?", "organization", "repoFile"),
   gatedBrief("huddle", "Team huddle", "organization", "none"),
   gatedBrief("janitor", "Is this idle?", "trash", "prompted"),
   gatedBrief("preflight", "Safe to deploy?", "rocket", "prompted"),
@@ -69,5 +83,5 @@ export function briefSpec(id: BriefId): BriefSpec {
 // briefs ask for everything they need, so gating them on an editor would hide
 // them exactly when the sidebar or the palette is the entry point.
 export function needsEditor(spec: BriefSpec): boolean {
-  return spec.context === "file" || spec.context === "fileAndLine";
+  return spec.context === "file" || spec.context === "fileAndLine" || spec.context === "repoFile";
 }

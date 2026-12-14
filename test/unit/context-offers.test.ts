@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { BRIEF_CATALOG, needsEditor } from "../../src/briefs/catalog.js";
+import { BRIEF_CATALOG } from "../../src/briefs/catalog.js";
 import { offersFor } from "../../src/context/offers.js";
 import { buildSnapshot } from "../../src/context/snapshot.js";
 
@@ -39,14 +39,25 @@ describe("offersFor", () => {
   });
 
   // The other half of protocol.ts's derived allowlist: a target is attached for
-  // exactly the briefs needsEditor names, so the panel never posts an argument
+  // exactly the briefs that take an EditorTarget, so the panel never posts an argument
   // the host validator refuses.
   test("attaches a target for exactly the briefs needsEditor names", () => {
     // withFile has no git summary, so preflight carries no prefill here.
     const withTarget = offersFor(withFile)
       .filter((o) => o.args !== undefined)
       .map((o) => o.command);
-    expect(withTarget).toEqual(BRIEF_CATALOG.filter((s) => needsEditor(s)).map((s) => s.command));
+    expect(withTarget).toEqual(
+      BRIEF_CATALOG.filter((s) => s.context === "file" || s.context === "fileAndLine").map(
+        (s) => s.command,
+      ),
+    );
+  });
+
+  test("offers the ownership brief bare when a path is known, and not otherwise", () => {
+    const offer = offersFor(withFile).find((o) => o.briefId === "ownership");
+    expect(offer?.command).toBe("nimbus.brief.ownership");
+    expect(offer !== undefined && "args" in offer).toBe(false);
+    expect(offersFor(withoutFile).some((o) => o.briefId === "ownership")).toBe(false);
   });
 
   test("never invents a command outside the catalog", () => {

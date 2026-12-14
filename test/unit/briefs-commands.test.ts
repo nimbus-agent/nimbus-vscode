@@ -111,6 +111,26 @@ function harness(
           peersClear: 0,
           peersTouched: [],
         }),
+        ownership: record("ownership", {
+          ...BASE,
+          kind: "ownership",
+          query: { path: "src/pay.ts", service: null, itemUrl: null },
+          target: null,
+          parentDirectory: null,
+          service: null,
+          coverage: {
+            lastPassAt: null,
+            lastDurationMs: 0,
+            rootsTotal: 0,
+            rootsCovered: 0,
+            rootsWithRemote: 0,
+            filesCovered: 0,
+            filesExcluded: 0,
+            servicesBound: 0,
+            ownersEmitted: 0,
+            entitiesReaped: 0,
+          },
+        }),
         preflight: record("preflight", {
           ...BASE,
           kind: "preflight",
@@ -136,6 +156,7 @@ function harness(
       },
     }),
     roots: () => ["/home/dev/proj"],
+    repoRelative: async () => undefined,
     now: () => 1_000_000,
     openReadonly: async (title, content) => {
       opened.push({ title, content });
@@ -223,6 +244,36 @@ describe("brief commands", () => {
       files: [{ name: "src/a.ts", note: "the extension sends this path, not the file's contents" }],
       omissions: [],
     });
+  });
+
+  test("ownership sends the repo-relative path, not the workspace-relative one", async () => {
+    const h = harness({
+      repoRelative: async (f) => (f === "/home/dev/proj/src/a.ts" ? "src/pay.ts" : undefined),
+    });
+    await createBriefCommands(h.deps).ownership();
+    expect(h.calls[0]?.brief).toBe("ownership");
+    expect(h.calls[0]?.params).toEqual({ path: "src/pay.ts" });
+    expect(h.calls[0]?.meta).toEqual({
+      action: "Who owns this? (agents.ownership)",
+      files: [
+        { name: "src/pay.ts", note: "the extension sends this path, not the file's contents" },
+      ],
+      omissions: [],
+    });
+    expect(h.opened[0]?.title).toBe("Nimbus — Who owns this?.md");
+  });
+
+  test("ownership falls back to the workspace-relative path outside a repository", async () => {
+    const h = harness();
+    await createBriefCommands(h.deps).ownership();
+    expect(h.calls[0]?.params).toEqual({ path: "src/a.ts" });
+  });
+
+  test("ownership without an editor asks for a file and sends nothing", async () => {
+    const h = harness({ activeEditor: () => undefined });
+    await createBriefCommands(h.deps).ownership();
+    expect(h.calls).toEqual([]);
+    expect(h.infos).toEqual(['Nimbus: Open a file to run "Who owns this?".']);
   });
 
   test("huddle needs no editor and sends no files", async () => {

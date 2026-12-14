@@ -1,4 +1,4 @@
-import { BRIEF_CATALOG, needsEditor } from "../briefs/catalog.js";
+import { BRIEF_CATALOG } from "../briefs/catalog.js";
 import type { Offer } from "./offers.js";
 import type { WireSignalSection } from "./row-actions.js";
 import type { SignalSection } from "./signals.js";
@@ -61,13 +61,15 @@ export function allowedCommandIds(): ReadonlySet<string> {
 // Briefs whose command signature accepts one optional EditorTarget. Every other
 // brief takes none, except preflight's optional prefill below.
 //
-// Derived through the catalog's own needsEditor — the canonical answer to "does
-// this brief take an EditorTarget". A hand-written list of ids would drift the
+// Derived from the catalog's `context`, not needsEditor: a `repoFile` brief
+// needs an editor but runs bare. A hand-written list of ids would drift the
 // moment a brief with `context: "file"` joined the catalog: offers.ts would
 // render a pre-filled button whose message this validator then refuses, so the
 // button would log a warning and do nothing.
 const TAKES_EDITOR_TARGET: ReadonlySet<string> = new Set(
-  BRIEF_CATALOG.filter((spec) => needsEditor(spec)).map((spec) => spec.command),
+  BRIEF_CATALOG.filter((spec) => spec.context === "file" || spec.context === "fileAndLine").map(
+    (spec) => spec.command,
+  ),
 );
 
 const PREFLIGHT_COMMAND = "nimbus.brief.preflight";
