@@ -312,12 +312,14 @@ type ChangelogRow = ChangelogBrief["mergedPrs"][number];
 function changelogLane(
   heading: string,
   noun: string,
+  suffix: string,
   rows: readonly ChangelogRow[],
   total: number,
   now: number,
 ): string {
-  const count =
-    rows.length === total ? plural(total, noun) : `${plural(total, noun)} (showing ${rows.length})`;
+  // The suffix follows the pluralised noun: "2 incidents opened", not "2 incident openeds".
+  const counted = `${plural(total, noun)}${suffix}`;
+  const count = rows.length === total ? counted : `${counted} (showing ${rows.length})`;
   if (rows.length === 0 && total === 0) return `### ${heading}\n_None in this window._`;
   const lines = rows.map((r) => {
     const url = safeExternalUrl(r.url);
@@ -335,18 +337,20 @@ export function renderChangelog(brief: ChangelogBrief, now: number): string {
       : `service \`${escapeInline(brief.query.service)}\``;
   const c = brief.counts;
   const lanes = [
-    changelogLane("Merged PRs", "merged PR", brief.mergedPrs, c.mergedPrs, now),
-    changelogLane("Deployments", "deployment", brief.deployments, c.deployments, now),
+    changelogLane("Merged PRs", "merged PR", "", brief.mergedPrs, c.mergedPrs, now),
+    changelogLane("Deployments", "deployment", "", brief.deployments, c.deployments, now),
     changelogLane(
       "Incidents opened",
-      "incident opened",
+      "incident",
+      " opened",
       brief.incidentsOpened,
       c.incidentsOpened,
       now,
     ),
     changelogLane(
       "Incidents resolved",
-      "incident resolved",
+      "incident",
+      " resolved",
       brief.incidentsResolved,
       c.incidentsResolved,
       now,

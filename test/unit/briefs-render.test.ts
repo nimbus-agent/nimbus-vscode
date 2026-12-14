@@ -712,6 +712,34 @@ describe("renderChangelog", () => {
     expect(out).toContain("2h ago");
   });
 
+  test.each([
+    ["mergedPrs", "merged PR", ""],
+    ["deployments", "deployment", ""],
+    ["incidentsOpened", "incident", " opened"],
+    ["incidentsResolved", "incident", " resolved"],
+  ] as const)(
+    "the %s count line reads correctly for 1, 3 and a capped list",
+    (lane, noun, suffix) => {
+      const rows = (n: number) => Array.from({ length: n }, (_, i) => row(`${lane}-${i}`));
+      const zero = { mergedPrs: 0, deployments: 0, incidentsOpened: 0, incidentsResolved: 0 };
+      const render = (listed: number, total: number) =>
+        renderChangelog(
+          brief({
+            mergedPrs: [],
+            deployments: [],
+            incidentsOpened: [],
+            incidentsResolved: [],
+            [lane]: rows(listed),
+            counts: { ...zero, [lane]: total },
+          } as Partial<ChangelogBrief>),
+          1_000_000,
+        );
+      expect(render(1, 1)).toContain(`\n1 ${noun}${suffix}\n`);
+      expect(render(3, 3)).toContain(`\n3 ${noun}s${suffix}\n`);
+      expect(render(1, 3)).toContain(`\n3 ${noun}s${suffix} (showing 1)\n`);
+    },
+  );
+
   test("says so when a lane is empty", () => {
     const out = renderChangelog(brief(), 1_000_000);
     expect(out).toMatch(/Incidents opened[^\n]*\n_None in this window\._/);
