@@ -71,15 +71,15 @@ consumed by [`src/settings.ts`](../src/settings.ts)) rather than on the global
 it is interfaces plus `PROGRESS_LOCATION_NOTIFICATION = 15`, the one enum value a
 pure module cannot import.
 
-`import * as vscode from "vscode"` appears in exactly **eleven** files:
-`src/extension.ts`, which wires everything together, and the ten `real-*.ts`
+`import * as vscode from "vscode"` appears in exactly **twelve** files:
+`src/extension.ts`, which wires everything together, and the eleven `real-*.ts`
 adapters — `branch/real-branch.ts`, `briefs/real-hover.ts`, `chat/real-chat-panel.ts`,
 `codelens/real-code-lens.ts`,
 `chat-participant/real-participant.ts`, `context/real-context-view.ts`,
-`diagnostics/real-provider.ts`, `lm-tools/real-lm-tools.ts`, `real-stream-doc.ts`,
-`scm/real-git.ts`.
+`diagnostics/real-provider.ts`, `flags/real-flags-hover.ts`, `lm-tools/real-lm-tools.ts`,
+`real-stream-doc.ts`, `scm/real-git.ts`.
 **New `vscode` surface goes in an adapter**, and the logic that uses it takes an
-interface. Nothing enforces that eleven-file list — it is convention, not a gate.
+interface. Nothing enforces that twelve-file list — it is convention, not a gate.
 
 That is what keeps the logic unit-testable: tests alias `vscode` to a stub
 (`test/unit/vscode-stub.ts`, wired in `vitest.config.ts`) and exercise the real
@@ -115,6 +115,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
 | `src/services/` | The service catalog and deploy checks (Phase 5). Pure `repo-urn.ts` (forge repo → catalog URN, `servicesForRepo`), `owners.ts` (one service's ownership line), `client.ts` (the `ServicesClientLike` seam), `catalog-cache.ts` (one `servicesList({ limit: 1000 })`, 5-minute TTL, a `truncated` note) and `deploy-check.ts` (`DeployCheckCache`, 2-minute TTL, keyed service + branch). No `vscode` import and no model: outside the pre-flight gate. See *Services and the deploy check*. |
+| `src/flags/` | Feature flags from the local index. Pure `flags-cache.ts` (`flagsList({ service, limit: 500 })` per declared service, 5-minute TTL), `flag-hover.ts` (the hover's word and segment matching and its text), `render-list.ts` and `commands.ts` (*Show Feature Flags…*); `real-flags-hover.ts` is the only file here touching `vscode`. No model, so outside the pre-flight gate. See *Know the code you're reading*. |
 | `src/branch/` | *Your branch* (`nimbus.branchView`, the build status-bar item and its notification). Pure throughout — `remote.ts` (git remote → forge service and repo, plus `nimbus.branch.forgeHosts`), `ci.ts` (a run's conclusion, read from the index), `threads.ts` (review comments → ordered threads), `watcher.ts` (one immutable `BranchState`, coalesced and fenced), `rows.ts` / `branch-view.ts`, `status-bar.ts`, `notify.ts` (when a finished build is news), `sync-now.ts` and `safety.ts` (only http(s) links, only paths inside the repository); and the review walkthrough — `handled.ts` (local *handled* marks), `walkthrough.ts` (order and stepping), `card.ts` (the hover card's text and links) and `walk-controller.ts` (the active step). `binary-file.ts` reads a file's first 8,000 bytes for a NUL, over node's `fs`, to tell a binary file from a missing one when VS Code refuses to open it. `real-branch.ts` is the only file here touching `vscode`: the step's line decoration, the two-part hover and the read-only thread documents. Every read is a local-index read that reaches no model, so the surface sits outside the pre-flight gate; see *Your branch* below. |
 | `src/logging.ts` | Output-channel logger. **Never** `console` in `src/` (Biome's `noConsole`). |
 | `src/command-failure.ts` | `reportCommandFailure` — what a throw out of a command handler means, in one place: an `EgressCancelled` from the pre-flight preview is a normal outcome and stays silent; anything else is logged *and* surfaced. Shared by the SCM and diagnostics command families, which each held a byte-identical copy, so the two cannot drift into disagreeing about what a cancellation is. |
@@ -1416,6 +1417,49 @@ the blame hover, *Your branch* and the *Who owns this?* flow.
   service lists with them, so a new Gateway never shows the old one's
   services; *Nimbus: Refresh Services* does the same and refreshes *Your
   branch* and the panel.
+
+## Know the code you're reading
+
+Three briefs and a feature-flag surface, the second half of Phase 5.
+
+- **Service and term are their own contexts.** *Decisions here* and *What
+  changed lately?* take a `service` context, *What does this mean?* a `term`
+  one (`BriefContext`), so the sidebar and the panel offer them bare and the
+  command asks. The service pick lists the active file's repository's services
+  first, then every other, then *All services*, which sends `{}` — the
+  Gateway reads that as every service. With no catalog, only *All services* is
+  offered. A glossary term is 1–64 characters on a single line with no control
+  characters (`isGlossaryTerm`); a single-line selection that qualifies is
+  used as is, since selecting it was the question; an empty answer means the
+  whole glossary.
+- **The manifest is `inputs`, not files.** None of the three sends a file, so
+  `files` is empty and the service or term is listed as an `input`, and the
+  gate previews exactly that. All three run under the existing `"brief"` kind
+  and its *Always send here*.
+- **Flags are declared-only.** `flagsList({ service })` is refused with
+  `-32602` for a service the Gateway does not know, so the hover and the
+  command only ask for `declared` services of the file's repository. A
+  `-32602` is cached for the TTL as empty, as is a result carrying a `note`
+  (the service binds no flags); other failures are not cached. 500 is the
+  Gateway's maximum `limit`, so a service with more flags shows the first 500
+  in provider-then-key order.
+- **The hover matches the segment under the cursor.** The word is widened over
+  `-`, `.` and `:`; the whole word is tried first, then only the
+  `.`/`:`-delimited segment the cursor is in, so `config.flags.new-nav`
+  finds `new-nav` but a neighbouring segment does not. One match is read with
+  `flagsShow("<provider>:<key>")` (a bare key can be ambiguous; the provider
+  prefix cannot). The hover is a single **untrusted** `MarkdownString`: keys,
+  titles, environments and URLs come from a flag provider, so they are
+  escaped with `escapeInline` and linked only through `safeExternalUrl`.
+  `nimbus.flags.showHover` turns it off. It reaches no model, so it is outside
+  the gate; a reconnect or *Refresh Services* clears the flags cache beside the
+  catalog's.
+- **`Show Feature Flags…` always offers *All flags*,** even with an empty or
+  unreachable catalog, since that call needs no service. The tab reports the
+  Gateway's counts, lists stale flags first, and when `matched` exceeds what
+  came back says that only 500 of N are shown in the Gateway's order, so the
+  stale rows may be fewer than the report counts. The Gateway's `note` is
+  shown, escaped. `-32602` for a picked service becomes a plain message.
 
 ## Trust you can see
 

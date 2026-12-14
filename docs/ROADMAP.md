@@ -87,8 +87,8 @@ otherwise switch to.
 | Why a line exists, who knew it, who else is touching it | `nimbus why` / `ghost` / `conflicts` | ✅ commands, blame hover, context panel offers |
 | The rest of the `why` lens (incidents near a line's commit, what depends on it), in the hover | `nimbus why` | ✅ in the *Why is this here?* tab; in the hover, [Part 3](#an-ask-of-the-gateway) |
 | Who owns this file, and its service | `nimbus owners`, `nimbus services` | ✅ context panel *Service* section, blame-hover line, *Who owns this?* |
-| Decisions, a term's meaning, what changed lately | `nimbus decisions` / `glossary` / `changelog` | [Phase 5](#phase-5--know-the-code-youre-reading) |
-| A feature flag's state and staleness | `nimbus flags` | [Phase 5](#phase-5--know-the-code-youre-reading) |
+| Decisions, a term's meaning, what changed lately | `nimbus decisions` / `glossary` / `changelog` | ✅ *Decisions here*, *What does this mean?*, *What changed lately?* |
+| A feature flag's state and staleness | `nimbus flags` | ✅ hover on a flag key, *Show Feature Flags…* |
 | Ask about a file, selection or index item | `nimbus ask` | ✅ Ask panel, `@nimbus`, Quick Ask |
 | Search the index | `nimbus search` | ✅ Search, Find related |
 
@@ -186,12 +186,8 @@ in the troubleshooter have all shipped.
 
 ### Phase 5 — Know the code you're reading
 
-- **Decisions, glossary, changelog** · *reachable* — the `decisions`, `glossary` and
-  `changelog` agents beside the `why` lens: the decision behind this code, what a
-  selected term means, what changed here lately.
-- **Feature flags in code** · *reachable* — `flags.show` on a flag key under the cursor: its
-  state per environment and whether it has gone stale; `flags.list` for the
-  service.
+Nothing left here: the service catalog and deploy check, ownership, the decisions,
+glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Phase 6 — Before you merge
 

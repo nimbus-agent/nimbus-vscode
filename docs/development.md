@@ -309,6 +309,22 @@ item below says only "VS Code" is unchecked, that is why.
     plain *This Gateway has no service catalog* row, the hover and *Your
     branch* show no service, and the output channel logs the read once, not
     on every cursor move, until a reconnect or *Refresh Services*.
+- **Briefs and flags (Phase 5).** Not yet driven in a real editor. Check, against
+  a Gateway with a declared service matching the open repository:
+  - *Decisions here* and *What changed lately?* from the palette and the Agents
+    view: the pick lists this repository's services first, then the rest, then
+    *All services*; the preview names the service as an input and no file;
+    Escape sends nothing;
+  - *What does this mean?* with a selected word (no prompt), with a multi-line
+    selection and with none (the input box, pre-filled with the word at the
+    cursor); an empty answer asks for the whole glossary;
+  - the flag hover on a key the index knows (verdict, environments, link), on
+    `a.flag-key` with the cursor on each segment, on a word that is not a
+    flag (nothing), and with `nimbus.flags.showHover` off; a flag title such
+    as `**bold** [x](command:…)` shows literally;
+  - *Show Feature Flags…* with a service, with *All flags*, and with the
+    Gateway down (the not-connected message); a service with more than 500
+    flags says so; *Refresh Services* makes the hover re-read.
 
 ## Conventions
 

@@ -373,6 +373,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showFlags",
+        "title": "Show Feature Flags\u2026",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.brief.glossary",
         "title": "What does this mean?",
         "category": "Nimbus"

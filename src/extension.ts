@@ -99,6 +99,7 @@ import {
 import { droppedRoots } from "./egress/leak-check.js";
 import { renderFullEgress } from "./egress/preflight.js";
 import { createPreflightSkipStore } from "./egress/skip-store.js";
+import { showFlags } from "./flags/commands.js";
 import { createFlagHover } from "./flags/flag-hover.js";
 import { createFlagsCache } from "./flags/flags-cache.js";
 import { registerFlagsHover } from "./flags/real-flags-hover.js";
@@ -2348,6 +2349,30 @@ export function activateWithDeps(
       open: openReadonlyJson,
       message: (text) => void deps.window.showInformationMessage(text, {}),
       safeUrl: safeExternalUrl,
+    }),
+  );
+  register("nimbus.showFlags", () =>
+    showFlags({
+      client: () => nimbus(),
+      services: async () => {
+        const read = await catalogCache.get();
+        if (read.kind !== "ok" || read.read.services.length === 0) return undefined;
+        const editor = activeFileEditor();
+        const forge =
+          editor === undefined ? undefined : await forgeForPath(editor.document.fileName);
+        return {
+          repo: forge === undefined ? [] : servicesForRepo(read.read.services, repoUrn(forge)),
+          all: read.read.services,
+        };
+      },
+      window: {
+        showQuickPick: (items, options) => deps.window.showQuickPick(items, options),
+        showErrorMessage: (m) => deps.window.showErrorMessage(m),
+        showInformationMessage: (m) => deps.window.showInformationMessage(m, {}),
+      },
+      open: openReadonlyJson,
+      safeUrl: safeExternalUrl,
+      now: () => Date.now(),
     }),
   );
   register("nimbus.refreshServices", () => {
