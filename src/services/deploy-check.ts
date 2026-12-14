@@ -1,4 +1,9 @@
-import { type DeployPreflightResult, jsonRpcErrorCode, type ServiceView } from "@nimbus-dev/client";
+import {
+  type DeployPreflightResult,
+  type DeployRisk,
+  jsonRpcErrorCode,
+  type ServiceView,
+} from "@nimbus-dev/client";
 import { errMsg } from "../logging.js";
 import { escapeInline } from "../markdown-text.js";
 import type { CacheDeps } from "./catalog-cache.js";
@@ -109,11 +114,44 @@ export function deployVerdictLine(c: DeployCheck): string | undefined {
   if (checks.active_p1_incidents.gap !== null) parts.push("could not check incidents");
   if (checks.failing_ci_runs.gap !== null) parts.push("could not check CI");
   if (checks.merge_conflicts.gap !== null) parts.push("could not check merge conflicts");
-  if (parts.length === 0 && verdict === "warn" && risk !== undefined) {
-    parts.push(`deploy risk ${risk.level}`);
+  const escalated = risk?.verdict_escalated === true;
+  if (escalated && risk !== undefined) parts.push(`deploy risk ${risk.level} (escalated)`);
+  const advisory =
+    !escalated && (risk?.level === "elevated" || risk?.level === "high")
+      ? ` · advisory risk ${risk.level}`
+      : "";
+  if (parts.length === 0) {
+    return `${verdict === "ok" ? "Deploy check: ok" : "Deploy check: warn"}${advisory}`;
   }
-  if (parts.length === 0) return verdict === "ok" ? "Deploy check: ok" : "Deploy check: warn";
-  return `Deploy check: ${verdict} — ${parts.join(" · ")}`;
+  return `Deploy check: ${verdict} — ${parts.join(" · ")}${advisory}`;
+}
+
+const FACTOR_LABELS: Record<string, string> = {
+  system_state: "System state",
+  change_velocity: "Change velocity",
+  oncall_coverage: "On-call coverage",
+  time_of_week: "Time of week",
+};
+
+/** The risk section of the check document; every Gateway string is escaped. */
+export function deployRiskMarkdown(risk: DeployRisk | undefined): string {
+  if (risk === undefined) return "\n## Deploy risk\n\nThis Gateway does not report deploy risk.\n";
+  const heading = risk.verdict_escalated
+    ? "Deploy risk — raised the verdict to warn"
+    : "Deploy risk — advisory";
+  const failAt =
+    risk.fail_at === null
+      ? "Risk never changes the verdict here."
+      : `The verdict changes at: ${escapeInline(risk.fail_at)} ([preflight.risk] fail_at).`;
+  const factors = risk.factors.map((f) => {
+    const label = FACTOR_LABELS[f.id] ?? escapeInline(f.id);
+    const level = f.known ? escapeInline(f.level) : "couldn't tell";
+    return `- ${label}: ${level} — ${escapeInline(f.evidence)}`;
+  });
+  return (
+    `\n## ${heading}\n\nLevel: ${escapeInline(risk.level)}. ${escapeInline(risk.why)}\n\n${failAt}\n` +
+    (factors.length === 0 ? "" : `\n${factors.join("\n")}\n`)
+  );
 }
 
 function finding(
@@ -152,6 +190,7 @@ export function deployCheckMarkdown(
     section(
       "Merge conflicts",
       checks.merge_conflicts.findings.map((f) => finding(f.title, f.url, safeUrl)),
-    )
+    ) +
+    deployRiskMarkdown(c.result.risk)
   );
 }

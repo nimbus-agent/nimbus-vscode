@@ -5,6 +5,7 @@ import {
   createDeployCheckCache,
   type DeployCheck,
   deployCheckMarkdown,
+  deployRiskMarkdown,
   deployVerdictLine,
   isInvalidParams,
 } from "../../src/services/deploy-check.js";
@@ -151,10 +152,34 @@ describe("deployVerdictLine", () => {
   it("risk-only warn and bare warn", () => {
     const x = result({}, {
       verdict: "warn",
-      risk: { level: "high" },
+      risk: { level: "high", verdict_escalated: true },
     } as Partial<DeployPreflightResult>);
-    expect(deployVerdictLine(r(x))).toBe("Deploy check: warn — deploy risk high");
+    expect(deployVerdictLine(r(x))).toBe("Deploy check: warn — deploy risk high (escalated)");
     expect(deployVerdictLine(r(result({}, { verdict: "warn" })))).toBe("Deploy check: warn");
+  });
+  it("escalated with a gap", () => {
+    const x = result({}, {
+      verdict: "warn",
+      risk: { level: "high", verdict_escalated: true },
+    } as Partial<DeployPreflightResult>);
+    x.checks.failing_ci_runs.gap = "ci_not_evaluable";
+    expect(deployVerdictLine(r(x))).toBe(
+      "Deploy check: warn — could not check CI · deploy risk high (escalated)",
+    );
+  });
+  it("advisory risk suffix", () => {
+    const risk = (level: string) =>
+      ({ risk: { level, verdict_escalated: false } }) as unknown as Partial<DeployPreflightResult>;
+    expect(deployVerdictLine(r(result({}, risk("high"))))).toBe(
+      "Deploy check: ok · advisory risk high",
+    );
+    expect(deployVerdictLine(r(result({ ci: 1 }, risk("elevated"))))).toBe(
+      "Deploy check: warn — 1 failing CI run · advisory risk elevated",
+    );
+    for (const l of ["low", "unknown", "weird"]) {
+      expect(deployVerdictLine(r(result({}, risk(l))))).toBe("Deploy check: ok");
+    }
+    expect(deployVerdictLine(r(result()))).toBe("Deploy check: ok");
   });
   it("other kinds", () => {
     expect(deployVerdictLine({ kind: "not-configured" })).toBe(
@@ -178,5 +203,57 @@ describe("deployCheckMarkdown", () => {
     expect(md).toContain("Evil");
     expect(md).not.toContain("javascript:");
     expect(md).not.toContain("[Evil]");
+  });
+});
+
+describe("deployRiskMarkdown", () => {
+  const mk = (over: Record<string, unknown> = {}) =>
+    ({
+      level: "high",
+      why: "two things",
+      advisory: true,
+      fail_at: null,
+      verdict_escalated: false,
+      factors: [],
+      ...over,
+    }) as unknown as NonNullable<DeployPreflightResult["risk"]>;
+  it("advisory heading, level, never-changes", () => {
+    const md = deployRiskMarkdown(mk());
+    expect(md).toContain("## Deploy risk — advisory");
+    expect(md).toContain("Level: high. two things");
+    expect(md).toContain("Risk never changes the verdict here.");
+  });
+  it("escalated heading and fail_at", () => {
+    const md = deployRiskMarkdown(mk({ verdict_escalated: true, fail_at: "high" }));
+    expect(md).toContain("## Deploy risk — raised the verdict to warn");
+    expect(md).toContain("The verdict changes at: high ([preflight.risk] fail_at).");
+  });
+  it("factors, labels, couldn't tell, escaping", () => {
+    const md = deployRiskMarkdown(
+      mk({
+        factors: [
+          { id: "system_state", level: "elevated", evidence: "ev1", known: true },
+          { id: "change_velocity", level: "low", evidence: "ev2", known: true },
+          { id: "oncall_coverage", level: "high", evidence: "ev3", known: false },
+          { id: "time_of_week", level: "low", evidence: "[x](command:nimbus.evil)", known: true },
+          { id: "new_*thing", level: "low", evidence: "e", known: true },
+        ],
+      }),
+    );
+    expect(md).toContain("- System state: elevated — ev1");
+    expect(md).toContain("- Change velocity: low — ev2");
+    expect(md).toContain("- On-call coverage: couldn't tell — ev3");
+    expect(md).toContain("- Time of week: low — \\[x\\](command:nimbus.evil)");
+    expect(md).toContain("- new\\_\\*thing: low — e");
+    expect(md.indexOf("System state")).toBeLessThan(md.indexOf("Change velocity"));
+  });
+  it("absent", () => {
+    expect(deployRiskMarkdown(undefined)).toContain("This Gateway does not report deploy risk.");
+  });
+  it("is appended to the check document", () => {
+    const x = result({}, { risk: mk() } as Partial<DeployPreflightResult>);
+    expect(deployCheckMarkdown("pay", "main", r(x), () => undefined)).toContain(
+      "## Deploy risk — advisory",
+    );
   });
 });
