@@ -1449,6 +1449,11 @@
           "default": true,
           "description": "Show blame, PR and ticket for the line under the cursor on hover, with a link into the full 'Why is this here?' brief. Reads local git and the local index only — no model is involved."
         },
+        "nimbus.flags.showHover": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a feature flag's state (verdict, environments, last change) when hovering a flag key the local index knows, for the services your repository declares. Reads the local index only — no model is involved."
+        },
         "nimbus.briefs.defaultNamespace": {
           "type": "string",
           "default": "",

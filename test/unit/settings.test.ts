@@ -34,6 +34,7 @@ describe("Settings", () => {
     expect(s.quickAskPresets()).toEqual([]);
     expect(s.showEgressStatusBarBadge()).toBe(true);
     expect(s.showHoverBlame()).toBe(true);
+    expect(s.showFlagHover()).toBe(true);
     expect(s.codeLensEnabled()).toBe(true);
     expect(s.hitlAlwaysModal()).toBe(false);
     expect(s.logLevel()).toBe("info");

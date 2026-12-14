@@ -120,6 +120,10 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
 
 `boolean` (default `true`). Hovering a line shows who last changed it, when, the commit subject, and any linked PR or ticket — with a **Why? →** link that opens the full `Why is this here?` brief for that exact line. Backed by `agents.whyPeek`, which is a synchronous git-and-index lookup: it carries no model call, so it is not routed through the pre-flight egress gate. It does fire one IPC request per mouse-rest (after a 150 ms settle, one in flight per file); set to `false` to turn it off. Requires the repo root to be indexed — run `nimbus init` — or the hover finds nothing and stays hidden.
 
+### `nimbus.flags.showHover`
+
+`boolean` (default `true`). Hovering a word that matches a feature-flag key the local index knows shows the flag's verdict (with the stale rules), its environments, when it last changed, and a link to the provider. Only keys the index returned are matched, for the services your repository declares in `nimbus.toml`; the flag list is read once per service per five minutes (`flags.list`) and `flags.show` runs only for a word that matched. Everything shown is provider data, so it is escaped and the hover carries no command links. Reads the local index only, so it is not routed through the pre-flight egress gate. Set to `false` to turn it off; the hover then does no work at all.
+
 ### `nimbus.briefs.defaultNamespace`
 
 `string` (default `""`). Prefills the namespace prompt for **Safe to deploy?** (`agents.preflight`), which requires a namespace the extension has no way to derive. It is only a prefill: the prompt still appears and you still confirm it. Nimbus deliberately does not infer the namespace from the branch name or `package.json` — a wrong namespace does not error, it returns a confident `preflight` answer computed for something you never asked about. A namespace you have already typed in this workspace folder takes precedence over this setting.

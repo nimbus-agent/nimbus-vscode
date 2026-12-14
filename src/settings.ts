@@ -17,6 +17,7 @@ export interface Settings {
   showEgressStatusBarBadge(): boolean;
   contextEnabled(): boolean;
   showHoverBlame(): boolean;
+  showFlagHover(): boolean;
   defaultNamespace(): string;
   showDiagnosticCodeActions(): boolean;
   codeLensEnabled(): boolean;
@@ -45,6 +46,7 @@ export function createSettings(workspace: WorkspaceApi): Settings {
     showEgressStatusBarBadge: () => cfg().get<boolean>("egress.showStatusBarBadge", true),
     contextEnabled: () => cfg().get<boolean>("context.enabled", true),
     showHoverBlame: () => cfg().get<boolean>("briefs.showHoverBlame", true),
+    showFlagHover: () => cfg().get<boolean>("flags.showHover", true),
     defaultNamespace: () => cfg().get<string>("briefs.defaultNamespace", ""),
     showDiagnosticCodeActions: () => cfg().get<boolean>("diagnostics.showCodeActions", true),
     codeLensEnabled: () => cfg().get<boolean>("codeLens.enabled", true),

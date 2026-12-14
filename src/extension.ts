@@ -99,6 +99,9 @@ import {
 import { droppedRoots } from "./egress/leak-check.js";
 import { renderFullEgress } from "./egress/preflight.js";
 import { createPreflightSkipStore } from "./egress/skip-store.js";
+import { createFlagHover } from "./flags/flag-hover.js";
+import { createFlagsCache } from "./flags/flags-cache.js";
+import { registerFlagsHover } from "./flags/real-flags-hover.js";
 import { createModalSurface } from "./hitl/hitl-modal.js";
 import { createHitlRouter, type HitlDecision } from "./hitl/hitl-router.js";
 import { createToastSurface } from "./hitl/hitl-toast.js";
@@ -1451,12 +1454,18 @@ export function activateWithDeps(
     now: () => Date.now(),
     log,
   });
+  const flagsCache = createFlagsCache({
+    client: servicesClient,
+    now: () => Date.now(),
+    log,
+  });
   // Your branch's Deploy check group, from the catalog; its last-known lists
   // are dropped with the caches so a new Gateway never shows the old one's.
   const declaredServices = createDeclaredServices({ catalog: catalogCache });
   dropServiceCaches = (): void => {
     catalogCache.clear();
     deployCheckCache.clear();
+    flagsCache.clear();
     declaredServices.clear();
   };
 
@@ -2048,6 +2057,36 @@ export function activateWithDeps(
     log,
   });
 
+  // The flag hover: local-index reads only (flags.list, flags.show), no model,
+  // so outside the egress gate. A hover may wait, so a cold catalog is awaited.
+  const flagHover = createFlagHover({
+    enabled: () => settings.showFlagHover(),
+    servicesFor: async (absPath) => {
+      const forge = forgeInRepos(branchGit?.repositories() ?? [], absPath);
+      if (forge === undefined) return [];
+      const cached = catalogCache.peek();
+      let services = cached?.services;
+      if (services === undefined) {
+        const r = await catalogCache.get();
+        if (r.kind !== "ok") return [];
+        services = r.read.services;
+      }
+      return servicesForRepo(services, repoUrn(forge))
+        .filter((s) => s.declared)
+        .map((s) => s.id);
+    },
+    flags: flagsCache,
+    show: async (key) => {
+      const client = nimbus();
+      if (client === undefined) throw new Error("Nimbus: not connected to the Gateway.");
+      return await client.flagsShow(key);
+    },
+    safeUrl: safeExternalUrl,
+    settle: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => Date.now(),
+    log,
+  });
+
   // whyPeek is NOT routed through the egress gate, and that exemption is on
   // evidence: it takes no timeoutMs, returns synchronously, and carries no
   // `brief` string or AgentBriefBase — it never reaches a model. See
@@ -2088,6 +2127,7 @@ export function activateWithDeps(
   // The review card, registered before the blame hover. Each holds the line
   // alone: blame is suppressed exactly where the card answers.
   ctx.subscriptions.push(
+    registerFlagsHover({ hover: flagHover }),
     (deps.registerBranchHover ?? registerBranchHover)((absPath, line0) =>
       walk.card(absPath, line0),
     ),
