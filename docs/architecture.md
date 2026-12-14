@@ -336,6 +336,13 @@ resolves and opens. The decisions:
   Otherwise *Open in Browser* — for a number, the forge
   page built by `forgeItemUrl` in `src/scm/pr-url.ts` from the compare link's
   host and path rules (GitHub and GitLab only).
+- **A found PR with no link opens the forge page.** Gateway 12.7.4 indexes
+  placeholder PRs — title `PR #172`, `url` null — and *no link to open* was
+  the answer for a PR in the user's own repository (found in the F5 round of
+  2026-12-14). A number resolves only in a repository the remote or the
+  reference itself names, so its `forgeItemUrl` page is opened instead, through
+  the same `safeExternalUrl` check. A URL lookup that finds a linkless item
+  still says so: there is no repository to build a page from.
 - **Ungated.** Nothing reaches a model. `itemsFetch` leaves the machine, but
   only on the user's click and ledgered by the Gateway — the standing of *Sync
   Branch Now*.
@@ -466,6 +473,10 @@ parser and checks in `drop.ts`. The decisions:
   clearing it on `reset` would erase the fresh one. `reset` does close the
   dropdown, and fences off every mention query posted so far, so a late answer
   cannot render into the new conversation.
+- **The first row starts highlighted.** The spec had none highlighted, so
+  Enter did nothing until ↓ was pressed; the F5 round of 2026-12-14 found that
+  reads as broken, and most mention menus preselect. Enter or Tab now takes the
+  first row at once; Esc closes the list, after which Enter is a newline.
 - **Enter during IME composition is left to the composition**, so confirming a
   candidate never also picks a dropdown row.
 - **Drag handlers act only on uri-list drags.** `dragover`/`drop` call
@@ -656,10 +667,20 @@ for the same reason `searchRanked` does not.
   which rejects on a severed connection, so a rejection is logged and the
   reset run again (the reply is already dropped, so the second pass has nothing
   to cancel) rather than leaving the cleared session current.
-  A new chat's first reply has no stored session id until its `done` lands,
-  so "no current session" can still be a session in the making: while a reply
-  is streaming, a clear with nothing current (or, for *Clear All*, a current
-  id the list does not hold) resets too. And closing the chat panel stops a
+  **The extension mints the session id.** Gateway 12.7.4 answers a streamed
+  Ask with `done.sessionId` `""` and records a session only for an id the
+  client passes, so a chat that waited for the Gateway to assign one never had
+  a session at all: the Sessions view stayed empty and resume had nothing to
+  resume (found in the F5 round of 2026-12-14). `createChatController` now
+  sends every turn with a session id — the stored one, or for a conversation's
+  first turn a fresh `randomUUID()` (`newSessionId`, injectable for tests) —
+  and stores a minted id as soon as the request is out, after the stream is
+  the active one so a second *Send* is still refused. A non-empty
+  `done.sessionId` still replaces it, for a Gateway that does assign one. The
+  first turn's id is therefore current before its reply lands; a clear while
+  a reply is streaming with nothing current (or, for *Clear All*, a current id
+  the list does not hold) still resets too, for the moment before the id is
+  stored. And closing the chat panel stops a
   reply in flight, since a reply nobody can see must not later rewrite the
   stored session. Opening the session the panel already shows — a row, or a
   search hit — only reveals the panel, because a resume would cancel a reply
@@ -1290,7 +1311,17 @@ troubleshooter that hangs on the half-broken Gateway it is opened for.
 - **The view holds its rows.** `src/sidebar/egress-view.ts` keeps the rows it
   last showed and a monotonic `loadSeq`, bumped by every refresh, connection
   change and fetch; a stale fetch is discarded. A refresh is a full
-  `egressList { limit: 200 }`. `appendLatest` does nothing until the view has
+  load of the **newest** 200 rows. `egressList` returns rows oldest first, so
+  `{ limit: 200 }` alone returned the ledger's first 200 rows — on a real
+  12.7.4 install, four months old out of 37,000, which also made every append
+  read come back full and reload (found in the F5 round of 2026-12-14).
+  `readNewest` reads `{ since: now − window, limit: 5,000 }` over widening
+  windows (5 min, 1 h, 1 d, 7 d, 30 d, 365 d, then the whole ledger, and a
+  window reaching past the epoch is the whole ledger) until one holds 200
+  rows, and keeps the 200 highest ids. A window that comes back at the
+  5,000-row cap was cut off at its *old* end, so it is never shown as is: it is
+  halved toward the last window that held too few, up to 12 times, until one
+  fits. `appendLatest` does nothing until the view has
   loaded on this connection (a view nobody opened costs no reads), reloads in
   full when its cache is empty, and otherwise reads `egressList { since:
   max(0, newest − 5,000 ms), limit: 200 }`, merges by `id`, sorts by **`id`
