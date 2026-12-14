@@ -272,7 +272,7 @@ describe("createPeekHover", () => {
         token: live(),
       });
       expect(seen).toEqual(["/abs/repo/src/a.ts"]);
-      expect(out?.untrusted).toBe("Service: pay · owners: x".replace(/·/g, "·"));
+      expect(out?.untrusted).toBe("Service: pay · owners: x");
       expect(out?.trusted).toBe(before?.trusted);
       expect(before?.untrusted).toBeUndefined();
     });
