@@ -119,9 +119,16 @@ export function createFlagHover(deps: FlagHoverDeps): FlagHover {
         if (services.length === 0 || stale()) return undefined;
         const map = await deps.flags.forServices(services);
         if (stale() || map.size === 0) return undefined;
-        // The whole word, then its `.`/`:`-separated parts (`flags.new-checkout`).
-        const candidates = [w.word, ...w.word.split(/[.:]/).filter((p) => p.length > 0)];
-        const views = candidates.map((c) => map.get(c)).find((v) => v !== undefined);
+        // The whole word, then ONLY the `.`/`:`-separated segment under the cursor.
+        const rel = character - w.start;
+        let segment = w.word;
+        for (const m of w.word.matchAll(/[^.:]+/g)) {
+          const at = m.index ?? 0;
+          if (rel >= at && rel < at + m[0].length) {
+            segment = m[0];
+          }
+        }
+        const views = map.get(w.word) ?? map.get(segment);
         if (views === undefined || views.length === 0) return undefined;
         const [only] = views;
         if (views.length === 1 && only !== undefined) {

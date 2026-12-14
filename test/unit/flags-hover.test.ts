@@ -84,6 +84,22 @@ describe("flag hover", () => {
     expect(await s.ask("k", 0)).toContain("Kay");
   });
 
+  it("matches only the segment under the cursor", async () => {
+    const s = setup({
+      views: { enabled: [flag("enabled", "launchdarkly", { title: "Enabled" })] },
+    });
+    expect(await s.ask("config.enabled", 2)).toBeUndefined();
+    expect(s.show).not.toHaveBeenCalled();
+    expect(await s.ask("config.enabled", 9)).toContain("Enabled");
+  });
+
+  it("a provider:key word still matches whole", async () => {
+    const s = setup({
+      views: { "launchdarkly:k": [flag("launchdarkly:k", "launchdarkly", { title: "Whole" })] },
+    });
+    expect(await s.ask("launchdarkly:k", 3)).toContain("Whole");
+  });
+
   it("two matches render both with no flagsShow", async () => {
     const s = setup({
       views: {
