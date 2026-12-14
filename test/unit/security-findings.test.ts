@@ -65,6 +65,13 @@ describe("sortFindings", () => {
   });
 });
 
+describe("sortFindings ties", () => {
+  it("breaks ties on title", () => {
+    const rows = [lf({ title: "b" }), lf({ title: "a" })];
+    expect(sortFindings(rows).map((r) => r.finding.title)).toEqual(["a", "b"]);
+  });
+});
+
 describe("renderScan", () => {
   it("header", () => {
     const t = render([lf()]);
@@ -104,6 +111,15 @@ describe("renderScan", () => {
     const bad = render([lf({ url: "javascript:alert(1)" })]);
     expect(bad).toContain("no link");
     expect(bad).not.toContain("javascript:");
+  });
+  it("percent-encodes parentheses in a link", () => {
+    const t = render([lf({ url: "https://x.test/a(b)c" })]);
+    expect(t).toContain("[open link](https://x.test/a%28b%29c)");
+  });
+  it("strips format characters from titles", () => {
+    const t = render([lf({ title: "ab\u202Ecd" })]);
+    expect(t).not.toContain("\u202E");
+    expect(t).toContain("### ab cd");
   });
   it("shows blame without an e-mail, and the fingerprint hint", () => {
     const t = render([

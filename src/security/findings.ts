@@ -86,7 +86,7 @@ function locationText(f: LocatedFinding, safeUrl: (u: string) => string | undefi
       const url = f.finding.url === null ? undefined : safeUrl(f.finding.url);
       return url === undefined
         ? "no link"
-        : `[open link](${url.replace(/[()\s]/g, encodeURIComponent)})`;
+        : `[open link](${url.replace(/[()\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)})`;
     }
   }
 }
@@ -100,10 +100,10 @@ export function renderScan(r: {
 }): string {
   const o = r.outcome;
   const label = scopeLabel(r.scope);
-  const out: string[] = [`# Secret scan — ${escapeInline(label)}`, ""];
+  const out: string[] = [`# Secret scan — ${escapeInline(oneLine(label))}`, ""];
   const iso = isoDate(o.scanned_at_ms);
   const when = iso === undefined ? "unknown time" : `${relative(o.scanned_at_ms, r.now)} (${iso})`;
-  out.push(`- Scope: ${escapeInline(label)}`);
+  out.push(`- Scope: ${escapeInline(oneLine(label))}`);
   out.push(`- Scanned at: ${when}`);
   out.push(`- Items scanned: ${o.items_scanned}`);
   out.push(`- Findings: ${o.findings_count}`);
@@ -132,15 +132,17 @@ export function renderScan(r: {
     for (const row of shown) {
       const f = row.finding;
       out.push(
-        `### ${escapeInline(f.title) || "(untitled)"} · ${escapeInline(f.service)} · ${escapeInline(f.type)}`,
+        `### ${escapeInline(oneLine(f.title)) || "(untitled)"} · ${escapeInline(oneLine(f.service))} · ${escapeInline(oneLine(f.type))}`,
       );
-      out.push(`- Pattern: ${escapeInline(f.pattern_name)} (${escapeInline(f.pattern_category)})`);
+      out.push(
+        `- Pattern: ${escapeInline(oneLine(f.pattern_name))} (${escapeInline(oneLine(f.pattern_category))})`,
+      );
       out.push(`- Match: ${inlineCode(oneLine(f.match_redacted))}`);
       out.push(`- Where: ${locationText(row, r.safeUrl)}`);
       if (f.blame !== null) {
         const parts: string[] = [];
         if (f.blame.author_name !== null && oneLine(f.blame.author_name) !== "") {
-          parts.push(escapeInline(f.blame.author_name));
+          parts.push(escapeInline(oneLine(f.blame.author_name)));
         }
         parts.push(inlineCode(oneLine(f.blame.commit_sha.slice(0, 7))));
         const d = isoDate(f.blame.author_time_ms);
@@ -162,7 +164,9 @@ export function renderScan(r: {
     foot.push(`- ${plural(o.muted_count, "finding", "findings")} allowlisted in nimbus.toml`);
   }
   for (const c of o.skipped_connectors) {
-    foot.push(`- ${escapeInline(c.service)} indexes metadata only, so its content was not scanned`);
+    foot.push(
+      `- ${escapeInline(oneLine(c.service))} indexes metadata only, so its content was not scanned`,
+    );
   }
   if (o.items_skipped_depth > 0) {
     foot.push(`- ${plural(o.items_skipped_depth, "item", "items")} skipped (metadata-only depth)`);
