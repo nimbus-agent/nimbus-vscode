@@ -349,12 +349,14 @@ async function placeItem(
   for (let k = 1; k < segments.length; k++) {
     if (await fs.hasGitDir(join(realRoot, ...segments.slice(0, k)))) return "drop";
   }
+  const symbol = i.rawMeta?.["name"];
   return {
     action: {
       kind: "file",
       root,
       relPath: file,
       line: lineFromIndex(i.rawMeta?.["excerptStartLine"]),
+      ...(typeof symbol === "string" && symbol.length > 0 ? { symbol } : {}),
     },
   };
 }

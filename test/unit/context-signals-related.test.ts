@@ -277,7 +277,7 @@ describe("relatedSection row actions", () => {
     const s = await relatedSection(
       snapIn("/repo"),
       withFiles(
-        [code("a", "src/a.ts", { excerptStartLine: 12 })],
+        [code("a", "src/a.ts", { excerptStartLine: 12, name: "a" })],
         files(["/repo", "/repo/src/a.ts"]),
       ),
     );
@@ -286,6 +286,7 @@ describe("relatedSection row actions", () => {
       root: "/repo",
       relPath: "src/a.ts",
       line: 11,
+      symbol: "a",
     });
   });
 

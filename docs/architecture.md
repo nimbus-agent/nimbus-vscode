@@ -956,7 +956,12 @@ dropped:
   the index under this repository's root, a symlink into one included. A secret
   or unresolvable file is listed with no action and never falls back to its
   link; an item with no file opens `canonicalUrl ?? url`. `excerptStartLine` is
-  read as one-based. When every hit was dropped, the empty text says the
+  read as one-based, and it is where the index's excerpt **starts**, not the
+  symbol: on a real 12.7.4 index (measured 2026-12-14), 370 of 515 symbols in
+  this repository sit exactly 6 lines below it, and those near a file's top
+  fewer. So a code row carries its symbol's name too, and the click lands on
+  the first whole-word occurrence of it within 12 lines below that start
+  (`symbolLine`), falling back to the start itself. When every hit was dropped, the empty text says the
   related items are in another checkout or repository rather than that nothing
   is related — in a window opened on a worktree, whose items the index files
   under the main repository, that is the common case. The cache key carries the repository root, since two

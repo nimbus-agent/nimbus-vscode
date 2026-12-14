@@ -10,12 +10,16 @@ import type { SignalRow, SignalSection } from "./signals.js";
 
 export type RowAction =
   | { readonly kind: "url"; readonly url: string }
-  /** `line` is zero-based; `relPath` is checked again at the click. */
+  /**
+   * `line` is zero-based; `relPath` is checked again at the click. `symbol`, a
+   * code item's name, is looked for just below `line` (see symbolLine).
+   */
   | {
       readonly kind: "file";
       readonly root: string;
       readonly relPath: string;
       readonly line: number;
+      readonly symbol?: string;
     }
   | { readonly kind: "connector"; readonly serviceId: string }
   | { readonly kind: "command"; readonly id: string; readonly args?: readonly unknown[] };
@@ -69,6 +73,36 @@ export function lineFromIndex(raw: unknown): number {
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 1 ? raw - 1 : 0;
 }
 
+/** How many lines below an excerpt's start symbolLine looks for the symbol. */
+export const SYMBOL_SCAN_LINES = 12;
+
+/**
+ * The zero-based line to put the cursor on for a code item: the first line at
+ * or below `from`, within SYMBOL_SCAN_LINES, that names `symbol` as a whole
+ * word, else `from` itself. `excerptStartLine` is where the index's excerpt
+ * STARTS, not the symbol: measured on a real 12.7.4 index (2026-12-14), 370 of
+ * 515 symbols in this repository sit exactly 6 lines below it, and those near
+ * the top of a file fewer, since the excerpt cannot start before line 1. So the
+ * line alone opens 6 lines above the function; the name, looked for in that
+ * window, lands on it, and an edit since indexing that moved it a little does
+ * not matter.
+ */
+export function symbolLine(
+  lineAt: (n: number) => string,
+  lineCount: number,
+  from: number,
+  symbol: string | undefined,
+): number {
+  const start = Math.min(Math.max(0, from), Math.max(0, lineCount - 1));
+  if (symbol === undefined || !/^[\w$]+$/.test(symbol)) return start;
+  const word = new RegExp(`(^|[^\\w$])${symbol.replaceAll("$", "\\$")}(?![\\w$])`);
+  const end = Math.min(lineCount, start + SYMBOL_SCAN_LINES + 1);
+  for (let n = start; n < end; n++) {
+    if (word.test(lineAt(n))) return n;
+  }
+  return start;
+}
+
 export interface ActionTable {
   /** A full render: replaces every key with this generation's. */
   render(generation: number, sections: readonly SignalSection[]): void;
@@ -115,8 +149,11 @@ export interface RowActionDeps {
   executeCommand(id: string, ...args: unknown[]): Promise<unknown>;
   openExternal(url: string): Promise<boolean>;
   realpath(p: string): Promise<string | undefined>;
-  /** Opens a file at a zero-based line, clamped to the document. */
-  openFile(absPath: string, line: number): Promise<void>;
+  /**
+   * Opens a file at a zero-based line, clamped to the document — or, given a
+   * symbol, at that symbol just below it (symbolLine).
+   */
+  openFile(absPath: string, line: number, symbol?: string): Promise<void>;
   revealConnector(serviceId: string): Promise<void>;
   warn(message: string): void;
 }
@@ -160,7 +197,7 @@ export async function runRowAction(action: RowAction, deps: RowActionDeps): Prom
         deps.warn(NOT_INSIDE);
         return;
       }
-      await deps.openFile(target, action.line);
+      await deps.openFile(target, action.line, action.symbol);
       return;
     }
   }

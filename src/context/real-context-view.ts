@@ -16,6 +16,7 @@ import {
   createActionTable,
   type RowActionDeps,
   runRowAction,
+  symbolLine,
   toWireSection,
 } from "./row-actions.js";
 import { type BranchRowInput, type ContextClientLike, SIGNAL_CATALOG } from "./signals.js";
@@ -469,9 +470,10 @@ async function hasGitDir(dir: string): Promise<boolean> {
 }
 
 /** Opens a file at a zero-based line, clamped to the document so a stale index line cannot throw. */
-export async function openFileAt(absPath: string, line: number): Promise<void> {
+export async function openFileAt(absPath: string, line: number, symbol?: string): Promise<void> {
   const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(absPath));
-  const at = new vscode.Position(Math.min(line, Math.max(0, doc.lineCount - 1)), 0);
+  const n = symbolLine((k) => doc.lineAt(k).text, doc.lineCount, line, symbol);
+  const at = new vscode.Position(n, 0);
   await vscode.window.showTextDocument(doc, { selection: new vscode.Range(at, at) });
 }
 
