@@ -1,6 +1,7 @@
 # Phase 6 — Before you merge: design
 
-Status: draft, 2026-12-14. Implements `docs/ROADMAP.md` → *Part 2* → *Phase 6*
+Status: revised after Antigravity's review, 2026-12-14. Implements
+`docs/ROADMAP.md` → *Part 1* → *Phase 6*
 on `@nimbus-dev/client` 0.26.0 against Gateway 12.7.4. Two of its five items
 depart from the roadmap's wording, on owner rulings of 2026-12-14; a third
 corrects a claim the roadmap makes. Each departure is stated where it applies.
@@ -127,7 +128,8 @@ and the Gateway source at 12.7.4.
   `verdict_escalated` is `true`.
 - **`securityScan(params?, opts?)`** → `SecurityScanHandle { jobId, done,
   cancel() }`. Params: `service?` (a **connector** id — the items'
-  `service`, e.g. `filesystem` — not a catalog service) and `extended?: true`.
+  `service`, e.g. `filesystem` — not a catalog service) and `extended?:
+  boolean`, of which the Gateway honours only `true`.
   It scans each item's `body_preview` (for a code symbol, `"<relPath>\n"` plus
   an excerpt of about 380 characters) for every connector whose depth is not
   `metadata_only`. At 12.7.4 the scan is synchronous: the Gateway's event loop
@@ -169,6 +171,24 @@ and the Gateway source at 12.7.4.
   prompts with *Send*, *Show full text* and *Always send <surface> here*; any
   other kind is recorded without a prompt. There is no kind that prompts and
   cannot be skipped. `gateRawBriefs` hard-codes the `"brief"` kind.
+  `egressTitle` ignores its payload and always reads *Send this to the Nimbus
+  agent?*; the second prompt after *Show full text* (`askAfterFullText`) reads
+  *Send <action> to the Nimbus agent? (N characters)* and nothing else.
+- **Shared helpers, as they are:** `gapsFooter` (`src/briefs/render.ts`)
+  interpolates `gaps[].detail` **unescaped** and drops `remediation`;
+  `inlineCode` (`src/markdown-text.ts`) picks a safe backtick fence but does
+  not strip newlines or controls, whereas `escapeInline` does both;
+  `resolveContained` returns `where: "secret"` with a `target` for an
+  `isSecretPath` match, and the panel's `runRowAction` refuses that; `safeRepoPath`
+  (`src/branch/safety.ts`) refuses an absolute or `..` path; `openFileAt`
+  takes a **zero-based** line and `lineFromIndex` converts the index's
+  one-based one. The context controller's disconnected and loading
+  placeholders ignore `suppressWhenEmpty`, so a Gateway-backed signal shows a
+  heading on every file until it resolves. `ContextSnapshot` carries no
+  absolute path. The briefs' `contain` takes a `BriefId` and offers *Retry* on
+  every error. `src/branch/watcher.ts` starts `idle` until its first tick,
+  and already tells a `-32000` apart by its `ERR_…` token
+  (`ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT`).
 
 ## Approaches considered
 
@@ -224,6 +244,29 @@ context.
 approved workdir, plus a palette command for every workdir.** Chosen.
 
 ## Design
+
+### Shared rendering rules (PR 1)
+
+Gateway text reaches four kinds of surface, and each has one rule:
+
+- **Markdown prose** in a read-only tab: `escapeInline`, which also collapses
+  whitespace and drops controls.
+- **Markdown inline code** (`workdir`, `watcherId`, `match_redacted`,
+  `fingerprint`, `area`, `companion`, `file`): `inlineCode(oneLine(s))`, where
+  a new `oneLine` in `src/markdown-text.ts` replaces C0/C1 controls, format
+  characters and line/paragraph separators with a space. Never hand-written
+  backticks. A multi-line `match_redacted` from a private-key match becomes
+  one line.
+- **Plain-text notifications and Quick Pick labels:** `oneLine(s)`, never
+  `escapeInline`, whose backslashes would show literally.
+- **Context-panel rows:** the plain string; the webview's existing
+  `escapeHtml` is the escape, and `escapeInline` would show backslashes.
+
+**`gapsFooter` is fixed**, not copied: it escapes `detail` with `escapeInline`
+and appends `remediation`, escaped, when present. That changes every existing
+brief's footer too, which is the point — it is the one Gateway string in
+`render.ts` that reaches a document unescaped today. Pre-review and the
+pre-mortem both use it.
 
 ### Deploy risk (PR 1)
 
@@ -284,8 +327,13 @@ and `src/branch/prereview-commands.ts` (the command, over injected deps).
   (`nimbus.preReview`). Visible: it reads its target from the watcher, so it
   never needs a row.
 
-Both run the same command with **no arguments**. It reads the Your-branch
-watcher's current state for the repository holding the active file (the
+Both run the same command, which **ignores its arguments** — VS Code passes the
+clicked tree item to a `view/item/context` command, and nothing in it is read.
+It first awaits `watcher.tick()` (coalesced for the same repository and
+branch, and switching at once when the active file's repository or branch
+changed), so a command run just after start-up or a branch switch neither
+reports the initial `idle` nor pre-reviews the previous branch's PR. Then it
+reads the watcher's state for the repository holding the active file (the
 watcher's own choice of repository), never a row's payload:
 
 | State | What happens |
@@ -301,8 +349,9 @@ tab's header.
 
 **What the tab shows** (`Pre-review — #142.md`, read-only), from `brief` only:
 
-1. **Header:** `#<number> <title>` (escaped), `repo · state`, linked only if
-   `target.url` passes `safeExternalUrl`. Then the files: *N files* or, when
+1. **Header:** `#<number> <title>` (escaped; no `#<number>` when `number` is
+   null), `repo · state` (no state when null), linked only if `target.url`
+   passes `safeExternalUrl`. Then the files: *N files* or, when
    `filesCovered` is false, *the index holds no file list for this PR, so
    co-change cannot be judged*; `filesTruncated` says the list was cut at
    `apiFileCount` when known.
@@ -310,7 +359,8 @@ tab's header.
    C comparable PRs (median M)*.
 3. **Usually changed together:** each co-change as *In `count` of `cohort`
    merged PRs that changed `area/`, `companion` also changed*, up to three
-   example PRs each (title, merged date, linked through `safeExternalUrl`), and
+   example PRs each (title, merged date — omitted when `mergedAtMs` is null —
+   linked through `safeExternalUrl`), `area` and `companion` as inline code, and
    the Gateway's own caveat, verbatim in substance: *correlation in merged
    history, never a rule*. Empty: *No co-change pattern met the bar (at least
    4 comparable PRs, 60% support).*
@@ -324,20 +374,24 @@ tab's header.
    owner's own words, but they are Markdown written for a forge and are
    treated as untrusted text.
 5. **Terms you use:** `term × reviews`, escaped.
-6. **Gaps:** each `gaps` entry as `detail` and, when present, `remediation`,
-   through the existing `gapsFooter` style.
+6. **Gaps:** through the fixed `gapsFooter` (`detail` and `remediation`, both
+   escaped).
 7. **Footer counts:** history used, history with no file coverage, areas and
    findings cut, reviews matched, and *generated <relative time>*.
 
 Unknown keys the client passes through are ignored.
 
 **Errors.** `-32602`: *The Gateway couldn't find this pull request in its index:
-<message, escaped, prefix kept>*, with **Sync Branch Now** — the reasons are
-all index-state problems a sync can fix or explain. `-32000` (only the
-forbidden-client refusal reaches here): latched, *This Gateway does not serve
-pre-review to the editor — update the Nimbus Gateway.* `-32601`: latched,
-*This Gateway has no pre-review.* Anything else: the message plus **Retry**.
-Codes are read with `jsonRpcErrorCode`, never from message text.
+<message through `oneLine`, prefix kept>*, with **Sync Branch Now** — the
+reasons are all index-state problems a sync can fix or explain. `-32000`
+carrying the `ERR_PREREVIEW_FORBIDDEN_CLIENT` token: latched, *This Gateway
+does not serve pre-review to the editor — update the Nimbus Gateway.* Any other
+`-32000` is not latched: the message plus **Retry**. `-32601`: latched, *This
+Gateway has no pre-review.* Anything else: the message plus **Retry**. The code
+is read with `jsonRpcErrorCode`; a `-32000` is told apart only by its
+documented `ERR_…` token (the error's `code` string, else the message's
+leading token), the precedent `watcher.ts` set for
+`ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT`. No other message text is matched.
 
 **Ungated.** No model is reached and nothing is written; like *Your branch*'s
 other reads and *Find related*.
@@ -374,22 +428,41 @@ catalog does.
 
 **Context panel.** A new signal, `iac`, titled *Infrastructure drift*, after
 *Service*, `needsGateway: true`, `suppressWhenEmpty: true`, `cacheKey: () =>
-undefined` (the drift cache owns freshness). It collects only when the
-snapshot's file is a Terraform file (`languageId` `terraform`, or a `.tf` /
-`.tfvars` name). Its new optional dep, `SignalDeps.iac`, holds the cache and
-`dirOf(snapshot): Promise<string | undefined>` — the real-pathed directory of
-the active file, computed in `real-context-view.ts` (which already
-`realpath`s), so no new file imports `vscode`.
+undefined` (the drift cache owns freshness).
+
+- **It must not appear on other files at all**, not even as a placeholder.
+  Today the controller's disconnected and loading placeholders ignore
+  `suppressWhenEmpty`, so the heading would flash *Loading…* (announced to a
+  screen reader) on every cursor rest in every file, and *Needs the Nimbus
+  Gateway* on every file while disconnected. `SignalSpec` gains an optional
+  `applies(snapshot): boolean`; the controller skips a signal whose `applies`
+  is false — no slot, no placeholder, no fetch. For `iac` it is "the
+  snapshot's file is a Terraform file" (`languageId` `terraform`, or a `.tf` /
+  `.tfvars` name). And a spec marked `suppressWhenEmpty` gets that flag on its
+  disconnected placeholder too, so a Terraform file in a disconnected window
+  shows nothing rather than a section that would only ever say "needs the
+  Gateway". The loading placeholder still shows on a Terraform file: there the
+  section is likely to have something to say.
+- **The file's directory is captured with the snapshot**, not looked up later.
+  `EditorInput` and `ContextSnapshot` gain a never-rendered `fileDir` (the
+  active document's absolute directory, set in `real-context-view.ts` when the
+  snapshot is built, the way `GitSummary.repoRoot` is), because a later read of
+  the active editor races editor switches and the controller's `refresh()`
+  replays the last snapshot after a reconnect. Its new optional dep,
+  `SignalDeps.iac`, holds the cache and `realDir(dir): Promise<string |
+  undefined>`, the host's `realpath`; no new file imports `vscode`.
 
 One row for the matched finding:
 
 | `status` | Row |
 |---|---|
-| `drift` | *Drift: N objects changed outside Terraform · checked 3 h ago*, plus *· an apply would make M changes* when known |
+| `drift` | *Drift: N objects changed outside Terraform · checked 3 h ago* (*Drift: count unknown* when `driftCount` is null), plus *· an apply would make M changes* when `plannedChanges` is not null |
 | `clean` | *No drift · checked 3 h ago* |
-| `failed` | *Last check failed: <reason> · last seen drift: N* (the last part from `observedDriftCount`, when present) |
-| `busy` | *Last check found the workdir busy: <reason> · last seen drift: N* |
-| other | the status string, escaped, and the age |
+| `failed` | *Last check failed: <reason> · last seen drift: N* (no `: <reason>` when absent; the last part from `observedDriftCount`, only when present) |
+| `busy` | *Last check found the workdir busy: <reason> · last seen drift: N*, same omissions |
+| other | the status string and the age |
+
+Row text is plain (the webview's `escapeHtml` escapes it).
 
 A `clean` finding is shown too: on a Terraform file, "no drift as of 3 h ago"
 is the answer, not noise. The row's action (a host-held key, as every panel
@@ -405,21 +478,32 @@ Terraform file; the command says it.
 opens `IaC drift.md`, read-only:
 
 - One section per finding, in the Gateway's order (by workdir): the workdir in
-  inline code, status, counts, `startedBy` (*a schedule* / *you, at the
-  terminal*), checked time (relative and ISO), `reason`, and `lines` in a fence
-  chosen by `fenceFor`.
+  inline code, status, counts (*unknown* for a null), `startedBy` (*a
+  schedule* for `schedule`, *you, at the terminal* for `owner_cli`, any other
+  starter as its own escaped string), checked time (relative and ISO),
+  `reason` when present, and `lines` in a fence chosen by `fenceFor`.
 - Under each, **as text to copy**, never run: *To check again:* `nimbus iac
   drift --workdir "<workdir>"` and, for `drift`, *To accept this drift into the
   Terraform state:* `nimbus iac accept-drift --workdir "<workdir>"` — *you
-  confirm by typing at the terminal; the editor cannot.* A workdir holding `"`,
-  `` ` `` or `$` gets no command line (it would not survive a shell's quoting)
-  and says to quote it by hand.
+  confirm by typing at the terminal; the editor cannot.* Each command is
+  rendered with `inlineCode`. A pasted line must not do anything but that one
+  command in bash, zsh, PowerShell or `cmd.exe`, so a workdir containing any
+  control character (`U+0000`–`U+001F`, `U+007F`–`U+009F`), `"`, `` ` ``,
+  `$`, `!` (bash history), `%` (`cmd.exe` variables) or ending in `\` (which
+  would escape the closing quote) gets no command line, and says to quote the
+  path by hand. The Gateway's own shape rule already refuses controls, so
+  this is a second line, not the only one.
 - Empty `findings`: *No drift check has run. Approve a Terraform workdir with
   `nimbus connector writes enable iac --workdir <dir>`, then run `nimbus iac
   drift`.*
-- Unsupported (`-32601`): *This Gateway has no IaC drift.* Refused (`-32000`,
-  the owner-only or the no-runner refusal; told apart only in the log):
-  *This Gateway does not serve IaC drift to the editor.* Both latched.
+- Unsupported (`-32601`): *This Gateway has no IaC drift.* `-32000` with
+  `ERR_IAC_DRIFT_OWNER_ONLY`: *This Gateway does not serve IaC drift to the
+  editor — update the Nimbus Gateway.* `-32000` with
+  `ERR_IAC_DRIFT_UNAVAILABLE`: *This Gateway has no IaC drift runner* (a demo
+  Gateway, for one). Those three are latched; any other `-32000` is not, and
+  shows its message with **Retry**. Tokens are read as pre-review reads them.
+- After it reads, the command calls the context panel's `recollect()`, so an
+  open panel shows the fresh finding without waiting for the next cursor move.
 
 Ungated: it reads stored findings; no model, no check, no write.
 
@@ -462,13 +546,26 @@ type as well as by habit (below).
     (`[agents]`), it may rewrite the brief's text with it — possibly a remote
     one.*
 - The modal title says it writes: *Pre-mortem PROJ-120? This writes on the
-  Gateway.*
+  Gateway.* `egressTitle` ignores its payload today, so `EgressMeta` gains an
+  optional **`title`**, used by `egressTitle` when present; every other
+  surface keeps today's title.
+- **The second prompt keeps the warning.** After *Show full text*,
+  `askAfterFullText` (non-modal) today asks only *Send <action> to the Nimbus
+  agent? (N characters)*. When `effects` is non-empty it asks *Send
+  Pre-mortem to the Nimbus agent? This writes on the Gateway. (N characters)*,
+  still with *Send* and *Cancel* only; and the full-text document puts
+  `effects` first.
 - `gated-client.ts` gains `RawPremortemClient.agentsPremortem` and
-  `gatePremortem(client, gate, withProgress)` →
-  `(epicRef: string, meta, title) => Promise<PremortemBrief>`. The seam takes
-  the string and builds `{ epicRef }` itself, so no call site can add
-  `repropose` or `services`. The previewed text is
-  `JSON.stringify({ epicRef }, null, 2)`, exactly what is sent.
+  `gatePremortem(getClient, gate, withProgress)` →
+  `(epicRef: string, meta, title) => Promise<PremortemBrief>`. It takes a
+  **lazy** `getClient: () => RawPremortemClient | undefined`, as
+  `gateCheckedAskStream` does: the preview, and *Show full text* above all, can
+  stay open a long time, and a reconnect meanwhile would leave a captured
+  client closed. The live client is resolved only after `check` returns
+  `send`; none → `GatewayNotConnected`. The seam takes the string and builds
+  `{ epicRef }` itself, so no call site can add `repropose` or `services`. The
+  previewed text is `JSON.stringify({ epicRef }, null, 2)`, exactly what is
+  sent.
 - `test/unit/egress-choke-point.test.ts`: `GATED_BRIEF_CALLS` gains
   `.agentsPremortem(`, and a new assertion that the string `repropose` appears
   nowhere in `src/`.
@@ -486,7 +583,7 @@ escaped, every arm rendered:
 1. **What was written — first,** because it is the part with consequences:
    watchers grouped by `state` — *Created now (paused)*, *Already there*,
    *Not re-created — you deleted these before* — each as `service · riskKind`
-   with its `watcherId` in inline code, and an unknown state shown as its
+   with its `watcherId` through `inlineCode(oneLine(…))`, and an unknown state shown as its
    string. No watchers: *No watchers were proposed* (and, when `services` is
    empty, *because no affected service was found*). Then where to manage them:
    *Watchers are listed, paused and resumed at the terminal (`nimbus watch
@@ -502,16 +599,28 @@ escaped, every arm rendered:
    *(an expectation for a young epic, not a comparison)*. Empty: *No risks —
    the cohort is empty or no service was found.*
 5. **Comparable epics:** key, title (escaped), resolved date, *done* /
-   *canceled*, child count, score; then *scanned N; oldest resolved <date>*.
+   *canceled*, child count, score; then *scanned N; oldest resolved <date>*
+   (no date part when `oldestResolvedAtMs` is null). A member's null
+   `createdAtMs` is not shown.
 6. **Recurring themes:** label, service, extracted or demoted, confidence as a
    percentage, evidence count, last seen.
-7. **Gaps:** through `gapsFooter`.
+7. **Gaps:** through the fixed `gapsFooter`.
 
-**Errors.** The existing brief `contain` path: a cancel at the gate is silent;
-`-32602` shows the Gateway's message (*epicRef must be …*); `AgentBriefError`
-(an unresolvable epic) shows its message; `-32601`: latched, *This Gateway has
-no pre-mortem agent*, and a latched command says so **before** the gate, so the
-user is never shown a preview for a call that cannot run.
+**Errors.** Its own handler, not the briefs' `contain`, which needs a
+`BriefId` from the catalog the pre-mortem is not in and offers *Retry* on
+every error, including ones a retry cannot fix:
+
+| Outcome | Shown | Retry? |
+|---|---|---|
+| `EgressCancelled` (cancel at the gate) | nothing | — |
+| `GatewayNotConnected` | the usual "not connected" message | no |
+| `-32601` | *This Gateway has no pre-mortem agent*, latched; a latched command says so **before** the gate, so no preview is shown for a call that cannot run | no |
+| `-32602` | the Gateway's message (*epicRef must be …*) | no |
+| `AgentBriefError` (an unresolvable epic) | its message | no |
+| `AgentTimeoutError` | the 2-minute message above | yes — safe, proposals are idempotent; Retry runs the whole flow again, preview included |
+| anything else | the message | yes |
+
+Messages go through `oneLine`.
 
 ### Secret scan of the index (PR 2)
 
@@ -573,8 +682,37 @@ modal, the progress and the tab all say *code (filesystem)*, *<source>* or
    finished.* No version check: the behaviour is observed, so a Gateway that
    fixes Nimbus#2428 gets a working Cancel without an extension release.
 
+   *Kept after review, on the merits.* The review called this speculative and
+   warned of a false Cancel if the socket yields between the `{ jobId }` reply
+   and `scanDone`. At 12.7.4 that order cannot occur: the Gateway writes
+   progress and `scanDone` **before** the reply, on one socket, so the client
+   has read them by the time the handle exists, and `done` is settled when the
+   check runs. A Cancel can appear only when the reply came first — which is
+   exactly a Gateway whose scan is still running and whose cancel is real. The
+   worst case, a Cancel that loses the race to completion, gets `false` from
+   `cancel()` and the honest *already finished* message. The cost is one race
+   and a second notification; the alternative is a release to unlock a Cancel
+   the client already supports.
+4. **Then the location lookup**, in the same notification, now non-cancellable
+   and reading *Looking up file locations…* (below). The Gateway is free
+   again by then.
+5. **On completion the results tab opens by itself** (the user asked for it
+   and waited), and a non-modal message offers **Go to a Finding…** only.
+6. The one-scan-per-window lock is released in a `finally`: on success, on
+   any error, on a timeout and after a cancel.
+
 **Locating code findings** (`locate.ts`, after `done`, when the Gateway is free
-again):
+again).
+
+**Verified first, built second.** Its two assumptions — that `queryItems`
+returns `rawMeta.file`, `repoRoot` and `excerptStartLine` for a code symbol,
+and that an item's `modifiedAt` lies within a second of the finding's
+`modified_at_ms` — are checked against a live 12.7.4 as the **first task** of
+PR 2, before `locate.ts` is written. If either fails, `locate.ts` is not
+built: every code finding reads *location unknown — this Gateway does not
+return it*, *Go to a Finding…* lists only items with a URL, and a Gateway ask
+(return the absolute line, which the Gateway already computes for blame) goes
+to `docs/ROADMAP.md` in the same PR.
 
 - For findings whose `type` is `code_symbol`, group by `service` and a window of
   `modified_at_ms ± 1 s` (tolerating a second-rounded `modifiedAt`), and call
@@ -594,11 +732,21 @@ again):
   so the tab says *near line N* and, once: *Lines are where the indexed excerpt
   that holds the match begins; the secret is within its next few lines. The
   index may be older than the file on disk.*
-- **Openable** only when `realpath(repoRoot/file)` lies inside one of this
-  window's workspace folders (the `resolveContained` check `src/scm/` already
-  uses, so a symlink cannot lead out). Otherwise the path is shown as text with
-  *(not in this window)*. A file `isSecretPath` matches **is** openable here,
-  unlike the panel's Related row: the user asked to be taken to secrets.
+- **Openable** when, in order: `safeRepoPath(repoRoot, file)` accepts the
+  path (no absolute path, no `..`, so a malformed `rawMeta.file` cannot reach
+  a different file that happens to sit in a workspace folder); then
+  `resolveContained(realpath, folder, abs)` for some workspace folder of this
+  window answers `ok` **or `secret`** with a `target`. Otherwise the path is
+  shown as text with *(not in this window)*. A file `isSecretPath` matches
+  **is** openable here, unlike the panel's Related row: the user asked to be
+  taken to secrets. That is why this surface does not reuse `runRowAction`,
+  whose `file` branch refuses `secret`; it calls `openFileAt` itself.
+- **Checked again at the click.** The scan-time result only orders the list.
+  *Go to a Finding…* re-runs both checks when an item is picked and opens the
+  freshly resolved `target`, so a symlink swapped since the scan cannot lead
+  out of the folder.
+- **The line** is `lineFromIndex(excerptStartLine)` — `openFileAt` takes a
+  zero-based line and the index's is one-based.
 
 **The tab** (`Secret scan — <scope>.md`, read-only):
 
@@ -611,12 +759,13 @@ again):
   category; within a category, findings openable in this window first, then by
   service and title. Each:
   - title (escaped) · source · type;
-  - `pattern_name` and category; the **redacted match** in inline code, as the
-    Gateway redacted it (first and last four characters);
+  - `pattern_name` and category; the **redacted match** through
+    `inlineCode(oneLine(…))`, as the Gateway redacted it (first and last four
+    characters; a multi-line match becomes one line);
   - where: for a code symbol, `file` near line N; otherwise the item's `url`
     as a link when `safeExternalUrl` accepts it, else *no link*;
   - indexed blame when present: author name, short commit, date — no e-mail;
-  - `fingerprint` in inline code, *to mute it, add it to `[security]
+  - `fingerprint` through `inlineCode(oneLine(…))`, *to mute it, add it to `[security]
     allowlist_fingerprints` in nimbus.toml*.
 - **Cap:** 500 findings shown; beyond that, *N more not shown — scan a narrower
   source*. The cap is the tab's; the Gateway's list is uncapped.
@@ -628,17 +777,20 @@ again):
 
 **Going to a finding:** `Nimbus: Go to Secret Finding…`
 (`nimbus.goToSecretFinding`), palette-visible, and offered as **Go to a
-Finding…** on the scan's completion message beside **Open Results**. A Quick
-Pick over the last scan's findings in this window (title, `file:N` or source,
-redacted match): an openable code finding opens the file at line N through the
-opener the panel's Related row uses; an item with a safe URL opens it
-externally; anything else is listed but disabled with its reason. With no scan
-in this window: *Run Scan the Index for Secrets first.*
+Finding…** on the scan's completion message. A Quick Pick over the last scan's
+findings in this window, labels through `oneLine` (title, `file:N` or source,
+redacted match): an openable code finding is re-checked and opened at its line
+(above); an item with a safe URL opens it externally. A Quick Pick item cannot
+be disabled, so the rest come after a separator, each with its reason in
+`detail` (*not in this window*, *location unknown*, *no link*); picking one
+shows that reason as a message and opens nothing. With no scan in this window:
+*Run Scan the Index for Secrets first.*
 
 **What is kept.** The last outcome is held in memory for this window only —
 findings, scope, time — and dropped on reload. Never written to
-`workspaceState`, a file or the log; the log gets counts only. `context_snippet`
-is dropped as soon as the outcome arrives.
+`workspaceState`, a file or the log; the log gets counts only — no
+`match_redacted`, no `context_snippet`, no title. `context_snippet` is dropped
+as soon as the outcome arrives.
 
 **Errors.** `SecurityScanError`: *The scan failed: <message>*. The connection
 closing first: *The connection to the Gateway closed during the scan.*
@@ -666,14 +818,17 @@ The choke-point test already forbids `agentInvoke` and `askStream` outside
 
 Trust boundaries, all as existing surfaces do:
 
-- Every Gateway string reaches a document through `escapeInline` (or a fence
-  from `fenceFor` for the drift `lines`), and every link through
-  `safeExternalUrl`. Review bodies are also stripped of control, format and
-  separator characters and capped.
-- No command takes a URL, path or workdir as an argument. *Pre-review* reads
-  the watcher; *Show IaC Drift* and *Go to Secret Finding…* read their own
-  state; the panel row carries only a host-resolved key. `protocol.ts` learns
-  the `iac` section's row key and nothing else.
+- Every Gateway string follows the *Shared rendering rules* above —
+  `escapeInline` in prose, `inlineCode(oneLine(…))` in code spans, a `fenceFor`
+  fence for the drift `lines`, `oneLine` in notifications and picks, the
+  webview's `escapeHtml` in panel rows — and every link goes through
+  `safeExternalUrl`. Review bodies are also stripped and capped.
+- No command takes a URL, path or workdir as an argument. *Pre-review*
+  ignores what VS Code passes and reads the watcher; *Show IaC Drift* and *Go
+  to Secret Finding…* read their own state; the panel row carries only a
+  host-resolved key. `protocol.ts` matches row keys with its generic pattern
+  and learns only `ROW_COMMAND_IDS.showIacDrift`; `signals.ts` learns `"iac"`
+  in `SignalId` and `SECTION_TITLES`.
 - Files open only inside this window's folders after `realpath` containment.
 
 ### Older Gateways
@@ -687,12 +842,16 @@ gated command says it **before** its preview.
 | Method | `-32601` | Other settled refusals |
 |---|---|---|
 | `deploy.preflight` `risk` | (the check itself is Phase 5's) | `risk` absent → *This Gateway does not report deploy risk* |
-| `prreview.run` | *This Gateway has no pre-review* | `-32000` → *does not serve pre-review to the editor*, latched |
-| `iac.driftLatest` | panel silent; command: *no IaC drift* | `-32000` → panel silent; command: *does not serve IaC drift to the editor*, latched |
+| `prreview.run` | *This Gateway has no pre-review* | `-32000` + `ERR_PREREVIEW_FORBIDDEN_CLIENT` → *does not serve pre-review to the editor*, latched |
+| `iac.driftLatest` | panel silent; command: *no IaC drift* | `-32000` + `ERR_IAC_DRIFT_OWNER_ONLY` → *does not serve IaC drift to the editor*; + `ERR_IAC_DRIFT_UNAVAILABLE` → *has no IaC drift runner*; both latched, panel silent |
 | `agents.premortem` | *no pre-mortem agent*, before the gate | — |
 | `security.scan` | *no secret scan*, before the modal | — |
 
-All codes are read with `jsonRpcErrorCode`; message text only goes to the log.
+All codes are read with `jsonRpcErrorCode`. A `-32000` is the generic
+application-error code, so it is latched only with one of the documented
+`ERR_…` tokens above (the `watcher.ts` precedent); an unrecognised `-32000` is
+never latched, and offers **Retry**. Beyond those tokens, message text only goes
+to the log.
 
 ### Manifest
 
@@ -710,12 +869,14 @@ Two PRs, each releasable on its own.
 
 1. **`feat(branch): deploy risk, pre-review, and IaC drift`** — the reads.
    Deploy risk in `deploy-check.ts`; pre-review and the PR row's action; the
-   IaC cache, matcher, panel section and command; `isTerraformFile` shared; the
-   unsupported latch.
-2. **`feat: pre-mortem and the index secret scan`** — the `"premortem"` gate
-   kind and the gate's always-prompt category, `effects` on the preview, the
-   pre-mortem command and renderer, the scan command, its locator and tab, and
-   *Go to Secret Finding…*.
+   IaC cache, matcher, panel section and command; the controller's `applies`
+   and `fileDir` on the snapshot; `isTerraformFile` shared; `oneLine` and the
+   `gapsFooter` fix; the unsupported latch.
+2. **`feat: pre-mortem and the index secret scan`** — first, the live check of
+   the locator's two assumptions; then the `"premortem"` gate kind and the
+   gate's always-prompt category, `effects` and `title` on the preview, the
+   pre-mortem command, its error handler and renderer, the scan command, its
+   locator (if the check passed) and tab, and *Go to Secret Finding…*.
 
 Docs as each lands: `CLAUDE.md`'s surface list (and its pre-flight gate
 paragraph for the new kind and category), `docs/architecture.md` (the decisions
@@ -744,47 +905,85 @@ Unit tests for every pure module, including:
   Now*; nothing is called); `reviewNotes` `null` versus empty; a review body
   with a remote image, a bidi override and 5,000 characters coming out escaped,
   stripped and cut; unsafe URLs unlinked; `-32602` / `-32000` / `-32601`
-  handling, the latter two latched.
+  handling, the latter two latched, and an unrecognised `-32000` not latched;
+  `watcher.tick()` awaited before the state is read (a stale `idle` and a
+  previous branch's PR are not used); a tree-item argument ignored; null
+  `number`, `state` and `mergedAtMs` omitted.
+- **Shared:** `gapsFooter` escaping `[x](command:…)` in both `detail` and
+  `remediation`, for every brief; `oneLine` on newlines, C1 controls and bidi
+  overrides; `inlineCode(oneLine(…))` on a value holding backticks and a
+  newline.
 - **IaC:** the matcher on Windows (`C:\Infra\Prod` against `c:/infra/prod/main.tf`'s
   directory; backslash and slash workdirs), exact before ancestor, longest
   ancestor, a sibling prefix (`/infra/prod2` not matching `/infra/prod`), a
   relative workdir ignored; the cache's TTL, coalescing and epoch; the row per
-  status including `failed` with `observedDriftCount`; a non-Terraform file
-  collecting nothing; the command lines' quoting refusal.
+  status including `failed` with `observedDriftCount`, null `driftCount` and
+  `plannedChanges`, absent `reason`, and an unknown `startedBy`; through the
+  controller, a non-Terraform file producing **no** `iac` slot — no
+  *Loading…*, no *Needs the Nimbus Gateway* — connected or not, and a
+  Terraform file in a disconnected window showing nothing; `fileDir` taken
+  from the snapshot, not the live editor, on a `refresh()` replay; the command
+  lines' refusal of `"`, `` ` ``, `$`, `!`, `%`, `\n`, `\r`, a C1 control and
+  a trailing `\`; the three `-32000` cases (`ERR_IAC_DRIFT_OWNER_ONLY`,
+  `ERR_IAC_DRIFT_UNAVAILABLE`, unknown and unlatched); `recollect()` after
+  the command reads.
 - **Pre-mortem:** the gate's always-prompt category offering no *Always send*,
   trusted or not, and ignoring a stored skip; `effects` rendered first and
   never elided; the seam sending exactly `{ epicRef }`; `GATED_BRIEF_CALLS`
   with `.agentsPremortem(`; no `repropose` in `src/`; input validation (empty,
   1,025 characters, a newline); every renderer arm (`epic: null`, empty
   services, each proposal state, `value: null`, `expectationOnly`, unknown
-  kinds); the timeout message; a latched `-32601` skipping the gate.
+  kinds, null `oldestResolvedAtMs`); the timeout message; a latched `-32601`
+  skipping the gate; `title` on the modal and the *writes on the Gateway*
+  wording kept by the post-*Show full text* prompt, which offers no *Always
+  send*; the live client resolved after *Send* and `GatewayNotConnected` when
+  none is left; the error table — no Retry for `-32602`, `-32601`,
+  `AgentBriefError`, Retry for `AgentTimeoutError` and the rest.
 - **Secret scan:** scope params per button; `extended` never sent; the
   settled-`done` detector choosing the non-cancellable path when `done` is
   already settled and the cancellable one when it is not; `cancel()` `true`
-  and `false`; the timeout message; the locator's grouping, paging, the
-  50-call bound and key matching; containment refusing a symlink out of the
-  folder; sorting and the 500 cap; no `context_snippet` text in the tab, the
-  log or the Quick Pick (a sentinel test); skipped connectors in the footer of
-  a clean result.
+  and `false`; the timeout message; the one-scan lock refusing a second
+  invocation and released after success, error, timeout and cancel; the
+  locator's grouping, paging, the 50-call bound and key matching; an
+  `isSecretPath` file (`.env`) inside a folder **openable**;
+  `rawMeta.file = "../../etc/passwd"` and an absolute `file` refused by
+  `safeRepoPath`; containment refusing a symlink out of the folder, and
+  re-checked at the click (a link swapped after the scan is refused); a
+  one-based `excerptStartLine` opening at the right zero-based line; sorting
+  and the 500 cap; neither `context_snippet` nor `match_redacted` text in the
+  log, and no `context_snippet` in the tab or the Quick Pick (sentinel
+  tests); a multi-line or backtick-holding `match_redacted` not breaking the
+  Markdown; *Go to a Finding…* with no prior scan and on a non-openable item
+  (a message, nothing opened); the tab opening on completion; skipped
+  connectors in the footer of a clean result.
+- **Manifest:** the five new commands palette-visible with no `*Focus`
+  clause, and `nimbus.preReview` on `viewItem == nimbus.branch.pr`.
 
 Then the F5 pass against a live Gateway (12.7.4+), checking what no unit test
 can:
 
 - *Your branch*'s PR row action and the palette command on a branch with an
-  indexed GitHub PR, and on one without (the *Sync Branch Now* offer).
+  indexed GitHub PR, on one without (the *Sync Branch Now* offer), on a
+  closed or merged PR, with no remote, on a detached HEAD, and straight after
+  a branch switch.
 - The deploy-check document with `[preflight.risk] fail_at` set and unset, and
   an escalated verdict.
 - **IaC drift on Windows:** the stored spelling of a real workdir from `nimbus
   connector writes enable iac`, and that a `.tf` file in it — and in a module
-  below it — shows the row; a `.tf` file elsewhere shows nothing.
-- The pre-mortem's modal text, with and without trust; a second run reporting
-  *Already there*; deleting a watcher at the terminal and seeing *Not
-  re-created*.
-- The scan's modal, the frozen-Gateway experience (does the context panel or
-  the status bar misreport during the pause?), the 12.7.4 path taking the
-  non-cancellable branch, and the tab.
-- **The locator's assumptions:** that `queryItems` returns `rawMeta.file`,
-  `repoRoot` and `excerptStartLine` for a code symbol, and that the item's
-  `modifiedAt` falls within a second of the finding's `modified_at_ms`. If
-  either fails, the locator ships as *location unknown* for everything and
-  the gap goes to `docs/ROADMAP.md` as a Gateway ask (return the line).
+  below it — shows the row; a `.tf` file elsewhere shows nothing; a
+  TypeScript file shows no *Infrastructure drift* heading, not even briefly.
+  *Show IaC Drift* updates an open panel's row. Paste each rendered command
+  into PowerShell and `cmd.exe` (and a POSIX shell) and confirm it is the one
+  command, correctly quoted.
+- The pre-mortem's modal text, with and without trust; *Show full text*
+  (effects first in the document, the follow-up prompt still saying it writes);
+  a second run reporting *Already there*; deleting a watcher at the terminal
+  and seeing *Not re-created*; an unsupported tracker ref (`epic: null`); an
+  unresolvable Jira key (`AgentBriefError`, no Retry).
+- The scan's modal, the frozen-Gateway experience (do *Your branch*, the
+  status bar or the context panel misreport during the pause?), the 12.7.4
+  path taking the non-cancellable branch, the tab opening by itself, and a
+  real `.env` finding opened through *Go to a Finding…* at the right line.
+- **The locator's assumptions** are checked before PR 2's code, not in this
+  pass (see *Locating code findings*); this pass re-confirms them on the
+  build.
