@@ -2138,7 +2138,9 @@ export function activateWithDeps(
         } finally {
           if (waited !== undefined) clearTimeout(waited);
         }
-        const services = [...new Set([...configured, ...seen.services])].sort();
+        const services = [...new Set([...configured, ...seen.services])].sort((a, b) =>
+          a.localeCompare(b),
+        );
         const pick = await deps.window.showQuickPick<Choice>(
           [
             ...services.map((s) => ({ label: s, value: s })),
@@ -2289,7 +2291,10 @@ export function activateWithDeps(
     };
     const openFilter = (): void => {
       const value = qp.value;
-      const seen = { services: [...seenServices].sort(), types: [...seenTypes].sort() };
+      const seen = {
+        services: [...seenServices].sort((a, b) => a.localeCompare(b)),
+        types: [...seenTypes].sort((a, b) => a.localeCompare(b)),
+      };
       roundTrip = true;
       qp.hide();
       void chooseFilter(value, seen)
