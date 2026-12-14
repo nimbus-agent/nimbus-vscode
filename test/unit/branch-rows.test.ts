@@ -561,7 +561,7 @@ describe("Deploy check group", () => {
       }),
       NOW,
       undefined,
-      true,
+      [svc("pay")],
     );
     expect(rows.map((r) => r.id ?? r.label)).toEqual([
       "#7 Fix it",
@@ -584,7 +584,7 @@ describe("Deploy check group", () => {
         { kind: "idle", reason: { kind: "no-repo" }, checkedAt: NOW },
         NOW,
         undefined,
-        true,
+        [svc("pay")],
       ),
     ).toEqual([{ label: "Open a folder with a git repository", iconId: "info" }]);
   });
