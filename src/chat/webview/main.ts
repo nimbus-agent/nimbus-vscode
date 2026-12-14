@@ -287,7 +287,9 @@ function applyMentionResults(
   mention.lastRenderedSeq = msg.seq;
   mention.items = orderMentionItems(msg.items);
   mention.indexState = msg.indexState;
-  mention.active = -1;
+  // The first row starts highlighted, as in most mention menus, so Enter or
+  // Tab takes it straight away; Esc closes the list and Enter is a newline again.
+  mention.active = mention.items.length > 0 ? 0 : -1;
   mention.open = true;
   renderMention(r);
 }

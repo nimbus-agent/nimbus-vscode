@@ -471,9 +471,8 @@ describe("@ mentions", () => {
     expect(input().getAttribute("aria-expanded")).toBe("true");
   });
 
-  test("ArrowDown+Enter posts mentionPick and removes @at from the text", () => {
+  test("Enter posts mentionPick for the preselected first row and removes @at", () => {
     openWith("fix @at");
-    key("ArrowDown");
     expect(input().getAttribute("aria-activedescendant")).toBe("mention-opt-0");
     const ev = key("Enter");
     expect(ev.defaultPrevented).toBe(true);
@@ -509,8 +508,18 @@ describe("@ mentions", () => {
     expect(posted.filter((m) => m.type === "mentionPick" || m.type === "submitAsk")).toEqual([]);
   });
 
-  test("Enter with nothing highlighted keeps its default", () => {
+  test("ArrowDown moves off the preselected first row", () => {
+    const second = { ...fileItem, key: "m1:1", label: "src/other.ts" };
+    openWith("fix @at", [fileItem, second]);
+    key("ArrowDown");
+    expect(input().getAttribute("aria-activedescendant")).toBe("mention-opt-1");
+    key("Enter");
+    expect(posted.at(-1)).toEqual({ type: "mentionPick", key: "m1:1" });
+  });
+
+  test("after Esc, Enter keeps its default", () => {
     openWith("fix @at");
+    key("Escape");
     expect(key("Enter").defaultPrevented).toBe(false);
     expect(posted.filter((m) => m.type === "mentionPick")).toEqual([]);
   });
