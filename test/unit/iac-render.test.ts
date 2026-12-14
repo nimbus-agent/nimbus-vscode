@@ -103,4 +103,13 @@ describe("renderIacDrift", () => {
       renderIacDrift({ kind: "unsupported", message: "This Gateway has no IaC drift." }, NOW),
     ).toContain("This Gateway has no IaC drift.");
   });
+  it("keeps a multi-line workdir to one heading line", () => {
+    const md = renderIacDrift({ kind: "ok", findings: [mk({ workdir: "/a\n# injected" })] }, NOW);
+    expect(md.split("\n").some((l) => l.startsWith("# injected"))).toBe(false);
+  });
+  it("renders an out-of-range checkedAt without throwing", () => {
+    expect(() =>
+      renderIacDrift({ kind: "ok", findings: [mk({ checkedAt: 9e15 })] }, NOW),
+    ).not.toThrow();
+  });
 });

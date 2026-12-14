@@ -58,13 +58,14 @@ function starter(s: string): string {
 const count = (n: number | null): string => (n === null ? "unknown" : String(n));
 
 function section(f: IacDriftFinding, now: number): string {
-  const out: string[] = [`## ${inlineCode(f.workdir)}`, ""];
+  const out: string[] = [`## ${inlineCode(oneLine(f.workdir))}`, ""];
   out.push(`- Status: ${escapeInline(f.status)}`);
   out.push(`- Objects changed outside Terraform: ${count(f.driftCount)}`);
   out.push(`- Changes an apply would make: ${count(f.plannedChanges)}`);
   if (f.observedDriftCount !== undefined) out.push(`- Last seen drift: ${f.observedDriftCount}`);
   out.push(`- Started by: ${starter(f.startedBy)}`);
-  const iso = Number.isFinite(f.checkedAt) ? new Date(f.checkedAt).toISOString() : "unknown";
+  const when = new Date(f.checkedAt);
+  const iso = Number.isNaN(when.getTime()) ? "unknown" : when.toISOString();
   out.push(`- Checked: ${formatRelativeTime(now, f.checkedAt)} (${iso})`);
   if (f.reason !== undefined && f.reason !== "") out.push(`- Reason: ${escapeInline(f.reason)}`);
   out.push("");
@@ -74,10 +75,13 @@ function section(f: IacDriftFinding, now: number): string {
     out.push(fence, body, fence, "");
   }
   if (isCopyableWorkdir(f.workdir)) {
-    out.push(`To check again: ${inlineCode(`nimbus iac drift --workdir "${f.workdir}"`)}`, "");
+    out.push(
+      `To check again: ${inlineCode(oneLine(`nimbus iac drift --workdir "${f.workdir}"`))}`,
+      "",
+    );
     if (f.status === "drift") {
       out.push(
-        `To accept this drift into the Terraform state: ${inlineCode(`nimbus iac accept-drift --workdir "${f.workdir}"`)} — ${CONFIRM}`,
+        `To accept this drift into the Terraform state: ${inlineCode(oneLine(`nimbus iac accept-drift --workdir "${f.workdir}"`))} — ${CONFIRM}`,
         "",
       );
     }
