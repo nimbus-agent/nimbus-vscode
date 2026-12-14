@@ -342,6 +342,26 @@ item below says only "VS Code" is unchecked, that is why.
   - paste each rendered `nimbus iac` command into PowerShell, `cmd.exe` and a
     POSIX shell and confirm it is the one command, correctly quoted.
 
+- **Phase 6, PR 2 (pre-mortem, secret scan).** Not yet driven in a real editor.
+  Check, against a live Gateway (12.7.4+):
+  - *Pre-mortem an Epic…* **writes paused watchers**: use a throwaway epic, or
+    accept the watchers. The preview names the write first, offers only *Send*
+    and *Show full text* (no *Always send here*, even after a skip was stored
+    for another kind), and *Show full text* shows `{ epicRef }` and nothing
+    else; an unsupported tracker and an unresolvable epic each say so;
+    cancelling at the preview sends nothing; running it again after a write
+    does not send by itself;
+  - *Scan the Index for Secrets…*: the modal warns the Gateway pauses; the
+    three scopes; on 12.7.4 whether VS Code closes the cancellable
+    notification when *Cancel* is pressed (cancel is inert there, so the scan
+    should still finish and say so); a result with no findings, and one with
+    findings, where no snippet appears anywhere, the tab or the output channel;
+  - *Go to Secret Finding…*: a code finding opens at *near line N*, a
+    non-code finding says why it cannot; a file moved or deleted since the scan
+    refuses; **a real symlink swapped to point outside the workspace after the
+    scan, before the click, is refused** (the check runs again at the click);
+    a secret-named file does open; nothing appears in the Problems panel.
+
 ## Conventions
 
 TypeScript **strict**, **no `any`** (use `unknown` for external data). Log via

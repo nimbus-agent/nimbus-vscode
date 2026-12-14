@@ -189,14 +189,6 @@ in the troubleshooter have all shipped.
 Nothing left here: the service catalog and deploy check, ownership, the decisions,
 glossary and changelog briefs, and feature flags in the editor have all shipped.
 
-### Phase 6 — Before you merge
-
-- **Pre-mortem** · *reachable* — the `premortem` agent on the current branch's change.
-  Requesting it **writes** on the gateway (a paused watcher row per proposed
-  watcher, no consent prompt), the one brief that does, so its preview must say so.
-- **Security scan for this repository** · *reachable* — `security.scan` (a long-running job
-  with progress and cancel), its findings in the Problems panel.
-
 ### Phase 7 — On call from the editor
 
 - **On-call chip and handoff** · *reachable* — `oncall.now` in the status bar, `oncall.handoff`
@@ -315,6 +307,10 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
 | `commandLine` returned from a connector status call | [An MCP connector's command line](#an-ask-of-the-gateway) |
 | Pre-review before the pull request is indexed (today the PR must be open and synced) | *Pre-review Your Branch's Pull Request* |
+| A secret scan scoped to a repository or path (today: a source, or everything) | *Scan the Index for Secrets…* |
+| A secret scan that acknowledges before it finishes, so it can be cancelled (12.7.4 runs it synchronously, and the Gateway serves nothing else meanwhile) | *Scan the Index for Secrets…* |
+| Each code finding's absolute line in the scan result (the editor can only land on the indexed excerpt's start) | *Go to Secret Finding…* |
+| The filesystem connector removing an item when its file is deleted (seen 2026-12-14: a removed file's item stayed in the index) | *Scan the Index for Secrets…* |
 
 Every earlier ask — Nimbus
 [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual
