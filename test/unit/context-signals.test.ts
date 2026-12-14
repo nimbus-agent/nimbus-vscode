@@ -128,10 +128,11 @@ describe("gitSection", () => {
 });
 
 describe("SIGNAL_CATALOG", () => {
-  test("covers five signals: three local, two Gateway-backed", () => {
+  test("covers six signals: three local, three Gateway-backed", () => {
     expect(SIGNAL_CATALOG.map((s) => s.id)).toEqual([
       "problems",
       "git",
+      "service",
       "blame",
       "related",
       "connectors",
@@ -142,9 +143,9 @@ describe("SIGNAL_CATALOG", () => {
       ).every((s) => s.needsGateway === false),
     ).toBe(true);
     expect(
-      SIGNAL_CATALOG.filter((s) => s.id === "blame" || s.id === "related").every(
-        (s) => s.needsGateway === true,
-      ),
+      SIGNAL_CATALOG.filter(
+        (s) => s.id === "blame" || s.id === "related" || s.id === "service",
+      ).every((s) => s.needsGateway === true),
     ).toBe(true);
   });
 
