@@ -262,16 +262,12 @@ here from the roadmap, which now holds only work that is not built.
   git extension finishes scanning the repository; trying again a moment later
   should resolve it.
 - **Streaming Quick Ask.** The round of 2026-12-14 confirmed the reply
-  streaming into its tab and *Cancel* before and after the first token. Not
-  yet checked:
-  - an edit preset's tab turning into its prose (or *The suggested change is
-    open as a diff.*) as the diff opens, with no second `Nimbus reply.md`;
-  - *Waiting for your approval…* on the notification when a tool call needs
-    consent (unreachable on Gateway 12.7.4, whose consent requests never reach
-    the editor);
-  - whether each Quick Ask now adds a Sessions row. If it does, say so in
-    `docs/architecture.md`, and refreshing the Sessions view on `done`, as the
-    Ask panel does, is a follow-up.
+  streaming into its tab, *Cancel* before and after the first token, an edit
+  preset's streaming tab becoming its prose beside the diff (no second
+  `Nimbus reply.md`), and that a Quick Ask adds no Sessions row. Not yet
+  checked: *Waiting for your approval…* on the notification when a tool call
+  needs consent (unreachable on Gateway 12.7.4, whose consent requests never
+  reach the editor).
 - **Diagnostic actions.** The pass of 2026-08-13 against Gateway 2.2.0
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics
