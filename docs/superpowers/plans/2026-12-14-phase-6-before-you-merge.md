@@ -278,7 +278,7 @@ No code ships from this task; it decides whether Task 14 is built.
 
 ### Task 14: Locating and opening a finding
 
-*Probe result (Task 8):* _to be recorded._
+*Probe result (Task 8):* PASS — Gateway 12.7.4, 2026-12-14, owner's Gateway with a temporary fixture; modifiedAt delta 0 ms; `excerptStartLine` is where the indexed excerpt starts (1 for a top-of-file excerpt), so the line is `excerptStartLine` + the match's line offset inside the excerpt (`body_preview` begins `<relPath>\n`, so newlines before `match_offset` − 1). The filesystem connector does not delete an item when its file is removed: the fixture's item was overwritten with token-free text and remains as a stale symbol; one `security.scan_completed` audit row stays.
 
 **Files:**
 - Create: `src/security/locate.ts`, `src/security/open-finding.ts`
