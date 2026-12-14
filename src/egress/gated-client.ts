@@ -23,6 +23,8 @@ import type {
   OwnershipParams,
   PreflightBrief,
   PreflightParams,
+  PremortemBrief,
+  PremortemParams,
   WhyBrief,
   WhyParams,
 } from "@nimbus-dev/client";
@@ -367,5 +369,44 @@ export function gateRawParticipantBriefs(
     catchup: (p, meta) => run((q: CatchupParams) => client.agentsCatchup(q), p, meta),
     expert: (p, meta) => run((q: ExpertParams) => client.agentsExpert(q), p, meta),
     impact: (p, meta) => run((q: ImpactParams) => client.agentsImpact(q), p, meta),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pre-mortem.
+//
+// Read-only on the Gateway, but model-bound and slow, so it has its own kind
+// and an always-prompt gate. Only `epicRef` is ever sent: nothing else the
+// params could carry is reachable from here. The client is resolved AFTER the
+// gate clears, so a reconnect while the preview (or its Show full text tab) was
+// open sends through the live client rather than a closed one.
+
+export const PREMORTEM_TIMEOUT_MS = 120_000;
+
+export interface RawPremortemClient {
+  agentsPremortem(p: PremortemParams, o?: { timeoutMs?: number }): Promise<PremortemBrief>;
+}
+
+export type GatedPremortem = (
+  epicRef: string,
+  meta: EgressMeta,
+  progressTitle: string,
+) => Promise<PremortemBrief>;
+
+export function gatePremortem(
+  getClient: () => RawPremortemClient | undefined,
+  gate: EgressGate,
+  withProgress: ProgressRunner = (_title, body) => body(),
+): GatedPremortem {
+  return async (epicRef, meta, progressTitle) => {
+    const params: PremortemParams = { epicRef };
+    if ((await gate.check("premortem", JSON.stringify(params, null, 2), meta)) === "cancel") {
+      throw new EgressCancelled();
+    }
+    const client = getClient();
+    if (client === undefined) throw new GatewayNotConnected();
+    return withProgress(progressTitle, () =>
+      client.agentsPremortem(params, { timeoutMs: PREMORTEM_TIMEOUT_MS }),
+    );
   };
 }

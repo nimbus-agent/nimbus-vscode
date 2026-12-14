@@ -9,11 +9,14 @@ import {
   gateAskStream,
   gateCheckedAskStream,
   gateLazyAskStream,
+  gatePremortem,
   gateRawBriefs,
   gateRawParticipantBriefs,
   isEgressCancelled,
+  PREMORTEM_TIMEOUT_MS,
   type RawBriefClient,
   type RawParticipantBriefClient,
+  type RawPremortemClient,
 } from "../../src/egress/gated-client.js";
 import type { EgressMeta, EgressPayload } from "../../src/egress/preflight.js";
 
@@ -551,5 +554,76 @@ describe("gateCheckedAskStream", () => {
     const err = await gated("p", undefined, META_QA).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(GatewayNotConnected);
     expect((err as Error).message).toBe("not connected");
+  });
+});
+
+describe("gatePremortem", () => {
+  const BRIEF = { brief: "b" } as unknown as import("@nimbus-dev/client").PremortemBrief;
+  const META_PM: EgressMeta = { action: "Pre-mortem", files: [], omissions: [] };
+
+  function fakeClient(label: string, calls: unknown[][]): RawPremortemClient {
+    return {
+      agentsPremortem: async (p, o) => {
+        calls.push([label, p, o]);
+        return BRIEF;
+      },
+    };
+  }
+
+  test("checks kind premortem with exactly { epicRef } and sends it with the timeout", async () => {
+    const calls: unknown[][] = [];
+    const gate = fakeGate("send");
+    const run = gatePremortem(() => fakeClient("A", calls), gate);
+    expect(await run("PROJ-1", META_PM, "Pre-mortem…")).toBe(BRIEF);
+    expect(gate.recorded[0]?.kind).toBe("premortem");
+    expect(gate.recorded[0]?.prompt).toBe(JSON.stringify({ epicRef: "PROJ-1" }, null, 2));
+    expect(calls).toEqual([["A", { epicRef: "PROJ-1" }, { timeoutMs: 120000 }]]);
+    expect(PREMORTEM_TIMEOUT_MS).toBe(120_000);
+  });
+
+  test("getClient is called only after check resolves send", async () => {
+    const calls: unknown[][] = [];
+    let current: RawPremortemClient = fakeClient("A", calls);
+    const gate: EgressGate = {
+      check: async () => {
+        current = fakeClient("B", calls);
+        return "send";
+      },
+      record: () => undefined,
+      lastPayload: () => undefined,
+    };
+    await gatePremortem(() => current, gate)("PROJ-1", META_PM, "t");
+    expect(calls.map((c) => c[0])).toEqual(["B"]);
+  });
+
+  test("no client after Send throws GatewayNotConnected", async () => {
+    const run = gatePremortem(() => undefined, fakeGate("send"));
+    await expect(run("PROJ-1", META_PM, "t")).rejects.toBeInstanceOf(GatewayNotConnected);
+  });
+
+  test("cancel throws EgressCancelled and calls nothing", async () => {
+    const calls: unknown[][] = [];
+    let asked = false;
+    const run = gatePremortem(() => {
+      asked = true;
+      return fakeClient("A", calls);
+    }, fakeGate("cancel"));
+    await expect(run("PROJ-1", META_PM, "t")).rejects.toBeInstanceOf(EgressCancelled);
+    expect(calls).toEqual([]);
+    expect(asked).toBe(false);
+  });
+
+  test("runs the send under the progress title, after the gate", async () => {
+    const titles: string[] = [];
+    const run = gatePremortem(
+      () => fakeClient("A", []),
+      fakeGate("send"),
+      async (t, body) => {
+        titles.push(t);
+        return body();
+      },
+    );
+    await run("PROJ-1", META_PM, "Pre-mortem…");
+    expect(titles).toEqual(["Pre-mortem…"]);
   });
 });

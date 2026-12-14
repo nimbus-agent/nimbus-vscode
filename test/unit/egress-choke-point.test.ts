@@ -50,6 +50,7 @@ const GATED_BRIEF_CALLS = [
   ".agentsCatchup(",
   ".agentsExpert(",
   ".agentsImpact(",
+  ".agentsPremortem(",
 ];
 
 // agents* calls that are deliberately NOT gated.
@@ -160,5 +161,15 @@ describe("agent-bound calls have exactly one choke point", () => {
     }
     const unaccounted = [...found].filter((c) => !GATED_BRIEF_CALLS.includes(c)).sort();
     expect(unaccounted).toEqual(UNGATED_BY_DESIGN);
+  });
+});
+
+// The Gateway's pre-mortem has a write-capable variant that this extension must
+// never request; the word appears nowhere in src/, comments included.
+describe("pre-mortem write path", () => {
+  test("no file under src/ contains the write-variant parameter name", () => {
+    const needle = ["re", "propose"].join("");
+    const offenders = listTsFiles(SRC).filter((f) => readFileSync(f, "utf8").includes(needle));
+    expect(offenders).toEqual([]);
   });
 });
