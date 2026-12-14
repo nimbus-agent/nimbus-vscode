@@ -107,7 +107,7 @@ describe("createPeekHover", () => {
   test("renders markdown carrying the Why link on a hit", async () => {
     const h = harness();
     const hover = createPeekHover(h.deps);
-    const out = await hover.provide({ target: TARGET, docKey: "d1", token: live() });
+    const out = (await hover.provide({ target: TARGET, docKey: "d1", token: live() }))?.trusted;
     expect(out).toContain("**Robin Hale**");
     expect(out).toContain("command:nimbus.brief.why?");
   });
@@ -121,11 +121,13 @@ describe("createPeekHover", () => {
     const h = harness({ relativise: () => "src/a.ts" });
     const hover = createPeekHover(h.deps);
     const out =
-      (await hover.provide({
-        target: { ref: "c:\\gitrep\\nimbus-vscode\\src\\a.ts", line: 3 },
-        docKey: "d1",
-        token: live(),
-      })) ?? "";
+      (
+        await hover.provide({
+          target: { ref: "c:\\gitrep\\nimbus-vscode\\src\\a.ts", line: 3 },
+          docKey: "d1",
+          token: live(),
+        })
+      )?.trusted ?? "";
 
     expect(h.calls).toEqual([{ ref: "src/a.ts", line: 3 }]);
     expect(out).toContain(
@@ -192,7 +194,7 @@ describe("createPeekHover", () => {
       docKey: "d1",
       token: live(),
     });
-    expect(await newer).toContain("FRESH");
+    expect((await newer)?.trusted).toContain("FRESH");
     release?.();
     expect(await older).toBeUndefined();
   });
@@ -245,5 +247,79 @@ describe("createPeekHover", () => {
     const hover = createPeekHover(h.deps);
     expect(await hover.provide({ target: TARGET, docKey: "d1", token: live() })).toBeUndefined();
     expect(logged.join(" ")).toContain("IPC client is not connected");
+  });
+
+  describe("service line", () => {
+    test("is the untrusted part; trusted is unchanged, and it gets the raw absolute path", async () => {
+      const seen: string[] = [];
+      const plain = harness({ relativise: () => "src/a.ts" });
+      const withLine = harness({
+        relativise: () => "src/a.ts",
+        serviceLine: (p) => {
+          seen.push(p);
+          return "Service: pay · owners: x";
+        },
+      });
+      const raw = { ref: "/abs/repo/src/a.ts", line: 3 };
+      const before = await createPeekHover(plain.deps).provide({
+        target: raw,
+        docKey: "d1",
+        token: live(),
+      });
+      const out = await createPeekHover(withLine.deps).provide({
+        target: raw,
+        docKey: "d1",
+        token: live(),
+      });
+      expect(seen).toEqual(["/abs/repo/src/a.ts"]);
+      expect(out?.untrusted).toBe("Service: pay · owners: x".replace(/·/g, "·"));
+      expect(out?.trusted).toBe(before?.trusted);
+      expect(before?.untrusted).toBeUndefined();
+    });
+
+    test("escapes markdown, so a catalog value cannot become a link", async () => {
+      const h = harness({ serviceLine: () => "Service: [x](command:nimbus.evil)" });
+      const out = await createPeekHover(h.deps).provide({
+        target: TARGET,
+        docKey: "d1",
+        token: live(),
+      });
+      expect(out?.untrusted).toContain("\\[x\\]");
+      expect(out?.untrusted).not.toContain("[x](");
+      expect(out?.trusted).not.toContain("nimbus.evil");
+    });
+
+    test("is not called when disabled, suppressed, or when peek fails", async () => {
+      let called = 0;
+      const serviceLine = () => {
+        called++;
+        return "Service: s";
+      };
+      await createPeekHover(harness({ enabled: () => false, serviceLine }).deps).provide({
+        target: TARGET,
+        docKey: "d1",
+        token: live(),
+      });
+      await createPeekHover(
+        harness({
+          peek: async () => {
+            throw new Error("down");
+          },
+          serviceLine,
+        }).deps,
+      ).provide({ target: TARGET, docKey: "d2", token: live() });
+      expect(called).toBe(0);
+    });
+
+    test("an undefined line leaves no untrusted part", async () => {
+      const h = harness({ serviceLine: () => undefined });
+      const out = await createPeekHover(h.deps).provide({
+        target: TARGET,
+        docKey: "d1",
+        token: live(),
+      });
+      expect(out).toBeDefined();
+      expect("untrusted" in (out ?? {})).toBe(false);
+    });
   });
 });
