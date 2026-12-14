@@ -124,7 +124,7 @@ otherwise switch to.
 | What Nimbus did in a session or that mentions a file | — | ✅ *Show Tool Calls…* (tool calls; what left the machine is the egress ledger) |
 | A live egress feed; the history of approval requests | — | ✅ live Egress view and badge, *Show Approval History…* |
 | Answer a consent prompt raised by the editor's own call | — | ✅ |
-| Approve an outside agent's proposal | `nimbus approvals` | Shown here, done at the terminal ([Later](#later-part-2) shows it) |
+| Approve an outside agent's proposal | `nimbus approvals` | Shown here, done at the terminal ([Later](#later-part-1) shows it) |
 
 ### Connectors, workflows and the index
 
@@ -142,7 +142,7 @@ otherwise switch to.
 | --- | --- |
 | SCIM, policy, identity, team vault, federation, LAN pairing | Not for the editor — administration |
 | Model management, voice, media, the desktop's computer use | Not for the editor — not coding work |
-| Install an extension; create a standing rule; run a briefing now | Shown here, done at the terminal ([Phase 8](#phase-8--your-team-and-your-day), [Later](#later-part-2)) |
+| Install an extension; create a standing rule; run a briefing now | Shown here, done at the terminal ([Phase 8](#phase-8--your-team-and-your-day), [Later](#later-part-1)) |
 | A page you are looking at in the browser | The browser extension's job ([`nimbus-web-clipper`](https://github.com/nimbus-agent/nimbus-web-clipper)) |
 
 ---
@@ -184,6 +184,57 @@ Nothing left here: the live egress ledger, approval history, tool calls by
 session or file, the audit chain's summary and verify, and the index's health
 in the troubleshooter have all shipped.
 
+### Phase 5 — Know the code you're reading
+
+- **File → service → owner** · *reachable* — `services.list` / `services.show` (the service
+  catalog Phase 8 shipped) and the `ownership` agent: "who owns this file?" in
+  the panel and the hover.
+- **The fast deploy check** · *reachable* — `deployPreflight` (open P1 incidents, failing CI,
+  merge conflicts) for the current branch, in *Your branch* and the panel. The
+  client already types the call; what it waits on is the service it takes,
+  which the file → service map above supplies. No service picker or setting in
+  the meantime: *Safe to deploy?* covers the question until then.
+- **Decisions, glossary, changelog** · *reachable* — the `decisions`, `glossary` and
+  `changelog` agents beside the `why` lens: the decision behind this code, what a
+  selected term means, what changed here lately.
+- **Feature flags in code** · *reachable* — `flags.show` on a flag key under the cursor: its
+  state per environment and whether it has gone stale; `flags.list` for the
+  service.
+
+### Phase 6 — Before you merge
+
+- **Pre-review brief** · *reachable* — `prreview.run` on the current branch before you open
+  its pull request: what your past reviews would flag. The gateway serves it to an
+  `editor` connection.
+- **Pre-mortem** · *reachable* — the `premortem` agent on the current branch's change.
+  Requesting it **writes** on the gateway (a paused watcher row per proposed
+  watcher, no consent prompt), the one brief that does, so its preview must say so.
+- **Deploy-risk block** · *reachable* — the advisory `risk` field of `deploy.preflight` (level,
+  one-line why, four factors) in the fast deploy check; it never changes the
+  verdict.
+- **Security scan for this repository** · *reachable* — `security.scan` (a long-running job
+  with progress and cancel), its findings in the Problems panel.
+- **IaC drift** · *reachable* — the latest Terraform drift finding (`iac.driftLatest`) while
+  you edit that directory's `.tf` files. Accepting drift stays at the terminal.
+
+### Phase 7 — On call from the editor
+
+- **On-call chip and handoff** · *reachable* — `oncall.now` in the status bar, `oncall.handoff`
+  in a tab, and the `oncall` agent's brief.
+- **Incidents, read-only** · *reachable* — the list and an incident's timeline and findings;
+  a remediation proposal shows the `nimbus incident remediate …` command to copy.
+  The gateway already serves the owner-only parts of a record to an `editor`
+  connection, which this extension declares.
+
+### Phase 8 — Your team and your day
+
+- **Standup, contribution and excellence briefs** · *reachable* — the `standup`, `negotiate`
+  and `excellence` agents.
+- **People on hover** · *reachable* — `people.get` on an author: their indexed activity.
+- **Morning briefing tab** · *reachable* — `briefing.latest` / `list` / `get` / `status`.
+  Running a briefing now stays at the terminal.
+- **Tour of a repository** · *reachable* — `tour.plan` for a repository you are new to.
+
 ### Later (Part 1)
 
 - **Raw SQL query panel** — revisits the no-raw-SQL rule deliberately, with
@@ -200,85 +251,30 @@ in the troubleshooter have all shipped.
   `steps_json` is opaque to the gateway at save time, so a malformed workflow
   saves cleanly and fails only when it runs. Needs its own validation design
   first.
-
-## Part 2 — Needs a client release
-
-The gateway serves every method below over IPC to this extension's `editor`
-connection; only the typed client lacks them. Each phase is one client release's worth of
-[Client asks](#client-asks).
-
-### Phase 5 — Know the code you're reading
-
-- **File → service → owner** — `services.list` / `services.show` (the service
-  catalog Phase 8 shipped) and the `ownership` agent: "who owns this file?" in
-  the panel and the hover.
-- **The fast deploy check** — `deployPreflight` (open P1 incidents, failing CI,
-  merge conflicts) for the current branch, in *Your branch* and the panel. The
-  client already types the call; what it waits on is the service it takes,
-  which the file → service map above supplies. No service picker or setting in
-  the meantime: *Safe to deploy?* covers the question until then.
-- **Decisions, glossary, changelog** — the `decisions`, `glossary` and
-  `changelog` agents beside the `why` lens: the decision behind this code, what a
-  selected term means, what changed here lately.
-- **Feature flags in code** — `flags.show` on a flag key under the cursor: its
-  state per environment and whether it has gone stale; `flags.list` for the
-  service.
-
-### Phase 6 — Before you merge
-
-- **Pre-review brief** — `prreview.run` on the current branch before you open
-  its pull request: what your past reviews would flag. The gateway serves it to an
-  `editor` connection; the client does not type it.
-- **Pre-mortem** — the `premortem` agent on the current branch's change.
-- **Deploy-risk block** — the advisory `risk` field of `deploy.preflight` (level,
-  one-line why, four factors) in the fast deploy check; it never changes the
-  verdict.
-- **Security scan for this repository** — `security.scan` (a long-running job
-  with progress and cancel), its findings in the Problems panel.
-- **IaC drift** — the latest Terraform drift finding (`iac.driftLatest`) while
-  you edit that directory's `.tf` files. Accepting drift stays at the terminal.
-
-### Phase 7 — On call from the editor
-
-- **On-call chip and handoff** — `oncall.now` in the status bar, `oncall.handoff`
-  in a tab, and the `oncall` agent's brief.
-- **Incidents, read-only** — the list and an incident's timeline and findings;
-  a remediation proposal shows the `nimbus incident remediate …` command to copy.
-  The gateway already serves the owner-only parts of a record to an `editor`
-  connection, which this extension declares.
-
-### Phase 8 — Your team and your day
-
-- **Standup, contribution and excellence briefs** — the `standup`, `negotiate`
-  and `excellence` agents.
-- **People on hover** — `people.get` on an author: their indexed activity.
-- **Morning briefing tab** — `briefing.latest` / `list` / `get` / `status`.
-  Running a briefing now stays at the terminal.
-- **Tour of a repository** — `tour.plan` for a repository you are new to.
-
-### Later (Part 2)
-
-- **The approvals queue, read-only** — `approvals.list` / `approvals.get`: an
+- **The approvals queue, read-only** · *reachable* — `approvals.list` / `approvals.get`: an
   outside agent's proposed writes, each with the `nimbus approvals …` command to
   copy. The gateway serves the queue to an `editor` connection and refuses it
   approve and decline, so approving stays at the terminal.
-- **Marketplace, browse-only** — `registry.list` / `search` / `info`; install is
+- **Marketplace, browse-only** · *reachable* — `registry.list` / `search` / `info`; install is
   a copied `nimbus extension install` command.
-- **Schedules and standing rules, read-only** — `standing.list` / `show` /
+- **Schedules and standing rules, read-only** · *reachable* — `standing.list` / `show` /
   `fires` / `suggestions` in the Workflows view; creating or resuming a rule
   stays at the terminal.
-- **Memory and tribal knowledge** — `memory.list`, `tribal.list`.
-- **An MCP connector's command line** — needs a client release that *returns*
-  `commandLine` from a status call (today it is only an input to
-  `connectorAddMcp`).
-- **Cost of a service** — `cost.why` beside the service in the panel; the
+- **Memory and tribal knowledge** · *reachable* — `memory.list`, `tribal.list`.
+- **Cost of a service** · *reachable* — `cost.why` beside the service in the panel; the
   cost-to-change join itself is [N7](#phase-n7--the-cost-pack).
-- **Share a session or an answer** — `share.create` and its reads; sending it is
+- **Share a session or an answer** · *reachable* — `share.create` and its reads; sending it is
   an outbound action, so it goes through the pre-flight gate.
+
+## Part 2 — Needs a client release
+
+Empty. `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every method this part
+held, so its phases moved to [Part 1](#part-1--no-new-gateway-and-no-new-client)
+with their numbers, and its *Later* items joined [Later (Part 1)](#later-part-1).
 
 ## Part 3 — Needs gateway work
 
-In the gateway's build order, after the one item that waits on an ask from here.
+In the gateway's build order, after the two items that wait on an ask from here.
 Each item also needs a client release once the gateway side ships.
 
 ### An ask of the gateway
@@ -294,6 +290,11 @@ Each item also needs a client release once the gateway side ships.
   link or a selection) is the lens's second entry point once it exists. Pinning
   the gated brief inline instead was considered and dropped on 2026-12-11: it
   adds a surface without adding information.
+
+- **An MCP connector's command line** — a registered MCP connector's command
+  line, in its Connectors row. `commandLine` is only an input to
+  `connectorAddMcp`; no status call returns it, and client 0.26.0 could not type
+  what the gateway does not send. The ask: return it from a connector status call.
 
 ### Phase N7 — The Cost Pack
 
@@ -322,24 +323,17 @@ Each item also needs a client release once the gateway side ships.
 ## Client asks
 
 Owned by [`nimbus-client/ROADMAP.md`](https://github.com/nimbus-agent/nimbus-client/blob/main/ROADMAP.md),
-which owns the width of the client surface. Each line is a method the gateway
-already serves over IPC.
+which owns the width of the client surface.
 
-| Methods | For |
-| --- | --- |
-| `services.list`, `services.show`; `agents.ownership` | [Phase 5](#phase-5--know-the-code-youre-reading) |
-| `agents.decisions`, `agents.glossary`, `agents.changelog`; `flags.list`, `flags.show` | [Phase 5](#phase-5--know-the-code-youre-reading) |
-| `prreview.run`; `agents.premortem`; the `risk` field of `deploy.preflight`; `security.scan`; `iac.driftLatest` | [Phase 6](#phase-6--before-you-merge) |
-| `oncall.now`, `oncall.handoff`, `agents.oncall`; `incident.list`, `incident.get`, `incident.timeline`, `incident.findings`, `incident.proposals` | [Phase 7](#phase-7--on-call-from-the-editor) |
-| `agents.standup`, `agents.negotiate`, `agents.excellence`; `people.get`; `briefing.*` reads; `tour.plan` | [Phase 8](#phase-8--your-team-and-your-day) |
-| A per-call timeout on `agentInvoke` / `askStream` (today `requestTimeoutMs` is per connection, so the editor's 120 s for slow model replies also bounds every read) | Model calls only |
-| `approvals.list`, `approvals.get`; `registry.*` reads, `standing.*` reads, `memory.list`, `tribal.list`, `cost.why`, `share.*`; `commandLine` returned from a connector status | [Later](#later-part-2) |
+None open. `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every method this table
+listed, the per-call timeout on `agentInvoke` / `askStream` included.
 
 ## Gateway asks
 
 | Ask | For |
 | --- | --- |
 | The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
+| `commandLine` returned from a connector status call | [An MCP connector's command line](#an-ask-of-the-gateway) |
 
 Every earlier ask — Nimbus
 [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual
