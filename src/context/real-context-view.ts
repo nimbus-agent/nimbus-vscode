@@ -19,6 +19,7 @@ import {
   symbolLine,
   toWireSection,
 } from "./row-actions.js";
+import type { ServiceSignalDeps } from "./service-signal.js";
 import { type BranchRowInput, type ContextClientLike, SIGNAL_CATALOG } from "./signals.js";
 import {
   buildSnapshot,
@@ -52,6 +53,8 @@ export function registerContextView(deps: {
   connectorHealth: () => ConnectorHealthSummary;
   /** The Your-branch row's inputs, from the branch watcher and handled marks. */
   branch: () => BranchRowInput | undefined;
+  /** The Service signal's caches; absent, that section reports it needs the Gateway. */
+  services?: ServiceSignalDeps;
   /** Reveals a connector's row in the Connectors view; absent, that view is focused. */
   revealConnector?: (serviceId: string) => Promise<void>;
 }): vscode.Disposable & { recollect: () => void; branchChanged: () => void } {
@@ -84,6 +87,7 @@ export function registerContextView(deps: {
       searchLimit: deps.searchLimit,
       connectorHealth: deps.connectorHealth,
       branch: deps.branch,
+      ...(deps.services === undefined ? {} : { services: deps.services }),
       files: { realpath: realpathOrUndefined, hasGitDir },
     },
     connection: deps.connection,

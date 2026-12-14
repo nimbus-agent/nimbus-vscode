@@ -22,7 +22,7 @@ import { isFileDirty } from "./branch/dirty.js";
 import { createHandledStore, type HandledMarks, markOf, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
-import { chooseRemote, parseRemote } from "./branch/remote.js";
+import { chooseRemote, type ForgeRepo, parseRemote } from "./branch/remote.js";
 import { createReviewCommands } from "./branch/review-commands.js";
 import { safeExternalUrl } from "./branch/safety.js";
 import { markSource, newerShown, threadToMark } from "./branch/shown.js";
@@ -150,6 +150,9 @@ import {
 import { createSearchHistory } from "./search-history.js";
 import { renderSearchPreview } from "./search-preview.js";
 import { describeFilters, parseSearchQuery, toSearchParams, withToken } from "./search-query.js";
+import { createCatalogCache } from "./services/catalog-cache.js";
+import { createDeployCheckCache } from "./services/deploy-check.js";
+import { repoUrn } from "./services/repo-urn.js";
 import { createSessionCommands } from "./sessions/commands.js";
 import { createSettings } from "./settings.js";
 import { type Agent, parseAgents } from "./sidebar/agents.js";
@@ -1413,6 +1416,27 @@ export function activateWithDeps(
     getClient: () => nimbus(),
   });
   const gitApi = deps.git ?? createRealGitApi(log);
+  // The forge repository a path (a file, or a repository root) belongs to, read
+  // from its repository's remote. Shared by Open Referenced Item and the
+  // context panel's Service signal.
+  const forgeForPath = async (fileName: string): Promise<ForgeRepo | undefined> => {
+    const api = await gitApi();
+    const repo = repoContaining(api?.repositories() ?? [], fileName);
+    if (repo === undefined) return undefined;
+    const remote = chooseRemote(repo.remotes(), repo.upstreamRemote());
+    if (remote?.fetchUrl === undefined) return undefined;
+    return parseRemote(remote.fetchUrl, settings.branchForgeHosts());
+  };
+  // The service catalog and deploy checks: read-only Gateway calls that reach
+  // no model, so outside the egress gate. Built once; the context panel, hover,
+  // branch view and reconnect handling share these.
+  const servicesClient = () => (connection.current().kind === "connected" ? nimbus() : undefined);
+  const catalogCache = createCatalogCache({ client: servicesClient, now: () => Date.now(), log });
+  const deployCheckCache = createDeployCheckCache({
+    client: servicesClient,
+    now: () => Date.now(),
+    log,
+  });
 
   // Your branch. Every read is the LOCAL index (items.resolve, items.reviews,
   // index.queryItems) — no forge request and no model — so, like the
@@ -1758,6 +1782,14 @@ export function activateWithDeps(
     contextEnabled: () => settings.contextEnabled(),
     connectorHealth: () => connectorHealth,
     branch: () => branchRowInput(branchWatcher.current(), (prKey) => handledStore.marks(prKey)),
+    services: {
+      catalog: catalogCache,
+      deploy: deployCheckCache,
+      repoUrn: async (repoRoot) => {
+        const forge = await forgeForPath(repoRoot);
+        return forge === undefined ? undefined : repoUrn(forge);
+      },
+    },
   });
   ctx.subscriptions.push(contextView);
 
@@ -3750,14 +3782,7 @@ export function activateWithDeps(
     window: deps.window,
     activeEditor: () => deps.window.activeTextEditor,
     client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
-    forgeFor: async (fileName) => {
-      const api = await gitApi();
-      const repo = repoContaining(api?.repositories() ?? [], fileName);
-      if (repo === undefined) return undefined;
-      const remote = chooseRemote(repo.remotes(), repo.upstreamRemote());
-      if (remote?.fetchUrl === undefined) return undefined;
-      return parseRemote(remote.fetchUrl, settings.branchForgeHosts());
-    },
+    forgeFor: forgeForPath,
     openExternalUrl,
     noteTransportFailure: (e) => connection.noteTransportFailure(e),
     log,

@@ -9,6 +9,7 @@ import { errMsg } from "../logging.js";
 import { resolveContained } from "../scm/contain-path.js";
 import { isValidRef, ROW_COMMAND_IDS } from "./protocol.js";
 import { lineFromIndex, type RowAction, urlAction } from "./row-actions.js";
+import { type ServiceSignalDeps, serviceSection } from "./service-signal.js";
 import type { ContextSnapshot } from "./snapshot.js";
 
 // The signals the panel reads, as DATA — the same shape BRIEF_CATALOG uses, so
@@ -16,7 +17,7 @@ import type { ContextSnapshot } from "./snapshot.js";
 // signals here: three local reads (problems, git, connectors) and two
 // Gateway-backed (blame, related).
 
-export type SignalId = "problems" | "git" | "blame" | "related" | "connectors";
+export type SignalId = "problems" | "git" | "service" | "blame" | "related" | "connectors";
 
 // The heading a section carries, keyed by id. Read by every collector below
 // AND by the controller's own loading/disconnected/error placeholders, so a
@@ -25,6 +26,7 @@ export type SignalId = "problems" | "git" | "blame" | "related" | "connectors";
 export const SECTION_TITLES: Record<SignalId, string> = {
   problems: "Problems",
   git: "Git",
+  service: "Service",
   blame: "History",
   related: "Related",
   connectors: "Sources",
@@ -64,6 +66,8 @@ export interface SignalDeps {
    * means no row.
    */
   readonly branch?: () => BranchRowInput | undefined;
+  /** The Service signal's caches; absent, the section says it needs the Gateway. */
+  readonly services?: ServiceSignalDeps;
   /**
    * The filesystem reads Related needs to decide whether a code item is in
    * this repository. Absent, code items are listed without an action.
@@ -534,6 +538,13 @@ export interface SignalSpec {
 export const SIGNAL_CATALOG: readonly SignalSpec[] = [
   { id: "problems", needsGateway: false, collect: problemsSection, cacheKey: () => undefined },
   { id: "git", needsGateway: false, collect: gitSection, cacheKey: () => undefined },
+  {
+    id: "service",
+    needsGateway: true,
+    collect: serviceSection,
+    // Uncached here: the catalog and deploy caches behind it hold the state.
+    cacheKey: () => undefined,
+  },
   {
     id: "blame",
     needsGateway: true,
