@@ -53,6 +53,7 @@ export const ROW_COMMAND_IDS = {
   reviewChanges: "nimbus.context.reviewChanges",
   branchView: "nimbus.branchView.focus",
   connectorsView: "nimbus.connectorsView.focus",
+  showIacDrift: "nimbus.showIacDrift",
 } as const;
 
 export function allowedCommandIds(): ReadonlySet<string> {

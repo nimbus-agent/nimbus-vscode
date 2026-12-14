@@ -53,6 +53,11 @@ export interface EditorInput {
    * exists.
    */
   readonly repoPath?: string;
+  /**
+   * The document's absolute directory. Never rendered: captured here, with the
+   * snapshot, so a later read cannot race an editor switch or a replay.
+   */
+  readonly fileDir?: string;
 }
 
 export interface SnapshotInput {
@@ -80,6 +85,8 @@ export interface ContextSnapshot {
    * or no repository contains the file.
    */
   readonly repoPath: string | undefined;
+  /** Absolute directory of the file; never rendered. See `EditorInput.fileDir`. */
+  readonly fileDir: string | undefined;
   readonly languageId: string | undefined;
   readonly line: number | undefined;
   /** Already clamped to SELECTION_MAX_CHARS. Undefined when nothing is selected. */
@@ -101,6 +108,7 @@ export function buildSnapshot(input: SnapshotInput): ContextSnapshot {
     generation: input.generation,
     path: editor?.path,
     repoPath: editor?.repoPath,
+    fileDir: editor?.fileDir,
     languageId: editor?.languageId,
     line: editor?.line,
     selection: selection.length > 0 ? selection : undefined,

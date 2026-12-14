@@ -1,8 +1,9 @@
 import { realpath as nodeRealpath, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import * as vscode from "vscode";
 import { toRelativeRef } from "../briefs/params.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
+import type { IacDriftCache } from "../iac/drift-cache.js";
 import { errMsg, type Logger } from "../logging.js";
 import type { GitApiLike, GitRepositoryLike } from "../scm/git-types.js";
 import { repoContaining } from "../scm/repo-select.js";
@@ -55,6 +56,8 @@ export function registerContextView(deps: {
   branch: () => BranchRowInput | undefined;
   /** The Service signal's caches; absent, that section reports it needs the Gateway. */
   services?: ServiceSignalDeps;
+  /** The Infrastructure drift cache; absent, that section never appears. */
+  iac?: IacDriftCache;
   /** Reveals a connector's row in the Connectors view; absent, that view is focused. */
   revealConnector?: (serviceId: string) => Promise<void>;
 }): vscode.Disposable & { recollect: () => void; branchChanged: () => void } {
@@ -88,6 +91,11 @@ export function registerContextView(deps: {
       connectorHealth: deps.connectorHealth,
       branch: deps.branch,
       ...(deps.services === undefined ? {} : { services: deps.services }),
+      ...(deps.iac === undefined
+        ? {}
+        : {
+            iac: { cache: deps.iac, realDir: realpathOrUndefined, platform: process.platform },
+          }),
       files: { realpath: realpathOrUndefined, hasGitDir },
     },
     connection: deps.connection,
@@ -202,6 +210,7 @@ export function registerContextView(deps: {
               ...(repo === undefined
                 ? {}
                 : { repoPath: toRelativeRef(editor.document.fileName, [repo.rootPath]) }),
+              fileDir: dirname(editor.document.fileName),
               scheme: editor.document.uri.scheme,
               languageId: editor.document.languageId,
               line: editor.selection.active.line,

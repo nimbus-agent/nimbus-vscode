@@ -154,6 +154,7 @@ export function createController(deps: ControllerDeps): ContextController {
     title: SECTION_TITLES[spec.id],
     rows: [],
     empty: NEEDS_GATEWAY,
+    ...(spec.suppressWhenEmpty === true ? { suppressWhenEmpty: true as const } : {}),
   });
 
   const loadingSection = (spec: SignalSpec): SignalSection => ({
@@ -280,6 +281,8 @@ export function createController(deps: ControllerDeps): ContextController {
     // line below can never drift from what collect() actually did.
     const served: Array<{ id: SignalId; how: "skipped" | "cached" | "local" | "fetch" }> = [];
     deps.signals.forEach((spec, index) => {
+      // Not this file's business: no slot, no placeholder, no fetch.
+      if (spec.applies?.(snapshot) === false) return;
       if (spec.needsGateway && !connected) {
         slots[index] = disconnectedSection(spec);
         served.push({ id: spec.id, how: "skipped" });

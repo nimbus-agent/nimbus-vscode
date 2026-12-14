@@ -133,6 +133,7 @@ describe("SIGNAL_CATALOG", () => {
       "problems",
       "git",
       "service",
+      "iac",
       "blame",
       "related",
       "connectors",
@@ -144,7 +145,7 @@ describe("SIGNAL_CATALOG", () => {
     ).toBe(true);
     expect(
       SIGNAL_CATALOG.filter(
-        (s) => s.id === "blame" || s.id === "related" || s.id === "service",
+        (s) => s.id === "blame" || s.id === "related" || s.id === "service" || s.id === "iac",
       ).every((s) => s.needsGateway === true),
     ).toBe(true);
   });

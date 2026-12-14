@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { ConnectionState } from "../../src/connection/connection-manager.js";
 import { createController } from "../../src/context/controller.js";
 import type { SignalSection, SignalSpec } from "../../src/context/signals.js";
@@ -885,5 +885,91 @@ describe("invalidation scope and the render fence", () => {
     await first;
     expect(calls).toBe(2);
     expect(posted.map((m) => [m.type, m.generation])).toEqual([["render", 2]]);
+  });
+});
+
+describe("an applies-gated signal (Infrastructure drift)", () => {
+  const tfEditor = { ...editor, path: "infra/main.tf", languageId: "terraform" };
+
+  function iacHarness(connected: boolean) {
+    const posted: Array<{ type: string; sections?: SignalSection[]; section?: SignalSection }> = [];
+    const listeners: Array<(s: ConnectionState) => void> = [];
+    let state = (connected ? { kind: "connected" } : { kind: "disconnected" }) as ConnectionState;
+    const collect = vi.fn(
+      async (s: ContextSnapshot): Promise<SignalSection> => ({
+        id: "iac",
+        title: "Infrastructure drift",
+        rows: [{ label: s.fileDir ?? "" }],
+      }),
+    );
+    const spec: SignalSpec = {
+      id: "iac",
+      needsGateway: true,
+      suppressWhenEmpty: true,
+      collect,
+      applies: (s) => s.languageId === "terraform",
+      cacheKey: () => undefined,
+    };
+    const controller = createController({
+      signals: [spec],
+      signalDeps: {
+        client: () => undefined,
+        now: () => 0,
+        searchLimit: () => 20,
+        connectorHealth: () => ({ count: 0, names: [] }),
+      },
+      connection: {
+        current: () => state,
+        onState: (l) => {
+          listeners.push(l);
+          return { dispose: () => undefined };
+        },
+      },
+      post: (m) => posted.push(m as (typeof posted)[number]),
+      isVisible: () => true,
+      log: silentLog,
+    });
+    const fire = (s: ConnectionState): void => {
+      state = s;
+      for (const l of listeners) l(s);
+    };
+    return { controller, posted, collect, fire };
+  }
+
+  test.each([true, false])("a .ts file gets no slot at all (connected: %s)", async (connected) => {
+    const h = iacHarness(connected);
+    await h.controller.collect(snap(1));
+    const titles = h.posted.flatMap((m) => [
+      ...(m.sections ?? []),
+      ...(m.section ? [m.section] : []),
+    ]);
+    expect(titles.filter((t) => t.id === "iac")).toEqual([]);
+    expect(h.collect).not.toHaveBeenCalled();
+  });
+
+  test("a .tf file while disconnected gets a suppressed placeholder, no fetch", async () => {
+    const h = iacHarness(false);
+    await h.controller.collect(buildSnapshot({ generation: 1, editor: tfEditor }));
+    const render = h.posted[0] as { sections: SignalSection[] };
+    expect(render.sections).toHaveLength(1);
+    expect(render.sections[0]?.suppressWhenEmpty).toBe(true);
+    expect(render.sections[0]?.empty).toBe("Needs the Nimbus Gateway.");
+    expect(h.collect).not.toHaveBeenCalled();
+  });
+
+  test("a .tf file while connected is collected", async () => {
+    const h = iacHarness(true);
+    await h.controller.collect(buildSnapshot({ generation: 1, editor: tfEditor }));
+    expect(h.collect).toHaveBeenCalledTimes(1);
+  });
+
+  test("refresh replays the last snapshot with its fileDir", async () => {
+    const h = iacHarness(false);
+    await h.controller.collect(
+      buildSnapshot({ generation: 1, editor: { ...tfEditor, fileDir: "/w/infra" } }),
+    );
+    h.fire({ kind: "connected" } as ConnectionState);
+    await vi.waitFor(() => expect(h.collect).toHaveBeenCalled());
+    expect(h.collect.mock.calls[0]?.[0].fileDir).toBe("/w/infra");
   });
 });

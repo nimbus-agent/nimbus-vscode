@@ -35,6 +35,16 @@ describe("buildSnapshot", () => {
     expect(snap.isDirty).toBe(false);
   });
 
+  test("carries fileDir through, and drops it for a non-file scheme", () => {
+    const withDir = buildSnapshot({ generation: 1, editor: { ...editor, fileDir: "/w/infra" } });
+    expect(withDir.fileDir).toBe("/w/infra");
+    const untitled = buildSnapshot({
+      generation: 2,
+      editor: { ...editor, scheme: "untitled", fileDir: "/w/infra" },
+    });
+    expect(untitled.fileDir).toBeUndefined();
+  });
+
   test("clamps a long selection to the index-query limit, on a word boundary", () => {
     const snap = buildSnapshot({
       generation: 3,

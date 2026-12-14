@@ -5,8 +5,11 @@ import { safeRepoPath } from "../branch/safety.js";
 import { sameFile, whyParams } from "../briefs/params.js";
 import { peekFields } from "../briefs/peek.js";
 import type { ConnectorHealthSummary } from "../connectors/health.js";
+import type { IacDriftCache } from "../iac/drift-cache.js";
+import { isTerraformFile } from "../iac/terraform.js";
 import { errMsg } from "../logging.js";
 import { resolveContained } from "../scm/contain-path.js";
+import { iacSection } from "./iac-signal.js";
 import { isValidRef, ROW_COMMAND_IDS } from "./protocol.js";
 import { lineFromIndex, type RowAction, urlAction } from "./row-actions.js";
 import { type ServiceSignalDeps, serviceSection } from "./service-signal.js";
@@ -17,7 +20,7 @@ import type { ContextSnapshot } from "./snapshot.js";
 // signals here: three local reads (problems, git, connectors) and two
 // Gateway-backed (blame, related).
 
-export type SignalId = "problems" | "git" | "service" | "blame" | "related" | "connectors";
+export type SignalId = "problems" | "git" | "service" | "iac" | "blame" | "related" | "connectors";
 
 // The heading a section carries, keyed by id. Read by every collector below
 // AND by the controller's own loading/disconnected/error placeholders, so a
@@ -27,6 +30,7 @@ export const SECTION_TITLES: Record<SignalId, string> = {
   problems: "Problems",
   git: "Git",
   service: "Service",
+  iac: "Infrastructure drift",
   blame: "History",
   related: "Related",
   connectors: "Sources",
@@ -68,6 +72,12 @@ export interface SignalDeps {
   readonly branch?: () => BranchRowInput | undefined;
   /** The Service signal's caches; absent, the section says it needs the Gateway. */
   readonly services?: ServiceSignalDeps;
+  /** The Infrastructure drift signal's cache and path helpers; absent, it renders nothing. */
+  readonly iac?: {
+    readonly cache: IacDriftCache;
+    realDir(dir: string): Promise<string | undefined>;
+    readonly platform: string;
+  };
   /**
    * The filesystem reads Related needs to decide whether a code item is in
    * this repository. Absent, code items are listed without an action.
@@ -533,6 +543,13 @@ export interface SignalSpec {
    * nothing, and a cache would only add a way to be stale.
    */
   readonly cacheKey: (snapshot: ContextSnapshot) => string | undefined;
+  /**
+   * Whether this signal belongs to the snapshot at all. When false the
+   * controller gives it no slot, no placeholder and no fetch. Absent means yes.
+   */
+  readonly applies?: (snapshot: ContextSnapshot) => boolean;
+  /** Its disconnected placeholder also renders nothing, as its sections do. */
+  readonly suppressWhenEmpty?: true;
 }
 
 export const SIGNAL_CATALOG: readonly SignalSpec[] = [
@@ -543,6 +560,15 @@ export const SIGNAL_CATALOG: readonly SignalSpec[] = [
     needsGateway: true,
     collect: serviceSection,
     // Uncached here: the catalog and deploy caches behind it hold the state.
+    cacheKey: () => undefined,
+  },
+  {
+    id: "iac",
+    needsGateway: true,
+    suppressWhenEmpty: true,
+    collect: iacSection,
+    applies: (s) => s.path !== undefined && isTerraformFile(s.path, s.languageId ?? ""),
+    // The drift cache owns freshness.
     cacheKey: () => undefined,
   },
   {
