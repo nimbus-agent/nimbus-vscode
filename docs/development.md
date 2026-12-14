@@ -325,6 +325,22 @@ item below says only "VS Code" is unchecked, that is why.
   - *Show Feature Flags…* with a service, with *All flags*, and with the
     Gateway down (the not-connected message); a service with more than 500
     flags says so; *Refresh Services* makes the hover re-read.
+- **Phase 6, PR 1 (pre-review, deploy risk, IaC drift).** Not yet driven in a
+  real editor. Check, against a live Gateway (12.7.4+):
+  - *Pre-review* from *Your branch*'s PR row (inline and context menu) and the
+    palette, on a branch with an indexed GitHub PR, on one without (the *Sync
+    Branch Now* offer), on a closed or merged PR, with no remote, on a detached
+    HEAD, and straight after a branch switch;
+  - the deploy-check document with `[preflight.risk] fail_at` set and unset,
+    and an escalated verdict; the line's `· advisory risk high` and
+    `(escalated)` wording;
+  - **IaC drift on Windows:** the stored spelling of a real workdir from
+    `nimbus connector writes enable iac`; a `.tf` file in it, and in a module
+    below it, shows the row; a `.tf` file elsewhere shows nothing; a
+    TypeScript file shows no *Infrastructure drift* heading, not even briefly;
+    *Show IaC Drift* updates an open panel's row;
+  - paste each rendered `nimbus iac` command into PowerShell, `cmd.exe` and a
+    POSIX shell and confirm it is the one command, correctly quoted.
 
 ## Conventions
 

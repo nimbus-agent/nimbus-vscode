@@ -1418,6 +1418,61 @@ the blame hover, *Your branch* and the *Who owns this?* flow.
   Gateway never shows the old one's services; *Nimbus: Refresh Services* does
   the same and refreshes *Your branch* and the panel.
 
+## Before you merge (PR 1)
+
+Pre-review, the deploy-risk block and IaC drift are model-free reads of the
+local index, so, like the catalog, they sit outside the pre-flight gate.
+
+- **Deploy risk lives in the existing deploy-check cache.** The `risk` field
+  rides the same `deployPreflight` result, so there is no new RPC and no new
+  cache. The one-line verdict's escalation case keys on
+  `risk.verdict_escalated === true`, not on "warn with every count zero" (a gap
+  beside an escalation used to hide the risk); an advisory `elevated` or `high`
+  appends `· advisory risk <level>`, `low` and unknown add nothing, and the
+  verdict stays first. A factor with `known: false` reads *couldn't tell*
+  whatever its level. `why` and every `evidence` string are Gateway text that
+  can carry item titles, so they are escaped.
+- **Pre-review renders the structured `brief`, not the Gateway's markdown.**
+  The Gateway's markdown is written for a terminal; the structured form lets
+  every field go through the escaper its surface needs, links go only through
+  `safeExternalUrl`, and a past review's body — the owner's words, but
+  Markdown written for a forge — is stripped of control, format and separator
+  characters, escaped line by line and cut at 1,200 characters. The command
+  ignores its tree-item argument, awaits `watcher.tick()` and reads the
+  target from the watcher, so a command run after a branch switch never
+  pre-reviews the previous branch. The PR must already be indexed; with none,
+  the only offer is *Sync Branch Now*, which the user clicks.
+- **`ERR_` token rule.** A `-32000` is told apart only by its documented
+  `ERR_…` token (the error's `code` string, else the message's leading token),
+  never by matching message text; `-32601` is read from the JSON-RPC code. The
+  forbidden-client and no-runner tokens are latched in a per-connection
+  `UnsupportedLatch` (`src/rpc-errors.ts`), cleared on reconnect with the
+  catalog caches; any other `-32000` is not latched and offers Retry.
+- **Shared rendering rules.** Gateway text reaches four surfaces: Markdown prose
+  (`escapeInline`), Markdown inline code (`inlineCode(oneLine(s))`, never
+  hand-written backticks), plain-text notifications and Quick Pick labels
+  (`oneLine`, whose backslashes stay literal), and context-panel rows (the plain
+  string; the webview's `escapeHtml` is the escape). `gapsFooter` now escapes
+  `detail` and `remediation`, which changes every brief's footer.
+- **IaC drift matches a file to a workdir by normalised directory.** The host
+  `realpath`s the file's directory (the Gateway stores the canonical
+  spelling); both sides become `/`-separated with no trailing slash, and on
+  Windows lower-cased. An exact match wins, else the longest proper ancestor
+  (so a module under an approved root is covered, and `/infra/prod2` does not
+  match `/infra/prod`), labelled *in approved workdir*; a relative workdir is
+  ignored. The directory is captured with the snapshot (`fileDir`), not read
+  from the live editor later, because a later read races editor switches and
+  the controller's `refresh()` replays the last snapshot.
+- **The signal must not exist on other files.** `SignalSpec.applies` makes the
+  controller skip a signal entirely — no slot, no *Loading…*, no fetch — and a
+  `suppressWhenEmpty` spec's disconnected placeholder is suppressed too, so a
+  non-Terraform file never shows an *Infrastructure drift* heading. The cache
+  (5-minute TTL, coalesced, epoch-fenced, 30 s failure backoff) is cleared on
+  reconnect and clears only its own latch key; *Show IaC Drift* always reads
+  fresh and then recollects the panel. Commands in the tab (`nimbus iac drift`,
+  `accept-drift`) are text to copy, never run, and are withheld for a workdir a
+  shell could misread.
+
 ## Know the code you're reading
 
 Three briefs and a feature-flag surface, the second half of Phase 5.

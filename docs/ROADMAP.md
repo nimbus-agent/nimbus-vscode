@@ -99,7 +99,7 @@ otherwise switch to.
 | The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel, with a GitHub PR's draft state, and its deploy check |
 | Why a build or test failed, and the change behind it | — | Not for the editor, for now — the forges' own extensions ([Non-goals](#non-goals)) |
 | Reviews and comments you received | — | ✅ Your branch (walkthrough, Suggest a fix, Draft reply) |
-| Pre-review brief before you open a PR | `nimbus pre-review` | [Phase 6](#phase-6--before-you-merge) |
+| Pre-review brief before you open a PR | `nimbus pre-review` | ✅ *Your branch* pull-request row and the palette |
 | Commit message, change review, tests, docstrings | — | ✅ SCM trio |
 | Open the PR, reply, merge | — | [N19](#phase-n19--the-platform-layer) |
 
@@ -109,7 +109,7 @@ otherwise switch to.
 | --- | --- | --- |
 | *Safe to deploy?* (the agent brief) | `nimbus preflight` | ✅ |
 | The fast deploy check (open incidents, failing CI, conflicts) | `nimbus deploy preflight` | ✅ *Your branch* *Deploy check* group, context panel |
-| Deploy-risk block | `nimbus deploy preflight` | [Phase 6](#phase-6--before-you-merge) |
+| Deploy-risk block | `nimbus deploy preflight` | ✅ the deploy-check line and document |
 | DORA metrics | `nimbus metrics dora` | ✅ `@nimbus /deploys` |
 | Who is on call; the handoff brief | `nimbus oncall` | [Phase 7](#phase-7--on-call-from-the-editor) |
 | Incident records and timelines | `nimbus incident` | [Phase 7](#phase-7--on-call-from-the-editor) read-only; remediation at the terminal |
@@ -191,19 +191,14 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Phase 6 — Before you merge
 
-- **Pre-review brief** · *reachable* — `prreview.run` on the current branch before you open
-  its pull request: what your past reviews would flag. The gateway serves it to an
-  `editor` connection.
 - **Pre-mortem** · *reachable* — the `premortem` agent on the current branch's change.
   Requesting it **writes** on the gateway (a paused watcher row per proposed
   watcher, no consent prompt), the one brief that does, so its preview must say so.
-- **Deploy-risk block** · *reachable* — the advisory `risk` field of `deploy.preflight` (level,
-  one-line why, four factors) in the fast deploy check; it never changes the
-  verdict.
 - **Security scan for this repository** · *reachable* — `security.scan` (a long-running job
   with progress and cancel), its findings in the Problems panel.
-- **IaC drift** · *reachable* — the latest Terraform drift finding (`iac.driftLatest`) while
-  you edit that directory's `.tf` files. Accepting drift stays at the terminal.
+- **IaC drift** · *shipped* — the context panel's *Infrastructure drift* row on a
+  Terraform file in an approved workdir, and *Show IaC Drift*. Accepting drift
+  stays at the terminal.
 
 ### Phase 7 — On call from the editor
 
@@ -322,6 +317,7 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | --- | --- |
 | The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
 | `commandLine` returned from a connector status call | [An MCP connector's command line](#an-ask-of-the-gateway) |
+| Pre-review before the pull request is indexed (today the PR must be open and synced) | *Pre-review Your Branch's Pull Request* |
 
 Every earlier ask — Nimbus
 [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual

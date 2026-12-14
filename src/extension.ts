@@ -109,6 +109,8 @@ import { createModalSurface } from "./hitl/hitl-modal.js";
 import { createHitlRouter, type HitlDecision } from "./hitl/hitl-router.js";
 import { createToastSurface } from "./hitl/hitl-toast.js";
 import { createTypedConfirmSurface } from "./hitl/hitl-typed.js";
+import { showIacDrift } from "./iac/commands.js";
+import { createIacDriftCache } from "./iac/drift-cache.js";
 import type { LmToolsDeps } from "./lm-tools/lm-tools.js";
 import { registerNimbusLmTools } from "./lm-tools/real-lm-tools.js";
 import { createLogger, errMsg, type Logger } from "./logging.js";
@@ -1469,7 +1471,16 @@ export function activateWithDeps(
   // Your branch's Deploy check group, from the catalog; its last-known lists
   // are dropped with the caches so a new Gateway never shows the old one's.
   const declaredServices = createDeclaredServices({ catalog: catalogCache });
+  // The latest Terraform drift check, read through the raw client (it reaches
+  // no model). Its latch key is cleared with the others on reconnect.
+  const iacDriftCache = createIacDriftCache({
+    client: () => nimbus(),
+    now: () => Date.now(),
+    log,
+    latch: unsupportedLatch,
+  });
   dropServiceCaches = (): void => {
+    iacDriftCache.clear();
     catalogCache.clear();
     deployCheckCache.clear();
     flagsCache.clear();
@@ -1828,6 +1839,7 @@ export function activateWithDeps(
     contextEnabled: () => settings.contextEnabled(),
     connectorHealth: () => connectorHealth,
     branch: () => branchRowInput(branchWatcher.current(), (prKey) => handledStore.marks(prKey)),
+    iac: iacDriftCache,
     services: {
       catalog: catalogCache,
       deploy: deployCheckCache,
@@ -2487,6 +2499,16 @@ export function activateWithDeps(
       },
       now: () => Date.now(),
       safeUrl: safeExternalUrl,
+    }),
+  );
+
+  register("nimbus.showIacDrift", () =>
+    showIacDrift({
+      cache: iacDriftCache,
+      open: openReadonlyJson,
+      error: (m, ...items) => deps.window.showErrorMessage(m, {}, ...items),
+      recollect: () => contextView?.recollect(),
+      now: () => Date.now(),
     }),
   );
 

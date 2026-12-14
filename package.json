@@ -514,6 +514,12 @@
         "icon": "$(checklist)"
       },
       {
+        "command": "nimbus.showIacDrift",
+        "title": "Show IaC Drift",
+        "category": "Nimbus",
+        "icon": "$(cloud)"
+      },
+      {
         "command": "nimbus.refreshBranch",
         "title": "Refresh Your Branch",
         "category": "Nimbus",

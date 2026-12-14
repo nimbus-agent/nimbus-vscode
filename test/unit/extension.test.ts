@@ -10824,3 +10824,27 @@ describe("service catalog refresh and reconnect", () => {
     }
   });
 });
+
+describe("Show IaC Drift and reconnect", () => {
+  test("a reconnect forgets a latched unsupported and asks the Gateway again", async () => {
+    const iacDriftLatest = vi.fn(async () => {
+      throw Object.assign(new Error("Method not found"), { code: -32601 });
+    });
+    const f = makeFixture({
+      openClient: makeFakeClient({ iacDriftLatest } as unknown as Partial<ClientLike>),
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.showIacDrift")();
+      await cmd(f, "nimbus.showIacDrift")();
+      const before = iacDriftLatest.mock.calls.length;
+      await cmd(f, "nimbus.reconnect")();
+      await flush();
+      await cmd(f, "nimbus.showIacDrift")();
+      expect(iacDriftLatest.mock.calls.length).toBeGreaterThan(before);
+    } finally {
+      teardown(f);
+    }
+  });
+});
