@@ -527,6 +527,30 @@ describe("Open Referenced Item: a pull request number", () => {
     expect(h.opened).toEqual(["https://github.com/o/r/pull/172"]);
   });
 
+  test("a linkless PR from a cross-repo reference opens that repo's page", async () => {
+    const client = fakeClient({
+      itemsResolveRef: vi.fn(async () => ({
+        found: true as const,
+        match: {
+          id: "p",
+          service: "github",
+          type: "pr",
+          title: "PR #3",
+          url: null,
+          modified_at: 1,
+        },
+        candidates: [],
+      })),
+    });
+    const h = harness({
+      client,
+      editor: editor({ line: "// see other/thing#3", character: 10 }),
+      forge: GITHUB,
+    });
+    await h.run();
+    expect(h.opened).toEqual(["https://github.com/other/thing/pull/3"]);
+  });
+
   test("not found names the repo and offers the forge URL", async () => {
     const h = harness({
       editor: editor({ line: "Refs: GH-7", character: 7 }),

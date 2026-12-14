@@ -517,6 +517,16 @@ describe("@ mentions", () => {
     expect(posted.at(-1)).toEqual({ type: "mentionPick", key: "m1:1" });
   });
 
+  test("Tab takes the preselected row; ArrowUp from it wraps to the last", () => {
+    const second = { ...fileItem, key: "m1:1", label: "src/other.ts" };
+    openWith("fix @at", [fileItem, second]);
+    key("ArrowUp");
+    expect(input().getAttribute("aria-activedescendant")).toBe("mention-opt-1");
+    key("ArrowDown");
+    expect(key("Tab").defaultPrevented).toBe(true);
+    expect(posted.at(-1)).toEqual({ type: "mentionPick", key: "m1:0" });
+  });
+
   test("after Esc, Enter keeps its default", () => {
     openWith("fix @at");
     key("Escape");

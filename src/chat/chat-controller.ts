@@ -35,6 +35,11 @@ export interface ChatControllerDeps {
   readFile(path: string): string | undefined;
   /** Fired after the attachment set changes (attach, detach, conversation switch). */
   onAttachmentsChanged?: () => void;
+  /**
+   * Fired when a turn's stream ends, however it ends: the Gateway may have
+   * recorded a new session or a new last write, so the Sessions view refreshes.
+   */
+  onTurnEnded?: () => void;
   /** Mints the id of a new conversation's session. Defaults to a random UUID. */
   newSessionId?: () => string;
 }
@@ -320,13 +325,21 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
         return;
       }
       active = handle;
+      // A minted id is stored as soon as the request is out, before the reply,
+      // so a session the Gateway records mid-turn is already the current one
+      // (Clear Session, resume on reload). Not awaited: start() must not
+      // suspend between taking `active` and consuming the stream, or a Stop in
+      // that gap would leave it consuming a stream it no longer owns. The
+      // write is issued here, synchronously, so a later clear() or set() from
+      // newConversation()/resume() is issued after it and wins. A failed write
+      // costs only the session link, so it is logged, not shown.
+      if (stored === undefined) {
+        Promise.resolve(deps.sessionStore.set(sessionId)).catch((e: unknown) => {
+          deps.log.warn(`ask: couldn't store the session id: ${errMsg(e)}`);
+        });
+      }
       post({ type: "userMessage", text: input });
       try {
-        // Stored once the request is out, and after `active` is set so a second
-        // start() in the meantime is still refused. Stored before the reply, so
-        // a session the Gateway records mid-turn is already the current one
-        // (Clear Session, the Sessions view's "current" mark, resume on reload).
-        if (stored === undefined) await deps.sessionStore.set(sessionId);
         const sawContent = await consumeStream(handle);
         // A stream that ends without any token/error/HITL event produced no
         // answer — common when the Gateway has no working LLM provider. An
@@ -355,6 +368,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
           deps.unregisterStreamWithHitl(handle.streamId);
         }
         if (active === handle) active = undefined;
+        deps.onTurnEnded?.();
       }
     },
     async stop(): Promise<void> {

@@ -1020,6 +1020,105 @@ describe("ChatController — client-minted session ids", () => {
     await p;
   });
 
+  test("a failed id write is logged and the reply still streams", async () => {
+    const { panel, posted } = capturingPanel();
+    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const ctrl = createChatController(
+      baseDeps(
+        fakeChatClient({
+          askStream: () =>
+            streamOf([
+              { type: "token", text: "hi" },
+              { type: "done", reply: "", sessionId: "" },
+            ]),
+        }),
+        {
+          panel,
+          log,
+          sessionStore: {
+            get: () => undefined,
+            set: async () => {
+              throw new Error("disk full");
+            },
+            clear: async () => undefined,
+          },
+          newSessionId: () => "m",
+        },
+      ),
+    );
+    await ctrl.start("q");
+    await Promise.resolve();
+    expect(postedTypes(posted)).toContain("token");
+    expect(postedTypes(posted)).not.toContain("error");
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));
+  });
+
+  test("a done carrying the minted id writes it once", async () => {
+    const { store, writes } = memStore();
+    const ctrl = createChatController(
+      baseDeps(
+        fakeChatClient({
+          askStream: () =>
+            streamOf([
+              { type: "token", text: "x" },
+              { type: "done", reply: "", sessionId: "m" },
+            ]),
+        }),
+        { sessionStore: store, newSessionId: () => "m" },
+      ),
+    );
+    await ctrl.start("q");
+    expect(writes).toEqual(["m"]);
+  });
+
+  test("a stream that fails to start stores no minted id", async () => {
+    const { store, writes } = memStore();
+    const ctrl = createChatController(
+      baseDeps(
+        fakeChatClient({
+          askStream: () => {
+            throw new Error("no socket");
+          },
+        }),
+        { sessionStore: store, newSessionId: () => "m" },
+      ),
+    );
+    await ctrl.start("q");
+    expect(writes).toEqual([]);
+  });
+
+  test("Stop right after Send still records the minted id and ends the turn", async () => {
+    const { store } = memStore();
+    const onTurnEnded = vi.fn();
+    const ctrl = createChatController(
+      baseDeps(fakeChatClient(), { sessionStore: store, newSessionId: () => "m", onTurnEnded }),
+    );
+    const p = ctrl.start("q");
+    await ctrl.stop();
+    await p;
+    expect(store.get()).toBe("m");
+    expect(ctrl.isStreaming()).toBe(false);
+    expect(onTurnEnded).toHaveBeenCalledTimes(1);
+  });
+
+  test("onTurnEnded fires once per finished turn", async () => {
+    const onTurnEnded = vi.fn();
+    const ctrl = createChatController(
+      baseDeps(
+        fakeChatClient({
+          askStream: () =>
+            streamOf([
+              { type: "token", text: "x" },
+              { type: "done", reply: "", sessionId: "" },
+            ]),
+        }),
+        { onTurnEnded },
+      ),
+    );
+    await ctrl.start("q");
+    expect(onTurnEnded).toHaveBeenCalledTimes(1);
+  });
+
   test("the default minter produces a UUID", async () => {
     const { store } = memStore();
     const ctrl = createChatController(

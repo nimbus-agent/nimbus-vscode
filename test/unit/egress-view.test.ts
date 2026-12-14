@@ -149,7 +149,8 @@ describe("createEgressView full load reads the newest rows", () => {
   }
 
   test("a long ledger shows its newest rows, not its first ones", async () => {
-    // 10 rows a month ago, 4 in the last hour.
+    // 10 rows a month ago, 4 in the last few minutes (id 11 the newest, id 14
+    // the oldest of them by time, which the id order still ranks first).
     const ts = [
       ...Array.from({ length: 10 }, (_, i) => NOW - 30 * DAY + i),
       ...[1, 2, 3, 4].map((m) => NOW - m * 60_000),
@@ -189,6 +190,60 @@ describe("createEgressView full load reads the newest rows", () => {
     expect(labels).toHaveLength(200);
     expect(labels[0]).toBe("gmail.m6000");
     expect(labels[199]).toBe("gmail.m5801");
+  });
+
+  test("thousands of rows in one millisecond still show, never nothing", async () => {
+    // Bisecting cannot split one millisecond: 6,000 rows at the same instant
+    // a day and a half ago, and nothing since.
+    const ts = Array.from({ length: 6_000 }, () => NOW - 1.5 * DAY);
+    const l = ledger(ts);
+    const labels = (await view(l.client, 200).getChildren()).map((r) => r.label);
+    expect(labels).toHaveLength(200);
+    expect(labels[0]).not.toBe("No egress entries yet");
+  });
+
+  test("an overflow in the first window is narrowed from zero", async () => {
+    const ts = Array.from({ length: 6_000 }, (_, i) => NOW - 4 * 60_000 + i * 40);
+    const l = ledger(ts);
+    const labels = (await view(l.client, 200).getChildren()).map((r) => r.label);
+    expect(labels[0]).toBe("gmail.m6000");
+    expect(labels).toHaveLength(200);
+  });
+
+  test("a limit at the read cap still reads a complete window", async () => {
+    const ts = Array.from({ length: 7_000 }, (_, i) => NOW - 20 * DAY + i * 200_000);
+    const l = ledger(ts);
+    const labels = (await view(l.client, 5_000).getChildren()).map((r) => r.label);
+    expect(labels[0]).toBe("gmail.m7000");
+  });
+
+  test("a load superseded mid-scan stops reading", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const calls: unknown[] = [];
+    const v = createEgressView({
+      connection: makeConnection(connected).connection,
+      getClient: () => ({
+        egressList: async (params) => {
+          calls.push(params);
+          if (calls.length === 1) await gate;
+          return { rows: [] };
+        },
+      }),
+      now: () => NOW,
+      limit: 3,
+    });
+    const first = v.getChildren();
+    await Promise.resolve();
+    v.refresh();
+    release();
+    await first;
+    // The first scan read once, saw it was stale, and read no wider window.
+    expect(calls.filter((c) => (c as { since?: number }).since === NOW - 60 * 60_000)).toHaveLength(
+      0,
+    );
   });
 
   test("an overflowing window between two that do not fill is bisected", async () => {

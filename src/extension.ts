@@ -725,6 +725,9 @@ export function activateWithDeps(
       // Keeps the suggested chip honest: a file attached by any route stops
       // being suggested, and one detached is offered again.
       onAttachmentsChanged: () => attachEntry.postSuggestion(),
+      // A turn can create a session (its id is minted here) or move one's last
+      // write, and nothing else tells the Sessions view.
+      onTurnEnded: () => sessionsView.refresh(),
     });
     panel.onMessage((msg) => {
       if (msg === null || typeof msg !== "object") return;

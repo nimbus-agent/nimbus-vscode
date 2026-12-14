@@ -674,9 +674,15 @@ for the same reason `searchRanked` does not.
   resume (found in the F5 round of 2026-12-14). `createChatController` now
   sends every turn with a session id — the stored one, or for a conversation's
   first turn a fresh `randomUUID()` (`newSessionId`, injectable for tests) —
-  and stores a minted id as soon as the request is out, after the stream is
-  the active one so a second *Send* is still refused. A non-empty
-  `done.sessionId` still replaces it, for a Gateway that does assign one. The
+  and stores a minted id as soon as the request is out. That write is issued
+  synchronously and not awaited: `start()` must not suspend between taking the
+  stream and consuming it, or a *Stop* in that gap would leave it reading a
+  stream it no longer owns, and a later `clear()` or `set()` from *New
+  Conversation* or a resume is issued after it and so wins. A failed write is
+  logged, not shown — it costs the session link, not the reply. A non-empty
+  `done.sessionId` still replaces it, for a Gateway that does assign one.
+  Every turn's end fires `onTurnEnded`, which refreshes the Sessions view: a
+  turn can create a session, and nothing else tells the view. The
   first turn's id is therefore current before its reply lands; a clear while
   a reply is streaming with nothing current (or, for *Clear All*, a current id
   the list does not hold) still resets too, for the moment before the id is
@@ -1321,7 +1327,11 @@ troubleshooter that hangs on the half-broken Gateway it is opened for.
   rows, and keeps the 200 highest ids. A window that comes back at the
   5,000-row cap was cut off at its *old* end, so it is never shown as is: it is
   halved toward the last window that held too few, up to 12 times, until one
-  fits. `appendLatest` does nothing until the view has
+  fits. If none does (thousands of rows inside one step, or one millisecond),
+  the narrowest overflowing window's rows are joined to the complete smaller
+  window's, so the newest rows still show — never an empty view for a ledger
+  with rows. The limit is clamped to 4,999, the most a complete window can
+  hold, and a load superseded by a refresh stops reading. `appendLatest` does nothing until the view has
   loaded on this connection (a view nobody opened costs no reads), reloads in
   full when its cache is empty, and otherwise reads `egressList { since:
   max(0, newest − 5,000 ms), limit: 200 }`, merges by `id`, sorts by **`id`
