@@ -141,7 +141,7 @@ is looked up locally.** Chosen. `flags.show` runs only for a word that matched.
   rejection is cached for the TTL as "not configured for deploy checks" (the
   catalog's `declared` can lag `nimbus.toml`), and any other error is not
   cached.
-- `flags-cache.ts`: per declared service, `flagsList({ service, limit: 500 })`,
+- `src/flags/flags-cache.ts` (in `src/flags/`, beside the hover): per declared service, `flagsList({ service, limit: 500 })`,
   TTL 5 minutes. It builds a map from key to `FlagView[]` (a key two providers
   share keeps both). A service whose result carries `note` (no flags bound),
   and a `-32602` (`ERR_FLAGS_UNKNOWN_SERVICE`), are cached as an empty map for
@@ -155,7 +155,7 @@ as `ContextClientLike`.
 ### File → service → owner
 
 - **Context panel:** a new signal `service`, titled *Service*, Gateway-backed,
-  placed after *Git*. Inputs: the snapshot's `repoRoot`, plus a new optional
+  placed after *Git*. Inputs: the snapshot's `git?.repoRoot`, plus a new optional
   `SignalDeps.repoUrn(repoRoot): Promise<string | undefined>` resolved through
   the git API, the same way `forgeFor` is. Rows: one per service matched to
   the repo (at most 5, then "+N more"), each with the owners line. A declared
