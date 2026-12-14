@@ -40,6 +40,8 @@ const GATED_BRIEF_CALLS = [
   ".agentsWhy(",
   ".agentsGhost(",
   ".agentsOwnership(",
+  ".agentsDecisions(",
+  ".agentsChangelog(",
   ".agentsConflicts(",
   ".agentsHuddle(",
   ".agentsJanitor(",

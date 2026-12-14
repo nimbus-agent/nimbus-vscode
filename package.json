@@ -363,6 +363,16 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.brief.decisions",
+        "title": "Decisions here",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.brief.changelog",
+        "title": "What changed lately?",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.brief.huddle",
         "title": "Team huddle",
         "category": "Nimbus"

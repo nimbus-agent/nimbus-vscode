@@ -1,5 +1,7 @@
 import type {
+  ChangelogBrief,
   ConflictBrief,
+  DecisionsBrief,
   GhostBrief,
   HuddleBrief,
   JanitorBrief,
@@ -11,7 +13,9 @@ import { describe, expect, test } from "vitest";
 
 import {
   gapsFooter,
+  renderChangelog,
   renderConflicts,
+  renderDecisions,
   renderGhost,
   renderHuddle,
   renderJanitor,
@@ -585,5 +589,145 @@ describe("renderOwnership", () => {
       ownership({ gaps: [{ category: "empty_index", detail: "no remote" } as never] }),
     );
     expect(out).toContain("_Data gaps: no remote_");
+  });
+});
+
+describe("renderDecisions", () => {
+  const stats = {
+    total: 12,
+    pending: 2,
+    extracted: 9,
+    vetoed: 1,
+    lastPassAt: null,
+    truncatedSources: 0,
+  };
+  const entry = (over: Record<string, unknown> = {}) => ({
+    id: "d1",
+    statement: "Use Postgres for ledgers",
+    rationale: "Strong transactions",
+    alternatives: ["DynamoDB"],
+    confidence: 0.82,
+    decidedAt: 1_000_000 - 3 * 86_400_000,
+    hasAdr: true,
+    extractionSource: "llm",
+    evidence: [
+      {
+        kind: "pr",
+        entityId: null,
+        itemId: null,
+        label: "PR 12",
+        url: "https://x.io/pr/12",
+        occurredAt: null,
+      },
+      {
+        kind: "adr",
+        entityId: null,
+        itemId: null,
+        label: "ADR 3",
+        url: "javascript:alert(1)",
+        occurredAt: null,
+      },
+    ],
+    explain: [],
+    matchedVia: null,
+    ...over,
+  });
+  const brief = (over: Partial<DecisionsBrief> = {}): DecisionsBrief =>
+    ({
+      ...BASE,
+      kind: "decisions",
+      query: { sinceMs: 0, service: "pay", minConfidence: 0.5, explain: false },
+      entries: [entry()],
+      stats,
+      ...over,
+    }) as DecisionsBrief;
+
+  test("lists each decision with its rationale, alternatives, confidence and age", () => {
+    const out = renderDecisions(brief(), 1_000_000);
+    expect(out).toContain("Use Postgres for ledgers");
+    expect(out).toContain("Strong transactions");
+    expect(out).toContain("DynamoDB");
+    expect(out).toContain("82%");
+    expect(out).toContain("3d ago");
+    expect(out).toContain("service `pay`");
+  });
+
+  test("links evidence only when its URL is http(s)", () => {
+    const out = renderDecisions(brief(), 1_000_000);
+    expect(out).toContain("[PR 12](https://x.io/pr/12)");
+    expect(out).toContain("ADR 3");
+    expect(out).not.toContain("javascript:");
+  });
+
+  test("escapes a statement so it cannot inject Markdown", () => {
+    const out = renderDecisions(
+      brief({ entries: [entry({ statement: "[x](http://evil) <b>" }) as never] }),
+      1_000_000,
+    );
+    expect(out).not.toContain("[x](http://evil)");
+  });
+
+  test("prints the stats line, and says so when there are no entries", () => {
+    const out = renderDecisions(brief({ entries: [] }), 1_000_000);
+    expect(out).toContain("No decisions");
+    expect(out).toContain("12 decisions");
+    expect(out).toContain("2 pending");
+    expect(out).toContain("1 vetoed");
+  });
+});
+
+describe("renderChangelog", () => {
+  const row = (title: string, over: Record<string, unknown> = {}) => ({
+    id: title,
+    service: "pay",
+    title,
+    url: "https://x.io/1",
+    atMs: 1_000_000 - 2 * 3_600_000,
+    timeSource: "event",
+    ...over,
+  });
+  const brief = (over: Partial<ChangelogBrief> = {}): ChangelogBrief =>
+    ({
+      ...BASE,
+      kind: "changelog",
+      query: { sinceMs: 0, nowMs: 1_000_000, service: null },
+      mergedPrs: [row("Fix rounding"), row("Add refunds")],
+      deployments: [row("v1.4 to prod")],
+      incidentsOpened: [],
+      incidentsResolved: [],
+      counts: { mergedPrs: 3, deployments: 1, incidentsOpened: 0, incidentsResolved: 0 },
+      indexTimedCount: 0,
+      nonGithubMergedPrs: 0,
+      truncatedCount: 1,
+      ...over,
+    }) as ChangelogBrief;
+
+  test("shows the four lanes with pre-cap counts", () => {
+    const out = renderChangelog(brief(), 1_000_000);
+    expect(out).toContain("3 merged PRs (showing 2)");
+    expect(out).toContain("1 deployment");
+    expect(out).toContain("Incidents opened");
+    expect(out).toContain("Incidents resolved");
+    expect(out).toContain("Fix rounding");
+    expect(out).toContain("2h ago");
+  });
+
+  test("says so when a lane is empty", () => {
+    const out = renderChangelog(brief(), 1_000_000);
+    expect(out).toMatch(/Incidents opened[^\n]*\n_None in this window\._/);
+  });
+
+  test("names what the brief cannot see", () => {
+    const out = renderChangelog(brief({ nonGithubMergedPrs: 2, indexTimedCount: 4 }), 1_000_000);
+    expect(out).toContain("2 merged PRs on a forge");
+    expect(out).toContain("4 entries");
+  });
+
+  test("a service-scoped brief says which service", () => {
+    const out = renderChangelog(
+      brief({ query: { sinceMs: 0, nowMs: 1_000_000, service: "pay" } }),
+      1_000_000,
+    );
+    expect(out).toContain("service `pay`");
   });
 });

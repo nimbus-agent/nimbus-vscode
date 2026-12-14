@@ -1,5 +1,5 @@
+import type { ServiceView } from "@nimbus-dev/client";
 import { describe, expect, test } from "vitest";
-
 import { type BriefCommandDeps, createBriefCommands } from "../../src/briefs/commands.js";
 import { EgressCancelled } from "../../src/egress/gated-client.js";
 import type { Logger } from "../../src/logging.js";
@@ -10,6 +10,9 @@ const silentLog: Logger = {
   info: () => undefined,
   debug: () => undefined,
 } as unknown as Logger;
+
+const svc = (id: string): ServiceView =>
+  ({ id, declared: true, sources: [], repos: [], owners: [], notes: [] }) as unknown as ServiceView;
 
 const BASE = { agentVersion: 1, generatedAt: 0, latencyMs: 1, gaps: [] };
 
@@ -26,6 +29,10 @@ interface Harness {
   prefills: Array<string | undefined>;
   /** The `validateInput` each showInputBox call was given, same order as prompts. */
   validators: Array<((v: string) => string | undefined) | undefined>;
+  /** Every Quick Pick shown, as the labels it listed. */
+  picks: string[][];
+  /** Which label the next Quick Pick answers; undefined = Escape. */
+  pickLabel: string | undefined;
   /** The namespace last remembered, or undefined if nothing was ever remembered. */
   remembered(): string | undefined;
   /** When true, showErrorMessage answers "Retry" once, then reverts to dismissing. */
@@ -49,6 +56,7 @@ function harness(
   const prefills: Array<string | undefined> = [];
   const validators: Array<((v: string) => string | undefined) | undefined> = [];
   const pendingAnswers: Array<string | undefined> = [...answers];
+  const picks: string[][] = [];
   let remembered: string | undefined;
   let offeredRetry = false;
 
@@ -131,6 +139,33 @@ function harness(
             entitiesReaped: 0,
           },
         }),
+        decisions: record("decisions", {
+          ...BASE,
+          kind: "decisions",
+          query: { sinceMs: 1, service: "pay", minConfidence: 0.5, explain: false },
+          entries: [],
+          stats: {
+            total: 0,
+            pending: 0,
+            extracted: 0,
+            vetoed: 0,
+            lastPassAt: null,
+            truncatedSources: 0,
+          },
+        }),
+        changelog: record("changelog", {
+          ...BASE,
+          kind: "changelog",
+          query: { sinceMs: 1, nowMs: 2, service: null },
+          mergedPrs: [],
+          deployments: [],
+          incidentsOpened: [],
+          incidentsResolved: [],
+          counts: { mergedPrs: 0, deployments: 0, incidentsOpened: 0, incidentsResolved: 0 },
+          indexTimedCount: 0,
+          nonGithubMergedPrs: 0,
+          truncatedCount: 0,
+        }),
         preflight: record("preflight", {
           ...BASE,
           kind: "preflight",
@@ -157,6 +192,10 @@ function harness(
     }),
     roots: () => ["/home/dev/proj"],
     repoRelative: async () => undefined,
+    services: async () => ({
+      repo: [svc("pay")],
+      all: [svc("ledger"), svc("pay"), svc("auth")],
+    }),
     now: () => 1_000_000,
     openReadonly: async (title, content) => {
       opened.push({ title, content });
@@ -192,6 +231,10 @@ function harness(
         validators.push(opts?.validateInput);
         return pendingAnswers.shift();
       },
+      showQuickPick: async (items: ReadonlyArray<{ label: string }>) => {
+        picks.push(items.map((i) => i.label));
+        return items.find((i) => i.label === h.pickLabel);
+      },
     } as never,
     log: silentLog,
     ...over,
@@ -207,6 +250,8 @@ function harness(
     prompts,
     prefills,
     validators,
+    picks,
+    pickLabel: undefined,
     remembered: () => remembered,
     retryOnce: false,
   };
@@ -274,6 +319,64 @@ describe("brief commands", () => {
     await createBriefCommands(h.deps).ownership();
     expect(h.calls).toEqual([]);
     expect(h.infos).toEqual(['Nimbus: Open a file to run "Who owns this?".']);
+  });
+
+  test("decisions with an arg sends that service and shows no picker", async () => {
+    const h = harness();
+    await createBriefCommands(h.deps).decisions({ service: "pay" });
+    expect(h.picks).toEqual([]);
+    expect(h.calls[0]?.brief).toBe("decisions");
+    expect(h.calls[0]?.params).toEqual({ service: "pay" });
+    expect(h.calls[0]?.meta).toEqual({
+      action: "Decisions here (agents.decisions)",
+      files: [],
+      inputs: ["service: pay"],
+      omissions: [],
+    });
+    expect(h.opened[0]?.title).toBe("Nimbus — Decisions here.md");
+  });
+
+  test("changelog lists the repo's services first, then the rest without duplicates, then All services", async () => {
+    const h = harness();
+    h.pickLabel = "ledger";
+    await createBriefCommands(h.deps).changelog();
+    expect(h.picks).toEqual([["pay", "ledger", "auth", "All services"]]);
+    expect(h.calls[0]?.brief).toBe("changelog");
+    expect(h.calls[0]?.params).toEqual({ service: "ledger" });
+  });
+
+  test("picking All services sends {} and the manifest says service: all", async () => {
+    const h = harness();
+    h.pickLabel = "All services";
+    await createBriefCommands(h.deps).decisions();
+    expect(h.calls[0]?.params).toEqual({});
+    expect(h.calls[0]?.meta).toEqual({
+      action: "Decisions here (agents.decisions)",
+      files: [],
+      inputs: ["service: all"],
+      omissions: [],
+    });
+  });
+
+  test("Escape at the service picker sends nothing", async () => {
+    const h = harness();
+    await createBriefCommands(h.deps).changelog();
+    expect(h.calls).toEqual([]);
+    expect(h.opened).toEqual([]);
+  });
+
+  test("without a catalog the picker still offers All services alone", async () => {
+    const h = harness({ services: async () => undefined });
+    h.pickLabel = "All services";
+    await createBriefCommands(h.deps).decisions();
+    expect(h.picks).toEqual([["All services"]]);
+    expect(h.calls[0]?.params).toEqual({});
+  });
+
+  test("a service brief needs no editor", async () => {
+    const h = harness({ activeEditor: () => undefined });
+    await createBriefCommands(h.deps).changelog({ service: "pay" });
+    expect(h.calls[0]?.params).toEqual({ service: "pay" });
   });
 
   test("huddle needs no editor and sends no files", async () => {

@@ -13,7 +13,9 @@ export type BriefId =
   | "huddle"
   | "janitor"
   | "preflight"
-  | "ownership";
+  | "ownership"
+  | "decisions"
+  | "changelog";
 
 /** What the caller must supply before the brief can run. */
 export type BriefContext =
@@ -27,6 +29,12 @@ export type BriefContext =
    * itself, so no EditorTarget travels with it.
    */
   | "repoFile"
+  /**
+   * agentsDecisions / agentsChangelog — one service, or all of them. The command
+   * takes an optional `{ service }`; run without one it shows a Quick Pick, so
+   * the panel and the palette offer it bare.
+   */
+  | "service"
   /** agentsHuddle — every parameter is optional. */
   | "none"
   /**
@@ -65,6 +73,8 @@ export const BRIEF_CATALOG: readonly BriefSpec[] = [
   gatedBrief("ghost", "Who knew this code?", "person", "file"),
   gatedBrief("conflicts", "Who else is touching this?", "git-merge", "file"),
   gatedBrief("ownership", "Who owns this?", "organization", "repoFile"),
+  gatedBrief("decisions", "Decisions here", "law", "service"),
+  gatedBrief("changelog", "What changed lately?", "history", "service"),
   gatedBrief("huddle", "Team huddle", "organization", "none"),
   gatedBrief("janitor", "Is this idle?", "trash", "prompted"),
   gatedBrief("preflight", "Safe to deploy?", "rocket", "prompted"),

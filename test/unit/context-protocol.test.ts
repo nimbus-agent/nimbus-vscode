@@ -6,6 +6,7 @@ import {
   isValidRef,
   parsePreflightPrefill,
   parseProblemTarget,
+  parseServiceArg,
   ROW_COMMAND_IDS,
   validateInbound,
 } from "../../src/context/protocol.js";
@@ -141,6 +142,32 @@ describe("which commands may carry an editor target", () => {
     expect(
       validateInbound({ type: "run", command: "nimbus.brief.ownership", args: [target] }).kind,
     ).toBe("rejected");
+  });
+
+  test("decisions and changelog run bare or with a plain { service }, and refuse the rest", () => {
+    for (const command of ["nimbus.brief.decisions", "nimbus.brief.changelog"]) {
+      expect(validateInbound({ type: "run", command })).toEqual({ kind: "run", command, args: [] });
+      expect(validateInbound({ type: "run", command, args: [{ service: "pay" }] })).toEqual({
+        kind: "run",
+        command,
+        args: [{ service: "pay" }],
+      });
+      expect(validateInbound({ type: "run", command, args: [target] }).kind).toBe("rejected");
+      expect(validateInbound({ type: "run", command, args: [{ service: "a\nb" }] }).kind).toBe(
+        "rejected",
+      );
+    }
+  });
+
+  test("parseServiceArg takes 1 to 64 characters with no control characters", () => {
+    expect(parseServiceArg({ service: "pay" })).toEqual({ service: "pay" });
+    expect(parseServiceArg({ service: "a".repeat(64) })).toEqual({ service: "a".repeat(64) });
+    expect(parseServiceArg({ service: "a".repeat(65) })).toBeUndefined();
+    expect(parseServiceArg({ service: "" })).toBeUndefined();
+    expect(parseServiceArg({ service: "a\nb" })).toBeUndefined();
+    expect(parseServiceArg({ service: "pay", extra: 1 })).toBeUndefined();
+    expect(parseServiceArg("pay")).toBeUndefined();
+    expect(parseServiceArg(undefined)).toBeUndefined();
   });
 
   test("that set is neither empty nor the whole catalog, so the test can fail", () => {

@@ -76,7 +76,7 @@ import { describeOutcome } from "./connectors/outcome.js";
 import { createConnectorRevealer } from "./connectors/reveal.js";
 import { isUnconfigured } from "./connectors/rows.js";
 import { createDebouncer } from "./context/debounce.js";
-import { parsePreflightPrefill } from "./context/protocol.js";
+import { parsePreflightPrefill, parseServiceArg } from "./context/protocol.js";
 import { registerContextView } from "./context/real-context-view.js";
 import { DIAGNOSTIC_COMMANDS, diagnosticActionsFor } from "./diagnostics/actions.js";
 import { createDiagnosticCommands } from "./diagnostics/commands.js";
@@ -1997,6 +1997,16 @@ export function activateWithDeps(
       const repo = repoContaining(api?.repositories() ?? [], fileName);
       return repo === undefined ? undefined : toRelativeRef(fileName, [repo.rootPath]);
     },
+    services: async () => {
+      const read = await catalogCache.get();
+      if (read.kind !== "ok" || read.read.services.length === 0) return undefined;
+      const editor = activeFileEditor();
+      const forge = editor === undefined ? undefined : await forgeForPath(editor.document.fileName);
+      return {
+        repo: forge === undefined ? [] : servicesForRepo(read.read.services, repoUrn(forge)),
+        all: read.read.services,
+      };
+    },
     now: () => Date.now(),
     openReadonly: openReadonlyJson,
     namespaces: briefNamespaces,
@@ -3874,6 +3884,10 @@ export function activateWithDeps(
   register("nimbus.brief.ghost", (args) => briefCommands.ghost(briefArgs(args)));
   register("nimbus.brief.ownership", () => briefCommands.ownership());
   register("nimbus.brief.conflicts", (args) => briefCommands.conflicts(briefArgs(args)));
+  // Any extension or keybinding can call these, so the argument is validated
+  // here too; anything invalid is dropped and the command shows its picker.
+  register("nimbus.brief.decisions", (arg) => briefCommands.decisions(parseServiceArg(arg)));
+  register("nimbus.brief.changelog", (arg) => briefCommands.changelog(parseServiceArg(arg)));
   register("nimbus.brief.huddle", () => briefCommands.huddle());
   register("nimbus.brief.janitor", () => briefCommands.janitor());
   // Any extension or keybinding can call this, so the prefill is validated

@@ -30,7 +30,7 @@ describe("offersFor", () => {
 
   test("omits the editor-backed briefs when there is no file", () => {
     const ids = offersFor(withoutFile).map((o) => o.briefId);
-    expect(ids).toEqual(["huddle", "janitor", "preflight"]);
+    expect(ids).toEqual(["decisions", "changelog", "huddle", "janitor", "preflight"]);
   });
 
   test("leaves the prompted briefs without arguments — they ask for their own input", () => {
@@ -51,6 +51,16 @@ describe("offersFor", () => {
         (s) => s.command,
       ),
     );
+  });
+
+  test("offers the service briefs bare, with or without a file", () => {
+    for (const snapshot of [withFile, withoutFile]) {
+      for (const id of ["decisions", "changelog"]) {
+        const offer = offersFor(snapshot).find((o) => o.briefId === id);
+        expect(offer?.command).toBe(`nimbus.brief.${id}`);
+        expect(offer !== undefined && "args" in offer).toBe(false);
+      }
+    }
   });
 
   test("offers the ownership brief bare when a path is known, and not otherwise", () => {
