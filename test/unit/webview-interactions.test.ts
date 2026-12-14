@@ -87,6 +87,20 @@ describe("webview applyMessage", () => {
     expect($("#transcript").innerHTML).toContain("remembered");
   });
 
+  test("hydrating a session with no turns says so, not 'Nothing yet'", () => {
+    dispatch({ type: "reset" });
+    dispatch({ type: "hydrate", turns: [] });
+    expect($("#empty-mount").innerHTML).toContain("No messages to show");
+    expect($("#empty-mount").innerHTML).not.toContain("Nothing yet");
+    dispatch({ type: "userMessage", text: "carry on" });
+    expect($("#empty-mount").innerHTML).toBe("");
+  });
+
+  test("hydrating turns shows no empty state", () => {
+    dispatch({ type: "hydrate", turns: [{ role: "user", text: "x", timestamp: 1 }] });
+    expect($("#empty-mount").innerHTML).toBe("");
+  });
+
   test("userMessage appends a turn and enters streaming mode", () => {
     dispatch({ type: "userMessage", text: "ask me" });
     expect($("#transcript").innerHTML).toContain("ask me");

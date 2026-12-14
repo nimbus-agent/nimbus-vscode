@@ -171,6 +171,9 @@ function applyMessage(r: Refs, msg: ExtensionToWebview): void {
     case "hydrate":
       r.transcript.replaceChildren();
       r.emptyMount.replaceChildren();
+      if (msg.turns.length === 0) {
+        r.emptyMount.insertAdjacentHTML("beforeend", renderEmptyState({ sub: "empty-session" }));
+      }
       for (const t of msg.turns) {
         r.transcript.insertAdjacentHTML("beforeend", renderTurn(t));
       }

@@ -80,7 +80,7 @@ export function renderSubTaskRow(row: SubTaskRowInput): string {
 }
 
 export interface EmptyStateInput {
-  sub: "no-transcript" | "disconnected" | "permission-denied";
+  sub: "no-transcript" | "empty-session" | "disconnected" | "permission-denied";
   socketPath?: string;
 }
 
@@ -89,6 +89,14 @@ export function renderEmptyState(inp: EmptyStateInput): string {
     return `<div class="empty-state empty-no-transcript">
 <h3>Nothing yet.</h3>
 <p>Type a question below and press <kbd>Enter</kbd> to ask Nimbus.</p>
+</div>`;
+  }
+  if (inp.sub === "empty-session") {
+    // Gateway 12.7.4 lists a chat's session but returns its transcript with no
+    // turns, so a resumed session must not look like a fresh one.
+    return `<div class="empty-state empty-session">
+<h3>No messages to show.</h3>
+<p>The Gateway returned no messages for this session. Ask below to carry on in it.</p>
 </div>`;
   }
   if (inp.sub === "disconnected") {
