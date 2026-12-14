@@ -115,7 +115,7 @@ export function auditSummaryItem(summary: AuditSummary): SidebarItem | undefined
     ),
     ...Object.keys(summary.byOutcome)
       .filter((key) => !known.includes(key))
-      .sort()
+      .sort((a, b) => a.localeCompare(b))
       .map((key) => [key, summary.byOutcome[key] ?? 0, key] as const),
   ];
   const description = outcomes
