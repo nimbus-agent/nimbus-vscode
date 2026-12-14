@@ -94,6 +94,16 @@ describe("createDeployCheckCache", () => {
     expect(s.deployPreflight).toHaveBeenCalledTimes(1);
   });
 
+  it("does not keep a disconnected result in flight after reconnecting", async () => {
+    const deployPreflight = vi.fn(() => Promise.resolve(result()));
+    let current: ServicesClientLike | undefined;
+    const cache = createDeployCheckCache({ client: () => current, now: () => 0, log });
+    expect((await cache.get(svc("pay"), "main")).kind).toBe("failed");
+    current = { deployPreflight } as unknown as ServicesClientLike;
+    expect((await cache.get(svc("pay"), "main")).kind).toBe("result");
+    expect(deployPreflight).toHaveBeenCalledTimes(1);
+  });
+
   it("does not cache other failures", async () => {
     const s = setup(() => Promise.reject(new Error("down")));
     expect(await s.cache.get(svc("pay"), "main")).toEqual({ kind: "failed", message: "down" });
