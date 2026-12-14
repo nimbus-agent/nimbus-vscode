@@ -18,13 +18,13 @@ import { createAuditCommands } from "./audit/commands.js";
 import { looksBinaryFile } from "./branch/binary-file.js";
 import { createBranchView } from "./branch/branch-view.js";
 import { branchRowInput } from "./branch/context-row.js";
+import { createDeclaredServices, openDeployCheck } from "./branch/deploy-check-commands.js";
 import { isFileDirty } from "./branch/dirty.js";
 import { createHandledStore, type HandledMarks, markOf, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
 import { chooseRemote, type ForgeRepo, parseRemote } from "./branch/remote.js";
 import { createReviewCommands } from "./branch/review-commands.js";
-import { deployCheckArgs } from "./branch/rows.js";
 import { safeExternalUrl } from "./branch/safety.js";
 import { markSource, newerShown, threadToMark } from "./branch/shown.js";
 import type { BranchState } from "./branch/state.js";
@@ -152,7 +152,7 @@ import { createSearchHistory } from "./search-history.js";
 import { renderSearchPreview } from "./search-preview.js";
 import { describeFilters, parseSearchQuery, toSearchParams, withToken } from "./search-query.js";
 import { createCatalogCache } from "./services/catalog-cache.js";
-import { createDeployCheckCache, deployCheckMarkdown } from "./services/deploy-check.js";
+import { createDeployCheckCache } from "./services/deploy-check.js";
 import { ownerSummary } from "./services/owners.js";
 import { repoUrn, servicesForRepo } from "./services/repo-urn.js";
 import { createSessionCommands } from "./sessions/commands.js";
@@ -1610,6 +1610,7 @@ export function activateWithDeps(
     },
     now: () => Date.now(),
   });
+  const declaredServices = createDeclaredServices({ catalog: catalogCache });
   const branchView = createBranchView({
     connection,
     watcher: branchWatcher,
@@ -1621,15 +1622,7 @@ export function activateWithDeps(
     deployCheck: {
       // Synchronous, from the catalog's fresh read. A cold catalog starts a read
       // here (never awaited) and the view refreshes when it fills.
-      declaredServices: (state) => {
-        if (state.kind !== "ready") return [];
-        const read = catalogCache.peek();
-        if (read === undefined) {
-          void catalogCache.get();
-          return undefined;
-        }
-        return servicesForRepo(read.services, repoUrn(state.forge)).filter((x) => x.declared);
-      },
+      declaredServices,
       check: (service, branch) => deployCheckCache.get(service, branch),
     },
   });
@@ -2274,21 +2267,15 @@ export function activateWithDeps(
   register("nimbus.branch.hideHandled", () => setShowHandled(false));
   // Opens the full check for a row. The row's verdict is never trusted: the
   // check is re-read through the cache, and the arguments must be two strings.
-  register("nimbus.branch.openDeployCheck", async (...raw: unknown[]) => {
-    const args = deployCheckArgs(raw);
-    if (args === undefined) {
-      log.debug("Your branch: ignored Open Deploy Check with arguments that are not two strings");
-      return;
-    }
-    const [serviceId, branch] = args;
-    const service = catalogCache.peek()?.services.find((x) => x.id === serviceId && x.declared);
-    if (service === undefined) return;
-    const check = await deployCheckCache.get(service, branch);
-    await openReadonlyJson(
-      `Deploy check \u2014 ${serviceId}.md`,
-      deployCheckMarkdown(serviceId, branch, check, safeExternalUrl),
-    );
-  });
+  register("nimbus.branch.openDeployCheck", (...raw: unknown[]) =>
+    openDeployCheck(raw, {
+      catalog: catalogCache,
+      deploy: deployCheckCache,
+      open: openReadonlyJson,
+      message: (text) => void deps.window.showInformationMessage(text, {}),
+      safeUrl: safeExternalUrl,
+    }),
+  );
   register("nimbus.refreshBranch", async () => {
     const current = branchWatcher.current();
     deployCheckCache.invalidate(current.kind === "ready" ? current.branch : undefined);
