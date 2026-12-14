@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { clampText, escapeInline, fenceFor, inlineCode } from "../../src/markdown-text.js";
+import { clampText, escapeInline, fenceFor, inlineCode, oneLine } from "../../src/markdown-text.js";
 
 describe("escapeInline", () => {
   it("collapses whitespace and escapes pipes", () => {
@@ -57,5 +57,16 @@ describe("clampText", () => {
   });
   it("leaves short text alone", () => {
     expect(clampText("abc", 4)).toEqual({ text: "abc", clamped: false });
+  });
+});
+
+describe("oneLine", () => {
+  it("turns control, format and line-separator runs into one space", () => {
+    expect(oneLine("a\nb\u202Ec\u0085d")).toBe("a b c d");
+  });
+  it("keeps an inline code span on one line", () => {
+    const out = inlineCode(oneLine("ab`c\nd"));
+    expect(out).not.toContain("\n");
+    expect(out).toBe("``ab`c d``");
   });
 });

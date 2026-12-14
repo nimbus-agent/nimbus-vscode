@@ -59,6 +59,21 @@ describe("gapsFooter", () => {
   });
 });
 
+describe("gapsFooter escaping", () => {
+  test("escapes detail and remediation", () => {
+    const out = gapsFooter({
+      gaps: [{ detail: "[x](command:nimbus.evil)", remediation: "run `sync`" }],
+    });
+    expect(out).toContain("\\[x\\]");
+    expect(out).toContain("(run \\`sync\\`)");
+    expect(out).not.toMatch(/(?<!\\)\]\(/);
+  });
+
+  test("a blank remediation adds nothing", () => {
+    expect(gapsFooter({ gaps: [{ detail: "d", remediation: "  " }] })).toBe("\n\n_Data gaps: d_");
+  });
+});
+
 describe("renderWhy", () => {
   test("says so plainly when nothing was found", () => {
     const out = renderWhy(why());

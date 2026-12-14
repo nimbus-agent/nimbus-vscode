@@ -1,5 +1,6 @@
-import { jsonRpcErrorCode, type ServiceView } from "@nimbus-dev/client";
+import type { ServiceView } from "@nimbus-dev/client";
 import { errMsg, type Logger } from "../logging.js";
+import { isMethodNotFound } from "../rpc-errors.js";
 import { createEmitter } from "../sidebar/tree-view.js";
 import type { DisposableLike } from "../vscode-shim.js";
 import type { ServicesClientLike } from "./client.js";
@@ -31,11 +32,6 @@ export interface CacheDeps {
   client(): ServicesClientLike | undefined;
   now(): number;
   log: Logger;
-}
-
-/** JSON-RPC "method not found": a Gateway that predates `services.list`. */
-function isMethodNotFound(e: unknown): boolean {
-  return jsonRpcErrorCode(e) === -32601;
 }
 
 export function createCatalogCache(deps: CacheDeps): CatalogCache {

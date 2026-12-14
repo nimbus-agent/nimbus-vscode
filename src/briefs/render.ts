@@ -30,9 +30,15 @@ const LANE_HEADINGS: Record<WhyBrief["findings"][number]["lane"], string> = {
 
 // Shared with the chat participant's ops commands so a data gap reads the same
 // wherever a brief is rendered. A thin brief must never read as a confident one.
-export function gapsFooter(brief: { gaps: readonly { detail: string }[] }): string {
+export function gapsFooter(brief: {
+  gaps: readonly { detail: string; remediation?: string }[];
+}): string {
   if (brief.gaps.length === 0) return "";
-  return `\n\n_Data gaps: ${brief.gaps.map((g) => g.detail).join("; ")}_`;
+  const parts = brief.gaps.map((g) => {
+    const remediation = g.remediation === undefined ? "" : escapeInline(g.remediation);
+    return `${escapeInline(g.detail)}${remediation.length > 0 ? ` (${remediation})` : ""}`;
+  });
+  return `\n\n_Data gaps: ${parts.join("; ")}_`;
 }
 
 function plural(n: number, one: string): string {

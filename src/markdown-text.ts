@@ -38,6 +38,11 @@ export function escapeInline(text: string): string {
   );
 }
 
+/** `text` on one line: every run of control, format and line/paragraph-separator characters becomes one space. */
+export function oneLine(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
+}
+
 /** The first `max` characters of `text`, and whether anything was cut. */
 export function clampText(text: string, max: number): { text: string; clamped: boolean } {
   if (text.length <= max) return { text, clamped: false };
