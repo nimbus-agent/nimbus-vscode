@@ -223,8 +223,8 @@ export function createIndexView(deps: {
       await g.loadingMore;
     },
     seen: () => ({
-      services: [...seenServices].sort(),
-      types: [...seenTypes].sort(),
+      services: [...seenServices].sort((a, b) => a.localeCompare(b)),
+      types: [...seenTypes].sort((a, b) => a.localeCompare(b)),
     }),
   };
 }
