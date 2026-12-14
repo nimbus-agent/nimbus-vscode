@@ -89,7 +89,7 @@ async function readNewest(
   let smallSpan = 0;
   for (const span of [...LOAD_WINDOWS_MS, Number.POSITIVE_INFINITY]) {
     // A window reaching back past the epoch is the whole ledger, and the last.
-    const whole = !(now - span > 0);
+    const whole = now - span <= 0;
     const got = await read(whole ? undefined : now - span);
     if (stale()) return [];
     if (got.length < READ_MAX && (got.length >= want || whole)) return got;

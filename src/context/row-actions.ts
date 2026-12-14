@@ -96,8 +96,8 @@ export function symbolLine(
 ): number {
   const start = Math.min(Math.max(0, from), Math.max(0, lineCount - 1));
   if (symbol === undefined || !/^[\w$]+$/.test(symbol)) return start;
-  const escaped = symbol.replaceAll("$", "\\$");
-  const word = new RegExp(`(^|[^\\w$])${escaped}(?![\\w$])`);
+  const escaped = symbol.replaceAll("$", String.raw`\$`);
+  const word = new RegExp(String.raw`(^|[^\w$])${escaped}(?![\w$])`);
   const end = Math.min(lineCount, start + SYMBOL_SCAN_LINES + 1);
   for (let n = start; n < end; n++) {
     if (word.test(lineAt(n))) return n;
@@ -106,7 +106,7 @@ export function symbolLine(
   // nearest the indexed line, anywhere in the file, rather than any mention,
   // which a call or an import would be.
   const decl = new RegExp(
-    `\\b(?:function\\*?|class|interface|type|enum|const|let|var|def|fn|struct|trait|func)\\s+${escaped}(?![\\w$])`,
+    String.raw`\b(?:function\*?|class|interface|type|enum|const|let|var|def|fn|struct|trait|func)\s+${escaped}(?![\w$])`,
   );
   let best: number | undefined;
   for (let n = 0; n < lineCount; n++) {
