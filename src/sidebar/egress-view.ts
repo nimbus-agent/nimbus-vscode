@@ -65,10 +65,11 @@ const MAX_BISECT = 12;
 // window known to hold fewer than `limit`, which is complete.
 //
 // If halving never finds a window that fits (thousands of rows inside one
-// step, or one millisecond), the result is the narrowest overflowing window's
-// rows joined to the complete smaller window's: its newest rows are all
-// there, and the caller keeps the highest ids. Never nothing, for a ledger
-// that has rows. `stale` stops a scan a newer load has superseded.
+// step, or one millisecond), the result is the complete smaller window's rows
+// joined to the narrowest overflowing window's. The smaller window's are the
+// newest; the overflow's are only its OLDEST 5,000, so a burst too dense to
+// split shows its earliest rows, not its last. That is the best the
+// oldest-first read allows, and never nothing for a ledger that has rows. `stale` stops a scan a newer load has superseded.
 async function readNewest(
   client: EgressClientLike,
   now: number,

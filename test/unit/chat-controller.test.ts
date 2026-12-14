@@ -1053,6 +1053,32 @@ describe("ChatController — client-minted session ids", () => {
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));
   });
 
+  test("a store that throws synchronously still lets the turn end", async () => {
+    const ctrl = createChatController(
+      baseDeps(
+        fakeChatClient({
+          askStream: () =>
+            streamOf([
+              { type: "token", text: "x" },
+              { type: "done", reply: "", sessionId: "" },
+            ]),
+        }),
+        {
+          sessionStore: {
+            get: () => undefined,
+            set: () => {
+              throw new Error("sync boom");
+            },
+            clear: async () => undefined,
+          },
+          newSessionId: () => "m",
+        },
+      ),
+    );
+    await ctrl.start("q");
+    expect(ctrl.isStreaming()).toBe(false);
+  });
+
   test("a done carrying the minted id writes it once", async () => {
     const { store, writes } = memStore();
     const ctrl = createChatController(

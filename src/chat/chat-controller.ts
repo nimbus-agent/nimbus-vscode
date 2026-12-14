@@ -334,9 +334,16 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       // newConversation()/resume() is issued after it and wins. A failed write
       // costs only the session link, so it is logged, not shown.
       if (stored === undefined) {
-        Promise.resolve(deps.sessionStore.set(sessionId)).catch((e: unknown) => {
+        const warn = (e: unknown): void => {
           deps.log.warn(`ask: couldn't store the session id: ${errMsg(e)}`);
-        });
+        };
+        // A store that throws rather than rejects must not skip the try below,
+        // which is what releases `active`.
+        try {
+          Promise.resolve(deps.sessionStore.set(sessionId)).catch(warn);
+        } catch (e) {
+          warn(e);
+        }
       }
       post({ type: "userMessage", text: input });
       try {

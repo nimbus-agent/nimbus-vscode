@@ -1329,8 +1329,9 @@ troubleshooter that hangs on the half-broken Gateway it is opened for.
   halved toward the last window that held too few, up to 12 times, until one
   fits. If none does (thousands of rows inside one step, or one millisecond),
   the narrowest overflowing window's rows are joined to the complete smaller
-  window's, so the newest rows still show — never an empty view for a ledger
-  with rows. The limit is clamped to 4,999, the most a complete window can
+  window's: the smaller window's newest rows show, but of a burst too dense to
+  split only its oldest 5,000 come back, the most an oldest-first read allows.
+  Never an empty view for a ledger with rows. The limit is clamped to 4,999, the most a complete window can
   hold, and a load superseded by a refresh stops reading. `appendLatest` does nothing until the view has
   loaded on this connection (a view nobody opened costs no reads), reloads in
   full when its cache is empty, and otherwise reads `egressList { since:
