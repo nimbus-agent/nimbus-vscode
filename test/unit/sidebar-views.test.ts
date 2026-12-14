@@ -687,6 +687,12 @@ describe("one-level nesting", () => {
     expect("id" in toTreeItem({ label: "plain" })).toBe(false);
   });
 
+  test("toTreeItem opens an expanded collapsible row (2), and leaves a leaf at 0", () => {
+    expect(toTreeItem({ label: "g", collapsible: true, expanded: true }).collapsibleState).toBe(2);
+    expect(toTreeItem({ label: "g", collapsible: true }).collapsibleState).toBe(1);
+    expect(toTreeItem({ label: "leaf", expanded: true }).collapsibleState).toBe(0);
+  });
+
   test("toTreeItem leaves a childless row as a leaf", () => {
     expect(toTreeItem({ label: "leaf" }).collapsibleState).toBe(0);
     expect(toTreeItem({ label: "leaf", children: [] }).collapsibleState).toBe(0);

@@ -506,6 +506,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.branch.openDeployCheck",
+        "title": "Open Deploy Check",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.branch.markHandled",
         "title": "Mark Review Thread Handled",
         "category": "Nimbus",
@@ -888,6 +893,10 @@
         },
         {
           "command": "nimbus.branch.goToComment",
+          "when": "false"
+        },
+        {
+          "command": "nimbus.branch.openDeployCheck",
           "when": "false"
         },
         {

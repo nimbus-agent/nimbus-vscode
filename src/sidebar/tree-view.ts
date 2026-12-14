@@ -37,6 +37,8 @@ export interface SidebarItem {
    * no twistie, the load could never be triggered.
    */
   readonly collapsible?: boolean;
+  /** A collapsible row that opens expanded (collapsibleState 2). A leaf ignores it. */
+  readonly expanded?: true;
   /**
    * Domain object carried on the tree node. VS Code passes the NODE element
    * (this SidebarItem) — not `command.arguments` — to a view/item/context
@@ -121,7 +123,8 @@ export function toTreeItem(item: SidebarItem): TreeItemLike {
   // (tsconfig has exactOptionalPropertyTypes). A row with children renders
   // Collapsed (1); otherwise it's a leaf (None = 0).
   const hasChildren = item.children !== undefined && item.children.length > 0;
-  const collapsibleState = (item.collapsible ?? hasChildren) ? 1 : 0;
+  const collapsible = item.collapsible ?? hasChildren;
+  const collapsibleState = !collapsible ? 0 : item.expanded === true ? 2 : 1;
   const treeItem: TreeItemLike = { label: item.label, collapsibleState };
   if (item.id !== undefined) treeItem.id = item.id;
   if (item.description !== undefined) treeItem.description = item.description;

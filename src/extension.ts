@@ -24,6 +24,7 @@ import { createBuildNotifier } from "./branch/notify.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
 import { chooseRemote, type ForgeRepo, parseRemote } from "./branch/remote.js";
 import { createReviewCommands } from "./branch/review-commands.js";
+import { deployCheckArgs } from "./branch/rows.js";
 import { safeExternalUrl } from "./branch/safety.js";
 import { markSource, newerShown, threadToMark } from "./branch/shown.js";
 import type { BranchState } from "./branch/state.js";
@@ -151,7 +152,7 @@ import { createSearchHistory } from "./search-history.js";
 import { renderSearchPreview } from "./search-preview.js";
 import { describeFilters, parseSearchQuery, toSearchParams, withToken } from "./search-query.js";
 import { createCatalogCache } from "./services/catalog-cache.js";
-import { createDeployCheckCache } from "./services/deploy-check.js";
+import { createDeployCheckCache, deployCheckMarkdown } from "./services/deploy-check.js";
 import { ownerSummary } from "./services/owners.js";
 import { repoUrn, servicesForRepo } from "./services/repo-urn.js";
 import { createSessionCommands } from "./sessions/commands.js";
@@ -1617,7 +1618,22 @@ export function activateWithDeps(
       showHandled: showHandled(),
       activeKey: walk.active()?.key,
     }),
+    deployCheck: {
+      // Synchronous, from the catalog's fresh read. A cold catalog starts a read
+      // here (never awaited) and the view refreshes when it fills.
+      declaredServices: (state) => {
+        if (state.kind !== "ready") return [];
+        const read = catalogCache.peek();
+        if (read === undefined) {
+          void catalogCache.get();
+          return undefined;
+        }
+        return servicesForRepo(read.services, repoUrn(state.forge)).filter((x) => x.declared);
+      },
+      check: (service, branch) => deployCheckCache.get(service, branch),
+    },
   });
+  ctx.subscriptions.push(catalogCache.onDidFill(() => branchView.refresh()));
 
   // onDidChange fires on every working-tree update (a keystroke's save, a
   // stage), so a repository ticks the watcher only when what the watcher
@@ -2256,7 +2272,26 @@ export function activateWithDeps(
   };
   register("nimbus.branch.showHandled", () => setShowHandled(true));
   register("nimbus.branch.hideHandled", () => setShowHandled(false));
+  // Opens the full check for a row. The row's verdict is never trusted: the
+  // check is re-read through the cache, and the arguments must be two strings.
+  register("nimbus.branch.openDeployCheck", async (...raw: unknown[]) => {
+    const args = deployCheckArgs(raw);
+    if (args === undefined) {
+      log.debug("Your branch: ignored Open Deploy Check with arguments that are not two strings");
+      return;
+    }
+    const [serviceId, branch] = args;
+    const service = catalogCache.peek()?.services.find((x) => x.id === serviceId && x.declared);
+    if (service === undefined) return;
+    const check = await deployCheckCache.get(service, branch);
+    await openReadonlyJson(
+      `Deploy check \u2014 ${serviceId}.md`,
+      deployCheckMarkdown(serviceId, branch, check, safeExternalUrl),
+    );
+  });
   register("nimbus.refreshBranch", async () => {
+    const current = branchWatcher.current();
+    deployCheckCache.invalidate(current.kind === "ready" ? current.branch : undefined);
     await branchWatcher.tick();
     // A completed tick refreshes the view through onTick; this covers the one
     // that does not complete — a latched watcher returns without ticking.
@@ -2316,6 +2351,8 @@ export function activateWithDeps(
         else if (outcome.kind === "unreachable") void deps.window.showWarningMessage(text);
         else void deps.window.showInformationMessage(text, {});
       }
+      const after = branchWatcher.current();
+      deployCheckCache.invalidate(after.kind === "ready" ? after.branch : undefined);
       await branchWatcher.tick();
       branchView.refresh();
       if (result.stillRunning.length > 0) {
