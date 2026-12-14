@@ -219,12 +219,13 @@ export function showsDraft(prDraft: boolean | undefined, state: string | undefin
 function prRows(s: Extract<BranchState, { kind: "ready" }>, age: string): SidebarItem[] {
   const pr = s.pr;
   if (pr === undefined) {
+    // In the forge's own words.
+    const what = s.forge.service === "gitlab" ? "merge request" : "pull request";
     return [
       {
-        label: `No pull request indexed for ${s.branch}`,
+        label: `No ${what} indexed for ${s.branch}`,
         iconId: "git-pull-request",
-        tooltip:
-          "Nimbus indexes only the 20 most recent pull requests per repository, refreshed at the connector's sync interval. A new or older branch may not be indexed yet.",
+        tooltip: `Nimbus indexes only the 20 most recent ${what}s per repository, refreshed at the connector's sync interval. A new or older branch may not be indexed yet.`,
       },
       {
         label: "Sync now",

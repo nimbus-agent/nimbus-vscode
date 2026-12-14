@@ -339,6 +339,15 @@ describe("branchRows", () => {
     });
   });
 
+  it("says merge request on GitLab when none is indexed", () => {
+    const rows = branchRows(
+      ready({ pr: undefined, forge: { service: "gitlab", repo: "g/sub/r", host: "gitlab.com" } }),
+      NOW,
+    );
+    expect(rows[0]?.label).toBe("No merge request indexed for feat/x");
+    expect(rows[0]?.tooltip).toMatch(/20 most recent merge requests/);
+  });
+
   it("offers Sync now when no PR is indexed", () => {
     const rows = branchRows(ready({ pr: undefined }), NOW);
     expect(rows[0]?.label).toBe("No pull request indexed for feat/x");

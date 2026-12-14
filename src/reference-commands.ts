@@ -241,7 +241,9 @@ export function createOpenReference(deps: OpenReferenceDeps): () => Promise<void
       await openItem(r.match);
       return;
     }
-    await offerBrowser(`No pull request #${n} in the local index for ${repo}.`, forgeUrl);
+    // In the forge's own words: GitLab calls it a merge request, written !n.
+    const what = forge.service === "gitlab" ? `merge request !${n}` : `pull request #${n}`;
+    await offerBrowser(`No ${what} in the local index for ${repo}.`, forgeUrl);
   };
 
   const referenceIn = (editor: TextEditorLike, ctx: ReferenceContext): Reference | undefined => {

@@ -551,6 +551,19 @@ describe("Open Referenced Item: a pull request number", () => {
     expect(h.opened).toEqual(["https://github.com/other/thing/pull/3"]);
   });
 
+  test("not found on GitLab says merge request !n, and offers its page", async () => {
+    const h = harness({
+      editor: editor({ line: "// Fixed in !12 last week.", character: 12 }),
+      forge: GITLAB,
+      infoClicks: ["Open in Browser"],
+    });
+    await h.run();
+    expect(h.info).toEqual([
+      { msg: "No merge request !12 in the local index for g/sub/r.", items: ["Open in Browser"] },
+    ]);
+    expect(h.opened).toEqual(["https://gitlab.com/g/sub/r/-/merge_requests/12"]);
+  });
+
   test("not found names the repo and offers the forge URL", async () => {
     const h = harness({
       editor: editor({ line: "Refs: GH-7", character: 7 }),
