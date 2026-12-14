@@ -338,7 +338,7 @@ watcher's own choice of repository), never a row's payload:
 
 | State | What happens |
 |---|---|
-| Disconnected | The existing "Nimbus Gateway not connected" message. |
+| Disconnected | The existing *Nimbus: not connected to the Gateway.* message. |
 | `idle` (no repository, no forge, detached HEAD, …) | *Nimbus: no branch to pre-review — <the watcher's idle reason>.* |
 | `ready`, `pr` undefined | *No pull request is indexed for `<branch>` yet. Pre-review needs the pull request to be open and synced.* with **Sync Branch Now** (runs `nimbus.branch.syncNow`, which the user clicked; nothing syncs on its own). |
 | `ready`, `pr.url` null or not 1–2,048 characters after trimming | *The indexed pull request has no usable URL.* |
@@ -693,9 +693,11 @@ modal, the progress and the tab all say *code (filesystem)*, *<source>* or
    `cancel()` and the honest *already finished* message. The cost is one race
    and a second notification; the alternative is a release to unlock a Cancel
    the client already supports.
-4. **Then the location lookup**, in the same notification, now non-cancellable
-   and reading *Looking up file locations…* (below). The Gateway is free
-   again by then.
+4. **Then the location lookup** under *Looking up file locations…* (below):
+   in the same notification on the non-cancellable path; on the cancellable
+   path, that notification closes when `done` settles (VS Code cannot make a
+   notification non-cancellable) and a fresh, non-cancellable one runs the
+   lookup. The Gateway is free again by then.
 5. **On completion the results tab opens by itself** (the user asked for it
    and waited), and a non-modal message offers **Go to a Finding…** only.
 6. The one-scan-per-window lock is released in a `finally`: on success, on
