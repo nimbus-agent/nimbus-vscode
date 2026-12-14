@@ -289,6 +289,21 @@ item below says only "VS Code" is unchecked, that is why.
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics
   share a line.
+- **Service surfaces (Phase 5).** Not yet driven in a real editor. Check, against
+  a Gateway with a populated service catalog:
+  - the context panel's *Service* section on a file in a repository that is in
+    the catalog (owners line; a declared service's deploy verdict), in one that
+    is not (*No service in the catalog*), and with a catalog cut at 1,000
+    (the truncation note);
+  - the blame hover's second part (`Service: …`), and that text such as
+    `**bold** [x](command:…)` in a service id or owner shows literally, not
+    as formatting or a link;
+  - *Your branch*: the *Deploy check* group expands on demand, stays as it is
+    (not collapsed) after *Refresh Your Branch*, opens the check tab from a
+    row, and keeps its rows after the catalog expires and refills;
+  - *Who owns this?* from a panel row: the preview shows a repo-relative
+    path, never an absolute one;
+  - *Nimbus: Refresh Services* and a reconnect: the section re-reads.
 
 ## Conventions
 

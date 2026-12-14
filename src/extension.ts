@@ -1213,6 +1213,10 @@ export function activateWithDeps(
   });
   ctx.subscriptions.push(egressFeed);
 
+  // Assigned once the service caches exist, further down; the state listener
+  // below runs only after activation has finished, so it never sees the no-op.
+  let dropServiceCaches: () => void = () => undefined;
+
   let hitlSubscription: DisposableLike | undefined;
   let connectorConfigSubscription: DisposableLike | undefined;
   let egressSubscription: DisposableLike | undefined;
@@ -1303,6 +1307,8 @@ export function activateWithDeps(
     void deps.commands.executeCommand("setContext", "nimbus.connected", s.kind === "connected");
     if (s.kind === "connected") {
       resubscribe();
+      // The catalog and deploy checks belong to the Gateway that produced them.
+      dropServiceCaches();
       void agentKit.maybeHint();
       log.info(`Nimbus connected to Gateway at ${s.socketPath}`);
       return;
@@ -1445,6 +1451,10 @@ export function activateWithDeps(
     now: () => Date.now(),
     log,
   });
+  dropServiceCaches = (): void => {
+    catalogCache.clear();
+    deployCheckCache.clear();
+  };
 
   // Your branch. Every read is the LOCAL index (items.resolve, items.reviews,
   // index.queryItems) — no forge request and no model — so, like the
@@ -2281,6 +2291,11 @@ export function activateWithDeps(
       safeUrl: safeExternalUrl,
     }),
   );
+  register("nimbus.refreshServices", () => {
+    dropServiceCaches();
+    branchView.refresh();
+    contextView?.recollect();
+  });
   register("nimbus.refreshBranch", async () => {
     const current = branchWatcher.current();
     deployCheckCache.invalidate(current.kind === "ready" ? current.branch : undefined);

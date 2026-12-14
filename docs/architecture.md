@@ -114,6 +114,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/markdown-text.ts` | The fence rule (`fenceFor`), inline code spans and the one inline Markdown escaper, shared by the session export and the audit documents. |
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
+| `src/services/` | The service catalog and deploy checks (Phase 5). Pure `repo-urn.ts` (forge repo → catalog URN, `servicesForRepo`), `owners.ts` (one service's ownership line), `client.ts` (the `ServicesClientLike` seam), `catalog-cache.ts` (one `servicesList({ limit: 1000 })`, 5-minute TTL, a `truncated` note) and `deploy-check.ts` (`DeployCheckCache`, 2-minute TTL, keyed service + branch). No `vscode` import and no model: outside the pre-flight gate. See *Services and the deploy check*. |
 | `src/branch/` | *Your branch* (`nimbus.branchView`, the build status-bar item and its notification). Pure throughout — `remote.ts` (git remote → forge service and repo, plus `nimbus.branch.forgeHosts`), `ci.ts` (a run's conclusion, read from the index), `threads.ts` (review comments → ordered threads), `watcher.ts` (one immutable `BranchState`, coalesced and fenced), `rows.ts` / `branch-view.ts`, `status-bar.ts`, `notify.ts` (when a finished build is news), `sync-now.ts` and `safety.ts` (only http(s) links, only paths inside the repository); and the review walkthrough — `handled.ts` (local *handled* marks), `walkthrough.ts` (order and stepping), `card.ts` (the hover card's text and links) and `walk-controller.ts` (the active step). `binary-file.ts` reads a file's first 8,000 bytes for a NUL, over node's `fs`, to tell a binary file from a missing one when VS Code refuses to open it. `real-branch.ts` is the only file here touching `vscode`: the step's line decoration, the two-part hover and the read-only thread documents. Every read is a local-index read that reaches no model, so the surface sits outside the pre-flight gate; see *Your branch* below. |
 | `src/logging.ts` | Output-channel logger. **Never** `console` in `src/` (Biome's `noConsole`). |
 | `src/command-failure.ts` | `reportCommandFailure` — what a throw out of a command handler means, in one place: an `EgressCancelled` from the pre-flight preview is a normal outcome and stays silent; anything else is logged *and* surfaced. Shared by the SCM and diagnostics command families, which each held a byte-identical copy, so the two cannot drift into disagreeing about what a cancellation is. |
@@ -1358,6 +1359,51 @@ walkthrough card. Two shapes were rejected for it: asking for `draft` on
 timestamp rule instead of storing ids (the client exposes no per-entry index
 time, and no timestamp closes the render-to-click race). Not driven: a draft
 converted to ready, and a new reply re-opening a handled thread.
+
+## Services and the deploy check
+
+The catalog (`servicesList`) and the deploy check (`deployPreflight`) are
+model-free reads of the local index, so, like *Your branch*, they sit outside
+the pre-flight gate; `test/unit/egress-choke-point.test.ts` keeps `src/services/`
+and `src/context/` from reaching a gated call. `extension.ts` builds one
+`CatalogCache` and one `DeployCheckCache` and hands them to the context panel,
+the blame hover, *Your branch* and the *Who owns this?* flow.
+
+- **The ambient owner comes from the catalog, not the brief.** The panel's
+  *Service* section and the hover line read `servicesList` and match a service
+  to the repository by URN (`github:acme/pay`, compared case-insensitively,
+  declared services first). The `ownership` brief can run model synthesis on
+  the Gateway, so it would be gated, slow and wrong for something that runs on
+  every cursor move; it stays an explicit command (*Who owns this?*), which
+  the section's rows run bare.
+- **The *Service* signal is uncached in the panel's controller** (`cacheKey`
+  returns `undefined`). The controller's LRU has no TTL, and the two caches
+  already own freshness and in-flight coalescing; a third would pin a stale
+  verdict. Rows are capped at five, deploy checks at three, a catalog cut at
+  1,000 says so, and an owner list that is empty says why from `codeowners`
+  (*owner unknown, CODEOWNERS fetch failed*), never "unowned".
+- **The hover has two parts.** The blame line and its `Why? →` link stay in
+  the trusted `MarkdownString`; the `Service: … · owners: …` line is a
+  second, untrusted one, escaped with `escapeInline`, because service ids and
+  owners come from `catalog-info.yaml`, Backstage and CODEOWNERS. It is read
+  synchronously from the catalog's `peek()`; a cold cache adds nothing and
+  starts a background fill for the next hover, so a hover never waits on the
+  Gateway for it.
+- **Only `declared` services reach `deployPreflight`.** The Gateway refuses
+  any other id with `-32602`. The catalog's `declared` comes from the index
+  and can lag `nimbus.toml`, so a `-32602` is expected: it is cached for the
+  TTL as *not configured for deploy checks* rather than retried on every
+  render. Any other failure is not cached.
+- **The *Deploy check* group in *Your branch*** has a stable id so a refresh
+  does not collapse it, and loads its children on expand (the Workflows
+  pattern). While an expired catalog refills, the group keeps the last list
+  known for that repository, so it does not vanish and reappear every five
+  minutes. Its rows open `nimbus.branch.openDeployCheck` (hidden from the
+  palette), which re-reads the check through the cache and trusts nothing from
+  the row but two strings.
+- **Reconnect and refresh.** Both caches belong to the Gateway that produced
+  them, so a reconnect clears them beside `resubscribe()`; *Nimbus: Refresh
+  Services* clears them and refreshes *Your branch* and the panel.
 
 ## Trust you can see
 
