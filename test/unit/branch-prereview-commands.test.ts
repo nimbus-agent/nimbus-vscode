@@ -148,6 +148,7 @@ describe("runPreReview", () => {
     await runPreReview(t.deps);
     expect(t.infos).toEqual(["Nimbus: not connected to the Gateway."]);
     expect(t.run).not.toHaveBeenCalled();
+    expect(t.order).not.toContain("tick");
   });
 
   it("says disconnected when the client goes away during tick", async () => {
@@ -234,7 +235,9 @@ describe("runPreReview", () => {
     const text =
       "This Gateway does not serve pre-review to the editor — update the Nimbus Gateway.";
     expect(t.errors).toEqual([text]);
+    t.order.length = 0;
     await runPreReview(t.deps);
+    expect(t.order).not.toContain("tick");
     expect(t.run).toHaveBeenCalledTimes(1);
     expect(t.errors).toEqual([text, text]);
   });
@@ -243,7 +246,9 @@ describe("runPreReview", () => {
     const t = setup(ready("a", pr(1)));
     t.run.mockRejectedValue(rpcError(-32601, "Method not found"));
     await runPreReview(t.deps);
+    t.order.length = 0;
     await runPreReview(t.deps);
+    expect(t.order).not.toContain("tick");
     expect(t.run).toHaveBeenCalledTimes(1);
     expect(t.errors).toEqual([
       "This Gateway has no pre-review.",

@@ -139,11 +139,12 @@ describe("extension manifest: Your branch", () => {
     expect(palette.find((m) => m.command === "nimbus.preReview")).toBeUndefined();
     const when = `view == ${VIEW} && viewItem == nimbus.branch.pr`;
     const entries = itemContext.filter((m) => m.command === "nimbus.preReview");
-    expect(entries.map((m) => [m.when, m.group]).sort()).toEqual(
-      [
-        [when, "inline"],
-        [when, "navigation"],
-      ].sort(),
+    expect(entries).toHaveLength(2);
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ when, group: "inline" }),
+        expect.objectContaining({ when, group: "navigation" }),
+      ]),
     );
     for (const m of [...entries, ...palette.filter((p) => p.command === "nimbus.preReview")]) {
       expect(m.when ?? "").not.toMatch(/Focus/);

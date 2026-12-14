@@ -48,6 +48,9 @@ export function reviewBodyLines(body: string, max: number = BODY_CAP): string[] 
   return out;
 }
 
+/** Gateway prose on one line, with control, format and separator characters stripped, then escaped. */
+const prose = (s: string): string => escapeInline(oneLine(s));
+
 function link(
   text: string,
   url: string | null,
@@ -66,7 +69,7 @@ function prRef(
   now: number,
   safeUrl: (u: string) => string | undefined,
 ): string {
-  const title = link(escapeInline(ref.title), ref.url, safeUrl);
+  const title = link(prose(ref.title), ref.url, safeUrl);
   return ref.mergedAtMs === null ? title : `${title} · ${formatRelativeTime(now, ref.mergedAtMs)}`;
 }
 
@@ -88,9 +91,9 @@ export function renderPrereview(
 ): string {
   const t = brief.target;
   const num = t.number === null ? "" : `#${t.number} `;
-  const heading = link(`${num}${escapeInline(t.title)}`.trim(), t.url, safeUrl);
-  const where = t.state === null ? t.repo : `${t.repo} · ${t.state}`;
-  const parts: string[] = [`# ${heading}`, `${escapeInline(where)}\n\n${filesLine(t)}`];
+  const heading = link(`${num}${prose(t.title)}`.trim(), t.url, safeUrl);
+  const where = t.state === null ? prose(t.repo) : `${prose(t.repo)} · ${prose(t.state)}`;
+  const parts: string[] = [`# ${heading}`, `${where}\n\n${filesLine(t)}`];
 
   if (brief.size !== null) {
     const s = brief.size;
@@ -121,7 +124,7 @@ export function renderPrereview(
   } else {
     for (const n of brief.reviewNotes) {
       rv.push(
-        `**${escapeInline(n.state)}** · ${formatRelativeTime(now, n.reviewedAtMs)} · ${prRef(n.pr, now, safeUrl)}`,
+        `**${prose(n.state)}** · ${formatRelativeTime(now, n.reviewedAtMs)} · ${prRef(n.pr, now, safeUrl)}`,
         ...reviewBodyLines(n.body).map((l) => `> ${l}`),
       );
     }

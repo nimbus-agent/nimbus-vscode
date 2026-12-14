@@ -26,6 +26,18 @@ describe("iacRowLabel", () => {
       `Drift: count unknown · checked ${age}`,
     );
   });
+  it("singular counts", () => {
+    expect(iacRowLabel(mk({ status: "drift", driftCount: 1, plannedChanges: 1 }), true, NOW)).toBe(
+      `Drift: 1 object changed outside Terraform · checked ${age} · an apply would make 1 change`,
+    );
+  });
+  it("clamps a long label to 200 characters", () => {
+    const label = iacRowLabel(mk({ status: "failed", reason: "x".repeat(500) }), true, NOW);
+    expect(label).toHaveLength(200);
+    expect(label.endsWith("…")).toBe(true);
+    const short = iacRowLabel(mk({ status: "failed", reason: "y".repeat(10) }), true, NOW);
+    expect(short.endsWith("…")).toBe(false);
+  });
   it("clean", () => {
     expect(iacRowLabel(mk({}), true, NOW)).toBe(`No drift · checked ${age}`);
   });
@@ -53,12 +65,31 @@ describe("isCopyableWorkdir", () => {
   it("accepts a plain path", () => {
     expect(isCopyableWorkdir("/srv/infra")).toBe(true);
   });
-  it.each(['a"b', "a`b", "a$b", "a!b", "a%b", "a\nb", "a\rb", "a\u0085b", "a\\"])(
-    "rejects %j",
-    (w) => {
-      expect(isCopyableWorkdir(w)).toBe(false);
-    },
-  );
+  it.each([
+    'a"b',
+    "a`b",
+    "a$b",
+    "a!b",
+    "a%b",
+    "a\nb",
+    "a\rb",
+    "a\u0085b",
+    "a\\",
+    "a\u2018b",
+    "a\u2019b",
+    "a\u201ab",
+    "a\u201bb",
+    "a\u201cb",
+    "a\u201db",
+    "a\u201eb",
+    "a\u202eb",
+    "a\u200bb",
+    "a\ufeffb",
+    "a\u2028b",
+    "a\u2029b",
+  ])("rejects %j", (w) => {
+    expect(isCopyableWorkdir(w)).toBe(false);
+  });
 });
 
 describe("renderIacDrift", () => {

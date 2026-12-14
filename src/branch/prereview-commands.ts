@@ -8,6 +8,7 @@ import {
   type PrreviewRunParams,
   type PrreviewRunResult,
 } from "@nimbus-dev/client";
+import { errMsg } from "../logging.js";
 import { oneLine } from "../markdown-text.js";
 import { isMethodNotFound, rpcErrorToken, type UnsupportedLatch } from "../rpc-errors.js";
 import { prereviewTarget, prereviewTitle, renderPrereview } from "./prereview.js";
@@ -89,7 +90,7 @@ export async function runPreReview(deps: PreReviewDeps): Promise<void> {
 
 async function reportFailure(e: unknown, deps: PreReviewDeps): Promise<void> {
   const code = jsonRpcErrorCode(e);
-  const message = oneLine(e instanceof Error ? e.message : String(e));
+  const message = oneLine(errMsg(e));
   if (code === -32602) {
     const choice = await deps.error(
       `The Gateway couldn't find this pull request in its index: ${message}`,

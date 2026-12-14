@@ -204,6 +204,15 @@ describe("deployCheckMarkdown", () => {
     expect(md).not.toContain("javascript:");
     expect(md).not.toContain("[Evil]");
   });
+  it("escapes the verdict line in the document, not in the shared line", () => {
+    const x = result({ ci: 1 }, {
+      verdict: "<b>*x*</b>",
+    } as unknown as Partial<DeployPreflightResult>);
+    expect(deployVerdictLine(r(x))).toContain("<b>*x*</b>");
+    const md = deployCheckMarkdown("pay", "main", r(x), safe);
+    expect(md).not.toContain("<b>");
+    expect(md).toContain("Deploy check: \\<b\\>\\*x\\*\\</b\\> — 1 failing CI run");
+  });
 });
 
 describe("deployRiskMarkdown", () => {

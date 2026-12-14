@@ -172,7 +172,9 @@ export function deployCheckMarkdown(
   safeUrl: (u: string) => string | undefined,
 ): string {
   const head = `# Deploy check: ${escapeInline(service)} → ${escapeInline(branch)}\n\n`;
-  const line = deployVerdictLine(c);
+  // The shared line is also a plain panel label, so it is escaped here, where it becomes Markdown.
+  const verdict = deployVerdictLine(c);
+  const line = verdict === undefined ? undefined : escapeInline(verdict);
   if (c.kind !== "result") return `${head}${line ?? "Not applicable."}\n`;
   const { checks } = c.result;
   const section = (name: string, items: string[]): string =>

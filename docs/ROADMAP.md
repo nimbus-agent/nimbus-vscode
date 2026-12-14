@@ -196,9 +196,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   watcher, no consent prompt), the one brief that does, so its preview must say so.
 - **Security scan for this repository** · *reachable* — `security.scan` (a long-running job
   with progress and cancel), its findings in the Problems panel.
-- **IaC drift** · *shipped* — the context panel's *Infrastructure drift* row on a
-  Terraform file in an approved workdir, and *Show IaC Drift*. Accepting drift
-  stays at the terminal.
 
 ### Phase 7 — On call from the editor
 

@@ -1445,7 +1445,7 @@ local index, so, like the catalog, they sit outside the pre-flight gate.
 - **`ERR_` token rule.** A `-32000` is told apart only by its documented
   `ERR_…` token (the error's `code` string, else the message's leading token),
   never by matching message text; `-32601` is read from the JSON-RPC code. The
-  forbidden-client and no-runner tokens are latched in a per-connection
+  forbidden-client, owner-only and no-runner tokens are latched in a per-connection
   `UnsupportedLatch` (`src/rpc-errors.ts`), cleared on reconnect with the
   catalog caches; any other `-32000` is not latched and offers Retry.
 - **Shared rendering rules.** Gateway text reaches four surfaces: Markdown prose

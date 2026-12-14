@@ -1,5 +1,5 @@
 import type { IacDriftFinding } from "@nimbus-dev/client";
-import { escapeInline, fenceFor, inlineCode, oneLine } from "../markdown-text.js";
+import { clampText, escapeInline, fenceFor, inlineCode, oneLine } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { IacDriftRead } from "./drift-cache.js";
 
@@ -9,8 +9,18 @@ function lastSeen(f: IacDriftFinding): string {
   return f.observedDriftCount === undefined ? "" : ` · last seen drift: ${f.observedDriftCount}`;
 }
 
-/** One plain-text row for the matched finding (the webview escapes it). */
+const ROW_LABEL_MAX = 200;
+
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** One plain-text row for the matched finding (the webview escapes it), at most 200 characters. */
 export function iacRowLabel(f: IacDriftFinding, exact: boolean, now: number): string {
+  const full = rowLabel(f, exact, now);
+  const { text, clamped } = clampText(full, ROW_LABEL_MAX - 1);
+  return clamped ? `${text}…` : full;
+}
+
+function rowLabel(f: IacDriftFinding, exact: boolean, now: number): string {
   const age = formatRelativeTime(now, f.checkedAt);
   const reason = f.reason === undefined || f.reason === "" ? "" : `: ${oneLine(f.reason)}`;
   let label: string;
@@ -19,9 +29,11 @@ export function iacRowLabel(f: IacDriftFinding, exact: boolean, now: number): st
       const head =
         f.driftCount === null
           ? "Drift: count unknown"
-          : `Drift: ${f.driftCount} objects changed outside Terraform`;
+          : `Drift: ${plural(f.driftCount, "object")} changed outside Terraform`;
       const planned =
-        f.plannedChanges === null ? "" : ` · an apply would make ${f.plannedChanges} changes`;
+        f.plannedChanges === null
+          ? ""
+          : ` · an apply would make ${plural(f.plannedChanges, "change")}`;
       label = `${head} · checked ${age}${planned}`;
       break;
     }
@@ -40,10 +52,16 @@ export function iacRowLabel(f: IacDriftFinding, exact: boolean, now: number): st
   return exact ? label : `${label} · in approved workdir ${oneLine(f.workdir)}`;
 }
 
-/** Whether a pasted `--workdir "<w>"` would do nothing but that one command in any shell. */
+/**
+ * Whether a pasted `--workdir "<w>"` would do nothing but that one command in any
+ * shell. Typographic quotes are refused because PowerShell treats them as quotes;
+ * format and line/paragraph-separator characters because `oneLine` would show a
+ * different path than the real one, and bidi controls could disguise it.
+ */
 export function isCopyableWorkdir(workdir: string): boolean {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting controls is the point
-  if (/[\u0000-\u001f\u007f-\u009f"`$!%]/.test(workdir)) return false;
+  if (/[\u0000-\u001f\u007f-\u009f"`$!%\u2018-\u201e]/.test(workdir)) return false;
+  if (/[\p{Cf}\p{Zl}\p{Zp}]/u.test(workdir)) return false;
   return !workdir.endsWith("\\");
 }
 
@@ -75,15 +93,12 @@ function section(f: IacDriftFinding, now: number): string {
     out.push(fence, body, fence, "");
   }
   if (isCopyableWorkdir(f.workdir)) {
-    out.push(
-      `To check again: ${inlineCode(oneLine(`nimbus iac drift --workdir "${f.workdir}"`))}`,
-      "",
-    );
+    const workdirArg = `--workdir "${f.workdir}"`;
+    const check = inlineCode(oneLine(`nimbus iac drift ${workdirArg}`));
+    out.push(`To check again: ${check}`, "");
     if (f.status === "drift") {
-      out.push(
-        `To accept this drift into the Terraform state: ${inlineCode(oneLine(`nimbus iac accept-drift --workdir "${f.workdir}"`))} — ${CONFIRM}`,
-        "",
-      );
+      const accept = inlineCode(oneLine(`nimbus iac accept-drift ${workdirArg}`));
+      out.push(`To accept this drift into the Terraform state: ${accept} — ${CONFIRM}`, "");
     }
   } else {
     out.push(

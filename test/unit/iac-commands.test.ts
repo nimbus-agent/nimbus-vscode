@@ -3,7 +3,7 @@ import { showIacDrift } from "../../src/iac/commands.js";
 import type { IacDriftCache, IacDriftRead } from "../../src/iac/drift-cache.js";
 import { renderIacDrift } from "../../src/iac/render.js";
 
-function setup(reads: IacDriftRead[], choice?: string) {
+function setup(reads: IacDriftRead[]) {
   const calls: string[] = [];
   const get = vi.fn(
     async (_o?: { fresh: true }) => reads.shift() ?? { kind: "disconnected" as const },
@@ -14,7 +14,7 @@ function setup(reads: IacDriftRead[], choice?: string) {
     open: vi.fn(async (_t: string, _c: string) => {
       calls.push("open");
     }),
-    error: vi.fn(async (..._a: string[]) => choice),
+    error: vi.fn(async (..._a: string[]): Promise<string | undefined> => undefined),
     recollect: vi.fn(() => {
       calls.push("recollect");
     }),
@@ -49,13 +49,10 @@ describe("showIacDrift", () => {
   });
 
   it("offers Retry on failure and reads again when chosen", async () => {
-    const { deps, get } = setup(
-      [
-        { kind: "failed", message: "boom\nline two" },
-        { kind: "ok", findings: [] },
-      ],
-      "Retry",
-    );
+    const { deps, get } = setup([
+      { kind: "failed", message: "boom\nline two" },
+      { kind: "ok", findings: [] },
+    ]);
     deps.error.mockResolvedValueOnce("Retry").mockResolvedValue(undefined);
     await showIacDrift(deps);
     expect(deps.error).toHaveBeenCalledWith("boom line two", "Retry");

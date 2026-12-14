@@ -94,6 +94,9 @@ describe("reviewBodyLines", () => {
     expect(joined.endsWith("… (cut)")).toBe(true);
     expect(joined.length).toBeLessThanOrEqual(1200 + 20);
   });
+  it("cuts a first line longer than the cap mid-line", () => {
+    expect(reviewBodyLines(`${"a".repeat(30)}\nnext`, 10)).toEqual(["a".repeat(10), "… (cut)"]);
+  });
   it("keeps a short body whole", () => {
     expect(reviewBodyLines("a\nb")).toEqual(["a", "b"]);
   });
@@ -107,6 +110,34 @@ describe("renderPrereview", () => {
     const unsafe = renderPrereview(brief(), NOW, () => undefined);
     expect(unsafe).not.toContain("](");
     expect(unsafe).toContain("#142 Fix pay");
+  });
+
+  it("strips bidi and format characters from Gateway prose", () => {
+    const md = renderPrereview(
+      brief({
+        target: {
+          ...brief().target,
+          title: "Fix\u202Epay\u200B",
+          repo: "acme\u202E/pay",
+          state: "op\u2028en",
+        },
+        reviewNotes: [
+          {
+            state: "CHANGES\u202E_REQUESTED",
+            reviewedAtMs: NOW,
+            body: "b",
+            pr: { title: "Old\u202Eone", url: null, mergedAtMs: null },
+          },
+        ] as never,
+      }),
+      NOW,
+      safe,
+    );
+    expect(md).not.toMatch(/[\u200B\u202E\u2028]/);
+    expect(md).toContain("Fix pay");
+    expect(md).toContain("acme /pay · op en");
+    expect(md).toContain("CHANGES \\_REQUESTED");
+    expect(md).toContain("Old one");
   });
 
   it("omits number and state when null", () => {
