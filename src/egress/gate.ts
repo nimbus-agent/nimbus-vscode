@@ -53,6 +53,10 @@ function skippableKind(kind: EgressKind): SkippableKind | undefined {
   return undefined;
 }
 
+// A kind that writes on the Gateway prompts every time: no skip is read, none
+// is offered, trusted or not. It is deliberately not a SkippableKind.
+const ALWAYS_PROMPT_KINDS = new Set<EgressKind>(["premortem"]);
+
 export interface EgressGateDeps {
   window: {
     showWarningMessage(
@@ -105,8 +109,9 @@ export function createEgressGate(deps: EgressGateDeps): EgressGate {
   // dialog — nothing is sent until this resolves.
   const askAfterFullText = async (payload: EgressPayload): Promise<GateDecision> => {
     await deps.openReadonly(`Nimbus outbound — ${payload.action}.md`, renderFullEgress(payload));
+    const writes = (payload.effects ?? []).length > 0 ? " This writes on the Gateway." : "";
     const answer = await deps.window.showWarningMessage(
-      `Send ${payload.action} to the Nimbus agent? (${payload.prompt.length} characters)`,
+      `Send ${payload.action} to the Nimbus agent?${writes} (${payload.prompt.length} characters)`,
       {},
       SEND,
       CANCEL,
@@ -123,6 +128,17 @@ export function createEgressGate(deps: EgressGateDeps): EgressGate {
 
     check: async (kind, prompt, meta) => {
       const payload = remember(build(kind, prompt, meta));
+      if (ALWAYS_PROMPT_KINDS.has(kind)) {
+        const answer = await deps.window.showWarningMessage(
+          egressTitle(payload),
+          { modal: true, detail: summarizeEgress(payload) },
+          SEND,
+          SHOW_FULL,
+        );
+        if (answer === SEND) return "send";
+        if (answer === SHOW_FULL) return askAfterFullText(payload);
+        return "cancel";
+      }
       const skippable = skippableKind(kind);
       if (skippable === undefined) return "send";
 

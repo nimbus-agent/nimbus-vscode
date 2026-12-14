@@ -12,7 +12,8 @@ export type EgressKind =
   | "workflow"
   | "diagnostic"
   | "review"
-  | "prDescription";
+  | "prDescription"
+  | "premortem";
 
 export interface EgressFile {
   /** ALREADY redacted by the call site — a basename or repo-relative path. */
@@ -36,6 +37,13 @@ export interface EgressPayload {
    * files, so a long file list cannot hide them.
    */
   inputs?: readonly string[];
+  /**
+   * Side effects beyond the prompt itself ("Posts a comment on PROJ-1."). Shown
+   * first, under "This will also:", and never elided.
+   */
+  effects?: readonly string[];
+  /** Overrides the modal's default title. */
+  title?: string;
   /** Absolute paths held LOCALLY as leak-check needles. Never sent. */
   roots: readonly string[];
 }
@@ -114,7 +122,14 @@ function footerLines(p: EgressPayload): string[] {
 function render(p: EgressPayload, limit: number | undefined): string {
   const shown = limit === undefined ? p.files : p.files.slice(0, limit);
   const rest = p.files.length - shown.length;
-  const lines: string[] = [headline(p)];
+  const lines: string[] = [];
+  const effects = p.effects ?? [];
+  if (effects.length > 0) {
+    lines.push("This will also:");
+    for (const effect of effects) lines.push(`  ${effect}`);
+    lines.push("");
+  }
+  lines.push(headline(p));
   const inputs = p.inputs ?? [];
   if (inputs.length > 0) {
     lines.push("");
@@ -132,7 +147,8 @@ function render(p: EgressPayload, limit: number | undefined): string {
 
 // The modal's main message. Deliberately not action-specific: the detail below
 // it already names the action, and a modal title reads better short.
-export function egressTitle(_p: EgressPayload): string {
+export function egressTitle(p: EgressPayload): string {
+  if (p.title !== undefined) return p.title;
   return "Send this to the Nimbus agent?";
 }
 
