@@ -80,7 +80,7 @@ import { createConnectorRevealer } from "./connectors/reveal.js";
 import { isUnconfigured } from "./connectors/rows.js";
 import { createDebouncer } from "./context/debounce.js";
 import { parsePreflightPrefill, parseServiceArg, parseTermArg } from "./context/protocol.js";
-import { registerContextView } from "./context/real-context-view.js";
+import { openFileAt, registerContextView } from "./context/real-context-view.js";
 import { DIAGNOSTIC_COMMANDS, diagnosticActionsFor } from "./diagnostics/actions.js";
 import { createDiagnosticCommands } from "./diagnostics/commands.js";
 import { buildDiagnosticContext } from "./diagnostics/context.js";
@@ -162,6 +162,7 @@ import {
 import { createSearchHistory } from "./search-history.js";
 import { renderSearchPreview } from "./search-preview.js";
 import { describeFilters, parseSearchQuery, toSearchParams, withToken } from "./search-query.js";
+import { createSecretScan } from "./security/commands.js";
 import { createCatalogCache } from "./services/catalog-cache.js";
 import { createDeployCheckCache } from "./services/deploy-check.js";
 import { ownerSummary } from "./services/owners.js";
@@ -2527,6 +2528,48 @@ export function activateWithDeps(
       now: () => Date.now(),
     }),
   );
+
+  // The index secret scan: ungated (no model, nothing leaves the machine), one
+  // per window, the last result held in memory only. The log gets counts only.
+  const secretScan = createSecretScan({
+    client: () => nimbus(),
+    latch: unsupportedLatch,
+    modal: (message, detail, ...items) =>
+      deps.window.showWarningMessage(message, { modal: true, detail }, ...items),
+    pick: (items, opts) => deps.window.showQuickPick(items, opts),
+    withProgress: (title, body) =>
+      Promise.resolve(
+        deps.window.withProgress({ location: PROGRESS_LOCATION_NOTIFICATION, title }, (progress) =>
+          body((message) => progress.report({ message })),
+        ),
+      ),
+    withCancellableProgress: (title, body) =>
+      Promise.resolve(
+        deps.window.withProgress(
+          { location: PROGRESS_LOCATION_NOTIFICATION, title, cancellable: true },
+          (progress, token) => body(token, (message) => progress.report({ message })),
+        ),
+      ),
+    open: openReadonlyJson,
+    info: (m, ...items) => deps.window.showInformationMessage(m, {}, ...items),
+    error: (m, ...items) => deps.window.showErrorMessage(m, {}, ...items),
+    openFileAt: (path, line) => openFileAt(path, line),
+    openExternal: openExternalUrl,
+    folders: () => (deps.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+    realpath: async (p) => {
+      try {
+        return await nodeRealpath(p);
+      } catch {
+        return undefined;
+      }
+    },
+    safeUrl: safeExternalUrl,
+    now: () => Date.now(),
+    log: (m) => log.debug(m),
+    macrotask: () => new Promise((resolve) => setTimeout(resolve, 0)),
+  });
+  register("nimbus.scanSecrets", () => secretScan.scan());
+  register("nimbus.goToSecretFinding", () => secretScan.goTo());
 
   register("nimbus.ask", async () => {
     const input = await deps.window.showInputBox({ prompt: "Ask Nimbus" });

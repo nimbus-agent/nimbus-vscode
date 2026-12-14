@@ -526,6 +526,18 @@
         "icon": "$(cloud)"
       },
       {
+        "command": "nimbus.scanSecrets",
+        "title": "Scan the Index for Secrets…",
+        "category": "Nimbus",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "nimbus.goToSecretFinding",
+        "title": "Go to Secret Finding…",
+        "category": "Nimbus",
+        "icon": "$(go-to-file)"
+      },
+      {
         "command": "nimbus.refreshBranch",
         "title": "Refresh Your Branch",
         "category": "Nimbus",
