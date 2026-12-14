@@ -433,6 +433,25 @@ describe("mentionPick", () => {
     expect(h.cacheFile).not.toHaveBeenCalled();
   });
 
+  test("a mentionQuery still in flight when reset runs posts and stores nothing", async () => {
+    let release: (v: readonly IndexHit[]) => void = () => {};
+    h.searchRanked.mockImplementationOnce(
+      () =>
+        new Promise<readonly IndexHit[]>((r) => {
+          release = r;
+        }),
+    );
+    const e = createAttachEntry(h.deps);
+    const old = e.mentionQuery(1, "readme"); // the closed panel's query
+    e.reset(); // the panel closes; a reopened one starts again at seq 1
+    await e.mentionQuery(1, "chat");
+    release([{ indexPrimaryKey: "k", name: "late", service: "github" }]);
+    await old;
+    expect(h.posted.map((p) => (p.type === "mentionResults" ? p.seq : -1))).toEqual([1]);
+    await e.mentionPick("m1:0");
+    expect(h.ctl.list).toEqual([{ kind: "file", path: "src/chat.ts" }]);
+  });
+
   test("reset clears the stored set and the seq counter", async () => {
     const e = createAttachEntry(h.deps);
     await e.mentionQuery(9, "chat");
@@ -544,6 +563,38 @@ describe("dropFiles", () => {
     expect(h.controller).toHaveBeenCalledTimes(1);
     expect(h.ctl.list).toHaveLength(2);
     expect(h.info).not.toHaveBeenCalled();
+  });
+
+  test("a file attach still in flight when reset runs is not committed", async () => {
+    const h = harness();
+    let release: () => void = () => {};
+    h.cacheFile.mockImplementationOnce(
+      () =>
+        new Promise<void>((r) => {
+          release = r;
+        }),
+    );
+    const e = createAttachEntry(h.deps);
+    const pending = e.attachFilePath("/w/a.ts");
+    await vi.waitFor(() => expect(h.cacheFile).toHaveBeenCalled());
+    e.reset(); // New Conversation
+    release();
+    expect(await pending).toBe("superseded");
+    expect(h.ctl.list).toEqual([]);
+  });
+
+  test("a drop batch stops at a reset between its items", async () => {
+    const h = harness();
+    const e = createAttachEntry(h.deps);
+    h.cacheFile.mockImplementationOnce(async () => {
+      e.reset();
+    });
+    await e.dropFiles([
+      { scheme: "file", authority: "", fsPath: "/w/a.ts" },
+      { scheme: "file", authority: "", fsPath: "/w/b.ts" },
+    ]);
+    expect(h.ctl.list).toEqual([]);
+    expect(h.cacheFile).toHaveBeenCalledTimes(1);
   });
 
   test("stops when no controller is available", async () => {

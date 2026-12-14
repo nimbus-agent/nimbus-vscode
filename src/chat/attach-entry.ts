@@ -28,7 +28,9 @@ export type AttachFileResult =
   | "unresolved"
   | "no-folder"
   | "folder"
-  | "no-controller";
+  | "no-controller"
+  /** A reset (New Conversation, a resumed session, the panel closing) ran during the attach. */
+  | "superseded";
 
 export interface ControllerLike {
   attach(a: Attachment): boolean;
@@ -130,6 +132,11 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
   let fileCache: { root: string; at: number; rels: string[] } | undefined;
   let tracked: string | undefined;
   let gen = 0;
+  // Advanced by reset(). Every operation captures it before its first await
+  // and commits nothing if it moved: a reset clears the conversation's
+  // attachments (and, on a closed panel, the webview's seq numbering), so
+  // work begun before it belongs to a conversation that is gone.
+  let epoch = 0;
 
   async function attachFilePath(
     absPath: string,
@@ -139,6 +146,7 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
     if (root === undefined) return "no-folder";
     const ctl = given ?? deps.controller();
     if (ctl === undefined) return "no-controller";
+    const at = epoch;
     const realRoot = await deps.realpath(root);
     const target = await deps.realpath(absPath);
     if (realRoot === undefined || target === undefined) return "unresolved";
@@ -154,14 +162,23 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
       );
       return "secret-target";
     }
+    // The attachment is identified by the RESOLVED path, not the one picked.
+    // The file is re-read by this path at every send, long after this check,
+    // and the containment proven here holds for the target only: keyed by the
+    // link, a link retargeted after attach would send whatever it then points
+    // at, outside folder 0 included. The cost: unsaved edits in an editor open
+    // on the link itself are not sent (the target's own buffer and disk are),
+    // and a link and its target attach once, as one file.
     const rel = toSlash(realRel);
     if (ctl.attachments().some((a) => a.kind === "file" && a.path === rel)) {
       deps.reveal();
       return "duplicate";
     }
+    if (at !== epoch) return "superseded";
     // A secret-shaped file is attached unread: the assembler refuses it as
     // `possible secret · not sent`, so the user sees why rather than nothing.
     if (!isSecretPath(rel)) await deps.cacheFile(rel);
+    if (at !== epoch) return "superseded";
     const added = ctl.attach({ kind: "file", path: rel });
     deps.reveal();
     return added ? "attached" : "duplicate";
@@ -190,6 +207,7 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
     if (!Number.isInteger(seq) || seq < 0 || seq < highestSeq) return;
     if (query.length > MENTION_QUERY_MAX) return;
     highestSeq = seq;
+    const at = epoch;
 
     const root = deps.root();
     let files: string[] = [];
@@ -218,7 +236,7 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
       }
     }
 
-    if (seq !== highestSeq) return;
+    if (at !== epoch || seq !== highestSeq) return;
     const rows = new Map<string, StoredRow>();
     const items: MentionItem[] = [];
     let n = 0;
@@ -308,7 +326,9 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
     if (accepted.length > 0) {
       const ctl = deps.controller();
       if (ctl === undefined) return;
+      const at = epoch;
       for (const fsPath of accepted) {
+        if (at !== epoch) return;
         const result = await attachFilePath(fsPath, ctl);
         if (result === "outside" || result === "unresolved") skips.push("outside");
         else if (result === "folder") skips.push("folder");
@@ -321,6 +341,7 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
   }
 
   function reset(): void {
+    epoch++;
     stored = undefined;
     highestSeq = -1;
   }

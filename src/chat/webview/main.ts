@@ -100,6 +100,8 @@ interface MentionState {
   timer: ReturnType<typeof setTimeout> | undefined;
   seq: number;
   lastRenderedSeq: number;
+  /** Replies at or below this seq were posted for a trigger since closed. */
+  fence: number;
   items: MentionItem[];
   indexState: IndexState;
   active: number;
@@ -113,6 +115,7 @@ const mention: MentionState = {
   timer: undefined,
   seq: 0,
   lastRenderedSeq: 0,
+  fence: 0,
   items: [],
   indexState: "skipped",
   active: -1,
@@ -153,12 +156,10 @@ function applyMessage(r: Refs, msg: ExtensionToWebview): void {
       // The suggestion is NOT cleared: like #attach-mount it is host-owned,
       // and the host posts the new conversation's suggestion just before its
       // "reset" (leaveConversation → onAttachmentsChanged, then reset).
+      // closeMention fences off every query posted so far: a late answer to
+      // one of them must not render into the new conversation's dropdown.
       closeMention(r);
       mention.dismissed = undefined;
-      // Fence off every query posted so far: a late answer to one of them
-      // must not render into the new conversation's dropdown.
-      mention.seq += 1;
-      mention.lastRenderedSeq = mention.seq;
       return;
     case "mentionResults":
       applyMentionResults(r, msg);
@@ -281,7 +282,7 @@ function applyMentionResults(
   r: Refs,
   msg: Extract<ExtensionToWebview, { type: "mentionResults" }>,
 ): void {
-  if (msg.seq < mention.lastRenderedSeq) return;
+  if (msg.seq < mention.lastRenderedSeq || msg.seq <= mention.fence) return;
   if (mention.start === undefined || mention.dismissed === mention.start) return;
   mention.lastRenderedSeq = msg.seq;
   mention.items = orderMentionItems(msg.items);
@@ -296,14 +297,21 @@ function renderMention(r: Refs): void {
   r.input.setAttribute("aria-expanded", "true");
   if (mention.active >= 0) {
     r.input.setAttribute("aria-activedescendant", `mention-opt-${mention.active}`);
+    // The list is height-capped: keep the keyboard's choice visible, since
+    // Enter accepts it whether or not it is on screen.
+    const opt = r.mentionMount.querySelector<HTMLElement>(`#mention-opt-${mention.active}`);
+    if (typeof opt?.scrollIntoView === "function") opt.scrollIntoView({ block: "nearest" });
   } else {
     r.input.removeAttribute("aria-activedescendant");
   }
 }
 
-// Closes the dropdown and forgets the trigger and any pending query. Callers
-// that need `dismissed` set it themselves.
+// Closes the dropdown and forgets the trigger and any pending query, fencing
+// off replies to queries already posted: one arriving after a new `@` was
+// typed belongs to the closed trigger, not the new one. Callers that need
+// `dismissed` set it themselves.
 function closeMention(r: Refs): void {
+  mention.fence = mention.seq;
   if (mention.timer !== undefined) clearTimeout(mention.timer);
   mention.timer = undefined;
   mention.scheduled = undefined;

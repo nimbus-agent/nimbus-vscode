@@ -580,6 +580,51 @@ describe("@ mentions", () => {
     expect($("#mention-mount").innerHTML).toBe("");
   });
 
+  test("a late reply to a removed trigger does not fill the next trigger's dropdown", () => {
+    type("@a");
+    vi.advanceTimersByTime(120);
+    const { seq } = lastQuery();
+    type("fix "); // the trigger goes away while its query is in flight
+    type("fix @b"); // a new trigger, whose own query has not been posted yet
+    dispatch({
+      type: "mentionResults",
+      seq,
+      items: [{ ...fileItem, label: "old.ts" }],
+      indexState: "skipped",
+    });
+    expect($("#mention-mount").innerHTML).toBe("");
+  });
+
+  test("rows stay on screen while the same trigger's next query is in flight", () => {
+    openWith("@a");
+    type("@ab");
+    vi.advanceTimersByTime(120);
+    expect($("#mention-mount").textContent).toContain("src/attach.ts");
+  });
+
+  test("the active option is scrolled into view", () => {
+    const items = Array.from({ length: 13 }, (_, i) => ({
+      ...fileItem,
+      key: `m1:${i}`,
+      label: `f${i}.ts`,
+    }));
+    const scrolled: string[] = [];
+    const proto = HTMLElement.prototype as unknown as { scrollIntoView?: unknown };
+    const original = proto.scrollIntoView;
+    proto.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.id);
+    };
+    try {
+      openWith("@f", items);
+      key("ArrowUp"); // wraps to the last row
+      expect(scrolled.at(-1)).toBe("mention-opt-12");
+      key("ArrowDown"); // wraps to the first
+      expect(scrolled.at(-1)).toBe("mention-opt-0");
+    } finally {
+      proto.scrollIntoView = original;
+    }
+  });
+
   test("Ctrl+Enter submits and does not pick", () => {
     openWith("fix @at");
     key("ArrowDown");
