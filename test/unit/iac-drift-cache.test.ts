@@ -114,6 +114,51 @@ describe("iac drift cache", () => {
     expect(s.latch.get("iac.driftLatest")).toBeUndefined();
   });
 
+  it("an older read finishing last does not overwrite a newer one", async () => {
+    const newer: IacDriftFinding = { ...finding, workdir: "/b", status: "drift" };
+    let resolveA: (v: { findings: IacDriftFinding[] }) => void = () => undefined;
+    let resolveB: (v: { findings: IacDriftFinding[] }) => void = () => undefined;
+    let n = 0;
+    const s = setup(
+      () =>
+        new Promise((res) => {
+          n++;
+          if (n === 1) resolveA = res;
+          else resolveB = res;
+        }),
+    );
+    const a = s.cache.get();
+    const b = s.cache.get({ fresh: true });
+    resolveB({ findings: [newer] });
+    await b;
+    resolveA({ findings: [finding] });
+    await a;
+    expect(await s.cache.get()).toEqual({ kind: "ok", findings: [newer] });
+    expect(s.calls).toHaveBeenCalledTimes(2);
+  });
+
+  it("an older success finishing last does not clear a newer failure's backoff", async () => {
+    let resolveA: (v: { findings: IacDriftFinding[] }) => void = () => undefined;
+    let rejectB: (e: unknown) => void = () => undefined;
+    let n = 0;
+    const s = setup(
+      () =>
+        new Promise((res, rej) => {
+          n++;
+          if (n === 1) resolveA = res;
+          else rejectB = rej;
+        }),
+    );
+    const a = s.cache.get();
+    const b = s.cache.get({ fresh: true });
+    rejectB(new Error("boom"));
+    expect((await b).kind).toBe("failed");
+    resolveA({ findings: [finding] });
+    expect(await a).toEqual({ kind: "ok", findings: [finding] });
+    expect(await s.cache.get()).toEqual({ kind: "failed", message: "boom" });
+    expect(s.calls).toHaveBeenCalledTimes(2);
+  });
+
   it("is disconnected with no client", async () => {
     const s = setup(async () => ({ findings: [] }));
     s.drop();

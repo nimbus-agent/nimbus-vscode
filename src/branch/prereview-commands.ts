@@ -19,10 +19,12 @@ const METHOD = "prreview.run";
 const SYNC = "Sync Branch Now";
 const RETRY = "Retry";
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
+const CHANGED = "Nimbus: the branch changed while reading — try again.";
+const MAX_TICKS = 3;
 
 export interface PreReviewDeps {
   client(): { prreviewRun(p: PrreviewRunParams): Promise<PrreviewRunResult> } | undefined;
-  watcher: { tick(): Promise<void>; current(): BranchState };
+  watcher: { tick(): Promise<void>; fresh(): BranchState | undefined };
   latch: UnsupportedLatch;
   withProgress<T>(title: string, body: () => Promise<T>): Promise<T>;
   open(title: string, content: string): Promise<void>;
@@ -44,12 +46,21 @@ export async function runPreReview(deps: PreReviewDeps): Promise<void> {
     void deps.error(latched);
     return;
   }
-  // A command run just after start-up or a branch switch must see the new branch.
-  await deps.watcher.tick();
+  // A command run just after start-up or a branch switch must see the new
+  // branch. A tick superseded by a further switch resolves without publishing,
+  // so only a state read for the branch current now is used — never the last.
+  let state: BranchState | undefined;
+  for (let i = 0; i < MAX_TICKS && state === undefined; i++) {
+    await deps.watcher.tick();
+    state = deps.watcher.fresh();
+  }
   const client = deps.client();
-  const state = deps.watcher.current();
   if (client === undefined) {
     void deps.info(NOT_CONNECTED);
+    return;
+  }
+  if (state === undefined) {
+    void deps.info(CHANGED);
     return;
   }
   if (state.kind === "idle") {

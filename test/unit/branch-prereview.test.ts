@@ -77,7 +77,7 @@ describe("prereviewTarget", () => {
 
 describe("prereviewTitle", () => {
   it("names the number or not", () => {
-    expect(prereviewTitle(brief())).toBe("Pre-review — #142.md");
+    expect(prereviewTitle(brief())).toBe("Pre-review — PR 142.md");
     expect(prereviewTitle(brief({ target: { ...brief().target, number: null } }))).toBe(
       "Pre-review.md",
     );

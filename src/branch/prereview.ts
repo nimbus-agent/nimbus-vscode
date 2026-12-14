@@ -20,8 +20,12 @@ export function prereviewTarget(pr: RefCandidate | undefined): PrereviewTarget {
   return { kind: "ok", url };
 }
 
+// No `#` or `?`: the read-only opener parses the title into a URI, where either
+// would start the fragment or query and cut the tab's name and `.md` suffix.
 export function prereviewTitle(brief: PrereviewBrief): string {
-  return brief.target.number === null ? "Pre-review.md" : `Pre-review — #${brief.target.number}.md`;
+  return brief.target.number === null
+    ? "Pre-review.md"
+    : `Pre-review — PR ${brief.target.number}.md`;
 }
 
 /**

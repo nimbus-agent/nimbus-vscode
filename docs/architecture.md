@@ -1439,8 +1439,11 @@ local index, so, like the catalog, they sit outside the pre-flight gate.
   Markdown written for a forge — is stripped of control, format and separator
   characters, escaped line by line and cut at 1,200 characters. The command
   ignores its tree-item argument, awaits `watcher.tick()` and reads the
-  target from the watcher, so a command run after a branch switch never
-  pre-reviews the previous branch. The PR must already be indexed; with none,
+  target from `watcher.fresh()` — the published state only if it was read for
+  the branch current now — so a command run after a branch switch never
+  pre-reviews the previous branch. A tick superseded by a further switch
+  resolves without publishing, so the command ticks at most three times and
+  otherwise says *the branch changed while reading — try again*. The PR must already be indexed; with none,
   the only offer is *Sync Branch Now*, which the user clicks.
 - **`ERR_` token rule.** A `-32000` is told apart only by its documented
   `ERR_…` token (the error's `code` string, else the message's leading token),
@@ -1467,11 +1470,14 @@ local index, so, like the catalog, they sit outside the pre-flight gate.
   controller skip a signal entirely — no slot, no *Loading…*, no fetch — and a
   `suppressWhenEmpty` spec's disconnected placeholder is suppressed too, so a
   non-Terraform file never shows an *Infrastructure drift* heading. The cache
-  (5-minute TTL, coalesced, epoch-fenced, 30 s failure backoff) is cleared on
+  (5-minute TTL, coalesced, epoch-fenced, 30 s failure backoff; an ordinary
+  and a fresh read can overlap, so a completed read — success or failure — is
+  applied only if it started after the last one applied) is cleared on
   reconnect and clears only its own latch key; *Show IaC Drift* always reads
   fresh and then recollects the panel. Commands in the tab (`nimbus iac drift`,
   `accept-drift`) are text to copy, never run, and are withheld for a workdir a
-  shell could misread.
+  shell could misread — including any `\\` (a UNC path), which a POSIX shell
+  reads as one `\` inside double quotes.
 
 ## Know the code you're reading
 

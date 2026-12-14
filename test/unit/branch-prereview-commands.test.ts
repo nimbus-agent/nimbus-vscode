@@ -73,7 +73,7 @@ function rpcError(code: number, message: string): Error {
 }
 
 function setup(
-  state: BranchState | (() => BranchState),
+  state: BranchState | (() => BranchState | undefined),
   over: Partial<PreReviewDeps> = {},
 ): {
   deps: PreReviewDeps;
@@ -95,8 +95,8 @@ function setup(
       tick: async () => {
         order.push("tick");
       },
-      current: () => {
-        order.push("current");
+      fresh: () => {
+        order.push("fresh");
         return read();
       },
     },
@@ -135,12 +135,37 @@ describe("runPreReview", () => {
     expect(t.run).toHaveBeenCalledWith({ url: "https://github.com/o/r/pull/2" });
   });
 
+  it("never uses a state published for a branch the user has since left", async () => {
+    // The command's tick was superseded (the user switched again mid-read), so
+    // the watcher still holds the old branch's state; fresh() withholds it.
+    let ticks = 0;
+    const t = setup(() => (ticks < 2 ? undefined : ready("c", pr(3))));
+    t.deps.watcher.tick = async () => {
+      ticks++;
+    };
+    await runPreReview(t.deps);
+    expect(ticks).toBe(2);
+    expect(t.run).toHaveBeenCalledWith({ url: "https://github.com/o/r/pull/3" });
+  });
+
+  it("gives up after three ticks that never settle on the current branch", async () => {
+    let ticks = 0;
+    const t = setup(() => undefined);
+    t.deps.watcher.tick = async () => {
+      ticks++;
+    };
+    await runPreReview(t.deps);
+    expect(ticks).toBe(3);
+    expect(t.infos).toEqual(["Nimbus: the branch changed while reading — try again."]);
+    expect(t.run).not.toHaveBeenCalled();
+  });
+
   it("sends exactly { url } under the progress title and opens the tab", async () => {
     const t = setup(ready("a", pr(142)));
     await runPreReview(t.deps);
     expect(t.run.mock.calls[0]).toEqual([{ url: "https://github.com/o/r/pull/142" }]);
     expect(t.order).toContain("progress:Pre-reviewing #142…");
-    expect(t.opened[0]?.[0]).toBe("Pre-review — #142.md");
+    expect(t.opened[0]?.[0]).toBe("Pre-review — PR 142.md");
   });
 
   it("says disconnected when there is no client, before ticking", async () => {

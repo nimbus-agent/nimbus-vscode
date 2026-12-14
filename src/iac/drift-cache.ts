@@ -51,12 +51,23 @@ export function createIacDriftCache(deps: IacDriftCacheDeps): IacDriftCache {
   let inflight: Promise<IacDriftRead> | undefined;
   let failure: { result: IacDriftRead; at: number } | undefined;
   let epoch = 0;
+  // An ordinary and a `fresh` read can overlap in one epoch: a completed read
+  // is applied only if it started after the last one applied, so an older read
+  // finishing last never overwrites a newer result (or its backoff).
+  let started = 0;
+  let applied = 0;
+  const mayApply = (mine: number, seq: number): boolean => {
+    if (mine !== epoch || seq <= applied) return false;
+    applied = seq;
+    return true;
+  };
 
   const fetchOnce = async (client: IacClientLike): Promise<IacDriftRead> => {
     const mine = epoch;
+    const seq = ++started;
     try {
       const r = await client.iacDriftLatest();
-      if (mine === epoch) {
+      if (mayApply(mine, seq)) {
         entry = { findings: r.findings, at: deps.now() };
         failure = undefined;
       }
@@ -70,7 +81,7 @@ export function createIacDriftCache(deps: IacDriftCacheDeps): IacDriftCache {
       }
       deps.log.warn(`iac drift read failed: ${errMsg(e)}`);
       const result: IacDriftRead = { kind: "failed", message: errMsg(e) };
-      if (mine === epoch) failure = { result, at: deps.now() };
+      if (mayApply(mine, seq)) failure = { result, at: deps.now() };
       return result;
     }
   };

@@ -62,7 +62,9 @@ export function isCopyableWorkdir(workdir: string): boolean {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting controls is the point
   if (/[\u0000-\u001f\u007f-\u009f"`$!%\u2018-\u201e]/.test(workdir)) return false;
   if (/[\p{Cf}\p{Zl}\p{Zp}]/u.test(workdir)) return false;
-  return !workdir.endsWith("\\");
+  // A trailing `\` would escape the closing quote; a `\\` (a UNC path) is
+  // read as one `\` inside a POSIX shell's double quotes, naming another path.
+  return !workdir.endsWith("\\") && !workdir.includes("\\\\");
 }
 
 const CONFIRM = "you confirm by typing at the terminal; the editor cannot.";

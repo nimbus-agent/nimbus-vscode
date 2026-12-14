@@ -65,6 +65,9 @@ describe("isCopyableWorkdir", () => {
   it("accepts a plain path", () => {
     expect(isCopyableWorkdir("/srv/infra")).toBe(true);
   });
+  it("accepts a drive path with single backslashes", () => {
+    expect(isCopyableWorkdir("C:\\infra\\prod")).toBe(true);
+  });
   it.each([
     'a"b',
     "a`b",
@@ -75,6 +78,8 @@ describe("isCopyableWorkdir", () => {
     "a\rb",
     "a\u0085b",
     "a\\",
+    "\\\\server\\share",
+    "a\\\\b",
     "a\u2018b",
     "a\u2019b",
     "a\u201ab",

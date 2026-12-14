@@ -436,6 +436,47 @@ describe("createBranchWatcher", () => {
     expect(s.pr?.title).toBe("B");
   });
 
+  it("fresh() withholds a state published for a branch the user has since left", async () => {
+    const c = client();
+    const r = repo("/w/a", "a");
+    const h = harness(c, [r]);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(w.fresh()).toMatchObject({ kind: "ready", branch: "a" });
+    const slow = deferred<ItemsResolveRefResult>();
+    c.resolve = (p) =>
+      "branch" in p && p.branch === "b" ? slow.promise : Promise.resolve(found(pr()));
+    r.branchName = "b";
+    const t = w.tick(); // a command's tick, for b
+    r.branchName = "c"; // the user moves on while b is read
+    slow.resolve(found(pr()));
+    await t; // superseded: resolves without publishing anything for b or c
+    expect(ready(w.current()).branch).toBe("a");
+    expect(w.fresh()).toBeUndefined();
+    await w.tick();
+    expect(w.fresh()).toMatchObject({ kind: "ready", branch: "c" });
+  });
+
+  it("fresh() returns an idle state for an idle target, and a latched state", async () => {
+    const r = repo("/w/a");
+    r.branchName = undefined;
+    const h = harness(client(), [r]);
+    const w = createBranchWatcher(h.deps);
+    await w.tick();
+    expect(w.fresh()).toMatchObject({ kind: "idle", reason: { kind: "detached" } });
+    const c = client();
+    c.resolve = async () => Promise.reject({ code: -32601, message: "Method not found" });
+    const h2 = harness(c);
+    const w2 = createBranchWatcher(h2.deps);
+    await w2.tick();
+    expect(w2.fresh()).toMatchObject({ kind: "idle", reason: { kind: "gateway-too-old" } });
+  });
+
+  it("fresh() is undefined before the first read of a ready target", () => {
+    const w = createBranchWatcher(harness(client()).deps);
+    expect(w.fresh()).toBeUndefined();
+  });
+
   it("a checkout to a detached HEAD during a read drops the result and goes idle", async () => {
     const c = client();
     const r = repo("/w/a", "a");

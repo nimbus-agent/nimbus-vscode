@@ -347,7 +347,7 @@ watcher's own choice of repository), never a row's payload:
 A closed or merged PR is pre-reviewed like an open one; its state is in the
 tab's header.
 
-**What the tab shows** (`Pre-review — #142.md`, read-only), from `brief` only:
+**What the tab shows** (`Pre-review — PR 142.md`, read-only — no `#`, which the opener's URI would read as a fragment), from `brief` only:
 
 1. **Header:** `#<number> <title>` (escaped; no `#<number>` when `number` is
    null), `repo · state` (no state when null), linked only if `target.url`
@@ -489,8 +489,9 @@ opens `IaC drift.md`, read-only:
   rendered with `inlineCode`. A pasted line must not do anything but that one
   command in bash, zsh, PowerShell or `cmd.exe`, so a workdir containing any
   control character (`U+0000`–`U+001F`, `U+007F`–`U+009F`), `"`, `` ` ``,
-  `$`, `!` (bash history), `%` (`cmd.exe` variables) or ending in `\` (which
-  would escape the closing quote) gets no command line, and says to quote the
+  `$`, `!` (bash history), `%` (`cmd.exe` variables), `\\` anywhere (a UNC
+  path: inside a POSIX shell's double quotes `\\` reads as one `\`) or ending
+  in `\` (which would escape the closing quote) gets no command line, and says to quote the
   path by hand. The Gateway's own shape rule already refuses controls, so
   this is a second line, not the only one.
 - Empty `findings`: *No drift check has run. Approve a Terraform workdir with
@@ -925,8 +926,8 @@ Unit tests for every pure module, including:
   *Loading…*, no *Needs the Nimbus Gateway* — connected or not, and a
   Terraform file in a disconnected window showing nothing; `fileDir` taken
   from the snapshot, not the live editor, on a `refresh()` replay; the command
-  lines' refusal of `"`, `` ` ``, `$`, `!`, `%`, `\n`, `\r`, a C1 control and
-  a trailing `\`; the three `-32000` cases (`ERR_IAC_DRIFT_OWNER_ONLY`,
+  lines' refusal of `"`, `` ` ``, `$`, `!`, `%`, `\n`, `\r`, a C1 control,
+  a `\\` (UNC) and a trailing `\`; the three `-32000` cases (`ERR_IAC_DRIFT_OWNER_ONLY`,
   `ERR_IAC_DRIFT_UNAVAILABLE`, unknown and unlatched); `recollect()` after
   the command reads.
 - **Pre-mortem:** the gate's always-prompt category offering no *Always send*,

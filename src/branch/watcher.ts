@@ -59,6 +59,13 @@ export interface BranchWatcher {
    * target starts at once and supersedes the older one via a generation fence.
    */
   tick(): Promise<void>;
+  /**
+   * The published state only if it was read for the target the watcher would
+   * read now (or a latch holds); undefined while that target is unread — e.g.
+   * after a tick superseded by a further branch change, which resolves without
+   * publishing. For a caller that must not act on another branch's state.
+   */
+  fresh(): BranchState | undefined;
   /** On reconnect: clears the too-old / forbidden latch. */
   reset(): void;
   dispose(): void;
@@ -411,6 +418,18 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       return { dispose: () => tickListeners.delete(l) };
     },
     tick,
+    fresh() {
+      if (latched !== undefined) return state;
+      const t = resolveTarget();
+      if (t.kind === "idle") {
+        return state.kind === "idle" && state.reason.kind === t.reason.kind ? state : undefined;
+      }
+      return state.kind === "ready" &&
+        state.repoRoot === t.repo.rootPath &&
+        state.branch === t.branch
+        ? state
+        : undefined;
+    },
     reset() {
       latched = undefined;
       // Fence out a tick still running on the old connection: without this
