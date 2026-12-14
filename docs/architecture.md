@@ -1500,7 +1500,7 @@ and reaches a model; the second reaches no model and writes nothing.
   elided or counted as files; `omissions` describe what was *left out* of a
   payload, which is a different claim. `EgressMeta.title` overrides the modal's
   default title so it names the action. The confirmation says it writes.
-- **The client is resolved after Send.** `gateCheckedPremortem` awaits the
+- **The client is resolved after Send.** `gatePremortem` awaits the
   gate's check before it resolves the live client, as Quick Ask does, so a
   cancel starts nothing and a reconnect during the preview sends through the
   new client.
@@ -1510,8 +1510,12 @@ and reaches a model; the second reaches no model and writes nothing.
   what would duplicate them. Nothing re-sends after a successful write, and the
   2-minute timeout's message says watchers may already exist, because the
   Gateway can finish a call the editor stopped waiting for.
-- **Unsupported tracker and unresolvable epic** are reported as such rather
-  than retried; the result is a read-only tab that says what was written first.
+- **Failures.** A `-32602` or an `AgentBriefError` shows the Gateway's own
+  message and offers no Retry. An unsupported tracker is not an error: it
+  comes back as a brief with `epic: null`, and the tab says the tracker is not
+  covered and nothing was analysed. Any other failure offers Retry, and the
+  timeout's message says watchers may already exist. Retry exists only before
+  a successful write; once the call has succeeded nothing can re-send.
 
 ### Secret scan
 
@@ -1538,8 +1542,7 @@ and reaches a model; the second reaches no model and writes nothing.
 - **Locating a code finding.** A finding names a service and an external id.
   `locate.ts` finds the item with a typed `queryItems` by service, type and the
   finding's modified time (verified on Gateway 12.7.4 on 2026-12-14: delta
-  0 ms), reading `rawMeta.file`, `repoRoot` and `excerptStartLine`. Local
-  types, as in `branch/ci.ts`, since the client types `rawMeta` loosely.
+  0 ms), reading `rawMeta.file`, `repoRoot` and `excerptStartLine`. `rawMeta` is read through local structural types, as `src/branch/ci.ts` does.
 - **Opening is untrusted-data handling.** `rawMeta` is index data: the path
   goes through `safeRepoPath`, then `realpath` containment in a workspace
   folder, and the check runs again at the click, since a symlink can be

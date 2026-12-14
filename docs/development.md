@@ -348,7 +348,8 @@ item below says only "VS Code" is unchecked, that is why.
     accept the watchers. The preview names the write first, offers only *Send*
     and *Show full text* (no *Always send here*, even after a skip was stored
     for another kind), and *Show full text* shows `{ epicRef }` and nothing
-    else; an unsupported tracker and an unresolvable epic each say so;
+    else; an unsupported tracker gives a tab saying it is not covered and nothing was
+    analysed, and a `-32602` shows the Gateway's message with no Retry;
     cancelling at the preview sends nothing; running it again after a write
     does not send by itself;
   - *Scan the Index for Secrets…*: the modal warns the Gateway pauses; the
