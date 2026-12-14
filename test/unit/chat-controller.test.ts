@@ -909,3 +909,132 @@ describe("ChatController", () => {
     expect(unregister).not.toHaveBeenCalled();
   });
 });
+
+describe("ChatController — client-minted session ids", () => {
+  // Gateway 12.7.4 answers a streamed Ask with done.sessionId "" and creates a
+  // session only for an id the client supplies, so the controller mints one.
+  function memStore(initial?: string): {
+    store: { get(): string | undefined; set(id: string): Promise<void>; clear(): Promise<void> };
+    writes: string[];
+  } {
+    let value = initial;
+    const writes: string[] = [];
+    return {
+      writes,
+      store: {
+        get: () => value,
+        set: async (id) => {
+          value = id;
+          writes.push(id);
+        },
+        clear: async () => {
+          value = undefined;
+        },
+      },
+    };
+  }
+
+  test("the first turn sends a minted id and stores it", async () => {
+    const { store, writes } = memStore();
+    const askStream = vi.fn((_p: string, _o?: { sessionId?: string }) =>
+      streamOf([
+        { type: "token", text: "hi" },
+        { type: "done", reply: "", sessionId: "" },
+      ]),
+    );
+    const ctrl = createChatController(
+      baseDeps(fakeChatClient({ askStream }), {
+        sessionStore: store,
+        newSessionId: () => "minted-1",
+      }),
+    );
+    await ctrl.start("hello");
+    expect(askStream.mock.calls[0]?.[1]?.sessionId).toBe("minted-1");
+    expect(writes).toEqual(["minted-1"]);
+    expect(store.get()).toBe("minted-1");
+  });
+
+  test("a follow-up turn reuses the stored id and mints nothing", async () => {
+    const { store } = memStore("existing");
+    const askStream = vi.fn((_p: string, _o?: { sessionId?: string }) =>
+      streamOf([
+        { type: "token", text: "x" },
+        { type: "done", reply: "", sessionId: "" },
+      ]),
+    );
+    const newSessionId = vi.fn(() => "never");
+    const ctrl = createChatController(
+      baseDeps(fakeChatClient({ askStream }), { sessionStore: store, newSessionId }),
+    );
+    await ctrl.start("again");
+    expect(askStream.mock.calls[0]?.[1]?.sessionId).toBe("existing");
+    expect(newSessionId).not.toHaveBeenCalled();
+  });
+
+  test("an id the Gateway assigns replaces the minted one", async () => {
+    const { store } = memStore();
+    const ctrl = createChatController(
+      baseDeps(
+        fakeChatClient({
+          askStream: () =>
+            streamOf([
+              { type: "token", text: "x" },
+              { type: "done", reply: "", sessionId: "gw-7" },
+            ]),
+        }),
+        { sessionStore: store, newSessionId: () => "minted-2" },
+      ),
+    );
+    await ctrl.start("q");
+    expect(store.get()).toBe("gw-7");
+  });
+
+  test("newConversation then a turn mints a fresh id", async () => {
+    const { store } = memStore("old");
+    const askStream = vi.fn((_p: string, _o?: { sessionId?: string }) =>
+      streamOf([
+        { type: "token", text: "x" },
+        { type: "done", reply: "", sessionId: "" },
+      ]),
+    );
+    const ctrl = createChatController(
+      baseDeps(fakeChatClient({ askStream }), {
+        sessionStore: store,
+        newSessionId: () => "fresh",
+      }),
+    );
+    await ctrl.newConversation();
+    await ctrl.start("q");
+    expect(askStream.mock.calls[0]?.[1]?.sessionId).toBe("fresh");
+    expect(store.get()).toBe("fresh");
+  });
+
+  test("a second start during the first is still refused", async () => {
+    const { store } = memStore();
+    const ctrl = createChatController(
+      baseDeps(fakeChatClient(), { sessionStore: store, newSessionId: () => "m" }),
+    );
+    const p = ctrl.start("first");
+    await expect(ctrl.start("second")).rejects.toThrow(/in progress/i);
+    await ctrl.stop();
+    await p;
+  });
+
+  test("the default minter produces a UUID", async () => {
+    const { store } = memStore();
+    const ctrl = createChatController(
+      baseDeps(
+        fakeChatClient({
+          askStream: () =>
+            streamOf([
+              { type: "token", text: "x" },
+              { type: "done", reply: "", sessionId: "" },
+            ]),
+        }),
+        { sessionStore: store },
+      ),
+    );
+    await ctrl.start("q");
+    expect(store.get()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  });
+});

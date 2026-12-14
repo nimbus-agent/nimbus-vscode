@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { AskStreamHandle, AskStreamOptions, StreamEvent } from "@nimbus-dev/client";
 
 import { errMsg, type Logger } from "../logging.js";
@@ -33,6 +35,8 @@ export interface ChatControllerDeps {
   readFile(path: string): string | undefined;
   /** Fired after the attachment set changes (attach, detach, conversation switch). */
   onAttachmentsChanged?: () => void;
+  /** Mints the id of a new conversation's session. Defaults to a random UUID. */
+  newSessionId?: () => string;
 }
 
 export interface ChatController {
@@ -48,13 +52,16 @@ export interface ChatController {
   attachments(): readonly Attachment[];
 }
 
+// Every turn carries a session id, minted here for a conversation's first
+// turn. Gateway 12.7.4 answers a streamed Ask with `done.sessionId` "" and
+// records a session only for an id the client supplies, so waiting for the
+// Gateway to assign one left the Sessions view empty and chat resume dead. A
+// Gateway that does assign one still wins: handleEvent stores it on "done".
 function buildAskStreamOptions(
-  sessionStore: SessionStore,
+  sessionId: string,
   agent: (() => string) | undefined,
 ): AskStreamOptions {
-  const opts: AskStreamOptions = {};
-  const sid = sessionStore.get();
-  if (sid !== undefined) opts.sessionId = sid;
+  const opts: AskStreamOptions = { sessionId };
   const agentName = agent?.() ?? "";
   if (agentName.length > 0) opts.agent = agentName;
   return opts;
@@ -187,7 +194,11 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       // Only persist when this stream is still the active one — a concurrent
       // resume()/stop()/newConversation() may have superseded it, and a late
       // "done" must not clobber the session they switched to.
-      if (ev.sessionId.length > 0 && active === handle) {
+      if (
+        ev.sessionId.length > 0 &&
+        active === handle &&
+        ev.sessionId !== deps.sessionStore.get()
+      ) {
         await deps.sessionStore.set(ev.sessionId);
       }
       return true;
@@ -259,7 +270,9 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       // stand with no retraction (no synchronous askStream() throw to catch
       // it) and the buffered turn chips would leak into the NEXT turn's
       // bubble instead of this one's.
-      const opts = buildAskStreamOptions(deps.sessionStore, deps.agent);
+      const stored = deps.sessionStore.get();
+      const sessionId = stored ?? (deps.newSessionId ?? randomUUID)();
+      const opts = buildAskStreamOptions(sessionId, deps.agent);
       // Resolve now, not at attach time, so a file edited since attaching sends
       // what the user is actually looking at. The manifest is posted BEFORE the
       // request goes out: the composer is this surface's pre-flight preview, so
@@ -309,6 +322,11 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       active = handle;
       post({ type: "userMessage", text: input });
       try {
+        // Stored once the request is out, and after `active` is set so a second
+        // start() in the meantime is still refused. Stored before the reply, so
+        // a session the Gateway records mid-turn is already the current one
+        // (Clear Session, the Sessions view's "current" mark, resume on reload).
+        if (stored === undefined) await deps.sessionStore.set(sessionId);
         const sawContent = await consumeStream(handle);
         // A stream that ends without any token/error/HITL event produced no
         // answer — common when the Gateway has no working LLM provider. An
