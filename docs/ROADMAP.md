@@ -163,7 +163,8 @@ review and its build, and reading code you did not write.
     build and comments.
   - **A Bitbucket fork link for the drafted PR description.** A Bitbucket
     fork gets *Copy* only, because the cross-repository `dest` form of its
-    new-pull-request URL could not be confirmed. Done when: that form is
+    new-pull-request URL could not be confirmed (re-checked 2026-12-14: still
+    no documented form). Done when: that form is
     confirmed against a real Bitbucket fork and `pr-url.ts` builds it.
 
 ### Phase 2 — Answers become edits

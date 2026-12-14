@@ -152,14 +152,37 @@ here from the roadmap, which now holds only work that is not built.
   *Show full text*, cancel, the fix diff, the draft buffer, *Copy and open on
   GitHub*). What it found and fixed is in `docs/architecture.md`. A second pass
   that day drove the build-finished notification, the blame hover yielding on
-  the step's line, and a secret, binary and symlinked file refusing. Not
-  checked: GitLab or Bitbucket remotes.
-- **Faster attaching.** Unit tests cover the host and the webview; not yet
-  checked in a real editor:
-  - the `@` dropdown, in VS Code and in Antigravity (keys, scrolling, focus
-    staying in the textarea);
-  - dropping files from the Explorer with and without Shift, and so whether the
-    "Hold Shift" hint is needed and what it should say;
+  the step's line, and a secret, binary and symlinked file refusing. The round
+  of 2026-12-14 against Gateway 12.7.4 drove the Phase 1 polish: no draft label
+  on a non-draft PR, a handled mark dropping the count, the unsaved-edit drift
+  note. Not checked:
+  - GitLab or Bitbucket remotes;
+  - a draft PR converted to ready (the label should go after the next sync);
+  - a new reply on the forge re-opening a handled thread.
+- **Draft Pull Request Description.** Not checked: whether a GitLab fork's
+  merge request link lands on the right target project on a real fork. A
+  Bitbucket fork's cross-repository link is a roadmap item, not a check.
+- **Quick Ask as a diff.** The round of 2026-12-14 confirmed *Fix* opening a
+  diff against the real file and writing nothing. Not checked:
+  - *Show as diff* on a non-edit preset (*Explain*), and editing the file
+    before clicking it refusing the diff;
+  - *Docstring* on a small file with no selection: a whole-file diff that
+    keeps the code;
+  - a CRLF file showing only the changed lines;
+  - an untitled buffer: text only, no offer.
+- **Ask Nimbus lens.** The round of 2026-12-14 confirmed a click attaching the
+  right lines. Not checked: whether TypeScript reports `const f = () => {}` as
+  a Function symbol (if not, arrow-function components get no lens), and lens
+  refresh on large files.
+- **Faster attaching.** The round of 2026-12-14 drove the `@` dropdown in VS
+  Code, the suggested chip and Search's *Attach to Ask*. Not yet checked:
+  - the `@` dropdown in Antigravity (keys, scrolling, focus staying in the
+    textarea);
+  - dropping files from the Explorer with and without Shift. The result
+    decides the hint: reaching the panel without Shift → *Drop files here*;
+    only with Shift → *Hold Shift to drop files here*; never → the drop
+    handlers and the `dropFiles` message are removed, the finding goes in
+    `architecture.md` and a roadmap note is left;
   - the Search *Attach to Ask* button keeping the Quick Pick open, including
     when the click is what creates the Ask panel;
   - the suggested chip after the last editor is closed (it should go);
@@ -167,11 +190,10 @@ here from the roadmap, which now holds only work that is not built.
     and the suggestion;
   - pressing Enter while a newer mention query is still pending;
   - IME composition: Enter commits the composition and does not pick a row.
-- **Search preview, filters and history.** Unit tests cover the parser, the
-  history store, the renderer and the picker's wiring; not yet checked in a
-  real editor, in VS Code and in Antigravity:
-  - the preview opening on the first highlight while the Quick Pick keeps focus
-    (if it closes the picker, set `ignoreFocusOut` as the fallback);
+- **Search preview, filters and history.** The round of 2026-12-14 drove, in
+  VS Code, the filters, the preview following the highlight with the picker
+  open, a saved search and *Attach to Ask*. Not yet checked:
+  - any of it in Antigravity;
   - the preview tab closing when the search is hidden, including when a hit
     was accepted (one with an https URL or no source as well as a file);
   - `workbench.editor.enablePreview: false` still yielding a single preview
@@ -180,8 +202,8 @@ here from the roadmap, which now holds only work that is not built.
     services and types intact) leaving the preview tab alone;
   - when a warning row leads the list, the top hit is not auto-previewed (the
     first active row is the warning, not a result).
-- **Index view filters and paging.** Unit tests cover the view state, the rows
-  and the commands; not yet checked in a real editor:
+- **Index view filters and paging.** The round of 2026-12-14 drove *Load more*
+  and *Filter Index…*. Not yet checked:
   - *Load more* keeping expanded service groups expanded, and focus in place;
   - keyboard focus staying on the *Load more* row when it turns into
     *Loading more…*;
@@ -193,12 +215,12 @@ here from the roadmap, which now holds only work that is not built.
   - Esc at any step of the *Filter Index…* picker keeping the loaded pages;
   - the transient *Failed to load index* row during *Reconnect*, and the view
     returning to page one afterwards.
-- **Sessions.** Unit tests cover the rows, the commands and their wiring; not
-  yet checked in a real editor:
+- **Sessions.** The round of 2026-12-14 drove rename, pin, search, *Clear All*
+  keeping a pin, and clear, and chat creating sessions. Export and resume
+  could not be judged: Gateway 12.7.4 stores streamed replies empty (see
+  `architecture.md`). Not yet checked:
   - renaming or pinning a session created from the CLI shows the Gateway's
     refusal as an info message, in its own words, and refreshes the view;
-  - *Clear All Sessions…* keeps the pinned sessions, and its message counts
-    them;
   - clearing the session the chat panel is on while a reply is streaming stops
     the reply and leaves the panel on a new conversation, with nothing written
     back into the cleared session;
@@ -207,56 +229,46 @@ here from the roadmap, which now holds only work that is not built.
     into a cleared one;
   - whether a truncated export (`hasMore`, more than 500 turns) holds the first
     or the latest turns — the *Incomplete* note should then say which.
-- **Trust you can see.** Unit tests cover the live ledger, the audit commands,
-  the summary row and the troubleshooter's health; not yet checked in a real
-  editor:
-  - the status-bar badge and the Egress view move on an append, without a
-    refresh;
+- **Trust you can see.** The round of 2026-12-14 drove approval history,
+  tool calls, *Verify Audit Chain*, the troubleshooter's index health, and the
+  Egress view's newest rows and live append. Not yet checked:
+  - the status-bar badge moving on an append, without a refresh;
   - against an older Gateway that never sends `egress.appended`, the badge
     still polls;
-  - *Show Approval History…* against real approve and reject decisions,
-    including a standing rule;
-  - *Show Tool Calls…* for a session that used tools, from a Sessions row and
-    from the palette;
+  - *Show Approval History…* listing a decision made by a standing rule;
   - the order the Gateway returns tool-call pages in (newest or oldest
     first), and that a session with more than 100 calls pages through to the
     end rather than stopping at the first page;
   - the *Calls mentioning this file* scope, on a file a tool read, and its
     no-match message;
-  - *Verify Audit Chain* on a real chain;
   - the troubleshooter with an empty index, with a consent request pending,
     and against a wedged Gateway (it should open within about 9 s).
-- **Agent-kit hint.** Unit tests cover the `mcp.json` check, the hint's
-  conditions and both commands; not yet checked in a real editor:
-  - the hint showing once per session after connect, and not again after a
-    reconnect;
-  - *Open in Terminal* typing `nimbus agent install vscode --scope project`
-    into a `Nimbus` terminal in folder 0 without running it;
+- **Agent-kit hint.** The round of 2026-12-14 confirmed the hint, *Open in
+  Terminal* typing the command without running it, and *Check Agent Kit*. Not
+  yet checked:
+  - the hint not showing again after a reconnect;
+  - where *Open in Terminal*'s terminal opens in a remote window;
   - *Not for This Workspace* and *Never* each keeping it away next session;
   - a workspace opened untrusted: no hint until trust is granted, then one;
     and *Check Agent Kit* there reporting with no *Open in Terminal*;
   - *Check Agent Kit* while disconnected, and with a hand-edited (drifted)
     and a broken `.vscode/mcp.json`.
-- **Open Referenced Item.** Unit tests cover detection, resolution and the
-  fetch flow; not yet checked in a real editor against an indexed repository:
-  - a GitHub pull-request URL, `#n`, `GH-n` and `owner/repo#n`, and a GitLab
-    `!n` in a comment, each opening the indexed item;
-  - an unindexed URL's *Fetch It Now* — the progress notification, a row in
-    the egress ledger, then the item opening — and *Open in Browser*;
+- **Open Referenced Item.** The round of 2026-12-14 opened GitHub references,
+  ran *Fetch It Now* to an opened item, and opened a cross-repository
+  reference in the browser. Not yet checked:
+  - a GitLab `!n` in a comment, and `group/sub/repo!n`;
   - an ambiguous reference's Quick Pick.
   Right after startup, `#n` may read *no GitHub or GitLab remote* until the
   git extension finishes scanning the repository; trying again a moment later
   should resolve it.
-- **Streaming Quick Ask.** Unit tests cover the stream consumer, the gate and
-  the command's wiring; not yet checked in a real editor:
-  - the reply tab opening beside the editor on the first token, keeping focus,
-    and refreshing as the answer grows;
-  - *Cancel* on *Nimbus is answering…* stopping the answer, before and after
-    the first token, with *— stopped —* only in a tab that had opened;
+- **Streaming Quick Ask.** The round of 2026-12-14 confirmed the reply
+  streaming into its tab and *Cancel* before and after the first token. Not
+  yet checked:
   - an edit preset's tab turning into its prose (or *The suggested change is
     open as a diff.*) as the diff opens, with no second `Nimbus reply.md`;
   - *Waiting for your approval…* on the notification when a tool call needs
-    consent;
+    consent (unreachable on Gateway 12.7.4, whose consent requests never reach
+    the editor);
   - whether each Quick Ask now adds a Sessions row. If it does, say so in
     `docs/architecture.md`, and refreshing the Sessions view on `done`, as the
     Ask panel does, is a follow-up.
