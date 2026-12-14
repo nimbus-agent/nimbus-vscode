@@ -41,6 +41,7 @@ const GATED_BRIEF_CALLS = [
   ".agentsGhost(",
   ".agentsOwnership(",
   ".agentsDecisions(",
+  ".agentsGlossary(",
   ".agentsChangelog(",
   ".agentsConflicts(",
   ".agentsHuddle(",

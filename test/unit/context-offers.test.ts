@@ -30,7 +30,7 @@ describe("offersFor", () => {
 
   test("omits the editor-backed briefs when there is no file", () => {
     const ids = offersFor(withoutFile).map((o) => o.briefId);
-    expect(ids).toEqual(["decisions", "changelog", "huddle", "janitor", "preflight"]);
+    expect(ids).toEqual(["decisions", "glossary", "changelog", "huddle", "janitor", "preflight"]);
   });
 
   test("leaves the prompted briefs without arguments — they ask for their own input", () => {
@@ -61,6 +61,29 @@ describe("offersFor", () => {
         expect(offer !== undefined && "args" in offer).toBe(false);
       }
     }
+  });
+
+  test("pre-fills the glossary term from a qualifying selection, else offers it bare", () => {
+    const withSelection = (selection: string) =>
+      buildSnapshot({
+        generation: 3,
+        editor: {
+          path: "src/a.ts",
+          scheme: "file",
+          languageId: "typescript",
+          line: 1,
+          selection,
+          isDirty: false,
+        },
+      });
+    const glossary = (s: ReturnType<typeof withSelection>) =>
+      offersFor(s).find((o) => o.briefId === "glossary");
+    expect(glossary(withSelection("  ledger  "))?.args).toEqual([{ term: "ledger" }]);
+    expect(glossary(withSelection("two\nlines"))?.args).toBeUndefined();
+    expect(glossary(withSelection("x".repeat(65)))?.args).toBeUndefined();
+    expect(glossary(withFile)?.command).toBe("nimbus.brief.glossary");
+    expect(glossary(withFile)?.args).toBeUndefined();
+    expect(glossary(withoutFile)?.command).toBe("nimbus.brief.glossary");
   });
 
   test("offers the ownership brief bare when a path is known, and not otherwise", () => {

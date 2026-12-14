@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   fileParams,
+  isGlossaryTerm,
   janitorParams,
   preflightParams,
   rootFor,
@@ -158,5 +159,16 @@ describe("sameFile", () => {
   test("keeps POSIX paths case-sensitive", () => {
     expect(sameFile("/r/A.ts", "/r/a.ts")).toBe(false);
     expect(sameFile("/r/a.ts", "/r/a.ts")).toBe(true);
+  });
+});
+
+describe("isGlossaryTerm", () => {
+  test("takes 1 to 64 single-line characters with no control characters", () => {
+    expect(isGlossaryTerm("idempotency key")).toBe(true);
+    expect(isGlossaryTerm("x".repeat(64))).toBe(true);
+    expect(isGlossaryTerm("")).toBe(false);
+    expect(isGlossaryTerm("x".repeat(65))).toBe(false);
+    expect(isGlossaryTerm("a\nb")).toBe(false);
+    expect(isGlossaryTerm("a\u0007b")).toBe(false);
   });
 });

@@ -153,6 +153,23 @@ function harness(
             truncatedSources: 0,
           },
         }),
+        glossary: record("glossary", {
+          ...BASE,
+          kind: "glossary",
+          query: { term: "ledger", limit: 20 },
+          mode: "list",
+          entries: [],
+          matchedVia: null,
+          suggestions: [],
+          stats: {
+            total: 0,
+            pending: 0,
+            vetoed: 0,
+            manual: 0,
+            lastPassAt: null,
+            truncatedSources: 0,
+          },
+        }),
         changelog: record("changelog", {
           ...BASE,
           kind: "changelog",
@@ -192,6 +209,7 @@ function harness(
     }),
     roots: () => ["/home/dev/proj"],
     repoRelative: async () => undefined,
+    wordAtCursor: () => "cursorword",
     services: async () => ({
       repo: [svc("pay")],
       all: [svc("ledger"), svc("pay"), svc("auth")],
@@ -377,6 +395,93 @@ describe("brief commands", () => {
     const h = harness({ activeEditor: () => undefined });
     await createBriefCommands(h.deps).changelog({ service: "pay" });
     expect(h.calls[0]?.params).toEqual({ service: "pay" });
+  });
+
+  describe("glossary", () => {
+    const withSelection = (text: string): Partial<BriefCommandDeps> => ({
+      activeEditor: () => ({
+        document: {
+          getText: () => text,
+          fileName: "/home/dev/proj/src/a.ts",
+          languageId: "ts",
+          uri: { scheme: "file" },
+          lineAt: () => ({ text: "" }),
+        },
+        selection: {
+          isEmpty: false,
+          active: { line: 1, character: 0 },
+          start: { line: 0, character: 0 },
+          end: { line: 1, character: 0 },
+        },
+      }),
+    });
+
+    test("an arg sends that term with no prompt", async () => {
+      const h = harness();
+      await createBriefCommands(h.deps).glossary({ term: "ledger" });
+      expect(h.prompts).toEqual([]);
+      expect(h.calls[0]?.brief).toBe("glossary");
+      expect(h.calls[0]?.params).toEqual({ term: "ledger" });
+      expect(h.calls[0]?.meta).toEqual({
+        action: "What does this mean? (agents.glossary)",
+        files: [],
+        inputs: ["term: ledger"],
+        omissions: [],
+      });
+    });
+
+    test("a single-line selection is trimmed and sent without a prompt", async () => {
+      const h = harness(withSelection("  ledger  "));
+      await createBriefCommands(h.deps).glossary();
+      expect(h.prompts).toEqual([]);
+      expect(h.calls[0]?.params).toEqual({ term: "ledger" });
+    });
+
+    test("a two-line selection opens the input box prefilled with the word at the cursor", async () => {
+      const h = harness(withSelection("a\nb"), undefined, ["idem"]);
+      await createBriefCommands(h.deps).glossary();
+      expect(h.prefills).toEqual(["cursorword"]);
+      expect(h.calls[0]?.params).toEqual({ term: "idem" });
+    });
+
+    test("the input box rejects a term the Gateway-side rule would refuse", async () => {
+      const h = harness({}, undefined, [undefined]);
+      await createBriefCommands(h.deps).glossary();
+      const validate = h.validators[0];
+      expect(validate?.("x".repeat(65))).toBeDefined();
+      expect(validate?.("ok term")).toBeUndefined();
+      expect(validate?.("")).toBeUndefined();
+    });
+
+    test("an empty submit sends {} and the manifest says the whole glossary", async () => {
+      const h = harness({}, undefined, [""]);
+      await createBriefCommands(h.deps).glossary();
+      expect(h.calls[0]?.params).toEqual({});
+      expect(h.calls[0]?.meta).toEqual({
+        action: "What does this mean? (agents.glossary)",
+        files: [],
+        inputs: ["term: (whole glossary)"],
+        omissions: [],
+      });
+    });
+
+    test("Escape sends nothing", async () => {
+      const h = harness({}, undefined, [undefined]);
+      await createBriefCommands(h.deps).glossary();
+      expect(h.calls).toEqual([]);
+      expect(h.opened).toEqual([]);
+    });
+
+    test("with no editor the input box has no prefill", async () => {
+      const h = harness(
+        { activeEditor: () => undefined, wordAtCursor: () => undefined },
+        undefined,
+        ["x"],
+      );
+      await createBriefCommands(h.deps).glossary();
+      expect(h.prefills).toEqual([undefined]);
+      expect(h.calls[0]?.params).toEqual({ term: "x" });
+    });
   });
 
   test("huddle needs no editor and sends no files", async () => {

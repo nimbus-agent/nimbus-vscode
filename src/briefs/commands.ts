@@ -1,5 +1,5 @@
 import type { ServiceView } from "@nimbus-dev/client";
-import type { ServiceArg } from "../context/protocol.js";
+import type { ServiceArg, TermArg } from "../context/protocol.js";
 import { type GatedBriefs, isEgressCancelled } from "../egress/gated-client.js";
 import type { EgressMeta } from "../egress/preflight.js";
 import { errMsg, type Logger } from "../logging.js";
@@ -9,6 +9,7 @@ import { memoryFolder, type NamespaceStore } from "./namespace-store.js";
 import {
   type EditorTarget,
   fileParams,
+  isGlossaryTerm,
   type JanitorTarget,
   janitorParams,
   preflightParams,
@@ -21,6 +22,7 @@ import {
   renderConflicts,
   renderDecisions,
   renderGhost,
+  renderGlossary,
   renderHuddle,
   renderJanitor,
   renderOwnership,
@@ -52,6 +54,8 @@ export interface BriefCommandDeps {
    * services, and every service. undefined when disconnected, the read failed
    * or the catalog is empty — the picker then offers only *All services*.
    */
+  /** The word under the cursor of the active editor, to prefill the glossary prompt. */
+  wordAtCursor(): string | undefined;
   services(): Promise<{ repo: readonly ServiceView[]; all: readonly ServiceView[] } | undefined>;
   /** Injected so relative times in rendered briefs stay deterministic in tests. */
   now(): number;
@@ -93,6 +97,12 @@ export interface BriefCommands {
   /** `arg.service` skips the picker; without it the user picks a service, or all of them. */
   decisions(arg?: ServiceArg): Promise<void>;
   changelog(arg?: ServiceArg): Promise<void>;
+  /**
+   * `arg.term` skips every prompt; without it a single-line selection is the term,
+   * else an input box (prefilled with the word at the cursor) asks, and an empty
+   * answer lists the whole glossary.
+   */
+  glossary(arg?: TermArg): Promise<void>;
   /** Always the active editor's file: the palette, the menu and the panel's Service row run it bare. */
   ownership(): Promise<void>;
   janitor(): Promise<void>;
@@ -118,6 +128,16 @@ function serviceMeta(id: BriefId, service: string | undefined): EgressMeta {
     action: `${briefSpec(id).label} (agents.${id})`,
     files: [],
     inputs: [`service: ${service ?? "all"}`],
+    omissions: [],
+  };
+}
+
+// A `term` brief sends no file either; an absent term is the whole glossary.
+function termMeta(term: string | undefined): EgressMeta {
+  return {
+    action: `${briefSpec("glossary").label} (agents.glossary)`,
+    files: [],
+    inputs: [`term: ${term ?? "(whole glossary)"}`],
     omissions: [],
   };
 }
@@ -274,6 +294,30 @@ export function createBriefCommands(deps: BriefCommandDeps): BriefCommands {
     return picked.service === undefined ? {} : { service: picked.service };
   };
 
+  // undefined = Escape, { } = the whole glossary, { term } = one term. A
+  // single-line selection that is a valid term is used as is, without a prompt:
+  // selecting it was the question. Anything else asks, prefilled with the word
+  // at the cursor, which the user still edits and confirms.
+  const pickTerm = async (): Promise<{ term?: string } | undefined> => {
+    const editor = deps.activeEditor();
+    if (editor !== undefined && !editor.selection.isEmpty) {
+      const selected = editor.document.getText(editor.selection).trim();
+      if (isGlossaryTerm(selected)) return { term: selected };
+    }
+    const prefill = deps.wordAtCursor();
+    const answer = await deps.window.showInputBox({
+      prompt: "Term to look up (blank lists the whole glossary)",
+      ...(prefill === undefined ? {} : { value: prefill }),
+      validateInput: (v) =>
+        v.trim().length === 0 || isGlossaryTerm(v.trim())
+          ? undefined
+          : "A term is 1 to 64 characters on one line.",
+    });
+    if (answer === undefined) return undefined;
+    const term = answer.trim();
+    return term.length === 0 ? {} : { term };
+  };
+
   const askJanitor = async (): Promise<JanitorTarget | undefined> => {
     const editor = deps.activeEditor();
     const prefill =
@@ -379,6 +423,16 @@ export function createBriefCommands(deps: BriefCommandDeps): BriefCommands {
       );
       if (brief === undefined) return;
       await afterSend("changelog", () => show("changelog", renderChangelog(brief, deps.now())));
+    },
+
+    glossary: async (arg) => {
+      const params = arg ?? (await pickTerm());
+      if (params === undefined) return;
+      const brief = await contain("glossary", async () =>
+        connected()?.glossary(params, termMeta(params.term), "Nimbus: looking up the term…"),
+      );
+      if (brief === undefined) return;
+      await afterSend("glossary", () => show("glossary", renderGlossary(brief)));
     },
 
     ownership: async () => {

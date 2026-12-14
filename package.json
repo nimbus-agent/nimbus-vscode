@@ -373,6 +373,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.brief.glossary",
+        "title": "What does this mean?",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.brief.huddle",
         "title": "Team huddle",
         "category": "Nimbus"
@@ -1244,6 +1249,11 @@
           "command": "nimbus.openReference",
           "when": "editorTextFocus",
           "group": "nimbus@12"
+        },
+        {
+          "command": "nimbus.brief.glossary",
+          "when": "editorHasSelection",
+          "group": "nimbus@13"
         }
       ],
       "scm/title": [

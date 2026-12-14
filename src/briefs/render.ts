@@ -3,6 +3,7 @@ import type {
   ConflictBrief,
   DecisionsBrief,
   GhostBrief,
+  GlossaryBrief,
   HuddleBrief,
   JanitorBrief,
   OwnershipBrief,
@@ -305,6 +306,72 @@ export function renderDecisions(brief: DecisionsBrief, now: number): string {
       ? `No decisions found for ${scope}.`
       : brief.entries.map((e) => decisionBlock(e, now)).join("\n");
   return `Decisions for ${scope}:\n\n${body}\n\n${stats}${gapsFooter(brief)}`;
+}
+
+type GlossaryEntryRow = GlossaryBrief["entries"][number];
+
+function glossaryEntry(e: GlossaryEntryRow, full: boolean): string {
+  const head = `- **${escapeInline(e.term)}** — in ${plural(e.docFreq, "document")}, across ${plural(e.serviceSpread, "service")}`;
+  const lines = [head];
+  lines.push(
+    e.definition === null || e.definition.length === 0
+      ? "  - No definition yet."
+      : `  - ${escapeInline(e.definition)}${e.definitionSource === null ? "" : ` _(${e.definitionSource})_`}`,
+  );
+  if (full) {
+    if (e.synonyms.length > 0) {
+      lines.push(`  - Also called: ${e.synonyms.map((s) => escapeInline(s)).join(", ")}`);
+    }
+    if (e.nearMisses.length > 0) {
+      lines.push(
+        `  - Not to be confused with: ${e.nearMisses.map((s) => escapeInline(s)).join(", ")}`,
+      );
+    }
+    if (e.topSources.length > 0) {
+      const links = e.topSources.map((s) => {
+        const url = safeExternalUrl(s.url);
+        const title = escapeInline(s.title);
+        return url === undefined ? title : `[${title}](${url})`;
+      });
+      lines.push(`  - Sources: ${links.join(", ")}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function glossaryStats(brief: GlossaryBrief): string {
+  const s = brief.stats;
+  const parts = [`${s.total} known`];
+  if (s.hidden !== undefined) parts.push(`${s.hidden} hidden`);
+  parts.push(`${s.manual} manual`);
+  if (s.agent !== undefined) parts.push(`${s.agent} agent-captured`);
+  parts.push(`${s.pending} pending`, `${s.vetoed} vetoed`);
+  return `_Glossary: ${parts.join(", ")}._`;
+}
+
+export function renderGlossary(brief: GlossaryBrief): string {
+  const stats = glossaryStats(brief);
+  const term = brief.query.term === null ? undefined : escapeInline(brief.query.term);
+  let body: string;
+  if (brief.mode === "miss") {
+    const suggestions =
+      brief.suggestions.length === 0
+        ? ""
+        : `\n\nDid you mean:\n${brief.suggestions.map((s) => `- ${escapeInline(s)}`).join("\n")}`;
+    body = `**${term ?? "That term"}** is not in the glossary.${suggestions}`;
+  } else if (brief.mode === "term") {
+    const via = brief.matchedVia === "synonym" ? " _(matched as a synonym)_" : "";
+    body =
+      brief.entries.length === 0
+        ? `**${term ?? "That term"}** is not in the glossary.`
+        : `${via === "" ? "" : `Matched${via}.\n\n`}${brief.entries.map((e) => glossaryEntry(e, true)).join("\n")}`;
+  } else {
+    body =
+      brief.entries.length === 0
+        ? "The glossary is empty."
+        : `Glossary terms:\n\n${brief.entries.map((e) => glossaryEntry(e, false)).join("\n")}`;
+  }
+  return `${body}\n\n${stats}${gapsFooter(brief)}`;
 }
 
 type ChangelogRow = ChangelogBrief["mergedPrs"][number];

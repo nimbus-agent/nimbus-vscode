@@ -3,6 +3,7 @@ import type {
   ConflictBrief,
   DecisionsBrief,
   GhostBrief,
+  GlossaryBrief,
   HuddleBrief,
   JanitorBrief,
   OwnershipBrief,
@@ -17,6 +18,7 @@ import {
   renderConflicts,
   renderDecisions,
   renderGhost,
+  renderGlossary,
   renderHuddle,
   renderJanitor,
   renderOwnership,
@@ -757,5 +759,128 @@ describe("renderChangelog", () => {
       1_000_000,
     );
     expect(out).toContain("service `pay`");
+  });
+});
+
+describe("renderGlossary", () => {
+  const stats = {
+    total: 40,
+    pending: 2,
+    vetoed: 1,
+    manual: 5,
+    lastPassAt: null,
+    truncatedSources: 0,
+  };
+  const entry = (over: Record<string, unknown> = {}) => ({
+    term: "ledger",
+    definition: "The append-only record of *payments*.",
+    definitionSource: "llm" as const,
+    docFreq: 14,
+    score: 3.2,
+    serviceSpread: 3,
+    firstSeenAt: 0,
+    lastSeenAt: 0,
+    topSources: [
+      {
+        itemId: "i1",
+        title: "Ledger design",
+        url: "https://x.io/ledger",
+        service: "notion",
+        modifiedAt: 0,
+      },
+      { itemId: "i2", title: "Bad", url: "javascript:alert(1)", service: "slack", modifiedAt: 0 },
+    ],
+    synonyms: ["books"],
+    nearMisses: [],
+    ...over,
+  });
+  const brief = (over: Partial<GlossaryBrief> = {}): GlossaryBrief =>
+    ({
+      ...BASE,
+      kind: "glossary",
+      query: { term: "ledger", limit: 20 },
+      mode: "term",
+      entries: [entry()],
+      matchedVia: "exact",
+      suggestions: [],
+      stats,
+      ...over,
+    }) as GlossaryBrief;
+
+  test("term mode shows the definition, sources, links only http(s), and synonyms", () => {
+    const out = renderGlossary(brief());
+    expect(out).toContain("ledger");
+    expect(out).toContain("append-only record of");
+    expect(out).toContain("[Ledger design](https://x.io/ledger)");
+    expect(out).not.toContain("javascript:");
+    expect(out).toContain("books");
+    expect(out).toContain("14");
+  });
+
+  test("a synonym match says so, and a missing definition says so", () => {
+    const out = renderGlossary(
+      brief({
+        matchedVia: "synonym",
+        entries: [entry({ definition: null, definitionSource: null })],
+      }),
+    );
+    expect(out).toContain("synonym");
+    expect(out).toContain("No definition yet");
+  });
+
+  test("escapes a term so it cannot inject Markdown", () => {
+    expect(renderGlossary(brief({ entries: [entry({ term: "[x](http://evil)" })] }))).not.toContain(
+      "[x](http://evil)",
+    );
+  });
+
+  test("miss mode lists the suggestions", () => {
+    const out = renderGlossary(
+      brief({
+        mode: "miss",
+        entries: [],
+        matchedVia: null,
+        suggestions: ["ledger entry", "ledgers"],
+      }),
+    );
+    expect(out).toContain("not in the glossary");
+    expect(out).toContain("ledger entry");
+    expect(out).toContain("ledgers");
+  });
+
+  test("a miss with no suggestions still reads as a miss", () => {
+    const out = renderGlossary(brief({ mode: "miss", entries: [], suggestions: [] }));
+    expect(out).toContain("not in the glossary");
+  });
+
+  test("list mode lists the terms with counts, and renders optional stats only when present", () => {
+    const list = brief({
+      mode: "list",
+      query: { term: null, limit: 20 },
+      entries: [entry(), entry({ term: "idempotency key", definition: null })],
+      matchedVia: null,
+    });
+    const out = renderGlossary(list);
+    expect(out).toContain("ledger");
+    expect(out).toContain("idempotency key");
+    expect(out).toContain("40");
+    expect(out).not.toContain("hidden");
+    expect(out).not.toContain("agent-captured");
+    const out2 = renderGlossary({ ...list, stats: { ...stats, hidden: 3, agent: 4 } });
+    expect(out2).toContain("3 hidden");
+    expect(out2).toContain("4 agent-captured");
+  });
+
+  test("an empty list says the glossary is empty, and gaps follow", () => {
+    const out = renderGlossary(
+      brief({
+        mode: "list",
+        entries: [],
+        matchedVia: null,
+        gaps: [{ detail: "glossary pass has not run" }] as never,
+      }),
+    );
+    expect(out).toContain("glossary is empty");
+    expect(out).toContain("glossary pass has not run");
   });
 });

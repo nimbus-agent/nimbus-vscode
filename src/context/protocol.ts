@@ -1,4 +1,5 @@
 import { BRIEF_CATALOG } from "../briefs/catalog.js";
+import { isGlossaryTerm } from "../briefs/params.js";
 import type { Offer } from "./offers.js";
 import type { WireSignalSection } from "./row-actions.js";
 import type { SignalSection } from "./signals.js";
@@ -79,6 +80,11 @@ const TAKES_SERVICE: ReadonlySet<string> = new Set(
   BRIEF_CATALOG.filter((spec) => spec.context === "service").map((spec) => spec.command),
 );
 
+// The brief taking one optional { term }.
+const TAKES_TERM: ReadonlySet<string> = new Set(
+  BRIEF_CATALOG.filter((spec) => spec.context === "term").map((spec) => spec.command),
+);
+
 const MAX_SERVICE_CHARS = 64;
 
 export interface ProblemTarget {
@@ -89,6 +95,10 @@ export interface ProblemTarget {
 
 export interface ServiceArg {
   readonly service: string;
+}
+
+export interface TermArg {
+  readonly term: string;
 }
 
 export interface PreflightPrefill {
@@ -158,6 +168,15 @@ export function parseServiceArg(value: unknown): ServiceArg | undefined {
   return { service };
 }
 
+/** A glossary term: 1-64 characters, single line, no control characters. */
+export function parseTermArg(value: unknown): TermArg | undefined {
+  const rec = plainRecord(value, ["term"]);
+  if (rec === undefined) return undefined;
+  const { term } = rec;
+  if (typeof term !== "string" || !isGlossaryTerm(term)) return undefined;
+  return { term };
+}
+
 type ArgCheck = { ok: true; args: unknown[] } | { ok: false; reason: string };
 
 const noArgs = (command: string, args: readonly unknown[]): ArgCheck =>
@@ -186,6 +205,9 @@ function checkArgs(command: string, args: readonly unknown[]): ArgCheck {
   }
   if (TAKES_SERVICE.has(command)) {
     return optionalOne(command, args, parseServiceArg, "{ service: string }");
+  }
+  if (TAKES_TERM.has(command)) {
+    return optionalOne(command, args, parseTermArg, "{ term: string }");
   }
   if (command === PREFLIGHT_COMMAND) {
     return optionalOne(command, args, parsePreflightPrefill, "{ ref: string }");

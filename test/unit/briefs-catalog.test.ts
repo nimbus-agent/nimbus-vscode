@@ -3,13 +3,14 @@ import { describe, expect, test } from "vitest";
 import { BRIEF_CATALOG, type BriefId, briefSpec, needsEditor } from "../../src/briefs/catalog.js";
 
 describe("brief catalog", () => {
-  test("carries all nine briefs", () => {
+  test("carries all ten briefs", () => {
     expect(BRIEF_CATALOG.map((b) => b.id)).toEqual([
       "why",
       "ghost",
       "conflicts",
       "ownership",
       "decisions",
+      "glossary",
       "changelog",
       "huddle",
       "janitor",
@@ -46,6 +47,9 @@ describe("brief catalog", () => {
     expect(briefSpec("changelog").label).toBe("What changed lately?");
     expect(briefSpec("decisions").iconId).toBe("law");
     expect(briefSpec("changelog").iconId).toBe("history");
+    expect(briefSpec("glossary").label).toBe("What does this mean?");
+    expect(briefSpec("glossary").iconId).toBe("book");
+    expect(briefSpec("glossary").context).toBe("term");
     expect(briefSpec("huddle").label).toBe("Team huddle");
     expect(briefSpec("janitor").label).toBe("Is this idle?");
     expect(briefSpec("preflight").label).toBe("Safe to deploy?");

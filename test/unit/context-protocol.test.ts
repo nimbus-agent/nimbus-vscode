@@ -7,6 +7,7 @@ import {
   parsePreflightPrefill,
   parseProblemTarget,
   parseServiceArg,
+  parseTermArg,
   ROW_COMMAND_IDS,
   validateInbound,
 } from "../../src/context/protocol.js";
@@ -168,6 +169,32 @@ describe("which commands may carry an editor target", () => {
     expect(parseServiceArg({ service: "pay", extra: 1 })).toBeUndefined();
     expect(parseServiceArg("pay")).toBeUndefined();
     expect(parseServiceArg(undefined)).toBeUndefined();
+  });
+
+  test("glossary runs bare or with a plain { term }, and refuses the rest", () => {
+    const command = "nimbus.brief.glossary";
+    expect(validateInbound({ type: "run", command })).toEqual({ kind: "run", command, args: [] });
+    expect(validateInbound({ type: "run", command, args: [{ term: "ledger" }] })).toEqual({
+      kind: "run",
+      command,
+      args: [{ term: "ledger" }],
+    });
+    for (const bad of [
+      { term: "a\nb" },
+      { term: "" },
+      { term: "x".repeat(65) },
+      { service: "p" },
+    ]) {
+      expect(validateInbound({ type: "run", command, args: [bad] }).kind).toBe("rejected");
+    }
+  });
+
+  test("parseTermArg takes 1 to 64 single-line characters", () => {
+    expect(parseTermArg({ term: "idempotency key" })).toEqual({ term: "idempotency key" });
+    expect(parseTermArg({ term: "x".repeat(65) })).toBeUndefined();
+    expect(parseTermArg({ term: "a\u0007b" })).toBeUndefined();
+    expect(parseTermArg({ term: "ok", extra: 1 })).toBeUndefined();
+    expect(parseTermArg("ok")).toBeUndefined();
   });
 
   test("that set is neither empty nor the whole catalog, so the test can fail", () => {

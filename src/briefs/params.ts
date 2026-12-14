@@ -123,3 +123,16 @@ export function preflightParams(t: { ref: string; namespace: string }): {
 } {
   return { ref: t.ref, namespace: t.namespace };
 }
+
+const MAX_GLOSSARY_TERM_CHARS = 64;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
+const GLOSSARY_CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/**
+ * A glossary term the Gateway accepts from this extension: 1-64 characters,
+ * single line, no control characters. The caller trims first; a term with
+ * surrounding spaces is not rewritten here.
+ */
+export function isGlossaryTerm(s: string): boolean {
+  return s.length > 0 && s.length <= MAX_GLOSSARY_TERM_CHARS && !GLOSSARY_CONTROL_CHARS.test(s);
+}
