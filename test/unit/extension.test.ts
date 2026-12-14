@@ -7065,11 +7065,13 @@ describe("live egress ledger", () => {
       resultStatus: "authorized",
       hitlStatus: "approved",
     });
+    // A full load reads 5,000-row windows; an append reads 200.
+    const isAppend = (params?: unknown): boolean =>
+      (params as { limit?: number } | undefined)?.limit === 200;
     const egressList = vi.fn(async (params?: unknown) =>
-      (params as { since?: number } | undefined)?.since === undefined
-        ? { rows: [ledgerRow(3)] }
-        : { rows: [ledgerRow(5)] },
+      isAppend(params) ? { rows: [ledgerRow(5)] } : { rows: [ledgerRow(3)] },
     );
+    const appends = (): unknown[] => egressList.mock.calls.filter(([p]) => isAppend(p));
     const feed = egressFeedClient(async () => ({ head: "h", count: 1 }), egressList);
     const f = makeFixture({ openClient: makeFakeClient(feed.client) });
     activateWithDeps(f.ctx, f.deps);
@@ -7080,18 +7082,18 @@ describe("live egress ledger", () => {
       const provider = f.treeProviders.get("nimbus.egressView");
       if (!provider) throw new Error("egress view not registered");
       await provider.getChildren(undefined);
-      expect(egressList).toHaveBeenCalledTimes(1);
+      const fullLoadCalls = egressList.mock.calls.length;
+      expect(appends()).toHaveLength(0);
       feed.push({ headId: 4, rowCount: 4, ts: 1 });
       await vi.advanceTimersByTimeAsync(100);
       feed.push({ headId: 5, rowCount: 5, ts: 2 });
       await vi.advanceTimersByTimeAsync(500);
-      expect(egressList).toHaveBeenCalledTimes(2);
-      expect(egressList.mock.calls[1]?.[0]).toMatchObject({ since: 0 });
+      expect(appends()).toEqual([[{ since: 0, limit: 200 }]]);
       // An append handed 4 would miss it in the read and invalidate the view,
       // so the next render would reload in full; handed 5, it merged.
       const rows = (await provider.getChildren(undefined)) as Array<{ label: string }>;
       expect(rows).toHaveLength(2);
-      expect(egressList).toHaveBeenCalledTimes(2);
+      expect(egressList).toHaveBeenCalledTimes(fullLoadCalls + 1);
     } finally {
       vi.useRealTimers();
       teardown(f);
