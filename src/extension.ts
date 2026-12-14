@@ -23,6 +23,7 @@ import { createDeclaredServices, openDeployCheck } from "./branch/deploy-check-c
 import { isFileDirty } from "./branch/dirty.js";
 import { createHandledStore, type HandledMarks, markOf, prKeyOf } from "./branch/handled.js";
 import { createBuildNotifier } from "./branch/notify.js";
+import { runPreReview } from "./branch/prereview-commands.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
 import { chooseRemote, type ForgeRepo, parseRemote } from "./branch/remote.js";
 import { createReviewCommands } from "./branch/review-commands.js";
@@ -135,6 +136,7 @@ import { filePresetsFor, type QuickAskPreset, resolvePresets } from "./quick-ask
 import { consumeQuickAskStream, type StreamWriter } from "./quick-ask-stream.js";
 import { createStreamDocs } from "./real-stream-doc.js";
 import { createOpenReference } from "./reference-commands.js";
+import { createUnsupportedLatch } from "./rpc-errors.js";
 import { createScmCommands } from "./scm/commands.js";
 import { resolveContained } from "./scm/contain-path.js";
 import { isSecretPath } from "./scm/diff.js";
@@ -1221,6 +1223,9 @@ export function activateWithDeps(
   // Assigned once the service caches exist, further down; the state listener
   // below runs only after activation has finished, so it never sees the no-op.
   let dropServiceCaches: () => void = () => undefined;
+  // Methods this Gateway turned out not to serve (pre-review today); a new
+  // connection may be a different Gateway, so it is cleared beside the caches.
+  const unsupportedLatch = createUnsupportedLatch();
 
   let hitlSubscription: DisposableLike | undefined;
   let connectorConfigSubscription: DisposableLike | undefined;
@@ -1469,6 +1474,7 @@ export function activateWithDeps(
     deployCheckCache.clear();
     flagsCache.clear();
     declaredServices.clear();
+    unsupportedLatch.clear();
   };
 
   // Your branch. Every read is the LOCAL index (items.resolve, items.reviews,
@@ -2459,6 +2465,30 @@ export function activateWithDeps(
       branchSyncInFlight = false;
     }
   });
+
+  // The tree item VS Code passes from the row's action is dropped: the target
+  // is read from the watcher, never from a row.
+  register("nimbus.preReview", () =>
+    runPreReview({
+      client: () => nimbus(),
+      watcher: branchWatcher,
+      latch: unsupportedLatch,
+      withProgress: (title, body) =>
+        Promise.resolve(
+          deps.window.withProgress({ location: PROGRESS_LOCATION_NOTIFICATION, title }, () =>
+            body(),
+          ),
+        ),
+      open: openReadonlyJson,
+      info: (m, ...items) => deps.window.showInformationMessage(m, {}, ...items),
+      error: (m, ...items) => deps.window.showErrorMessage(m, {}, ...items),
+      syncNow: async () => {
+        await deps.commands.executeCommand("nimbus.branch.syncNow");
+      },
+      now: () => Date.now(),
+      safeUrl: safeExternalUrl,
+    }),
+  );
 
   register("nimbus.ask", async () => {
     const input = await deps.window.showInputBox({ prompt: "Ask Nimbus" });

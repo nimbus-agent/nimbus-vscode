@@ -55,20 +55,36 @@ function openUrl(url: string): NonNullable<SidebarItem["command"]> {
   return { command: "nimbus.branch.openUrl", title: "Open", arguments: [url] };
 }
 
+/** The one-line reason a branch has nothing to show; `disconnected` has no label here. */
+export function idleText(reason: Exclude<BranchIdle, { kind: "disconnected" }>): string {
+  switch (reason.kind) {
+    case "no-repo":
+      return "Open a folder with a git repository";
+    case "detached":
+      return "Detached HEAD — check out a branch";
+    case "no-remote":
+      return "This repository has no remote";
+    case "unknown-host":
+      return `${reason.host} isn't a forge Nimbus indexes`;
+    case "gateway-too-old":
+      return "This Gateway is too old for Your branch — update Nimbus";
+    case "reviews-forbidden":
+      return "The Gateway refused review reads — reconnect to declare the editor";
+  }
+}
+
 function idleRows(reason: BranchIdle): SidebarItem[] {
   switch (reason.kind) {
     case "disconnected":
       return [];
     case "no-repo":
-      return [{ label: "Open a folder with a git repository", iconId: "info" }];
     case "detached":
-      return [{ label: "Detached HEAD — check out a branch", iconId: "info" }];
     case "no-remote":
-      return [{ label: "This repository has no remote", iconId: "info" }];
+      return [{ label: idleText(reason), iconId: "info" }];
     case "unknown-host":
       return [
         {
-          label: `${reason.host} isn't a forge Nimbus indexes`,
+          label: idleText(reason),
           iconId: "info",
           command: {
             command: "workbench.action.openSettings",
@@ -78,16 +94,8 @@ function idleRows(reason: BranchIdle): SidebarItem[] {
         },
       ];
     case "gateway-too-old":
-      return [
-        { label: "This Gateway is too old for Your branch — update Nimbus", iconId: "warning" },
-      ];
     case "reviews-forbidden":
-      return [
-        {
-          label: "The Gateway refused review reads — reconnect to declare the editor",
-          iconId: "warning",
-        },
-      ];
+      return [{ label: idleText(reason), iconId: "warning" }];
   }
 }
 
@@ -248,6 +256,7 @@ function prRows(s: Extract<BranchState, { kind: "ready" }>, age: string): Sideba
       label,
       description,
       iconId: "git-pull-request",
+      contextValue: "nimbus.branch.pr",
       ...(url === undefined ? {} : { command: openUrl(url) }),
     },
   ];

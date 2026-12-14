@@ -130,6 +130,26 @@ describe("extension manifest: Your branch", () => {
     ]);
   });
 
+  test("Pre-review is palette-visible and acts on the pull-request row, inline and in the menu", () => {
+    const decl = commands.find((c) => c.command === "nimbus.preReview");
+    expect(decl?.title).toBe("Pre-review Your Branch's Pull Request");
+    expect(decl?.category).toBe("Nimbus");
+    expect(decl?.icon).toBe("$(checklist)");
+    // It reads its target from the watcher, so it needs no row.
+    expect(palette.find((m) => m.command === "nimbus.preReview")).toBeUndefined();
+    const when = `view == ${VIEW} && viewItem == nimbus.branch.pr`;
+    const entries = itemContext.filter((m) => m.command === "nimbus.preReview");
+    expect(entries.map((m) => [m.when, m.group]).sort()).toEqual(
+      [
+        [when, "inline"],
+        [when, "navigation"],
+      ].sort(),
+    );
+    for (const m of [...entries, ...palette.filter((p) => p.command === "nimbus.preReview")]) {
+      expect(m.when ?? "").not.toMatch(/Focus/);
+    }
+  });
+
   test("thread and Comments rows carry their inline and context actions", () => {
     const entry = (id: string) => itemContext.filter((m) => m.command === id);
     expect(entry("nimbus.branch.markHandled")).toEqual([

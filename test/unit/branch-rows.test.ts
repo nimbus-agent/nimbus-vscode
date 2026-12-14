@@ -82,6 +82,11 @@ describe("branchRows", () => {
     });
   });
 
+  it("marks the PR row so the pre-review action attaches to it", () => {
+    const [row] = branchRows(ready(), NOW);
+    expect(row?.contextValue).toBe("nimbus.branch.pr");
+  });
+
   it("says draft for a draft PR that is open", () => {
     const [row] = branchRows(ready({ prDraft: true }), NOW);
     expect(row?.description).toBe("draft · open · checked 3m ago");
