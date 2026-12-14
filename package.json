@@ -393,6 +393,12 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.refreshServices",
+        "title": "Refresh Services",
+        "category": "Nimbus",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "nimbus.refreshConnectors",
         "title": "Refresh Connectors",
         "category": "Nimbus",

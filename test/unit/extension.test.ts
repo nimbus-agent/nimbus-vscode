@@ -10780,3 +10780,47 @@ describe("agent-kit terminal", () => {
     }
   });
 });
+
+describe("service catalog refresh and reconnect", () => {
+  const servicesClient = (servicesList: ReturnType<typeof vi.fn>) =>
+    makeFakeClient({ servicesList } as unknown as Partial<ClientLike>);
+  // openDeployCheck is a catalog consumer that needs no editor or git state.
+  const readCatalog = async (f: ReturnType<typeof makeFixture>): Promise<void> => {
+    await cmd(f, "nimbus.branch.openDeployCheck")("checkout", "main");
+  };
+
+  test("a reconnect drops the catalog: one extra servicesList afterwards", async () => {
+    const servicesList = vi.fn(async () => ({ services: [], matched: 0 }));
+    const f = makeFixture({ openClient: servicesClient(servicesList) });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await readCatalog(f);
+      await readCatalog(f);
+      expect(servicesList).toHaveBeenCalledTimes(1);
+      await cmd(f, "nimbus.reconnect")();
+      await flush();
+      await readCatalog(f);
+      expect(servicesList).toHaveBeenCalledTimes(2);
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("nimbus.refreshServices is registered and clears the catalog", async () => {
+    const servicesList = vi.fn(async () => ({ services: [], matched: 0 }));
+    const f = makeFixture({ openClient: servicesClient(servicesList) });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await readCatalog(f);
+      expect(servicesList).toHaveBeenCalledTimes(1);
+      await cmd(f, "nimbus.refreshServices")();
+      await flush();
+      await readCatalog(f);
+      expect(servicesList).toHaveBeenCalledTimes(2);
+    } finally {
+      teardown(f);
+    }
+  });
+});

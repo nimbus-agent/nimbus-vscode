@@ -86,7 +86,7 @@ otherwise switch to.
 | --- | --- | --- |
 | Why a line exists, who knew it, who else is touching it | `nimbus why` / `ghost` / `conflicts` | ✅ commands, blame hover, context panel offers |
 | The rest of the `why` lens (incidents near a line's commit, what depends on it), in the hover | `nimbus why` | ✅ in the *Why is this here?* tab; in the hover, [Part 3](#an-ask-of-the-gateway) |
-| Who owns this file, and its service | `nimbus owners`, `nimbus services` | [Phase 5](#phase-5--know-the-code-youre-reading) |
+| Who owns this file, and its service | `nimbus owners`, `nimbus services` | ✅ context panel *Service* section, blame-hover line, *Who owns this?* |
 | Decisions, a term's meaning, what changed lately | `nimbus decisions` / `glossary` / `changelog` | [Phase 5](#phase-5--know-the-code-youre-reading) |
 | A feature flag's state and staleness | `nimbus flags` | [Phase 5](#phase-5--know-the-code-youre-reading) |
 | Ask about a file, selection or index item | `nimbus ask` | ✅ Ask panel, `@nimbus`, Quick Ask |
@@ -96,7 +96,7 @@ otherwise switch to.
 
 | Capability | CLI | Editor |
 | --- | --- | --- |
-| The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel, with a GitHub PR's draft state; the deploy check in [Phase 5](#phase-5--know-the-code-youre-reading) |
+| The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel, with a GitHub PR's draft state, and its deploy check |
 | Why a build or test failed, and the change behind it | — | Not for the editor, for now — the forges' own extensions ([Non-goals](#non-goals)) |
 | Reviews and comments you received | — | ✅ Your branch (walkthrough, Suggest a fix, Draft reply) |
 | Pre-review brief before you open a PR | `nimbus pre-review` | [Phase 6](#phase-6--before-you-merge) |
@@ -108,7 +108,7 @@ otherwise switch to.
 | Capability | CLI | Editor |
 | --- | --- | --- |
 | *Safe to deploy?* (the agent brief) | `nimbus preflight` | ✅ |
-| The fast deploy check (open incidents, failing CI, conflicts) | `nimbus deploy preflight` | [Phase 5](#phase-5--know-the-code-youre-reading) |
+| The fast deploy check (open incidents, failing CI, conflicts) | `nimbus deploy preflight` | ✅ *Your branch* *Deploy check* group, context panel |
 | Deploy-risk block | `nimbus deploy preflight` | [Phase 6](#phase-6--before-you-merge) |
 | DORA metrics | `nimbus metrics dora` | ✅ `@nimbus /deploys` |
 | Who is on call; the handoff brief | `nimbus oncall` | [Phase 7](#phase-7--on-call-from-the-editor) |
@@ -186,14 +186,6 @@ in the troubleshooter have all shipped.
 
 ### Phase 5 — Know the code you're reading
 
-- **File → service → owner** · *reachable* — `services.list` / `services.show` (the service
-  catalog Phase 8 shipped) and the `ownership` agent: "who owns this file?" in
-  the panel and the hover.
-- **The fast deploy check** · *reachable* — `deployPreflight` (open P1 incidents, failing CI,
-  merge conflicts) for the current branch, in *Your branch* and the panel. The
-  client already types the call; what it waits on is the service it takes,
-  which the file → service map above supplies. No service picker or setting in
-  the meantime: *Safe to deploy?* covers the question until then.
 - **Decisions, glossary, changelog** · *reachable* — the `decisions`, `glossary` and
   `changelog` agents beside the `why` lens: the decision behind this code, what a
   selected term means, what changed here lately.
