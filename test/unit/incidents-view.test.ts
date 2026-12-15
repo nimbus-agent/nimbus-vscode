@@ -1,0 +1,298 @@
+import type { IncidentListParams, IncidentListResult, IncidentSummary } from "@nimbus-dev/client";
+import { describe, expect, it, vi } from "vitest";
+import type { ConnectionState } from "../../src/connection/connection-manager.js";
+import type { IncidentsClientLike } from "../../src/incidents/client.js";
+import { INCIDENTS_UNSUPPORTED } from "../../src/incidents/errors.js";
+import {
+  createIncidentsView,
+  createVisibilityRefresh,
+  INCIDENTS_REFRESH_MS,
+} from "../../src/incidents/incidents-view.js";
+import { rowId } from "../../src/incidents/list.js";
+import type { Logger } from "../../src/logging.js";
+import { createUnsupportedLatch, type UnsupportedLatch } from "../../src/rpc-errors.js";
+
+const NOW = Date.parse("2026-12-15T12:00:00Z");
+const log: Logger = { error: () => {}, warn: () => {}, info: () => {}, debug: () => {} };
+
+function sum(over: Partial<IncidentSummary> & { id: string }): IncidentSummary {
+  return {
+    triggerItemId: `t-${over.id}`,
+    triggerService: "pagerduty",
+    service: "pay",
+    title: `Title ${over.id}`,
+    severity: "high",
+    status: "open",
+    openedAtMs: NOW - 3_600_000,
+    version: 1,
+    assembledAtMs: NOW - 120_000,
+    checkedAtMs: NOW - 60_000,
+    ...over,
+  };
+}
+const result = (status: string, records: IncidentSummary[]): IncidentListResult =>
+  ({ status, records, sources: [] }) as unknown as IncidentListResult;
+
+function fakeConnection(initial: ConnectionState = { kind: "connected", socketPath: "s" }) {
+  let state = initial;
+  const listeners = new Set<(s: ConnectionState) => void>();
+  return {
+    current: () => state,
+    onState: (l: (s: ConnectionState) => void) => {
+      listeners.add(l);
+      return { dispose: () => listeners.delete(l) };
+    },
+    set(s: ConnectionState) {
+      state = s;
+      for (const l of listeners) l(s);
+    },
+  };
+}
+
+function deferred<T>() {
+  let resolve: (v: T) => void = () => {};
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+function client(list: (p?: IncidentListParams) => Promise<IncidentListResult>) {
+  const incidentList = vi.fn(list);
+  const c: IncidentsClientLike = {
+    incidentList,
+    incidentGet: vi.fn(),
+    incidentTimeline: vi.fn(),
+    incidentFindings: vi.fn(),
+  } as unknown as IncidentsClientLike;
+  return { c, incidentList };
+}
+
+function make(
+  list: (p?: IncidentListParams) => Promise<IncidentListResult>,
+  opts: { connection?: ReturnType<typeof fakeConnection>; latch?: UnsupportedLatch } = {},
+) {
+  const { c, incidentList } = client(list);
+  const connection = opts.connection ?? fakeConnection();
+  const latch = opts.latch ?? createUnsupportedLatch();
+  const iv = createIncidentsView({ connection, client: () => c, latch, now: () => NOW, log });
+  return { iv, incidentList, connection, latch };
+}
+
+const okList = (records: IncidentSummary[]) => async () => result("ok", records);
+
+describe("createIncidentsView", () => {
+  it("issues the open read and the recent read together, with the pinned params", async () => {
+    const calls: unknown[] = [];
+    const gate = deferred<void>();
+    const { iv } = make(async (p) => {
+      calls.push(p);
+      await gate.promise;
+      return result("ok", []);
+    });
+    const pending = iv.ensureLoaded();
+    await Promise.resolve();
+    // Both are in flight before either resolves.
+    expect(calls).toEqual([{ open: true, limit: 200 }, { limit: 50 }]);
+    gate.resolve();
+    await pending;
+  });
+
+  it("renders the merged rows in the view", async () => {
+    const { iv } = make(okList([sum({ id: "a" })]));
+    const rows = await iv.view.getChildren();
+    expect(rows.map((r) => r.id)).toEqual([rowId("a")]);
+    expect(iv.lastLoad()?.kind).toBe("rows");
+  });
+
+  it("resolves only a row from the last load", async () => {
+    let records = [sum({ id: "a" }), sum({ id: "b", status: "closed" })];
+    const { iv } = make(async () => result("ok", records));
+    const rows = await iv.view.getChildren();
+    const rowA = rows[0];
+    expect(iv.resolve(rowA)?.id).toBe("a");
+    expect(iv.resolve({ id: rowId("b") })?.id).toBe("b");
+    expect(iv.resolve({ id: "inc_0123456789abcdef" })).toBeUndefined();
+    expect(iv.resolve("incident:x")).toBeUndefined();
+    expect(iv.resolve(undefined)).toBeUndefined();
+    expect(iv.resolve(null)).toBeUndefined();
+    // An inherited id is not the object's own.
+    expect(iv.resolve(Object.create({ id: rowId("a") }))).toBeUndefined();
+
+    records = [sum({ id: "b", status: "closed" })];
+    await iv.ensureLoaded({ force: true });
+    expect(iv.resolve(rowA)).toBeUndefined();
+    expect(iv.resolve({ id: rowId("b") })?.id).toBe("b");
+  });
+
+  it("never lets an older load that finishes last overwrite a newer one (Review Focus 3)", async () => {
+    const a = deferred<IncidentListResult>();
+    const b = deferred<IncidentListResult>();
+    let n = 0;
+    const { iv } = make(() => {
+      n++;
+      return n <= 2 ? a.promise : b.promise;
+    });
+    const loadA = iv.ensureLoaded({ force: true });
+    const loadB = iv.ensureLoaded({ force: true });
+    b.resolve(result("ok", [sum({ id: "b" })]));
+    await loadB;
+    a.resolve(result("ok", [sum({ id: "a" })]));
+    await loadA;
+    const last = iv.lastLoad();
+    expect(last?.kind === "rows" && last.open.map((s) => s.id)).toEqual(["b"]);
+    expect(iv.resolve({ id: rowId("b") })?.id).toBe("b");
+    expect(iv.resolve({ id: rowId("a") })).toBeUndefined();
+  });
+
+  it("an older view load finishing last renders the newer rows, not its own", async () => {
+    const a = deferred<IncidentListResult>();
+    const b = deferred<IncidentListResult>();
+    let n = 0;
+    const { iv } = make(() => {
+      n++;
+      return n <= 2 ? a.promise : b.promise;
+    });
+    const rowsA = iv.view.getChildren();
+    const rowsB = iv.view.getChildren();
+    b.resolve(result("ok", [sum({ id: "b" })]));
+    await rowsB;
+    a.resolve(result("ok", [sum({ id: "a" })]));
+    expect((await rowsA).map((r) => r.id)).toEqual([rowId("b")]);
+  });
+
+  it("ensureLoaded loads once with no load yet, and reuses a settled one", async () => {
+    for (const status of ["ok", "none", "no_data"]) {
+      const { iv, incidentList } = make(async () =>
+        result(status, status === "ok" ? [sum({ id: "a" })] : []),
+      );
+      const first = await iv.ensureLoaded();
+      expect(incidentList).toHaveBeenCalledTimes(2);
+      expect(await iv.ensureLoaded()).toBe(first);
+      expect(incidentList).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it("ensureLoaded reuses an unsupported load without a call", async () => {
+    const latch = createUnsupportedLatch();
+    const { iv, incidentList } = make(
+      async () => {
+        throw Object.assign(new Error("Method not found"), { code: -32601 });
+      },
+      { latch },
+    );
+    const first = await iv.ensureLoaded();
+    expect(first).toEqual({ kind: "unsupported", message: INCIDENTS_UNSUPPORTED });
+    const calls = incidentList.mock.calls.length;
+    expect(await iv.ensureLoaded()).toBe(first);
+    expect(incidentList).toHaveBeenCalledTimes(calls);
+  });
+
+  it("a latched method short-circuits to its message with no read", async () => {
+    const latch = createUnsupportedLatch();
+    latch.set("incident.list", INCIDENTS_UNSUPPORTED);
+    const { iv, incidentList } = make(okList([sum({ id: "a" })]), { latch });
+    expect(await iv.ensureLoaded()).toEqual({
+      kind: "unsupported",
+      message: INCIDENTS_UNSUPPORTED,
+    });
+    expect(incidentList).not.toHaveBeenCalled();
+  });
+
+  it("ensureLoaded loads again after a failure, and on force", async () => {
+    let fail = true;
+    const { iv, incidentList } = make(async () => {
+      if (fail) throw new Error("boom");
+      return result("ok", [sum({ id: "a" })]);
+    });
+    expect((await iv.ensureLoaded()).kind).toBe("failed");
+    fail = false;
+    expect((await iv.ensureLoaded()).kind).toBe("rows");
+    expect(incidentList).toHaveBeenCalledTimes(4);
+    await iv.ensureLoaded({ force: true });
+    expect(incidentList).toHaveBeenCalledTimes(6);
+  });
+
+  it("a connection change clears the last load and the row map", async () => {
+    const { iv, connection } = make(okList([sum({ id: "a" })]));
+    await iv.ensureLoaded();
+    expect(iv.resolve({ id: rowId("a") })).toBeDefined();
+    connection.set({ kind: "disconnected", socketPath: "s", reason: "x" });
+    expect(iv.lastLoad()).toBeUndefined();
+    expect(iv.resolve({ id: rowId("a") })).toBeUndefined();
+  });
+
+  it("a load started before a connection change applies nothing when it lands", async () => {
+    const gate = deferred<IncidentListResult>();
+    const { iv, connection } = make(() => gate.promise);
+    const pending = iv.ensureLoaded();
+    connection.set({ kind: "connected", socketPath: "other" });
+    gate.resolve(result("ok", [sum({ id: "a" })]));
+    const got = await pending;
+    expect(got.kind).not.toBe("rows");
+    expect(iv.lastLoad()).toBeUndefined();
+    expect(iv.resolve({ id: rowId("a") })).toBeUndefined();
+  });
+
+  it("disconnected: the view shows createDataView's placeholder and reads nothing", async () => {
+    const connection = fakeConnection({ kind: "disconnected", socketPath: "s", reason: "x" });
+    const { iv, incidentList } = make(okList([sum({ id: "a" })]), { connection });
+    expect(await iv.view.getChildren()).toEqual([]);
+    connection.set({ kind: "connecting", socketPath: "s" });
+    expect((await iv.view.getChildren())[0]?.label).toBe("Connecting to the Nimbus Gateway…");
+    expect(incidentList).not.toHaveBeenCalled();
+  });
+
+  it("refresh fires the view's change event", () => {
+    const { iv } = make(okList([]));
+    const fired = vi.fn();
+    iv.view.onDidChangeTreeData?.(fired);
+    iv.refresh();
+    expect(fired).toHaveBeenCalledTimes(1);
+    iv.dispose();
+  });
+});
+
+describe("createVisibilityRefresh", () => {
+  function setup() {
+    const refresh = vi.fn();
+    const timers: Array<{ ms: number; fn: () => void; disposed: boolean }> = [];
+    const every = vi.fn((ms: number, fn: () => void) => {
+      const t = { ms, fn, disposed: false };
+      timers.push(t);
+      return {
+        dispose: () => {
+          t.disposed = true;
+        },
+      };
+    });
+    return { refresh, timers, every, r: createVisibilityRefresh({ refresh, every }) };
+  }
+
+  it("pins the cadence at five minutes", () => {
+    expect(INCIDENTS_REFRESH_MS).toBe(300_000);
+  });
+
+  it("starts one 300,000 ms timer while visible, calling refresh", () => {
+    const { r, timers, every, refresh } = setup();
+    r.visibilityChanged(true);
+    expect(every).toHaveBeenCalledTimes(1);
+    expect(timers[0]?.ms).toBe(300_000);
+    timers[0]?.fn();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    r.visibilityChanged(true);
+    expect(every).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops when hidden, restarts when shown again, and stops on dispose", () => {
+    const { r, timers, every } = setup();
+    r.visibilityChanged(true);
+    r.visibilityChanged(false);
+    expect(timers[0]?.disposed).toBe(true);
+    r.visibilityChanged(false);
+    r.visibilityChanged(true);
+    expect(every).toHaveBeenCalledTimes(2);
+    r.dispose();
+    expect(timers[1]?.disposed).toBe(true);
+  });
+});

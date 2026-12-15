@@ -1,0 +1,169 @@
+import type { IncidentListParams, IncidentSummary } from "@nimbus-dev/client";
+import type { Logger } from "../logging.js";
+import type { UnsupportedLatch } from "../rpc-errors.js";
+import {
+  createDataView,
+  NOT_CONNECTED_ROW,
+  type SidebarConnection,
+  type SidebarItem,
+  type SidebarView,
+} from "../sidebar/tree-view.js";
+import type { DisposableLike } from "../vscode-shim.js";
+import type { IncidentsClientLike } from "./client.js";
+import { classifyIncidentError, latchedIncident } from "./errors.js";
+import {
+  type IncidentLoad,
+  incidentRows,
+  mergeIncidentReads,
+  type ReadOutcome,
+  rowId,
+} from "./list.js";
+
+// The Incidents view: the two list reads, merged into one load, and a
+// host-held map from each row's id to the summary it was built from. Commands
+// resolve a row only through that map, never from its payload. Both reads are
+// the Gateway's local records and reach no model, so nothing here is gated.
+// No `vscode`.
+
+/** While the view is visible, how often its rows are re-read. */
+export const INCIDENTS_REFRESH_MS = 300_000;
+
+const OPEN_READ: IncidentListParams = { open: true, limit: 200 };
+const RECENT_READ: IncidentListParams = { limit: 50 };
+
+const DISCONNECTED = "Nimbus: not connected to the Gateway.";
+const CONNECTION_CHANGED =
+  "The Gateway connection changed while incidents were loading — try again.";
+
+export interface IncidentsView {
+  view: SidebarView;
+  /** The last load; a new one when there is none, it failed, or `force` is set. */
+  ensureLoaded(opts?: { force?: true }): Promise<IncidentLoad>;
+  lastLoad(): IncidentLoad | undefined;
+  /** The summary behind a row of the last load, by the row's own `id`; anything else is undefined. */
+  resolve(arg: unknown): IncidentSummary | undefined;
+  refresh(): void;
+  dispose(): void;
+}
+
+export function createIncidentsView(deps: {
+  connection: SidebarConnection;
+  client(): IncidentsClientLike | undefined;
+  latch: UnsupportedLatch;
+  now(): number;
+  log: Logger;
+}): IncidentsView {
+  // Every load takes the next sequence number and applies only when it is
+  // newer than the last applied one, so an older load finishing last (a
+  // Refresh during the 5-minute load) can never replace the newer rows.
+  let seq = 0;
+  let appliedSeq = 0;
+  let last: IncidentLoad | undefined;
+  let byRowId = new Map<string, IncidentSummary>();
+
+  const read = async (c: IncidentsClientLike, p: IncidentListParams): Promise<ReadOutcome> => {
+    const latched = latchedIncident("incident.list", deps.latch);
+    if (latched !== undefined) {
+      return { ok: false, failure: { kind: "unsupported", message: latched } };
+    }
+    try {
+      return { ok: true, result: await c.incidentList(p) };
+    } catch (e) {
+      return {
+        ok: false,
+        failure: classifyIncidentError(e, "incident.list", deps.latch, deps.log),
+      };
+    }
+  };
+
+  const apply = (load: IncidentLoad): void => {
+    last = load;
+    const next = new Map<string, IncidentSummary>();
+    if (load.kind === "rows") {
+      for (const s of [...load.open, ...load.recent]) next.set(rowId(s.id), s);
+    }
+    byRowId = next;
+  };
+
+  /** Loads; returns the load now current, which is this one unless a newer one landed first. */
+  const load = async (c: IncidentsClientLike): Promise<IncidentLoad> => {
+    const mine = ++seq;
+    const [open, recent] = await Promise.all([read(c, OPEN_READ), read(c, RECENT_READ)]);
+    const merged = mergeIncidentReads(open, recent);
+    if (mine <= appliedSeq) {
+      deps.log.debug(`incidents: an older load (${merged.kind}) landed late and was dropped`);
+      return last ?? { kind: "failed", message: CONNECTION_CHANGED };
+    }
+    appliedSeq = mine;
+    apply(merged);
+    if (merged.kind === "rows") {
+      deps.log.debug(
+        `incidents: loaded ${merged.open.length} open, ${merged.recent.length} recent`,
+      );
+    } else {
+      deps.log.debug(`incidents: load ${merged.kind}`);
+    }
+    return merged;
+  };
+
+  const view = createDataView({
+    connection: deps.connection,
+    loadData: async (): Promise<SidebarItem[]> => {
+      const c = deps.client();
+      if (c === undefined) return [NOT_CONNECTED_ROW];
+      const current = await load(c);
+      // A load dropped by a connection change has nothing to show; the
+      // change has already asked the view to render again.
+      if (last === undefined) return [];
+      return incidentRows(current, deps.now());
+    },
+    onConnectionChange: () => {
+      // Nothing from the previous Gateway survives, and no load already in
+      // flight can land.
+      seq++;
+      appliedSeq = seq;
+      last = undefined;
+      byRowId = new Map();
+    },
+  });
+
+  return {
+    view,
+    ensureLoaded: async (opts) => {
+      if (opts?.force !== true && last !== undefined && last.kind !== "failed") return last;
+      const c = deps.client();
+      if (c === undefined) return { kind: "failed", message: DISCONNECTED };
+      return load(c);
+    },
+    lastLoad: () => last,
+    resolve: (arg) => {
+      if (typeof arg !== "object" || arg === null || !Object.hasOwn(arg, "id")) return undefined;
+      const id: unknown = (arg as { id?: unknown }).id;
+      return typeof id === "string" ? byRowId.get(id) : undefined;
+    },
+    refresh: () => view.refresh(),
+    dispose: () => view.dispose(),
+  };
+}
+
+/** Re-reads every INCIDENTS_REFRESH_MS while the view is visible, and never while it is hidden. */
+export function createVisibilityRefresh(deps: {
+  refresh(): void;
+  every(ms: number, fn: () => void): DisposableLike;
+}): { visibilityChanged(visible: boolean): void; dispose(): void } {
+  let timer: DisposableLike | undefined;
+  const stop = (): void => {
+    timer?.dispose();
+    timer = undefined;
+  };
+  return {
+    visibilityChanged: (visible) => {
+      if (!visible) {
+        stop();
+        return;
+      }
+      timer ??= deps.every(INCIDENTS_REFRESH_MS, () => deps.refresh());
+    },
+    dispose: stop,
+  };
+}
