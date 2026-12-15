@@ -27,7 +27,7 @@ const EMPTY = "No agent proposals are waiting for your approval.";
 const GONE = "That proposal is no longer waiting — it was answered or expired.";
 
 export interface ApprovalsCommandDeps extends CommandUi {
-  readNow(): Promise<ApprovalsRead>;
+  readNow(opts?: { fresh?: true }): Promise<ApprovalsRead>;
   client(): ApprovalsClientLike | undefined;
   writeClipboard(text: string): Promise<void>;
   /** Types the command into a terminal without running it. */
@@ -88,15 +88,16 @@ export function createApprovalsCommands(deps: ApprovalsCommandDeps): {
     }
     if (r.kind === "gone") {
       say("info", GONE);
-      if (mayReopen) await list(false);
+      // A fresh read, without the one just found gone in case the index lags.
+      if (mayReopen) await list(false, id);
       return;
     }
     await deps.open(detailTitle(r.detail), renderDetail(r.detail, deps.now()));
     await offerCommand(r.detail.id);
   }
 
-  async function list(mayReopen: boolean): Promise<void> {
-    const r = await deps.readNow();
+  async function list(mayReopen: boolean, goneId?: string): Promise<void> {
+    const r = await deps.readNow(goneId === undefined ? undefined : { fresh: true });
     switch (r.kind) {
       case "disconnected":
         say("warn", NOT_CONNECTED);
@@ -110,7 +111,7 @@ export function createApprovalsCommands(deps: ApprovalsCommandDeps): {
       case "ok":
         break;
     }
-    const live = waiting(r.proposals, deps.now());
+    const live = waiting(r.proposals, deps.now()).filter((p) => p.id !== goneId);
     const [first] = live;
     if (first === undefined) {
       say("info", EMPTY);

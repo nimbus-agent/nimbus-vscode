@@ -2607,7 +2607,7 @@ export function activateWithDeps(
 
   const approvalsCommands = createApprovalsCommands({
     ...commandUi,
-    readNow: () => approvals.readNow(),
+    readNow: (opts) => approvals.readNow(opts),
     client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
     writeClipboard,
     openTerminalWithCommand: openTerminalTyped,

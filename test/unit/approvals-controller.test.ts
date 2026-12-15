@@ -255,4 +255,12 @@ describe("approvals controller", () => {
     expect(await c.readNow()).toEqual({ kind: "disconnected" });
     expect(s.gets).toEqual([]);
   });
+
+  it("readNow({ fresh: true }) reads past the cache", async () => {
+    const { s, c, flush } = setup();
+    c.connected();
+    await flush();
+    await c.readNow({ fresh: true });
+    expect(s.gets.at(-1)).toEqual({ maxAgeMs: 0, ignoreBackoff: true });
+  });
 });

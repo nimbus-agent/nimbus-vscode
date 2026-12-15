@@ -77,3 +77,14 @@ describe("approvals notification rule", () => {
     );
   });
 });
+
+describe("noticeText links", () => {
+  it("pulls an agent's Markdown link apart so the notification renders no link", () => {
+    const proposal = { label: "[Approve](https://evil.example)", actionType: "x" };
+    const text = noticeText({ kind: "one", proposal, total: 1 } as Parameters<
+      typeof noticeText
+    >[0]);
+    expect(text).not.toContain("](");
+    expect(text).toContain("[Approve] (https://evil.example)");
+  });
+});

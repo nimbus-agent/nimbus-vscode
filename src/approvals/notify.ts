@@ -1,4 +1,5 @@
 import type { ApprovalProposal } from "@nimbus-dev/client";
+import { unlinked } from "../hitl/hitl-typed.js";
 import { proposalName } from "./item.js";
 
 // Which proposals deserve a notification. The first read after construction or
@@ -52,7 +53,8 @@ export function createNotifyTracker(max = 1000): NotifyTracker {
 
 export function noticeText(n: ApprovalsNotice): string {
   if (n.kind === "one")
-    return `An agent is waiting for your approval: ${proposalName(n.proposal)}.`;
+    // A notification renders [text](target) as a link: the label is the agent's.
+    return `An agent is waiting for your approval: ${unlinked(proposalName(n.proposal))}.`;
   return n.count === 1
     ? "1 agent proposal is waiting for your approval."
     : `${n.count} agent proposals are waiting for your approval.`;

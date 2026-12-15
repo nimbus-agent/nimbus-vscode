@@ -56,6 +56,7 @@ function setup(
     typed: [] as string[],
     getIds: [] as string[],
     readCount: 0,
+    fresh: [] as boolean[],
   };
   const msg =
     (kind: string) =>
@@ -81,8 +82,9 @@ function setup(
     now: () => T0,
     safeUrl: () => undefined,
     log: { error: () => {}, warn: () => {}, info: () => {}, debug: () => {} },
-    readNow: async () => {
+    readNow: async (opts) => {
       s.readCount++;
+      s.fresh.push(opts?.fresh === true);
       return reads.shift() ?? ok();
     },
     client: () =>
@@ -268,5 +270,18 @@ describe("approvals commands", () => {
     await cmds.onNotice({ kind: "one", proposal: p(1), total: 1 });
     expect(s.getIds).toEqual([]);
     expect(s.readCount).toBe(0);
+  });
+
+  it("the reopen after a gone proposal reads past the cache and drops that proposal", async () => {
+    // A stale read still lists the answered one; it must not come back.
+    const { s, cmds } = setup({
+      reads: [ok(1, 2), ok(1, 2)],
+      picks: [1],
+      gets: [detail(1, { state: "accepted" }), detail(2)],
+    });
+    await cmds.showApprovals();
+    expect(s.fresh).toEqual([false, true]);
+    expect(s.messages.filter((m) => m[1].startsWith("That proposal")).length).toBe(1);
+    expect(s.opened.map((x) => x[0])).toEqual(["Approval — label 2.md"]);
   });
 });

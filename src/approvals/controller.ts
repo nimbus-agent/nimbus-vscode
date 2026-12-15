@@ -18,8 +18,11 @@ export interface ApprovalsController {
   disconnected(): void;
   focused(): void;
   settingChanged(): void;
-  /** Never rejects; reads past the backoff, renders, observes and returns the read. */
-  readNow(): Promise<ApprovalsRead>;
+  /**
+   * Never rejects; reads past the backoff, renders, observes and returns the read.
+   * `fresh` also reads past the cache, for a list that must not repeat one just gone.
+   */
+  readNow(opts?: { fresh?: true }): Promise<ApprovalsRead>;
   dispose(): void;
 }
 
@@ -117,11 +120,12 @@ export function createApprovalsController(deps: ApprovalsControllerDeps): Approv
       void read({ maxAgeMs: 0 });
       start();
     },
-    readNow: async function readNow(): Promise<ApprovalsRead> {
+    readNow: async function readNow(opts?: { fresh?: true }): Promise<ApprovalsRead> {
       if (!deps.isConnected()) return { kind: "disconnected" };
       const mine = generation;
-      const r = await cache.get({ maxAgeMs: APPROVALS_COMMAND_MAX_AGE_MS, ignoreBackoff: true });
-      if (mine !== generation) return readNow();
+      const maxAgeMs = opts?.fresh === true ? 0 : APPROVALS_COMMAND_MAX_AGE_MS;
+      const r = await cache.get({ maxAgeMs, ignoreBackoff: true });
+      if (mine !== generation) return readNow(opts);
       apply(r);
       return r;
     },
