@@ -32,7 +32,7 @@ const OPEN_READ: IncidentListParams = { open: true, limit: 200 };
 const RECENT_READ: IncidentListParams = { limit: 50 };
 
 const DISCONNECTED = "Nimbus: not connected to the Gateway.";
-const CONNECTION_CHANGED =
+export const CONNECTION_CHANGED =
   "The Gateway connection changed while incidents were loading — try again.";
 
 export interface IncidentsView {
@@ -60,6 +60,11 @@ export function createIncidentsView(deps: {
   let appliedSeq = 0;
   let last: IncidentLoad | undefined;
   let byRowId = new Map<string, IncidentSummary>();
+  // A non-forced ensureLoaded joins the one in flight rather than reading twice.
+  let inflight: Promise<IncidentLoad> | undefined;
+  // Set when ensureLoaded applied a load: the tree's next render shows that
+  // load instead of reading again, so the rows and the row map agree.
+  let renderApplied = false;
 
   const read = async (c: IncidentsClientLike, p: IncidentListParams): Promise<ReadOutcome> => {
     const latched = latchedIncident("incident.list", deps.latch);
@@ -92,7 +97,9 @@ export function createIncidentsView(deps: {
     const merged = mergeIncidentReads(open, recent);
     if (mine <= appliedSeq) {
       deps.log.debug(`incidents: an older load (${merged.kind}) landed late and was dropped`);
-      return last ?? { kind: "failed", message: CONNECTION_CHANGED };
+      if (last !== undefined) return last;
+      const message = deps.client() === undefined ? DISCONNECTED : CONNECTION_CHANGED;
+      return { kind: "failed", message };
     }
     appliedSeq = mine;
     apply(merged);
@@ -111,6 +118,11 @@ export function createIncidentsView(deps: {
     loadData: async (): Promise<SidebarItem[]> => {
       const c = deps.client();
       if (c === undefined) return [NOT_CONNECTED_ROW];
+      if (renderApplied && last !== undefined) {
+        renderApplied = false;
+        return incidentRows(last, deps.now());
+      }
+      renderApplied = false;
       const current = await load(c);
       // A load dropped by a connection change has nothing to show; the
       // change has already asked the view to render again.
@@ -124,16 +136,33 @@ export function createIncidentsView(deps: {
       appliedSeq = seq;
       last = undefined;
       byRowId = new Map();
+      inflight = undefined;
+      renderApplied = false;
     },
   });
 
   return {
     view,
     ensureLoaded: async (opts) => {
-      if (opts?.force !== true && last !== undefined && last.kind !== "failed") return last;
+      const force = opts?.force === true;
+      if (!force && last !== undefined && last.kind !== "failed") return last;
+      if (!force && inflight !== undefined) return inflight;
       const c = deps.client();
       if (c === undefined) return { kind: "failed", message: DISCONNECTED };
-      return load(c);
+      const p = load(c).then((current) => {
+        // The load applied (it is the one now held): let the tree show it.
+        if (current === last) {
+          renderApplied = true;
+          view.refresh();
+        }
+        return current;
+      });
+      inflight = p;
+      const clear = (): void => {
+        if (inflight === p) inflight = undefined;
+      };
+      p.then(clear, clear);
+      return p;
     },
     lastLoad: () => last,
     resolve: (arg) => {

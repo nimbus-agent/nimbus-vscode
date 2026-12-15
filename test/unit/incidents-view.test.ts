@@ -4,6 +4,7 @@ import type { ConnectionState } from "../../src/connection/connection-manager.js
 import type { IncidentsClientLike } from "../../src/incidents/client.js";
 import { INCIDENTS_UNSUPPORTED } from "../../src/incidents/errors.js";
 import {
+  CONNECTION_CHANGED,
   createIncidentsView,
   createVisibilityRefresh,
   INCIDENTS_REFRESH_MS,
@@ -70,12 +71,23 @@ function client(list: (p?: IncidentListParams) => Promise<IncidentListResult>) {
 
 function make(
   list: (p?: IncidentListParams) => Promise<IncidentListResult>,
-  opts: { connection?: ReturnType<typeof fakeConnection>; latch?: UnsupportedLatch } = {},
+  opts: {
+    connection?: ReturnType<typeof fakeConnection>;
+    latch?: UnsupportedLatch;
+    connected?: () => boolean;
+  } = {},
 ) {
   const { c, incidentList } = client(list);
   const connection = opts.connection ?? fakeConnection();
   const latch = opts.latch ?? createUnsupportedLatch();
-  const iv = createIncidentsView({ connection, client: () => c, latch, now: () => NOW, log });
+  const connected = opts.connected ?? (() => true);
+  const iv = createIncidentsView({
+    connection,
+    client: () => (connected() ? c : undefined),
+    latch,
+    now: () => NOW,
+    log,
+  });
   return { iv, incidentList, connection, latch };
 }
 
@@ -229,9 +241,66 @@ describe("createIncidentsView", () => {
     connection.set({ kind: "connected", socketPath: "other" });
     gate.resolve(result("ok", [sum({ id: "a" })]));
     const got = await pending;
-    expect(got.kind).not.toBe("rows");
+    expect(got).toEqual({ kind: "failed", message: CONNECTION_CHANGED });
     expect(iv.lastLoad()).toBeUndefined();
     expect(iv.resolve({ id: rowId("a") })).toBeUndefined();
+  });
+
+  it("a load dropped by a disconnect says not connected, not that the connection changed", async () => {
+    const gate = deferred<IncidentListResult>();
+    let connected = true;
+    const { iv, connection } = make(() => gate.promise, { connected: () => connected });
+    const pending = iv.ensureLoaded();
+    connected = false;
+    connection.set({ kind: "disconnected", socketPath: "s", reason: "x" });
+    gate.resolve(result("ok", [sum({ id: "a" })]));
+    expect(await pending).toEqual({
+      kind: "failed",
+      message: "Nimbus: not connected to the Gateway.",
+    });
+  });
+
+  it("a load from ensureLoaded is what the tree shows next, with no second read", async () => {
+    let records = [sum({ id: "a" })];
+    const { iv, incidentList } = make(async () => result("ok", records));
+    expect((await iv.view.getChildren()).map((r) => r.id)).toEqual([rowId("a")]);
+    const fired = vi.fn();
+    iv.view.onDidChangeTreeData?.(fired);
+    records = [sum({ id: "b" })];
+    await iv.ensureLoaded({ force: true });
+    expect(fired).toHaveBeenCalledTimes(1);
+    const calls = incidentList.mock.calls.length;
+    expect((await iv.view.getChildren()).map((r) => r.id)).toEqual([rowId("b")]);
+    expect(incidentList).toHaveBeenCalledTimes(calls);
+    // Only that one render reuses it: the next refresh reads again.
+    await iv.view.getChildren();
+    expect(incidentList).toHaveBeenCalledTimes(calls + 2);
+  });
+
+  it("two concurrent ensureLoaded calls share one load", async () => {
+    const gate = deferred<void>();
+    const { iv, incidentList } = make(async () => {
+      await gate.promise;
+      return result("ok", [sum({ id: "a" })]);
+    });
+    const one = iv.ensureLoaded();
+    const two = iv.ensureLoaded();
+    gate.resolve();
+    expect(await two).toBe(await one);
+    expect(incidentList).toHaveBeenCalledTimes(2);
+  });
+
+  it("a forced load does not join one already in flight", async () => {
+    const gate = deferred<void>();
+    const { iv, incidentList } = make(async () => {
+      await gate.promise;
+      return result("ok", [sum({ id: "a" })]);
+    });
+    const one = iv.ensureLoaded();
+    const two = iv.ensureLoaded({ force: true });
+    gate.resolve();
+    await Promise.all([one, two]);
+    expect(incidentList).toHaveBeenCalledTimes(4);
   });
 
   it("disconnected: the view shows createDataView's placeholder and reads nothing", async () => {
