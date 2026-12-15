@@ -253,4 +253,43 @@ describe("people commands", () => {
     await t.cmds.showPerson({});
     expect(JSON.stringify([t.logs, t.msgs, t.opened])).not.toContain(SECRET);
   });
+
+  describe("an error message that would leak an id or address", () => {
+    const FIXED = "Nimbus could not read that person.";
+    const cases: Array<[string, string, number | undefined, string]> = [
+      ["e-mail in -32602", "dana@corp.com", -32602, "unknown person dana@corp.com"],
+      ["e-mail in generic", "dana@corp.com", undefined, "unknown person dana@corp.com"],
+      ["id in -32602", "p_dana", -32602, "no such id p_dana here"],
+      ["id in generic", "p_dana", undefined, "no such id p_dana here"],
+    ];
+    for (const [name, id, code, message] of cases) {
+      it(name, async () => {
+        const err = code === undefined ? new Error(message) : rpc(code, message);
+        const t = setup({
+          steps: [err, { kind: "person", person: PERSON }],
+          resolve: () => ({ personId: id, label: "Dana" }),
+          buttons: ["Retry"],
+        });
+        await t.cmds.showPerson({});
+        expect(t.msgs[0]?.text).toBe(FIXED);
+        expect(t.msgs[0]?.items).toEqual(code === undefined ? ["Retry"] : []);
+        expect(t.gets).toEqual(code === undefined ? [id, id] : [id]);
+        const all = JSON.stringify([t.logs, t.msgs]);
+        expect(all).not.toContain(id);
+        expect(all).not.toContain(SECRET);
+        expect(t.logs.some((l) => l.includes(PEOPLE_METHOD))).toBe(true);
+      });
+    }
+
+    it("a canonicalEmail sentinel in an RPC error message reaches neither log nor message", async () => {
+      for (const code of [-32602, -32000]) {
+        const t = setup({
+          steps: [rpc(code, `failed for ${SECRET}`)],
+          resolve: () => ({ personId: "p1", label: "Dana" }),
+        });
+        await t.cmds.showPerson({});
+        expect(JSON.stringify([t.logs, t.msgs])).not.toContain(SECRET);
+      }
+    });
+  });
 });

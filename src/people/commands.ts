@@ -1,5 +1,6 @@
 import { jsonRpcErrorCode } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
+import { isEmailShaped } from "../email-shaped.js";
 import { errMsg } from "../logging.js";
 import { noCodicons, oneLine, plainLine } from "../markdown-text.js";
 import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
@@ -24,6 +25,7 @@ export const PEOPLE_PROGRESS = "Reading the person from the index\u2026";
 
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const RETRY = "Retry";
+const COULD_NOT_READ = "Nimbus could not read that person.";
 const NOTIFY_MAX = 80;
 
 const GROUPS: ReadonlyArray<{ from: KnownSource; title: string }> = [
@@ -102,12 +104,18 @@ export function createPeopleCommands(deps: PeopleCommandDeps): {
           void deps.warn(PEOPLE_UNSUPPORTED);
           return;
         }
+        // A message that repeats the id, or holds an address, is never shown or
+        // logged: an id may itself be e-mail-shaped.
+        const raw = errMsg(e);
+        const leaks = isEmailShaped(raw) || raw.includes(target.personId);
         if (code === -32602) {
-          deps.log.info(`people: ${oneLine(errMsg(e))}`);
-          void deps.error(plainLine(errMsg(e), NOTIFY_MAX));
+          if (!leaks) deps.log.info(`people: ${oneLine(raw)}`);
+          void deps.error(leaks ? COULD_NOT_READ : plainLine(raw, NOTIFY_MAX));
           return;
         }
-        const message = `Nimbus could not read that person: ${plainLine(errMsg(e), NOTIFY_MAX)}`;
+        const message = leaks
+          ? COULD_NOT_READ
+          : `Nimbus could not read that person: ${plainLine(raw, NOTIFY_MAX)}`;
         const choice = await deps.error(message, RETRY);
         if (choice !== RETRY) return;
       }
