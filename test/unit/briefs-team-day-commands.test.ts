@@ -353,6 +353,66 @@ describe("My standup", () => {
     expect(t.messages).toEqual([["error", `${"x".repeat(80)}…`, []]]);
   });
 
+  it("other -32602: the Gateway's message is logged at info only", async () => {
+    const t = setup({ picks: ["Last 24 hours"], answers: [rpc(-32602, "bad sinceMs")] });
+    await t.commands.standup();
+    const withMessage = t.logs.filter(([, m]) => m.includes("bad sinceMs"));
+    expect(withMessage.length).toBeGreaterThan(0);
+    expect(withMessage.every(([l]) => l === "info")).toBe(true);
+  });
+
+  it("a timeout logs the method, never a message", async () => {
+    const t = setup({
+      picks: ["Last 24 hours"],
+      answers: [new AgentTimeoutError("standup" as never, "", 120_000)],
+    });
+    await t.commands.standup();
+    expect(t.logs.some(([, m]) => m.includes("agents.standup") && m.includes("timed out"))).toBe(
+      true,
+    );
+  });
+
+  it("anything else logs the method and the code, never the message", async () => {
+    const t = setup({ picks: ["Last 24 hours"], answers: [rpc(-32000, "Dana's private text")] });
+    await t.commands.standup();
+    expect(t.logs.some(([, m]) => m.includes("agents.standup") && m.includes("-32000"))).toBe(true);
+    expect(t.logs.map(([, m]) => m).join("\n")).not.toContain("private text");
+    const u = setup({ picks: ["Last 24 hours"], answers: [new Error("Dana's private text")] });
+    await u.commands.standup();
+    expect(u.logs.some(([, m]) => m.includes("agents.standup") && m.includes("failed"))).toBe(true);
+    expect(u.logs.map(([, m]) => m).join("\n")).not.toContain("private text");
+  });
+
+  it("-32601 logs the method and the code, never the message", async () => {
+    const t = setup({ picks: ["Last 24 hours"], answers: [rpc(-32601, "Dana's private text")] });
+    await t.commands.standup();
+    expect(t.logs.some(([, m]) => m.includes("agents.standup") && m.includes("-32601"))).toBe(true);
+    expect(t.logs.map(([, m]) => m).join("\n")).not.toContain("private text");
+  });
+
+  it("the identity token is matched before the -32601 code", async () => {
+    const latch = createUnsupportedLatch();
+    const t = setup({
+      latch,
+      picks: ["Last 24 hours"],
+      answers: [rpc(-32601, "ERR_STANDUP_IDENTITY_UNRESOLVED: who are you")],
+    });
+    await t.commands.standup();
+    expect(t.messages).toEqual([["warn", STANDUP_IDENTITY_UNRESOLVED, []]]);
+    expect(latch.get(STANDUP_METHOD)).toBeUndefined();
+  });
+
+  it("an onSelf throw after a successful open is logged, not shown", async () => {
+    const t = setup({ picks: ["Last 24 hours"] });
+    t.deps.onSelf = () => {
+      throw new Error("registry broke");
+    };
+    await t.commands.standup();
+    expect(t.opened).toHaveLength(1);
+    expect(t.messages).toHaveLength(0);
+    expect(t.logs.some(([, m]) => m.includes("registry broke"))).toBe(true);
+  });
+
   it("EgressCancelled is silent", async () => {
     const t = setup({ picks: ["Last 24 hours"], answers: [new EgressCancelled()] });
     await t.commands.standup();
@@ -412,6 +472,31 @@ describe("My contribution record", () => {
     const all = t.logs.map(([, m]) => m).join("\n");
     expect(all).not.toContain("Zed");
     expect(all).not.toContain("p_zed");
+  });
+
+  it("an unresolved you: the dropped missing_user_identity gap is logged at info", async () => {
+    const unresolved = {
+      ...NEGOTIATE,
+      gaps: [
+        {
+          category: "missing_user_identity",
+          detail: "No user identity",
+          remediation: "set [user] me_person_id",
+        },
+      ],
+      subject: { personId: null, displayName: null, source: "unresolved", isOther: false },
+    } as unknown as NegotiateBrief;
+    const t = setup({ picks: ["Last 90 days"], answers: [unresolved] });
+    await t.commands.negotiate();
+    expect(t.opened).toHaveLength(1);
+    expect(t.opened[0]?.[1]).not.toContain("No user identity");
+    expect(
+      t.logs.some(
+        ([l, m]) =>
+          l === "info" && m.includes("agents.negotiate") && m.includes("No user identity"),
+      ),
+    ).toBe(true);
+    expect(t.selves).toEqual([{ personId: null, displayName: null }]);
   });
 
   it("Escape at the window sends nothing", async () => {

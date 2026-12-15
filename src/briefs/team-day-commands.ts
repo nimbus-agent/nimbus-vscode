@@ -267,22 +267,38 @@ function withoutRefused(list: ScopeList, refused: ReadonlySet<string>): ScopeLis
 /** Render, log what was withheld, open, and only then hand on who "you" are. */
 async function present(deps: TeamDayDeps, info: BriefInfo, show: () => Shown): Promise<void> {
   const label = briefSpec(info.id).label;
+  let self: TeamDaySelf | undefined;
   try {
-    const { rendered, self } = show();
-    if (rendered === undefined) {
+    const shown = show();
+    if (shown.rendered === undefined) {
       deps.log.info(`${info.method} returned a record about another person; nothing was opened`);
       void deps.warn(OTHER_SUBJECT);
       return;
     }
-    for (const note of rendered.redacted) {
+    for (const note of shown.rendered.redacted) {
       deps.log.info(`${info.method} note withheld from the tab: ${oneLine(note)}`);
     }
-    await deps.open(teamDayTitle(info.id), rendered.markdown);
-    if (self !== undefined) deps.onSelf?.(self);
+    await deps.open(teamDayTitle(info.id), shown.rendered.markdown);
+    self = shown.self;
   } catch (e) {
     deps.log.error(`${info.method} arrived but the tab could not be shown: ${oneLine(errMsg(e))}`);
     void deps.error(`${label} arrived but could not be shown: ${plainLine(errMsg(e), NOTIFY_MAX)}`);
+    return;
   }
+  // The tab is open: a failure handing on who you are is the extension's own,
+  // and must not read as the brief failing.
+  if (self === undefined) return;
+  try {
+    deps.onSelf?.(self);
+  } catch (e) {
+    deps.log.warn(`${info.method}: could not record who you are: ${oneLine(errMsg(e))}`);
+  }
+}
+
+/** The JSON-RPC code, when there is one, for a log line: never the message. */
+function codeSuffix(e: unknown): string {
+  const code = jsonRpcErrorCode(e);
+  return code === null ? "" : ` (code ${code})`;
 }
 
 async function fail(
@@ -297,16 +313,17 @@ async function fail(
     void deps.info(NOT_CONNECTED);
     return "stop";
   }
-  if (isMethodNotFound(e)) {
-    deps.latch.set(info.method, info.unsupported);
-    void deps.warn(info.unsupported);
-    return "stop";
-  }
-  // A token is matched before the code; the Gateway's own text names the
+  // A token is matched before any code; the Gateway's own text names the
   // wrong config key, so it is logged and never shown.
   if (info.id === "standup" && rpcErrorToken(e) === IDENTITY_TOKEN) {
     deps.log.info(`${info.method} refused: ${oneLine(errMsg(e))}`);
     void deps.warn(STANDUP_IDENTITY_UNRESOLVED);
+    return "stop";
+  }
+  if (isMethodNotFound(e)) {
+    deps.log.info(`${info.method} is not on this Gateway${codeSuffix(e)}; latched`);
+    deps.latch.set(info.method, info.unsupported);
+    void deps.warn(info.unsupported);
     return "stop";
   }
   if (jsonRpcErrorCode(e) === -32602) {
@@ -318,13 +335,17 @@ async function fail(
       );
       return answer === CHOOSE_SERVICE ? "choose" : "stop";
     }
-    deps.log.warn(`${info.method} rejected the request: ${oneLine(errMsg(e))}`);
+    deps.log.info(`${info.method} rejected the request: ${oneLine(errMsg(e))}`);
     void deps.error(plainLine(errMsg(e), NOTIFY_MAX));
     return "stop";
   }
-  const message =
-    e instanceof AgentTimeoutError
-      ? `${label} did not answer within 2 minutes.`
-      : `Nimbus ${label} failed: ${plainLine(errMsg(e), NOTIFY_MAX)}`;
+  let message: string;
+  if (e instanceof AgentTimeoutError) {
+    deps.log.warn(`${info.method} timed out`);
+    message = `${label} did not answer within 2 minutes.`;
+  } else {
+    deps.log.warn(`${info.method} failed${codeSuffix(e)}`);
+    message = `Nimbus ${label} failed: ${plainLine(errMsg(e), NOTIFY_MAX)}`;
+  }
   return (await deps.error(message, RETRY)) === RETRY ? "retry" : "stop";
 }
