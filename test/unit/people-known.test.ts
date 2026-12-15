@@ -1,8 +1,7 @@
 import type { OwnershipBrief } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
-import { createKnownPeople } from "../../src/people/known-people.js";
+import { createKnownPeople, ownershipPeople } from "../../src/people/known-people.js";
 import { isSendablePersonId } from "../../src/people/person-id.js";
-import { ownershipPeople } from "../../src/people/known-people.js";
 
 describe("isSendablePersonId", () => {
   it("refuses unsendable ids", () => {
@@ -98,7 +97,12 @@ function view(owners: ReturnType<typeof owner>[]) {
 describe("ownershipPeople", () => {
   it("keeps resolved sendable owners of target and parentDirectory", () => {
     const b = {
-      target: view([owner("t1", true, "Tee"), owner("t2", false), owner("git:a@b.c", true), owner("", true)]),
+      target: view([
+        owner("t1", true, "Tee"),
+        owner("t2", false),
+        owner("git:a@b.c", true),
+        owner("", true),
+      ]),
       parentDirectory: view([owner("d1", true, "Dee")]),
       get service(): never {
         throw new Error("read service");
