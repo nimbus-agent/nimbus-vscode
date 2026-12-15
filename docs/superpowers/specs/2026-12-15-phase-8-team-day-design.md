@@ -84,8 +84,11 @@ colleague, and running a briefing now.
   flag (`--person`, `--service`, `--team`) is never shown; the extension
   writes its own sentence and the Gateway's goes to the log.
 - **A pasted command that does something else.** A tour command is shown only
-  when it is one line, starts `nimbus `, and holds no `` ` `` or `$` — inside
-  the Gateway's double quotes a POSIX shell still expands both.
+  when it is one line, starts `nimbus `, and holds no `` ` ``, `$`, `%`, `!`
+  or `\"` — inside the Gateway's double quotes a POSIX shell still expands
+  `` ` `` and `$`, interactive bash history-expands `!`, `cmd.exe` expands
+  `%VAR%`, and an escaped quote `\"` closes the string in PowerShell and
+  `cmd.exe`, leaving `;`, `&` and `|` live.
 - **A full table scan per mouse move.** `people.get` counts a person's items
   with no index behind it; it is called only on a click, and cached.
 
@@ -416,7 +419,9 @@ Phase 7's rules, unchanged, applied to every Gateway string in this phase:
 - **Notifications:** every Gateway string in one, a `message` included, is
   `plainLine(s, NOTIFY_MAX)` with `NOTIFY_MAX = 80`, as Phase 7's
   (`src/briefs/oncall-command.ts:45`); no notification below shows one
-  unclamped.
+  unclamped. Notification copy is plain text: a notification draws no
+  Markdown, so a config key, section or command in one is written bare, never
+  in backticks.
 - **Links** only through `safeExternalUrl`, written with `mdLink`; otherwise
   the text, unlinked.
 - **Tab titles** carry Gateway text only through `safeTitlePart` (40
@@ -743,7 +748,7 @@ briefing's `ERR_BRIEFING_NOT_FOUND` on `-32602`); codes via
 |---|---|---|
 | `EgressCancelled` | nothing | — |
 | `GatewayNotConnected` | *Nimbus: not connected to the Gateway.* | — |
-| standup `ERR_STANDUP_IDENTITY_UNRESOLVED` | warning: *Nimbus could not tell which indexed person you are, so it cannot build your standup. Set `me_person_id` under `[user]` in the Gateway's nimbus.toml (`nimbus people list` shows your id), or make `git config user.email` on the Gateway's machine the address your commits use.* — the Gateway's message (which names the wrong key) is logged, never shown | — |
+| standup `ERR_STANDUP_IDENTITY_UNRESOLVED` | warning (plain text, no backticks): *Nimbus could not tell which indexed person you are, so it cannot build your standup. Set me_person_id under [user] in the Gateway's nimbus.toml (nimbus people list shows your id), or make git config user.email on the Gateway's machine the address your commits use.* — the Gateway's message (which names the wrong key) is logged, never shown | — |
 | excellence `-32602` whose message contains `is not a declared service` | information: *<service, plainLine NOTIFY_MAX> is not declared in the Gateway's config, so Nimbus cannot measure it. Choose another service.* — message logged | *Choose a Service…* (reopens the pick) |
 | any other `-32602` | the Gateway's message, `plainLine(…, NOTIFY_MAX)` — not reachable with the picks above | — |
 | `-32601` | latched (below) and its message | — |
@@ -775,8 +780,8 @@ latest read is the error (below).
   - `status.demo` → *This Gateway runs a demo index, which has no briefing
     schedule.*
   - `!status.enabled` → *The morning briefing is off in this Gateway's config
-    (the `[briefing]` section of nimbus.toml). `nimbus briefing status` shows
-    its settings.*
+    (the [briefing] section of nimbus.toml). nimbus briefing status shows
+    its settings.* (plain text, as every notification here)
   - `status.lastRun` with a status other than `ok` → *No briefing has
     succeeded yet. The last run, <relative>, <skipped | failed>: <errorMsg,
     plainLine NOTIFY_MAX>.*
@@ -867,7 +872,9 @@ small and fast, and may wait on `git config` on the Gateway's machine). Opens
 
 **A step's command** (`commandBlock(command)`, pure): after
 `stripLineControls(command, 1_000)` the text must be one line, start with
-`nimbus `, and contain neither `` ` `` nor `$`. Then it is a fenced `sh` block
+`nimbus `, and contain none of `` ` ``, `$`, `%`, `!` and `\"` (*Anti-goals*:
+POSIX shells, interactive bash, `cmd.exe` and PowerShell between them expand
+or break out on each). Then it is a fenced `sh` block
 (a fence, so a triple-click copies exactly the line). Otherwise: *This step's
 command is not shown: it holds characters a shell would expand. Run `nimbus
 wow` at the terminal to see it.* `args` is not read: `command` is the
@@ -948,8 +955,9 @@ seconds on a large index; the notification says nothing else), and:
 1. `# <displayName, prose 200>`, or `# A person with no name recorded` when
    it is null or e-mail-shaped.
 2. **Accounts:** *GitHub* `githubLogin`, *GitLab* `gitlabLogin`, *Slack*
-   `slackHandle` — each in inline code, each only when not null; none → *No
-   account handle recorded.*
+   `slackHandle` — each in inline code, each only when not null, not blank and
+   not e-mail-shaped (a handle can be an address; it is then treated as
+   absent); none → *No account handle recorded.*
 3. **Also known to:** the names *Jira*, *Linear*, *Notion*, *Bitbucket*,
    *Microsoft*, *Discord* for each of `jiraAccountId`, `linearMemberId`,
    `notionUserId`, `bitbucketUuid`, `microsoftUserId`, `discordUserId` that
@@ -1207,8 +1215,8 @@ Unit tests for every pure module, including:
   numbering continued, `skipped` with each kind label and an unknown one; an
   `oncall` reason holding `[x](command:…)`, a backtick fence and a newline
   coming out as text; `commandBlock` accepting `nimbus why /a/b.ts --line 3`
-  and refusing a command with `` ` ``, `$(`, `$HOME`, a newline, or not
-  starting `nimbus `; no `args` read; the empty-tour sentence with and
+  and refusing a command with `` ` ``, `$(`, `$HOME`, `%`, `!`, `\"`, a
+  newline, or not starting `nimbus `; no `args` read; the empty-tour sentence with and
   without `skipped`; `-32603` and `-32601` wording.
 - **People:** `isSendablePersonId` refusing empty, 257 characters, a space, a
   bidi override, `git:a@b.c`; the registry replacing per source, deduping,
