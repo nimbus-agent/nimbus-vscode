@@ -2,6 +2,7 @@ import type { BriefingRun, BriefingStatusResult } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import {
   briefingTitle,
+  lastRunSucceeded,
   noRunMessage,
   RUN_NOW_NOTE,
   renderBriefing,
@@ -268,5 +269,28 @@ describe("fix round 1", () => {
     expect(noRunMessage(blank, NOW)).toBe(
       "No briefing has succeeded yet. The last run, 2h ago, failed.",
     );
+  });
+});
+
+describe("PR #190 review: a recorded success with no briefing", () => {
+  it("does not say no briefing has run when the status records a successful run", () => {
+    const at = new Date(2026, 11, 15, 7, 30, 0).getTime();
+    const s = status({ lastRun: { ...run(), firedAt: at, status: "ok" } });
+    expect(lastRunSucceeded(s)).toBe(true);
+    const m = noRunMessage(s, NOW);
+    expect(m).not.toContain("has run yet");
+    expect(m).toBe(
+      "The last run, 2h ago, succeeded, but the Gateway sent no briefing for it. Run the command again.",
+    );
+    const odd = status({ lastRun: { ...run(), firedAt: 9e15, status: "ok" } });
+    expect(noRunMessage(odd, NOW)).toBe(
+      "The last run, at an unknown time, succeeded, but the Gateway sent no briefing for it. Run the command again.",
+    );
+  });
+  it("reads only a record whose status is ok as a success", () => {
+    expect(lastRunSucceeded(undefined)).toBe(false);
+    expect(lastRunSucceeded(status())).toBe(false);
+    expect(lastRunSucceeded(status({ lastRun: { ...run(), status: "failed" } }))).toBe(false);
+    expect(lastRunSucceeded(status({ lastRun: 3 }))).toBe(false);
   });
 });

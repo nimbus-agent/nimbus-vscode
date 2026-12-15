@@ -497,3 +497,73 @@ describe("logging", () => {
     expect(a.messages.some((m) => m[0] === "warn")).toBe(false);
   });
 });
+
+describe("PR #190 review: a recorded success with no latest briefing", () => {
+  const okLast = (): BriefingStatusResult =>
+    status({ lastRun: { ...summary(), firedAt: AT, status: "ok" } });
+  it("reads the latest once more and opens it when it is there now", async () => {
+    const r = run();
+    const s = okLast();
+    const t = setup({ latest: [{ run: null }, { run: r }], status: [s] });
+    await t.cmds.showLatest();
+    expect(t.calls.filter((c) => c === "latest")).toHaveLength(2);
+    expect(t.calls.filter((c) => c === "status")).toHaveLength(1);
+    expect(t.opened).toEqual([
+      [briefingTitle(AT), renderBriefing(r, s, { now: NOW, laterRunLine: true })],
+    ]);
+    expect(t.messages).toEqual([]);
+  });
+  it("reads only once more, and then says what agrees with the status", async () => {
+    const s = okLast();
+    const t = setup({ latest: [{ run: null }, { run: null }, { run: run() }], status: [s] });
+    await t.cmds.showLatest();
+    expect(t.calls.filter((c) => c === "latest")).toHaveLength(2);
+    expect(t.opened).toEqual([]);
+    expect(t.messages).toEqual([["info", noRunMessage(s, NOW), []]]);
+    expect(t.messages[0]?.[1]).not.toContain("has run yet");
+  });
+  it("does not read again when the last run did not succeed, or status is unknown", async () => {
+    const failed = status({ lastRun: { ...summary(), status: "failed" } });
+    const t = setup({ latest: [{ run: null }, { run: run() }], status: [failed] });
+    await t.cmds.showLatest();
+    expect(t.calls.filter((c) => c === "latest")).toHaveLength(1);
+    expect(t.opened).toEqual([]);
+    const u = setup({ latest: [{ run: null }, { run: run() }], status: [rpc(-32000, "x")] });
+    await u.cmds.showLatest();
+    expect(u.calls.filter((c) => c === "latest")).toHaveLength(1);
+  });
+  it("says the connection changed rather than re-read through a new client", async () => {
+    const t = setup({ latest: [{ run: null }], status: [okLast()] });
+    const second: BriefingClientLike = {
+      briefingLatest: async () => {
+        t.calls.push("latest:second");
+        return { run: run() };
+      },
+      briefingList: async () => ({ runs: [] }),
+      briefingGet: async () => ({ run: run() }),
+      briefingStatus: async () => status(),
+    };
+    const first = t.deps.client();
+    let reads = 0;
+    const wp = t.deps.withProgress;
+    t.deps.withProgress = (async (title: string, body: () => Promise<unknown>) => {
+      const v = await wp(title, body);
+      reads += 1;
+      return v;
+    }) as CommandUi["withProgress"];
+    t.deps.client = () => (reads === 0 ? first : second);
+    await createBriefingCommands(t.deps).showLatest();
+    expect(t.calls).not.toContain("latest:second");
+    expect(t.opened).toEqual([]);
+    expect(t.messages).toEqual([
+      ["warn", "The Gateway connection changed; run the command again.", []],
+    ]);
+  });
+  it("shows the bad-shape error when the second read is odd", async () => {
+    const t = setup({ latest: [{ run: null }, {}], status: [okLast()] });
+    await t.cmds.showLatest();
+    expect(t.messages).toEqual([
+      ["error", "The Gateway sent a briefing reply this editor cannot read.", []],
+    ]);
+  });
+});

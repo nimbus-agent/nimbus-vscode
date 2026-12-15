@@ -6,7 +6,7 @@ import { plainLine } from "../markdown-text.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
 import { type BriefingClientLike, classifyBriefingError, latchedBriefing } from "./client.js";
 import { briefingPickItems } from "./pick.js";
-import { briefingTitle, noRunMessage, renderBriefing } from "./render.js";
+import { briefingTitle, lastRunSucceeded, noRunMessage, renderBriefing } from "./render.js";
 
 // Show Morning Briefing and Show Earlier Briefings…, over injected deps. Both
 // only read the Gateway's stored runs: nothing here runs a briefing, polls, or
@@ -136,6 +136,12 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
     }
   }
 
+  /** Whether `r` is a reply; a run no longer stored is said here. */
+  function settled<T>(r: Read<T>): r is Extract<Read<T>, { kind: "ok" }> {
+    if (r.kind === "notFound") void deps.warn(noLongerStored(undefined));
+    return r.kind === "ok";
+  }
+
   /** Render and open, after the read: a failure here is not a failed read. */
   async function present(
     run: BriefingRun,
@@ -165,12 +171,20 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
       if (!latest.ok) throw latest.e;
       return { run: latest.v?.run, status };
     });
-    if (r.kind === "notFound") {
-      void deps.warn(noLongerStored(undefined));
-      return;
+    if (!settled(r)) return;
+    const { status } = r.value;
+    let { run } = r.value;
+    // The two reads ran side by side, so a run that finished between them
+    // leaves `latest` empty while `status` records it. Read once more, through
+    // the same client; if it is still empty, noRunMessage agrees with the status.
+    if (run === null && lastRunSucceeded(status)) {
+      const again = await read("briefing.latest", LATEST_PROGRESS, r.client, async (c) => {
+        const latest = await c.briefingLatest();
+        return latest?.run;
+      });
+      if (!settled(again)) return;
+      run = again.value;
     }
-    if (r.kind !== "ok") return;
-    const { run, status } = r.value;
     if (run === undefined) {
       void deps.error(BAD_SHAPE);
       return;

@@ -145,7 +145,22 @@ export function renderBriefing(
   return out.join("\n");
 }
 
-/** Plain text (a notification draws no Markdown): why no briefing opened. */
+/** Whether the status records a last run whose outcome was `ok`. */
+export function lastRunSucceeded(status: BriefingStatusResult | undefined): boolean {
+  const last: unknown = status?.lastRun;
+  return isRec(last) && last.status === "ok";
+}
+
+function lastRunAt(last: Record<string, unknown>, now: number): string {
+  return isNum(last.firedAt) && isValidInstant(last.firedAt)
+    ? formatRelativeTime(now, last.firedAt)
+    : "at an unknown time";
+}
+
+/**
+ * Plain text (a notification draws no Markdown): why no briefing opened. A
+ * status that records a successful run is never contradicted with "has run yet".
+ */
 export function noRunMessage(status: BriefingStatusResult | undefined, now: number): string {
   const never = "No briefing has run yet.";
   if (status === undefined) return never;
@@ -156,14 +171,13 @@ export function noRunMessage(status: BriefingStatusResult | undefined, now: numb
     return "The morning briefing is off in this Gateway's config (the [briefing] section of nimbus.toml). nimbus briefing status shows its settings.";
   }
   const last: unknown = status.lastRun;
-  if (isRec(last) && last.status !== "ok") {
+  if (isRec(last) && last.status === "ok") {
+    return `The last run, ${lastRunAt(last, now)}, succeeded, but the Gateway sent no briefing for it. Run the command again.`;
+  }
+  if (isRec(last)) {
     const word = statusWord(plainLine(str(last.status), NOTIFY_MAX));
-    const at =
-      isNum(last.firedAt) && isValidInstant(last.firedAt)
-        ? formatRelativeTime(now, last.firedAt)
-        : "at an unknown time";
     const tail = tailAfterStatus(last.errorMsg, (s) => plainLine(s, NOTIFY_MAX));
-    return `No briefing has succeeded yet. The last run, ${at}, ${word}${tail}.`;
+    return `No briefing has succeeded yet. The last run, ${lastRunAt(last, now)}, ${word}${tail}.`;
   }
   if (isNum(status.nextFireMs) && isValidInstant(status.nextFireMs)) {
     return `${never} The next is due ${formatWallTime(now, status.nextFireMs)}.`;
