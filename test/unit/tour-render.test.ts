@@ -69,6 +69,14 @@ describe("tour render", () => {
     expect(out).toContain("Each skipped step above says why.");
   });
 
+  it("header states the owner's statement verbatim, and an unusable t0 reads unknown", () => {
+    const out = renderTour({ ...plan(), t0: "x" } as unknown as TourPlanResult, NOW);
+    expect(out).toContain("Planned unknown.");
+    expect(out).toContain(
+      "This tour is not about the folder open here. Its first step, when there is one, picks code from the first of the Gateway's configured roots that has indexed code; every other step reads the whole index. Each step is a command to run at the terminal; the editor does not run them.",
+    );
+  });
+
   it("footer", () => {
     expect(renderTour(plan(), NOW)).toContain(
       "The whole tour, at the terminal:\n\n```sh\nnimbus wow\n```",
@@ -165,6 +173,35 @@ describe("commandBlock", () => {
     "nimbus why /tmp/a\\b.ts",
     "nimbus why a\\ b",
     'nimbus why "unterminated',
+    'nimbus why "a\u201C ; hostname ; \u201Db"',
+    "nimbus why a\u201Cb",
+    "nimbus why a\u201Db",
+    "nimbus why a\u201Eb",
+    "nimbus why a ; hostname",
+    "nimbus why a & calc",
+    "nimbus why a && calc",
+    "nimbus why a | calc",
+    "nimbus why a > f",
+    "nimbus why a < f",
+    "nimbus why (calc)",
+    "nimbus why @(calc)",
+    "nimbus why *.ts",
+    "nimbus why a?.ts",
+    "nimbus why [ab].ts",
+    "nimbus why {a,b}.ts",
+    "nimbus why ~/a.ts",
+    "nimbus why a #b",
+    "nimbus why 'a b'",
+    "nimbus why a^&calc",
+    "nimbus why a^",
+    "nimbus why @HOME",
+    "nimbus why =ls",
+    'nimbus why "\\\\server\\share\\a.ts"',
+    'nimbus why "\\\\server\\share\\a.ts"',
+    'nimbus why "/tmp/a\\b.ts"',
+    "nimbus why C:\\repo\\a.ts --line 3",
+    "nimbus why caf\u00e9",
+    "nimbus  why\u00a0a",
   ])("refuses %j", (c) => {
     expect(commandBlock(c)).toBe(COMMAND_HIDDEN);
   });

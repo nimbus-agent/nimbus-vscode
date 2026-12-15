@@ -33,26 +33,57 @@ const isRec = (v: unknown): v is Record<string, unknown> =>
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-/** Characters a POSIX shell, `cmd.exe` or PowerShell expands or breaks out on. */
-const EXPANDING = /[`$%!]/;
+const isAllowed = (c: string): boolean =>
+  (c >= "a" && c <= "z") ||
+  (c >= "A" && c <= "Z") ||
+  (c >= "0" && c <= "9") ||
+  "._-/:+@= ".includes(c);
+
+/** `[A-Za-z]:\` at the start of `s`. */
+function startsWithDrivePath(s: string): boolean {
+  const d = s.charAt(0);
+  const isLetter = (d >= "a" && d <= "z") || (d >= "A" && d <= "Z");
+  return isLetter && s.charAt(1) === ":" && s.charAt(2) === "\\";
+}
 
 /**
- * True when `line` holds a backslash a POSIX shell would eat, a `\"` that breaks
- * out of a quote, or a double quote left open. Inside double quotes a backslash
- * not followed by `"` is kept (the two Windows-path forms); outside, none is.
- * One linear pass.
+ * An allowlist, in one linear pass. Outside double quotes every character is in
+ * `[A-Za-z0-9._\-/:+@= ]` and no word starts with `@` (PowerShell splatting) or
+ * `=` (zsh). Inside, the same set plus a backslash, and a quoted argument holding
+ * any backslash must start with a drive path (`C:\`), so a UNC or POSIX path
+ * with a backslash is refused. Quotes balance; `\"` is refused. Anything else
+ * (smart quotes, `;`, `$`, a backtick, `%`, `!`, any non-ASCII) is refused.
  */
-function hasShellHazard(line: string): boolean {
+function isSafeLine(line: string): boolean {
   let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === '"') {
-      quoted = !quoted;
-    } else if (c === "\\") {
-      if (!quoted || line[i + 1] === '"') return true;
+  let quoteBody = "";
+  let wordStart = true;
+  for (const c of line) {
+    if (quoted) {
+      if (c === '"') {
+        if (quoteBody.includes("\\") && !startsWithDrivePath(quoteBody)) return false;
+        if (quoteBody.endsWith("\\")) return false;
+        quoted = false;
+        wordStart = false;
+      } else if (c === "\\" || isAllowed(c)) {
+        quoteBody += c;
+      } else {
+        return false;
+      }
+    } else if (c === '"') {
+      quoted = true;
+      quoteBody = "";
+      wordStart = false;
+    } else if (!isAllowed(c)) {
+      return false;
+    } else if (c === " ") {
+      wordStart = true;
+    } else {
+      if (wordStart && (c === "@" || c === "=")) return false;
+      wordStart = false;
     }
   }
-  return quoted;
+  return !quoted;
 }
 
 /** A step's command as a fenced `sh` block, or `COMMAND_HIDDEN` when it is not safe to show. */
@@ -60,7 +91,7 @@ export function commandBlock(command: string): string {
   if (typeof command !== "string") return COMMAND_HIDDEN;
   const line = stripLineControls(command, COMMAND_MAX);
   if (line.includes("\n") || !line.startsWith("nimbus ")) return COMMAND_HIDDEN;
-  if (EXPANDING.test(line) || hasShellHazard(line)) return COMMAND_HIDDEN;
+  if (!isSafeLine(line)) return COMMAND_HIDDEN;
   return `\`\`\`sh\n${line}\n\`\`\``;
 }
 
