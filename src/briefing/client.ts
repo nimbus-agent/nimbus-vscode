@@ -11,7 +11,7 @@ import { oneLine } from "../markdown-text.js";
 import { isMethodNotFound, rpcErrorToken, type UnsupportedLatch } from "../rpc-errors.js";
 
 // The morning briefing's reads, as a structural seam. All four read the Gateway's
-// stored runs and reach no model, so they sit outside the gate. `briefing.runNow`
+// stored runs and reach no model, so they sit outside the gate. The run-now RPC
 // is deliberately absent (owner ruling: a command plus a tab, no polling, no
 // trigger): never expose it.
 export interface BriefingClientLike {

@@ -51,7 +51,7 @@ function sourceText(firedBy: unknown): string {
   const raw = str(firedBy);
   const known = FIRED_BY.get(raw);
   if (known !== undefined) return known;
-  const shown = proseLine(raw, NOTIFY_MAX);
+  const shown = proseLine(raw, 500);
   return shown === "" ? "unknown source" : shown;
 }
 
@@ -63,6 +63,8 @@ function countsLine(counts: unknown): string | undefined {
   });
   return parts.join(" · ");
 }
+
+const statusWord = (w: string): string => (w === "" ? "did not succeed" : w);
 
 function tailAfterStatus(errorMsg: unknown, clamp: (s: string) => string): string {
   const msg = clamp(str(errorMsg));
@@ -79,7 +81,7 @@ function laterRunLine(
   const at = last.firedAt;
   if (!isNum(at) || !isNum(run.firedAt) || at <= run.firedAt) return undefined;
   if (last.status === "ok" || !isValidInstant(at)) return undefined;
-  const word = proseLine(str(last.status), NOTIFY_MAX);
+  const word = statusWord(proseLine(str(last.status), 500));
   const tail = tailAfterStatus(last.errorMsg, (s) => proseLine(s, 500));
   return `A later run, ${formatRelativeTime(now, at)}, ${word}${tail}.`;
 }
@@ -154,10 +156,14 @@ export function noRunMessage(status: BriefingStatusResult | undefined, now: numb
     return "The morning briefing is off in this Gateway's config (the [briefing] section of nimbus.toml). nimbus briefing status shows its settings.";
   }
   const last: unknown = status.lastRun;
-  if (isRec(last) && last.status !== "ok" && isNum(last.firedAt) && isValidInstant(last.firedAt)) {
-    const word = plainLine(str(last.status), NOTIFY_MAX);
+  if (isRec(last) && last.status !== "ok") {
+    const word = statusWord(plainLine(str(last.status), NOTIFY_MAX));
+    const at =
+      isNum(last.firedAt) && isValidInstant(last.firedAt)
+        ? formatRelativeTime(now, last.firedAt)
+        : "at an unknown time";
     const tail = tailAfterStatus(last.errorMsg, (s) => plainLine(s, NOTIFY_MAX));
-    return `No briefing has succeeded yet. The last run, ${formatRelativeTime(now, last.firedAt)}, ${word}${tail}.`;
+    return `No briefing has succeeded yet. The last run, ${at}, ${word}${tail}.`;
   }
   if (isNum(status.nextFireMs) && isValidInstant(status.nextFireMs)) {
     return `${never} The next is due ${formatWallTime(now, status.nextFireMs)}.`;

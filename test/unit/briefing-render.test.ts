@@ -94,7 +94,7 @@ describe("renderBriefing header", () => {
     expect(md).toContain("unknown reviews");
     expect(md).toContain("2 on-call shifts");
   });
-  it("never throws on odd shapes and never renders an e-mail-shaped name", () => {
+  it("never throws on odd shapes", () => {
     expect(() =>
       renderBriefing(
         run({ headline: 5, counts: 7, markdown: 9, firedBy: null }),
@@ -214,5 +214,59 @@ describe("noRunMessage", () => {
     );
     expect(noRunMessage(status(), NOW)).toBe("No briefing has run yet.");
     expect(noRunMessage(undefined, NOW)).toBe("No briefing has run yet.");
+  });
+});
+
+describe("fix round 1", () => {
+  const SENT = "sentinel@x.invalid";
+  const later = new Date(2026, 11, 15, 8, 0, 0).getTime();
+  it("never renders an e-mail from unknown keys", () => {
+    const last = {
+      ...run(),
+      firedAt: later,
+      status: "failed",
+      errorMsg: "boom",
+      canonicalEmail: SENT,
+    };
+    const s = status({ lastRun: last, canonicalEmail: SENT });
+    const r = run({ canonicalEmail: SENT });
+    expect(renderBriefing(r, s, opts)).not.toContain(SENT);
+    expect(noRunMessage(s, NOW)).not.toContain(SENT);
+  });
+  it("clamps firedBy and status at 500 in the tab", () => {
+    const md = renderBriefing(run({ firedBy: "f".repeat(300) }), undefined, opts);
+    expect(md).toContain("f".repeat(300));
+    const s = status({ lastRun: { ...run(), firedAt: later, status: "s".repeat(300) } });
+    expect(renderBriefing(run(), s, opts)).toContain("s".repeat(300));
+  });
+  it("uses did not succeed for a missing or blank status word", () => {
+    for (const st of [undefined, "  "]) {
+      const l = { ...run(), firedAt: later, status: st, errorMsg: "boom" };
+      expect(renderBriefing(run(), status({ lastRun: l }), opts)).toContain(
+        "A later run, 2h ago, did not succeed: boom.",
+      );
+      expect(noRunMessage(status({ lastRun: l }), NOW)).toBe(
+        "No briefing has succeeded yet. The last run, 2h ago, did not succeed: boom.",
+      );
+    }
+  });
+  it("does not say never run when the last run's time is invalid", () => {
+    const l = { ...run(), firedAt: 9e15, status: "failed", errorMsg: null };
+    expect(noRunMessage(status({ lastRun: l }), NOW)).toBe(
+      "No briefing has succeeded yet. The last run, at an unknown time, failed.",
+    );
+  });
+  it("guards invalid instants and blank text", () => {
+    const l = { ...run(), firedAt: 9e15, status: "failed", errorMsg: "x" };
+    expect(renderBriefing(run(), status({ lastRun: l }), opts)).not.toContain("later run");
+    expect(renderBriefing(run({ markdown: "  \n " }), undefined, opts)).toContain(
+      "This run stored no text.",
+    );
+    const blank = status({
+      lastRun: { ...run(), firedAt: later, status: "failed", errorMsg: "   " },
+    });
+    expect(noRunMessage(blank, NOW)).toBe(
+      "No briefing has succeeded yet. The last run, 2h ago, failed.",
+    );
   });
 });
