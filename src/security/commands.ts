@@ -125,7 +125,7 @@ class ScanWaitTimeout extends Error {
 
 const EXPIRED = Symbol("expired");
 
-type ScanRecord = { scope: ScanScope; rows: LocatedFinding[] };
+type ScanRecord = { scope: ScanScope; rows: LocatedFinding[]; stopped: boolean };
 
 type Ran = { outcome: SecurityScanOutcome; rows: LocatedFinding[] };
 
@@ -365,7 +365,7 @@ export function createSecretScan(deps: SecretScanDeps): {
     deps.log(
       `secret scan: ${o.items_scanned} items, ${o.findings_count} findings, ${o.muted_count} muted, ${codeRows} located, ${openable} openable${o.cancelled === true ? ", cancelled" : ""}`,
     );
-    last = { scope, rows: ran.rows };
+    last = { scope, rows: ran.rows, stopped: o.cancelled === true };
     const { findings: _dropped, ...summary } = o;
     try {
       await deps.open(
@@ -404,8 +404,11 @@ export function createSecretScan(deps: SecretScanDeps): {
     const record = last;
     // An empty Quick Pick reads as broken: say the last scan found nothing.
     if (record.rows.length === 0) {
+      const scopeText = oneLine(scopeLabel(record.scope));
       await deps.info(
-        `The last scan of ${oneLine(scopeLabel(record.scope))} found no likely secrets.`,
+        record.stopped
+          ? `The last scan of ${scopeText} was stopped before it finished: no likely secrets in the items it checked.`
+          : `The last scan of ${scopeText} found no likely secrets.`,
       );
       return;
     }

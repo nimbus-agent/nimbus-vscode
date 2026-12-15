@@ -1655,23 +1655,25 @@ troubleshooter that hangs on the half-broken Gateway it is opened for.
   `{ limit: 200 }` alone returned the ledger's first 200 rows — on a real
   12.7.4 install, four months old out of 37,000, which also made every append
   read come back full and reload (found in the F5 round of 2026-12-14).
-  `readNewest` reads `{ since: now − window, limit: 1,000 }` over widening
+  `readNewest` reads `{ since: now − window, limit: 500 }` over widening
   windows (5 min, 1 h, 1 d, 7 d, 30 d, 365 d, then the whole ledger, and a
   window reaching past the epoch is the whole ledger) until one holds 200
   rows, and keeps the 200 highest ids. A window that comes back at the
-  1,000-row cap was cut off at its *old* end, so it is never shown as is: it is
+  500-row cap was cut off at its *old* end, so it is never shown as is: it is
   halved toward the last window that held too few, up to 12 times, until one
   fits. If none does (thousands of rows inside one step, or one millisecond),
   the narrowest overflowing window's rows are joined to the complete smaller
   window's: the smaller window's newest rows show, but of a burst too dense to
-  split only its oldest 1,000 come back, the most an oldest-first read allows.
-  The read is 1,000 rows, not the 5,000 the Gateway allows: the client refuses
+  split only its oldest 500 come back, the most an oldest-first read allows.
+  The read is 500 rows, not the 5,000 the Gateway allows: the client refuses
   any reply line over 1 MB and then drops the **whole connection**, failing
   every other call in flight. A row is about 220 bytes with its summary capped
   at 256 on the Gateway, so 5,000 rows passed 1 MB on a real ledger with a busy
   day of syncs (the F5 round of 2026-12-15: Audit, Sessions, Incidents and the
-  catalog all failed with *Message exceeds 1MB line limit*).
-  Never an empty view for a ledger with rows. The limit is clamped to 999, the most a complete window can
+  catalog all failed with *Message exceeds 1MB line limit*). No row count is a
+  hard bound, since the Gateway cuts a summary at 256 characters, not bytes, and
+  leaves some uncut; at 500 a reply passes 1 MB only if rows average over 2 KB.
+  Never an empty view for a ledger with rows. The limit is clamped to 499, the most a complete window can
   hold, and a load superseded by a refresh stops reading. `appendLatest` does nothing until the view has
   loaded on this connection (a view nobody opened costs no reads), reloads in
   full when its cache is empty, and otherwise reads `egressList { since:

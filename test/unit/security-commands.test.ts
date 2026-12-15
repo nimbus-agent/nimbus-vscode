@@ -640,6 +640,18 @@ describe("goTo", () => {
     expect(t.pick).not.toHaveBeenCalled();
   });
 
+  test("after a stopped scan with no findings says it stopped before it finished", async () => {
+    const t = make();
+    t.setDone(Promise.resolve({ ...outcome([]), cancelled: true }));
+    const s = createSecretScan(t.deps);
+    await s.scan();
+    t.info.mockClear();
+    await s.goTo();
+    expect(t.info).toHaveBeenCalledWith(
+      "The last scan of code (filesystem) was stopped before it finished: no likely secrets in the items it checked.",
+    );
+  });
+
   async function scanned(
     findings: SecurityFinding[],
     t = make(),
