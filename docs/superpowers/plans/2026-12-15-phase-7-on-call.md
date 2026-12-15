@@ -120,8 +120,9 @@
   - Status `"paused"` → `"$(bell) On call: paused"`.
   - Any `sources[].stale` appends `" $(warning)"` and the tooltip line `"PagerDuty schedules last fetched 2h ago — may be out of date."` (`oldestFetchedMs` null → `"PagerDuty schedules never fetched — may be out of date."`).
   - `read` `failed` with `lastGood` 10 min old → the last good read's text + `" $(warning)"`, tooltip `"Could not refresh: boom — showing what was read 10m ago."`; `lastGood` 3,600,001 ms old → hidden.
+  - At most one trailing `" $(warning)"`, whatever the reasons (stale sources, empty `shifts`, a failed read over `lastGood`, in any combination): e.g. a `failed` read over a `lastGood` whose sources are stale ends in exactly one. A `failed` read with `lastGood: undefined` → hidden.
   - `userName` `"$(alert) Admin"` → text `"$(bell) \\$(alert) Admin"`; a name with `\n`, `‮` and 300 chars → one line, no `‮`, 40 chars + `…`.
-  - Tooltip is a `string`: first line `"On call now (as of 3m ago):"`; a shift line `"  Dana Ruiz — Payments primary, level 1, until 18:00"` (`formatWallTime`), an `isMe` shift reads `"  You — …"`, a JSM shift with null times has no `until`; `ok` adds one `"Next: Lee Park — Payments primary, from 18:00"` from `next[0]`; `none_on_call` adds `"Next on call:"` and at most 3 indented lines; 12 shifts → 10 lines and `"and 2 more — Show Who Is On Call lists them all."`; each `gaps` string through `plainLine`; last line `"Click for the shift handoff."`. Schedule falls back to policy, then `"no schedule name"`.
+  - Tooltip is a `string`: first line `"On call now (as of 3m ago):"`; a shift line `"  Dana Ruiz — Payments primary, level 1, until 18:00"` (`formatWallTime`), an `isMe` shift reads `"  You — …"`, a JSM shift with null times has no `until`; `ok` adds one `"Next: Lee Park — Payments primary, from 18:00"` from `next[0]`; `none_on_call` adds `"Next on call:"` and at most 3 indented lines (4 `next` shifts → 3 listed); 12 shifts → 10 lines and `"and 2 more — Show Who Is On Call lists them all."`; each `gaps` string through `plainLine`; last line `"Click for the shift handoff."`. Schedule falls back to policy, then `"no schedule name"`.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/oncall-chip.test.ts` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** → PASS.
@@ -143,7 +144,9 @@
 - [ ] **Step 1: Write the failing tests** (fake `every`, fake cache recording `get` options):
   - `connected()` with the setting on → `get({ maxAgeMs: 0 })` once and a 300,000 ms timer; each timer tick → `get({ maxAgeMs: 0 })`; `focused()` → `get({ maxAgeMs: 60_000 })`; `connectorConfigChanged()` → `get({ maxAgeMs: 0 })`; `readNow()` → `get({ maxAgeMs: 0, ignoreBackoff: true })`, renders, and returns the read.
   - Nothing reads while disconnected (`isConnected()` false): ticks, focus and config changes make no `get`.
-  - `disconnected()` stops the timer, calls `cache.clear()`, hides the item.
+  - `disconnected()` stops the timer, calls `cache.clear()`, hides the item. `connected()` also calls `cache.clear()` first (spec: cache, backoff and last good read cleared on reconnect too), then reads.
+  - `settingChanged()` to on while `isConnected()` is false → no `get`, no timer; a later `connected()` starts it.
+  - Idempotent timer: `connected()` twice, or `connected()` then `settingChanged()` (on), leaves exactly one live timer (the earlier one disposed).
   - An `unsupported` read hides the chip and stops the timer; `connected()` after a reconnect starts it again.
   - A `no_data` read keeps the timer running.
   - Every tick re-renders, failed or not: a `failed` tick with a last good read 61 min old hides the item.
@@ -152,7 +155,7 @@
   - Review Focus 2: the setting turned off while a `get` is pending → when it resolves, the item stays hidden (`show` not called).
   - `dispose()` stops the timer and disposes the item.
 - [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement.** `render()` reads `cache.lastGood()` and the latest read, re-checks `enabled()` and `isConnected()` after every await, and applies `formatOncallChip` (hide on `undefined`).
+- [ ] **Step 3: Implement.** The timer is started only when `enabled() && isConnected()`, and any existing one is disposed first. `render()` reads `cache.lastGood()` and the latest read, re-checks `enabled()` and `isConnected()` after every await, and applies `formatOncallChip` (hide on `undefined`).
 - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(oncall): poll the chip every 5 minutes, on focus and on connector changes`.
 
@@ -251,7 +254,7 @@
   - `showNow`: `ok` → opens `"On call now.md"` with `renderOncallNow`; `disconnected` → the not-connected message; `unsupported` → `ONCALL_NOW_UNSUPPORTED`, no Retry; `failed` with code `-32602` → logged and `oneLine(message)` shown, no Retry; other `failed` → message with `"Retry"`, which reads again.
   - `showHandoff` sends exactly `{}` under `HANDOFF_PROGRESS` and opens `"On-call handoff.md"`; no pick, no input.
   - `showHandoffFor`: each window item sends its params; `Custom…` asks `FROM_PROMPT` then `UNTIL_PROMPT`, sending `{ since: "-36h" }` for an empty *Until* and `{ since, until }` both trimmed otherwise; `For one service…` asks `SERVICE_PROMPT` prefilled with `firstDeclaredService()` (or `""`), then the window pick **without** the service item, sending e.g. `{ since: "-24h", service: "pay" }`.
-  - `-32602` from a custom send whose message starts `"oncall.handoff: until:"` reopens *Until* prefilled with the earlier entry and with the Gateway message (`oneLine`) as the validation text of that prefilled value (`validateInput(prefilled)` returns it; any other value gets the normal check); any other `-32602` reopens *From* (prefilled) then *Until* (prefilled). From a non-custom pick, `-32602` shows the message with no Retry.
+  - `-32602` from a custom send whose message starts `"oncall.handoff: until:"` reopens *Until* prefilled with the earlier entry and with the Gateway message (`oneLine`) as the validation text of that prefilled value (`validateInput(prefilled)` returns it; any other value gets the normal check); any other `-32602` reopens *From* (prefilled) then *Until* (prefilled). Entered via `For one service…` then `Custom…`, the reopened send still carries `{ service }`. From a non-custom pick, `-32602` shows the message with no Retry.
   - Review Focus 4: Escape at *Until*, at *From*, at the reopened boxes, or at the pick → no `oncallHandoff` call and no `open`.
   - `-32601` → `ONCALL_HANDOFF_UNSUPPORTED`, latched under `oncall.handoff`; the next `showHandoff`/`showHandoffFor` shows it before any pick or call. Other errors → message with `"Retry"` re-sending the same params. Disconnected → not-connected, no call.
   - No log call contains a title or name sentinel from a result.
@@ -267,15 +270,16 @@
 
 **Interfaces:**
 - Consumes: Tasks 2, 4, 9.
-- Produces (in `extension.ts`): one `OncallNowCache` on the shared `unsupportedLatch`; `createOncallChipController` over `deps.window.createStatusBarItem(2, 97)`, `every` = `setInterval`/`clearInterval` wrapped as `DisposableLike`; `firstDeclaredService()` = `catalogCache.peek()` (never `get`) → `servicesForRepo(services, repoUrn(forgeInRepos(branchGit?.repositories() ?? [], activeFile)))` → first with `declared` → its `id`.
+- Produces (in `extension.ts`): one `OncallNowCache` on the shared `unsupportedLatch`; `createOncallChipController` over `deps.window.createStatusBarItem(2, 97)`, `every` = `setInterval`/`clearInterval` wrapped as `DisposableLike`; `firstDeclaredService()` = `branchActiveFile()`, then `forgeInRepos(branchGit?.repositories() ?? [], file)`, then `catalogCache.peek()` (never `get`) → `servicesForRepo(services, repoUrn(forge))` → first with `declared` → its `id`; `undefined` at the first missing step (no file, no forge, no catalog read), never calling `repoUrn` on `undefined`.
 
 - [ ] **Step 1: Write the failing tests.**
   - Manifest: the three commands contributed with the titles in *Global Constraints*, category `Nimbus`, no `commandPalette` `when`, no `Focus` anywhere; the setting `nimbus.oncall.showStatusBarItem` is boolean, default `true`, with the exact description.
   - Settings: `oncallShowStatusBarItem()` defaults to `true`.
-  - Extension: on `connected` the chip reads once and the item is created at `(2, 97)`; on a non-connected state the cache is cleared (a pending latch for `oncall.now` is gone on the next connect); a focus event (`{ focused: true }`) re-reads only when the last read is over 60 s old; a connector-config event re-reads; changing `nimbus.oncall` config calls `settingChanged`; the three commands are registered.
+  - Fixture first: `makeFixture`'s `createStatusBarItem` (`test/unit/extension.test.ts:587`) records `(alignment, priority)` and returns a separate handle per priority, keeping `f.statusItem` as the `(2, 100)` one.
+  - Extension: on `connected` the chip reads once and the item is created at `(2, 97)`; a `-32601` latched for `oncall.now` on the previous connection does not stop the chip on the next one (the latch is cleared before `chip.connected()` runs); on a non-connected state the cache is cleared (a pending latch for `oncall.now` is gone on the next connect); a focus event (`{ focused: true }`) re-reads only when the last read is over 60 s old; a connector-config event re-reads; changing `nimbus.oncall` config calls `settingChanged`; the three commands are registered.
   - Choke point: a new `describe("on call reaches no gated call")` — no file under `src/oncall/` imports `egress/gated-client`, contains any of `CALLS`, or matches `/\.agents[A-Z]/` (check it fails on a planted offender, then remove it).
 - [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement.** Wire: `connection.onState` → `connected()` when connected, else `disconnected()` (the existing `dropServiceCaches` runs only on connect; the on-call cache is cleared on both); `onDidChangeWindowState?.((e) => e.focused && chip.focused())`; the connector-config subscription in `resubscribe()` also calls `chip.connectorConfigChanged()`; `onDidChangeConfiguration` on `nimbus.oncall` → `settingChanged()`; register the three commands with `openReadonlyJson`, `safeExternalUrl` and a non-cancellable progress runner; push every disposable to `ctx.subscriptions`. `package.json`: commands and the setting.
+- [ ] **Step 3: Implement.** Construct the cache and the controller **above** `resubscribe()` (`extension.ts:1241`), so `resubscribe` never reaches them in their temporal dead zone (or hold the controller in a `let` with a no-op default, as `contextView` is). Add `oncallCache.clear()` to `dropServiceCaches`. In the `connection.onState` listener (`extension.ts:1319-1334`) call `chip.connected()` **after** `dropServiceCaches()` (which clears `unsupportedLatch`), and `chip.disconnected()` on every non-connected state (`dropServiceCaches` runs only on connect); `onDidChangeWindowState?.((e) => e.focused && chip.focused())`; the connector-config subscription in `resubscribe()` also calls `chip.connectorConfigChanged()`; `onDidChangeConfiguration` on `nimbus.oncall` → `settingChanged()`; register the three commands with `openReadonlyJson`, `safeExternalUrl` and a non-cancellable progress runner; push every disposable to `ctx.subscriptions`. `package.json`: commands and the setting.
 - [ ] **Step 4: Run the full suite** → PASS.
 - [ ] **Step 5: Commit** `feat(oncall): the on-call chip in the status bar, and its three commands`.
 
@@ -361,15 +365,16 @@
 - Consumes: Tasks 13, 14; `createDataView`, `SidebarConnection` (`src/sidebar/tree-view.ts`).
 - Produces:
   - `INCIDENTS_REFRESH_MS = 300_000`
-  - `interface IncidentsView { view: SidebarView; ensureLoaded(): Promise<IncidentLoad>; lastLoad(): IncidentLoad | undefined; resolve(arg: unknown): IncidentSummary | undefined; refresh(): void; dispose(): void }`
-  - `createIncidentsView(deps: { connection: SidebarConnection; client(): IncidentsClientLike | undefined; latch: UnsupportedLatch; now(): number; log: Logger }): IncidentsView` — `loadData` runs both list reads in parallel (`Promise.allSettled`-style, each through `classifyIncidentError`; a latched method short-circuits to its message), merges, stores the load and rebuilds a `Map<rowId, IncidentSummary>` — but only when its sequence number is newer than the last applied; `resolve(arg)` returns the summary only for an object whose own `id` is a key of the current map.
+  - `interface IncidentsView { view: SidebarView; ensureLoaded(opts?: { force?: true }): Promise<IncidentLoad>; lastLoad(): IncidentLoad | undefined; resolve(arg: unknown): IncidentSummary | undefined; refresh(): void; dispose(): void }`
+  - `createIncidentsView(deps: { connection: SidebarConnection; client(): IncidentsClientLike | undefined; latch: UnsupportedLatch; now(): number; log: Logger }): IncidentsView` — `loadData` runs both list reads in parallel (`Promise.allSettled`-style, each through `classifyIncidentError`; a latched method short-circuits to its message), merges, stores the load and rebuilds a `Map<rowId, IncidentSummary>` — but only when its sequence number is newer than the last applied; `onConnectionChange` (passed to `createDataView`) bumps the sequence, empties the map and sets the last load to `undefined`, so nothing from the previous Gateway survives and an old in-flight load cannot land; `resolve(arg)` returns the summary only for an object whose own `id` is a key of the current map.
   - `createVisibilityRefresh(deps: { refresh(): void; every(ms: number, fn: () => void): DisposableLike }): { visibilityChanged(visible: boolean): void; dispose(): void }`
 
 - [ ] **Step 1: Write the failing tests.**
   - The two reads are exactly `{ open: true, limit: 200 }` and `{ limit: 50 }`, issued together.
   - `resolve(row)` for a row from the last load → its summary; `resolve({ id: "inc_0123456789abcdef" })` (forged), `resolve("incident:x")`, `resolve(undefined)` and a row from an earlier load whose id is gone → `undefined`.
   - Review Focus 3: load A starts, load B starts and resolves, then A resolves → `lastLoad()` and `resolve` reflect B.
-  - `ensureLoaded()` with no load yet loads once; with one, returns it without a call.
+  - `ensureLoaded()` with no load yet loads once; with an `ok`/`none`/`no_data`/`unsupported` load, returns it without a call; with a `failed` load, or with `{ force: true }`, loads again.
+  - A connection change clears `lastLoad()` and makes `resolve` of a previous row `undefined`; a load started before the change and resolving after it applies nothing.
   - Disconnected → `createDataView`'s placeholder, no read.
   - Cadence: `visibilityChanged(true)` starts a 300,000 ms timer calling `refresh`; `false` stops it; a second `true` does not start a second timer; `dispose()` stops it.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
@@ -387,7 +392,7 @@
 
 - [ ] **Step 1: Write the failing tests.**
   - Header `# <proseLine(title, 200)>` with no link; `"open · sev1 · pay · pagerduty"` (`no severity` when null, `service ?? triggerService`); `"Opened … · assembled … · checked …"`; record id and trigger item id in inline code; `triggerStillIndexed: false` → the spec's *no longer in the index* sentence.
-  - Versions: one → `"Version 1 of 1"` line; three → newest first, each `assembled <rel>` and the first 12 of `sha256` in inline code.
+  - Versions: one → `"Version 1 of 1"` line; unsorted `[v1, v3, v2]` → `v3, v2, v1` (a copy sorted with `(a, b) => b.version - a.version`; `d.versions` not mutated), each `assembled <formatTabTime>` (relative + ISO) and the first 12 of `sha256` in inline code.
   - The remediation block from Task 12 appears for a record id, and the not-expected-form sentence otherwise.
   - Under `"As the Gateway assembled it:"` the Markdown is in a `markdown`-info fence longer than any backtick run inside; a `‮` and a `\u0000` are gone; 70,000 chars → cut with `"… (cut)"` on a line boundary; `"![x](https://evil.test/i.png)"` inside stays inside the fence, unescaped.
   - Cascade `{ markdown: "…" }` → under `"Where it sits among open incidents (live):"`, clamped at 8,000; `null`, `{ status: "unavailable" }`, `{ markdown: 3 }` → nothing.
@@ -423,7 +428,8 @@
 - [ ] **Step 1: Write the failing tests.**
   - Header always `"Open findings of the incident radar — what the Gateway noticed and recorded; it acts on none of them."`; `service` scope adds ``"For `pay` only. The radar is not tied to one incident; Show Incident Findings from the view's title bar lists every service."`` and filters case-insensitively (`"PAY"` matches `"pay"`); `unmapped` → `"This incident has no mapped service, so every finding is listed."` and lists every finding.
   - Groups `"Expectation radar"` (`radar`), `"Anomalies"` (`anomaly`), an unknown kind under its escaped string; within a group newest `lastSeenAtMs` first.
-  - Each finding: `key` in inline code, service or `"no service"`, `"opened <rel> · last seen <rel>"`, then `JSON.stringify(detail, null, 2)` through `stripLineControls(…, 4096)` in a `json` fence — `detail` as a string, `null` and a nested object each render; 10,000 chars → `"… (cut)"`. `clearedAtMs` never rendered.
+  - Each finding: `key` in inline code, service or `"no service"`, `"opened <formatTabTime> · last seen <formatTabTime>"` (relative + ISO), then `JSON.stringify(detail, null, 2)` through `stripLineControls(…, 4096)` in a `json` fence — `detail` as a string, `null` and a nested object each render; 10,000 chars → `"… (cut)"`. `clearedAtMs` never rendered.
+  - The 500 note keys on the **raw** count: 500 findings of which 2 match `{ kind: "service", service: "pay" }` → the 2 listed **and** the note.
   - Exactly 500 → ``"Showing the 500 newest — `nimbus incident findings` lists the rest."``; none in scope → `"No open findings."`.
   - `findingsTitle`: `all`/`unmapped` → `"Incident findings.md"`; a service `"pay#1?/x\\y\nz"` → a title with none of `#?/\` and no newline; a service that strips to empty → `"Incident findings.md"`.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
@@ -437,10 +443,10 @@
 
 **Interfaces:**
 - Consumes: Tasks 13–18.
-- Produces: `interface IncidentCommandDeps { view: Pick<IncidentsView, "ensureLoaded" | "lastLoad" | "resolve" | "refresh">; client(): IncidentsClientLike | undefined; latch: UnsupportedLatch; pick<T extends QuickPickItemLike>(items: readonly T[], opts: { placeHolder: string }): Thenable<T | undefined>; withProgress<T>(title: string, body: () => Promise<T>): Promise<T>; open(title: string, content: string): Promise<void>; info(msg: string, ...items: string[]): Thenable<string | undefined>; error(msg: string, ...items: string[]): Thenable<string | undefined>; now(): number; log: Logger }`; `createIncidentCommands(deps): { showRecord(arg?: unknown): Promise<void>; showTimeline(arg?: unknown): Promise<void>; showFindings(arg?: unknown): Promise<void>; refresh(): void; chooseIncident(filter?: (s: IncidentSummary) => boolean): Promise<IncidentSummary | undefined> }`.
+- Produces: `interface IncidentCommandDeps { view: Pick<IncidentsView, "ensureLoaded" | "lastLoad" | "resolve" | "refresh">; client(): IncidentsClientLike | undefined; latch: UnsupportedLatch; pick<T extends QuickPickItemLike>(items: readonly T[], opts: { placeHolder: string }): Thenable<T | undefined>; withProgress<T>(title: string, body: () => Promise<T>): Promise<T>; open(title: string, content: string): Promise<void>; info(msg: string, ...items: string[]): Thenable<string | undefined>; error(msg: string, ...items: string[]): Thenable<string | undefined>; now(): number; log: Logger }`; `createIncidentCommands(deps): { showRecord(arg?: unknown): Promise<void>; showTimeline(arg?: unknown): Promise<void>; showFindings(arg?: unknown): Promise<void>; refresh(): void }` (the Quick Pick fallback is a private helper).
 
 - [ ] **Step 1: Write the failing tests.**
-  - A row argument resolves through `view.resolve`; an unknown or forged argument falls back to a Quick Pick over the last load (open first, labels and descriptions as the rows); no load yet → `ensureLoaded()` first.
+  - A row argument resolves through `view.resolve`; an unknown or forged argument falls back to a Quick Pick over the last load (open first, labels and descriptions as the rows); no load yet → `ensureLoaded()` first; `client()` undefined → the not-connected message before any `ensureLoaded`; *Retry* on a failed load calls `ensureLoaded({ force: true })`.
   - Review Focus 5: the load is `none` → info `"No incident records yet. The Gateway assembles one when an incident from a connected source is indexed."` and no pick; `no_data` → the `NO_DATA_ROW` text; `unsupported`/`failed` → that message (failed with `"Retry"`).
   - `showRecord`: `incidentGet(summary.id)` under `"Reading the incident record…"`; a record → opens `recordTitle(id)` with `renderRecord`; `record: null` → `recordMissingMessage` as information, no tab.
   - `showTimeline`: `incidentTimeline({ id })` — the params object has exactly the key `id`; `ERR_INCIDENT_NOT_FOUND` → `TIMELINE_NOT_FOUND`, no Retry.
@@ -454,12 +460,12 @@
 
 **Files:**
 - Modify: `src/briefs/catalog.ts` (`BriefId` + `"oncall"`; `BriefContext` + `"incident"` with a doc comment; `gatedBrief("oncall", "On-call brief", "flame", "incident")` last in `BRIEF_CATALOG`), `src/context/offers.ts` (`case "incident": return undefined;` with the spec's reason as a comment), `package.json` (the `nimbus.brief.oncall` command entry only — title `On-call brief`, category `Nimbus` — so `manifest-briefs.test.ts` stays green; its menus come in Task 25)
-- Test: `test/unit/briefs-catalog.test.ts`, `test/unit/context-offers.test.ts`, `test/unit/agents.test.ts`, `test/unit/context-protocol.test.ts` (any assertion that lists `allowedCommandIds()` gains `nimbus.brief.oncall`; it takes no arguments, like `huddle`)
+- Test: `test/unit/briefs-catalog.test.ts` (the hard-coded id list at lines 6–19 gains `"oncall"`, and the test is renamed from *all ten*), `test/unit/context-offers.test.ts` (lines 22 and 102 compare against `BRIEF_CATALOG.filter((b) => b.context !== "incident")`), `test/unit/context-protocol.test.ts` (a new case: `validateInbound({ type: "run", command: "nimbus.brief.oncall", args: [{ ref: "a.ts", line: 0 }] })` is `rejected` — it takes no arguments, like `huddle`), `test/unit/agents.test.ts` (unchanged: it derives from `BRIEF_CATALOG`)
 
 **Interfaces:**
 - Produces: `BriefContext` member `"incident"`; `briefSpec("oncall")` → `{ id: "oncall", label: "On-call brief", iconId: "flame", command: "nimbus.brief.oncall", context: "incident", gated: true }`.
 
-- [ ] **Step 1: Write the failing tests.** The catalog holds `oncall` with context `"incident"`; `needsEditor(briefSpec("oncall"))` is false; `builtInBriefRows()` includes an `On-call brief` row (update the row count); `offersFor` never returns an offer with `briefId: "oncall"` across a snapshot with a path and line, one with a selection, one with a branch, and an empty one.
+- [ ] **Step 1: Write the failing tests.** The catalog holds `oncall` with context `"incident"`; `needsEditor(briefSpec("oncall"))` is false; `builtInBriefRows()` includes an `On-call brief` row; `offersFor` never returns an offer with `briefId: "oncall"` across a snapshot with a path and line, one with a selection, one with a branch, and an empty one.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run the full suite** → PASS.
 - [ ] **Step 5: Commit** `feat(briefs): an "incident" context and the On-call brief in the catalog`.
 
@@ -494,7 +500,7 @@
   - `onCallNow: null` → `"The incident carries no PagerDuty service id, so who is on call for it is unknown."`; `ok` → `"Someone is on call for this service."`, or `"You are on call for this service."` with an `isMe` shift, never `"not on call"`; stale sources and gaps; reduced shift lines with no services and no `from`, `until` only when `endMs` is set.
   - Binding: `pagerdutyServiceId` null → the *no PagerDuty service id … empty by construction* sentence; `nimbusServiceId` null → ``"No configured Nimbus service claims PagerDuty service `P1`, so the deploy, change and CI lanes below are empty by construction."``; both set → nothing.
   - Deployment with `"Timing only — not shown to have caused the incident."`; null → `"No deployment of this service started before the incident opened."` (nothing when unbound). Change `"+12 −3, 4 files"` (each part omitted when null) and `"a diffstat, not the diff."`; CI run. Messages `"2 of 7 shown"`, none → `"No chat about this service in the last 24 hours."`. Prior incidents with `resolved <time>`/`closed`/`still open` and `N of M`. `truncatedCount: 3` → `"3 more entries were cut for length."`. Gaps via `gapsFooter`.
-  - Sentinel: an `assigneeEmails`/`resolvedByEmail` value `"leak@example.test"` appears nowhere in the output. `b.brief`/synthesis text is not used.
+  - Sentinel: an `assigneeEmails`/`resolvedByEmail` value `"leak@example.test"` appears nowhere in the output. Fixtures are typed `OncallBrief` (which has no synthesis text field; nothing else is read).
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(briefs): render the on-call brief, freshness first, no e-mail addresses`.
 
@@ -531,6 +537,7 @@
 
 - [ ] **Step 1: Write the failing tests.**
   - A latched `agents.oncall` → `ONCALL_AGENT_UNSUPPORTED` before `listOpen`, `pick` or `gated`.
+  - `connected: () => false` → `"Nimbus: not connected to the Gateway."`; `listOpen`, `pick` and `gated` never called.
   - A row argument on a PagerDuty record → `gated({ incidentId: triggerItemId }, …)` with no pick; a non-PagerDuty or unknown row → the pick. *A service…* → input prefilled with `firstDeclaredService()` ?? `""`, validated by `validateOncallService`; Escape → nothing sent.
   - The tab opens as `"On-call brief.md"` with `renderOncall`; only `gated(...)` sits inside the error handler (a rejecting `open` causes no second `gated` and no Retry).
   - Error table, every row: `EgressCancelled` silent; `GatewayNotConnected` → `"Nimbus: not connected to the Gateway."`; `-32000` `ERR_ONCALL_NO_ACTIVE_INCIDENT` after `{}` → **info** `"No active incident is assigned to you in the Nimbus index. The index counts an incident active until it has synced it resolved."` with `CHOOSE`; after `{ service: "pay" }` → info `"No active incident on pay in the Nimbus index."` with `CHOOSE`; `ERR_ONCALL_IDENTITY_UNRESOLVED` → **warning** with the spec's `[user] mePersonId` sentence and `CHOOSE`; `ERR_ONCALL_INCIDENT_NOT_FOUND` → info `"That incident is no longer in the Nimbus index."` with `CHOOSE`; for these three a Gateway message holding the sentinel `--incident` never reaches any shown text (it is logged); `-32602` → `oneLine(message)`, no Retry; `-32601` → `ONCALL_AGENT_UNSUPPORTED`, latched; `AgentTimeoutError` → `"The on-call brief did not answer within 2 minutes."` with `"Retry"`; other → `"Nimbus On-call brief failed: <message>"` with `"Retry"`.
@@ -543,14 +550,14 @@
 **Files:**
 - Modify: `src/vscode-shim.ts` (`TreeViewLike<T>` gains `readonly visible: boolean` and `onDidChangeVisibility(listener: (e: { visible: boolean }) => void): DisposableLike`), `test/unit/vscode-stub.ts` and the fake `createTreeView`s in `test/unit/extension.test.ts` (add both members), `src/extension.ts`, `package.json`
 - Create: `test/unit/manifest-incidents.test.ts`
-- Test: that file, `test/unit/manifest-briefs.test.ts`, `test/unit/extension.test.ts`
+- Test: that file, `test/unit/manifest-briefs.test.ts`, `test/unit/extension.test.ts` (its `createTreeView` assertion at line 1071 becomes `["nimbus.connectorsView", "nimbus.incidentsView"]`)
 
 **Interfaces:**
 - Consumes: Tasks 15, 19, 21, 23, 24.
-- Produces (in `extension.ts`): one `IncidentsView` over the raw client (ungated) and the shared latch; `deps.window.createTreeView("nimbus.incidentsView", …)` with `onDidChangeVisibility` → `createVisibilityRefresh(...).visibilityChanged(e.visible)` (and the initial `visible`); `gateOncallBrief(() => connected ? nimbus() : undefined, egressGate, briefProgress)`; commands registered: the four incident commands and `nimbus.brief.oncall` → `runOncallBrief(deps, arg)`.
+- Produces (in `extension.ts`): one `IncidentsView` over the raw client (ungated) and the shared latch; `deps.window.createTreeView("nimbus.incidentsView", …)` with `onDidChangeVisibility` → `createVisibilityRefresh(...).visibilityChanged(e.visible)` (and the initial `visible`); `gateOncallBrief(() => (connection.current().kind === "connected" ? nimbus() : undefined), egressGate, runWithProgress)` (`runWithProgress` at `extension.ts:428`, as `gatePremortem` uses); commands registered: the four incident commands and `nimbus.brief.oncall` → `runOncallBrief(deps, arg)`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - Manifest: view `nimbus.incidentsView` named `Incidents` directly after `nimbus.branchView` in `contributes.views.nimbus`; a `viewsWelcome` on `!nimbus.connected` whose first three lines equal the other tree views' shared lines (`The Nimbus Gateway is not connected.`, `[Start Gateway](command:nimbus.startGateway)`, `[Troubleshoot](command:nimbus.troubleshootConnection)`) and whose fourth is `Once connected, the incident records the Gateway has assembled appear here.`; the five commands with their titles, category `Nimbus`, icons `$(refresh)`/`$(radio-tower)`, no `commandPalette` `when`, no `Focus`; `view/title` on `view == nimbus.incidentsView` for refresh (`navigation`) and findings; `view/item/context` on `view == nimbus.incidentsView && viewItem =~ /^nimbus\.incident/` for record, timeline and findings; `nimbus.brief.oncall` on `view == nimbus.incidentsView && viewItem == nimbus.incident.pagerduty` only.
+  - Manifest: view `nimbus.incidentsView` named `Incidents` directly after `nimbus.branchView` in `contributes.views.nimbus`; a `viewsWelcome` on `!nimbus.connected` whose first three lines equal the other tree views' shared lines (`The Nimbus Gateway is not connected.`, `[Start Gateway](command:nimbus.startGateway)`, `[Troubleshoot](command:nimbus.troubleshootConnection)`) and whose fourth is `Once connected, the incident records the Gateway has assembled appear here.`; the five commands with their titles, category `Nimbus`, icons `$(refresh)`/`$(radio-tower)`, no `commandPalette` `when`, no `Focus`; `view/title` on `view == nimbus.incidentsView` for refresh (`navigation@1`) and findings (`navigation@2`), both in the title bar; `view/item/context` on `view == nimbus.incidentsView && viewItem =~ /^nimbus\.incident/` for record, timeline and findings; `nimbus.brief.oncall` on `view == nimbus.incidentsView && viewItem == nimbus.incident.pagerduty` only.
   - Extension: on connect the view loads; a visibility event `true` starts the 5-minute refresh and `false` stops it; a reconnect clears the incident latches; the five commands are registered; `nimbus.brief.oncall` with a row from the view sends `{ incidentId }` through the gate.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run the full suite** → PASS.
 - [ ] **Step 5: Commit** `feat(incidents): the Incidents view in the sidebar, and the On-call brief wired`.
@@ -569,3 +576,7 @@
 ## After both PRs
 
 The F5 pass in the spec's *F5 checks* against a live Gateway 12.7.4+ with PagerDuty connected. Then retire this plan and the spec once their decisions are in `docs/architecture.md`.
+
+## Plan review findings not applied
+
+None. All 18 findings of the 2026-12-15 plan review held up against the code and the spec and are applied above.
