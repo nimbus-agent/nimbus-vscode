@@ -46,22 +46,22 @@
 ### Task 1: Shared text and time helpers
 
 **Files:**
-- Modify: `src/markdown-text.ts` (add `mdLink`, `proseLine`, `plainLine`), `src/branch/prereview.ts:58-65` (delete the local `link`; call `mdLink`), `src/sidebar/relative-time.ts` (add `formatWallTime`, `formatTabTime`)
+- Modify: `src/markdown-text.ts` (add `mdLink`, `proseLine`, `plainLine`), `src/branch/prereview.ts:56-65` (delete the local `link`, call `mdLink`; `prose` delegates to `proseLine`), `src/sidebar/relative-time.ts` (add `formatWallTime`, `formatTabTime`)
 - Test: `test/unit/markdown-text.test.ts`, `test/unit/relative-time.test.ts` (new), `test/unit/branch-prereview.test.ts` (unchanged, passing)
 
 **Interfaces:**
 - Produces:
   - `mdLink(text: string, url: string | null, safeUrl: (u: string) => string | undefined): string` — `[text](href)` with every `)` in the accepted href written `%29`; `text` alone when `url` is null or rejected. (The third parameter keeps `markdown-text.ts` free of a `branch/` import and keeps pre-review's injected `safeUrl`.)
-  - `proseLine(s: string, max: number): string` — `escapeInline` of `oneLine(s)` clamped to `max`, with `…` appended when cut.
+  - `proseLine(s: string, max: number): string` — `oneLine(s)`, then `clampText(…, max)`, then `escapeInline`, then `…` appended when cut (clamp before escaping, so a cut never splits an escape pair and escapes do not shrink the cap). Pre-review's local `prose` becomes `(s) => proseLine(s, Number.POSITIVE_INFINITY)` — the same output, one implementation.
   - `plainLine(s: string, max: number): string` — `oneLine(s)` clamped to `max`, `…` when cut; no escaping.
   - `formatWallTime(now: number, ms: number): string` — editor-local zone: `HH:MM` when `ms` is later today, `tomorrow HH:MM` on the next local date, else `Ddd D Mmm HH:MM` (English abbreviations from fixed arrays, not `toLocaleString`); `ms <= now` → `formatRelativeTime(now, ms)`.
   - `formatTabTime(now: number, ms: number | null): string` — `unknown` for null; else `formatWallTime(now, ms)` followed by ` (<ISO>)`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `proseLine("a‮b", 200)` contains no `‮`, while `escapeInline("a‮b")` still does (the reason for `oneLine` first). `proseLine("\u0000".repeat(300) + "abc", 200)` is `"abc"` (stripped characters do not use up the cap). `proseLine("a".repeat(201), 200)` is 200 `a`s plus `"…"`. `proseLine("[x](command:nimbus.evil)", 500)` contains `\[x\]`.
+  - `proseLine("a\u202eb", 200)` contains no `\u202e`, while `escapeInline("a\u202eb")` still does (the reason for `oneLine` first). `proseLine("\u0000".repeat(300) + "abc", 200)` is `"abc"` (stripped characters do not use up the cap). `proseLine("a".repeat(201), 200)` is 200 `a`s plus `"…"`. `proseLine("[x](command:nimbus.evil)", 500)` contains `\[x\]`. `proseLine("[".repeat(201), 200)` is `"\\[".repeat(200) + "…"` (no lone trailing `\`).
   - `plainLine("Dana\nRuiz", 80)` is `"Dana Ruiz"`; a 300-char name at 40 → 40 chars + `"…"`.
   - `mdLink("t", "https://x.test/a)b", (u) => u)` is `"[t](https://x.test/a%29b)"`; `mdLink("t", "javascript:x", () => undefined)` and `mdLink("t", null, (u) => u)` are `"t"`.
-  - Build times with the local `new Date(2026, 11, 15, h, m).getTime()` so the tests hold in any zone: now 10:00, ms 18:00 same day → `"18:00"`; ms next day 09:00 → `"tomorrow 09:00"`; now 23:50, ms 00:30 next day → `"tomorrow 00:30"`; ms Mon 21 Dec 09:00 → `"Mon 21 Dec 09:00"`; ms one hour ago → `"1h ago"`. `formatTabTime(now, null)` → `"unknown"`; a future time ends with `" (2026-12-15T…Z)"`.
+  - Build times with the local `new Date(2026, 11, 15, h, m).getTime()` so the tests hold in any zone: now 10:00, ms 18:00 same day → `"18:00"`; ms next day 09:00 → `"tomorrow 09:00"`; now 23:50, ms 00:30 next day → `"tomorrow 00:30"`; ms Mon 21 Dec 09:00 → `"Mon 21 Dec 09:00"`; ms one hour ago → `"1h ago"`. `formatTabTime(now, null)` → `"unknown"`; a future time `ms` ends with `` ` (${new Date(ms).toISOString()})` `` (computed, not a literal date — the UTC date differs from the local one in some zones).
 - [ ] **Step 2: Run** `bunx vitest run test/unit/markdown-text.test.ts test/unit/relative-time.test.ts` → FAIL.
 - [ ] **Step 3: Implement** the five functions; switch `prereview.ts` to `mdLink`.
 - [ ] **Step 4: Run the full suite** → PASS.
@@ -107,21 +107,23 @@
 - Consumes: Task 1 `plainLine`, `formatWallTime`; `formatRelativeTime`; Task 2 `OncallRead`, `ONCALL_STALE_MS`.
 - Produces:
   - `text.ts`: `sourceLabel(source: string): string` — a `Map`: `pagerduty` → `PagerDuty`, `jsm` → `Jira Service Management`, else `plainLine(source, 80)`.
+  - `text.ts`: `type ShiftLike = { userName: string; isMe: boolean; scheduleName: string | null; policyName: string | null; level: number | null }`; `shiftParts(s: ShiftLike, o: { me: string; text(s: string): string; time(ms: number): string; schedule: boolean; fromMs?: number | null; untilMs?: number | null; services?: readonly string[] }): string[]` — `[who, schedule-or-policy-or-"no schedule name" (when `schedule`), "level N" (when not null), "from <time>" / "until <time>" (when the key is given and not null), services joined with ", " or "no service mapped" (when `services` is given)]`. The one shift formatter: the tooltip (Task 3, `me: "You"`, `text: (s) => plainLine(s, 80)`), Who is on call (Task 5), the handoff (Task 8) and the brief (Task 22) each call it and join the parts themselves.
+  - `text.ts`: `sourceAgeLine(src: { source: string; oldestFetchedMs: number | null; stale: boolean }, now: number, form: "tooltip" | "tab"): string | undefined` — the one stale-source formatter. `tooltip`: only for a stale source, `"<Label> schedules last fetched <rel> — may be out of date."` / `"<Label> schedules never fetched — may be out of date."`; `tab`: every source, `"<Label> schedules fetched <rel>"`, a stale one adding `" — older than an hour, may be out of date"`, null → `"<Label> schedules never fetched"`.
   - `type ChipInput = { enabled: boolean; connected: boolean; read: OncallRead | undefined; lastGood: { result: OncallNowResult; at: number } | undefined }`
   - `type ChipView = { text: string; tooltip: string; command: "nimbus.showOncallHandoff"; backgroundColor: { id: string } | undefined }`
   - `formatOncallChip(input: ChipInput, now: number): ChipView | undefined`
-  - `chipName(s: string): string` — `plainLine(s, 40)` with every `$(` written `\$(` so a name cannot render as a codicon.
+  - `chipName(s: string): string` — `plainLine(s, 40)` with every `$(` written `\$(` so the text cannot render as a codicon. Every Gateway string placed in the chip **text** goes through it: names and the unknown-status string.
 
 - [ ] **Step 1: Write the failing tests** — every row of the spec's chip table:
   - Hidden (`undefined`): `enabled: false`; `connected: false`; `read` undefined; `unsupported`; `disconnected`; status `no_data`; status `no_match`.
   - `ok` + `youAreOnCall` → `"$(bell) On call"`, even when `shifts[0]` is someone else's (the cap).
   - `ok`, not you, names `["Dana", "Dana"]` → `"$(bell) Dana"`; `["Dana", "Lee"]` → `"$(bell) 2 on call"`; `shifts: []` → `"$(bell) On call: no shift listed $(warning)"`, never containing `Nobody`, tooltip containing `"The Gateway reported someone on call but listed no shift."`.
   - `none_on_call` → `"$(bell-slash) Nobody on call"` with `backgroundColor` `{ id: "statusBarItem.warningBackground" }`; every other row's `backgroundColor` is `undefined` (an explicit key).
-  - Status `"paused"` → `"$(bell) On call: paused"`.
+  - Status `"paused"` → `"$(bell) On call: paused"`; status `"$(x)"` → `"$(bell) On call: \\$(x)"`.
   - Any `sources[].stale` appends `" $(warning)"` and the tooltip line `"PagerDuty schedules last fetched 2h ago — may be out of date."` (`oldestFetchedMs` null → `"PagerDuty schedules never fetched — may be out of date."`).
   - `read` `failed` with `lastGood` 10 min old → the last good read's text + `" $(warning)"`, tooltip `"Could not refresh: boom — showing what was read 10m ago."`; `lastGood` 3,600,001 ms old → hidden.
   - At most one trailing `" $(warning)"`, whatever the reasons (stale sources, empty `shifts`, a failed read over `lastGood`, in any combination): e.g. a `failed` read over a `lastGood` whose sources are stale ends in exactly one. A `failed` read with `lastGood: undefined` → hidden.
-  - `userName` `"$(alert) Admin"` → text `"$(bell) \\$(alert) Admin"`; a name with `\n`, `‮` and 300 chars → one line, no `‮`, 40 chars + `…`.
+  - `userName` `"$(alert) Admin"` → text `"$(bell) \\$(alert) Admin"`; a name with `\n`, `\u202e` and 300 chars → one line, no `\u202e`, 40 chars + `…`.
   - Tooltip is a `string`: first line `"On call now (as of 3m ago):"`; a shift line `"  Dana Ruiz — Payments primary, level 1, until 18:00"` (`formatWallTime`), an `isMe` shift reads `"  You — …"`, a JSM shift with null times has no `until`; `ok` adds one `"Next: Lee Park — Payments primary, from 18:00"` from `next[0]`; `none_on_call` adds `"Next on call:"` and at most 3 indented lines (4 `next` shifts → 3 listed); 12 shifts → 10 lines and `"and 2 more — Show Who Is On Call lists them all."`; each `gaps` string through `plainLine`; last line `"Click for the shift handoff."`. Schedule falls back to policy, then `"no schedule name"`.
 - [ ] **Step 2: Run** `bunx vitest run test/unit/oncall-chip.test.ts` → FAIL.
 - [ ] **Step 3: Implement.**
@@ -166,12 +168,12 @@
 - Test: `test/unit/oncall-render-now.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1 `proseLine`, `formatTabTime`; `inlineCode`, `oneLine`; `formatRelativeTime`; Task 3 `sourceLabel`.
-- Produces: `renderOncallNow(r: OncallNowResult, now: number): string`; `staleLine(src: OncallSourceAge, now: number): string` (shared with Tasks 8 and 22).
+- Consumes: Task 1 `proseLine`, `formatTabTime`; `inlineCode`, `oneLine`; `formatRelativeTime`; Task 3 `sourceLabel`, `shiftParts`, `sourceAgeLine` (form `"tab"`).
+- Produces: `renderOncallNow(r: OncallNowResult, now: number): string`.
 
 - [ ] **Step 1: Write the failing tests.**
   - Header: `"As of <formatTabTime(asOfMs)>."`; per source `"PagerDuty schedules fetched 12m ago"`, stale → `"… — older than an hour, may be out of date"`, null → `"PagerDuty schedules never fetched"`; always `"From the local index, as of the last sync — not PagerDuty or Jira Service Management live."`.
-  - Status: `ok`+`youAreOnCall` → `"You are on call."`; `ok`+not → `"You are not on call."`, also when a listed shift has `isMe: true` (the sentence reads `youAreOnCall` only, never the list); `none_on_call` → `"Nobody is on call now, by the indexed schedules."`; `no_data` → `"No on-call schedule is indexed."` plus the gap escaped; `"weird"` → `"Status: weird."`; `no_match` lists `known` in inline code.
+  - Status: `ok`+`youAreOnCall` → `"You are on call."`; `ok`+not → `"You are not on call."`, also when a listed shift has `isMe: true` (the sentence reads `youAreOnCall` only, never the list); `none_on_call` → `"Nobody is on call now, by the indexed schedules."`; `no_data` → `"No on-call schedule is indexed."` plus its gap escaped — printed there **once**, and not repeated under `## Gaps` (a `no_data` result renders no `## Gaps` section; test the gap text occurs once); `"weird"` → `"Status: weird."`; `no_match` lists `known` in inline code.
   - `## On call now` grouped under `### <schedule or policy>` in first-appearance order (always grouped; `"no schedule name"` when both null); each line `- <who> · level N · until <time> · <services>` — `who` is `"you"` for `isMe` else `proseLine(userName, 200)`, `level` omitted when null, `until`/`from` via `formatTabTime` omitted when null, services `proseLine`-joined with `", "` or `"no service mapped"`. `## Next` the same with `from <time>`. `## Gaps` each escaped.
   - No `userEmail` sentinel anywhere in the output.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
@@ -188,7 +190,7 @@
   - `type HandoffChoice = { kind: "params"; params: OncallHandoffParams } | { kind: "custom" } | { kind: "service" }`
   - `handoffWindowItems(opts: { includeService: boolean }): ReadonlyArray<QuickPickItemLike & { choice: HandoffChoice }>` — labels exactly `Your shift, else the last 12 hours` → `{}`, `Last 24 hours` → `{ since: "-24h" }`, `Last 3 days` → `{ since: "-3d" }`, `Last 7 days` → `{ since: "-7d" }`, `Custom…`, and `For one service…` only when `includeService`.
   - `FROM_PROMPT = "From — e.g. -36h, yesterday-09:00, 2026-12-14T08:00 (Gateway time zone)"`, `UNTIL_PROMPT = "Until — leave empty for now"`, `SERVICE_PROMPT = "Service id, as configured in the Nimbus Gateway"`.
-  - `validateHandoffTime(v: string, opts: { allowEmpty: boolean }): string | undefined` — on the trimmed value: empty and not allowed → `"Enter a time, such as -36h or yesterday-09:00."`; over 64 → `"At most 64 characters."`; any `\r`, `\n`, `\u0085`, ` `, ` ` in the raw value → `"One line only."`.
+  - `validateHandoffTime(v: string, opts: { allowEmpty: boolean }): string | undefined` — on the trimmed value: empty and not allowed → `"Enter a time, such as -36h or yesterday-09:00."`; over 64 → `"At most 64 characters."`; any `\r`, `\n`, `\u0085`, `\u2028`, `\u2029` in the raw value → `"One line only."`.
   - `validateHandoffService(v: string): string | undefined` — empty → `"Enter a service id."`; over 128 → `"At most 128 characters."`; line break → `"One line only."`.
   - `reopenTarget(gatewayMessage: string): "since" | "until"` — `"until"` iff it starts with `oncall.handoff: until:`.
 
@@ -223,13 +225,13 @@
 - Test: `test/unit/oncall-render-handoff.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1 `mdLink`, `proseLine`, `formatTabTime`, `formatWallTime`; Task 5 `staleLine`; Task 7 `renderHandoffRecords`, `handoffGapLines`, `cappedNote`.
+- Consumes: Task 1 `mdLink`, `proseLine`, `formatTabTime`, `formatWallTime`; Task 3 `shiftParts`, `sourceAgeLine`; Task 7 `renderHandoffRecords`, `handoffGapLines`, `cappedNote`.
 - Produces: `renderHandoff(r: OncallHandoffResult, sent: OncallHandoffParams, now: number, safeUrl: (u: string) => string | undefined): string`; `HANDOFF_TITLE = "On-call handoff.md"`.
 
 - [ ] **Step 1: Write the failing tests** — the spec's sections 1–9 in order:
   - Header `"From <formatTabTime(fromMs)> to <formatTabTime(toMs)>"`; basis `own_shift`/`default`/unknown → `window.reason` escaped; `explicit` with no `until` in `sent` → `"You chose this window; it ends now."`, with both → `"You chose this window."` — and the output never contains `--since`; `"Service: <inline service>"` when `r.service` is set; freshness `"pagerduty synced 12m ago"` / `"never synced"` and `"From the local index, as of each source's last sync."`; `historyStartsMs` → `"State changes are known from <date>; earlier ones are not."`.
   - `no_match`: `"No configured service matches <inline service>."`, `"Configured services:"` with each `known` in inline code, the shift section only — no events, deployments, open, watch, records or empty-section sentences.
-  - Shift: `mine` non-empty → `"You were on call in this window."`; an `isMe` in `onCallNow` → `"You are on call now."`; `ok` with neither → neither sentence and **no** `"not on call"`; `none_on_call` → `"Nobody is on call now, by the indexed schedules."`; reduced lines `- <who> · <schedule or policy> · level N · from <time> · until <time>` with no services; stale `shift.sources` add `staleLine`.
+  - Shift: `mine` non-empty → `"You were on call in this window."`; an `isMe` in `onCallNow` → `"You are on call now."`; `ok` with neither → neither sentence and **no** `"not on call"`; `none_on_call` → `"Nobody is on call now, by the indexed schedules."`; reduced lines `- <who> · <schedule or policy> · level N · from <time> · until <time>` with no services; stale `shift.sources` add `sourceAgeLine(src, now, "tab")`.
   - Events: `"<time> · <sourceLabel> · opened: <title>"`, title linked only when `safeUrl` accepts; `state_changed` → `"acked → resolved"` (`unknown` for null); `removed` → `"removed from the source"`; an unknown kind as its escaped string; `atBasis: "observed"` adds `"(when the index saw it)"`; `key` never shown; empty with total 0 → `"No incident or alert changed state in this window."`.
   - Deployments line with `serviceId` and the first 7 of `sha` in inline code; still-open with `acknowledged`/`not acknowledged`/nothing.
   - Watch: flagged `reopened` / `changed state repeatedly` / unknown, `detail` via `proseLine(…, 500)`; deploys-with-incidents under `"Timing only — a deploy before an incident is not shown to have caused it."`, each item `still open`/`closed`; due items `"due 18:00"` (`formatWallTime`), an overdue one relative plus `"**overdue**"`.
@@ -240,14 +242,15 @@
 ### Task 9: The three on-call commands
 
 **Files:**
-- Create: `src/oncall/commands.ts`
+- Create: `src/oncall/commands.ts`, `src/command-ui.ts`
 - Test: `test/unit/oncall-commands.test.ts`
 
 **Interfaces:**
 - Consumes: Task 4 `OncallChipController.readNow`; Tasks 5–8; `UnsupportedLatch`, `isMethodNotFound`; `jsonRpcErrorCode`.
 - Produces:
   - `ONCALL_HANDOFF_METHOD = "oncall.handoff"`, `ONCALL_HANDOFF_UNSUPPORTED = "This Gateway has no on-call handoff — update the Nimbus Gateway (10.65 or later), or it was started without a local index."`, `ONCALL_NOW_TITLE = "On call now.md"`, `HANDOFF_PROGRESS = "Reading the handoff from the index…"`.
-  - `interface OncallCommandDeps { readNow(): Promise<OncallRead>; client(): { oncallHandoff(p: OncallHandoffParams): Promise<OncallHandoffResult> } | undefined; latch: UnsupportedLatch; firstDeclaredService(): string | undefined; pick<T extends QuickPickItemLike>(items: readonly T[], opts: { placeHolder: string }): Thenable<T | undefined>; input(opts: { prompt: string; value: string; validateInput(v: string): string | undefined }): Thenable<string | undefined>; withProgress<T>(title: string, body: () => Promise<T>): Promise<T>; open(title: string, content: string): Promise<void>; error(msg: string, ...items: string[]): Thenable<string | undefined>; now(): number; safeUrl(u: string): string | undefined; log: Logger }`
+  - `src/command-ui.ts` (new, pure; declared once, extended by Tasks 19 and 24): `interface CommandUi { pick<T extends QuickPickItemLike>(items: readonly T[], opts: { placeHolder: string }): Thenable<T | undefined>; input(opts: { prompt: string; value: string; validateInput(v: string): string | undefined }): Thenable<string | undefined>; withProgress<T>(title: string, body: () => Promise<T>): Promise<T>; open(title: string, content: string): Promise<void>; info(msg: string, ...items: string[]): Thenable<string | undefined>; warn(msg: string, ...items: string[]): Thenable<string | undefined>; error(msg: string, ...items: string[]): Thenable<string | undefined>; now(): number; safeUrl(u: string): string | undefined; log: Logger }`
+  - `interface OncallCommandDeps extends CommandUi { readNow(): Promise<OncallRead>; client(): { oncallHandoff(p: OncallHandoffParams): Promise<OncallHandoffResult> } | undefined; latch: UnsupportedLatch; firstDeclaredService(): string | undefined }`
   - `createOncallCommands(deps: OncallCommandDeps): { showNow(): Promise<void>; showHandoff(): Promise<void>; showHandoffFor(): Promise<void> }` — none takes an argument.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -266,20 +269,21 @@
 **Files:**
 - Modify: `src/vscode-shim.ts` (`WindowApi.onDidChangeWindowState?(listener: (e: { focused: boolean }) => void): DisposableLike` — optional, as `onDidGrantWorkspaceTrust?` is), `src/settings.ts` (`oncallShowStatusBarItem(): boolean` → `cfg().get<boolean>("oncall.showStatusBarItem", true)`), `src/extension.ts`, `package.json`, `docs/settings.md` (a `### \`nimbus.oncall.showStatusBarItem\`` section), `README.md` (settings-table row), `test/unit/egress-choke-point.test.ts`
 - Create: `test/unit/manifest-oncall.test.ts`
-- Test: those two, `test/unit/settings.test.ts`, `test/unit/extension.test.ts`
+- Test: those two, `test/unit/settings.test.ts`, `test/unit/extension.test.ts` (the fixture split below moves the egress badge onto its own handle: the assertions reading the badge through `f.statusItem` — `:4477`, `:4478`, `:5804` — move to a new `f.egressStatusItem` (the `(2, 99)` handle); grep every other `f.statusItem` reader for 99/98 content and repoint it the same way)
 
 **Interfaces:**
 - Consumes: Tasks 2, 4, 9.
+- The `CommandUi` adapters (Task 9): `pick` → `deps.window.showQuickPick(items, opts)`; `input` → `deps.window.showInputBox({ prompt, value, validateInput })`; `info`/`warn`/`error` → `showInformationMessage`/`showWarningMessage`/`showErrorMessage(msg, {}, ...items)`; `withProgress` → `runWithProgress`; `open` → `openReadonlyJson`; `safeUrl` → `safeExternalUrl`; `now` → `Date.now`; `log` → the extension's logger. Task 25 reuses the same object.
 - Produces (in `extension.ts`): one `OncallNowCache` on the shared `unsupportedLatch`; `createOncallChipController` over `deps.window.createStatusBarItem(2, 97)`, `every` = `setInterval`/`clearInterval` wrapped as `DisposableLike`; `firstDeclaredService()` = `branchActiveFile()`, then `forgeInRepos(branchGit?.repositories() ?? [], file)`, then `catalogCache.peek()` (never `get`) → `servicesForRepo(services, repoUrn(forge))` → first with `declared` → its `id`; `undefined` at the first missing step (no file, no forge, no catalog read), never calling `repoUrn` on `undefined`.
 
 - [ ] **Step 1: Write the failing tests.**
   - Manifest: the three commands contributed with the titles in *Global Constraints*, category `Nimbus`, no `commandPalette` `when`, no `Focus` anywhere; the setting `nimbus.oncall.showStatusBarItem` is boolean, default `true`, with the exact description.
   - Settings: `oncallShowStatusBarItem()` defaults to `true`.
-  - Fixture first: `makeFixture`'s `createStatusBarItem` (`test/unit/extension.test.ts:587`) records `(alignment, priority)` and returns a separate handle per priority, keeping `f.statusItem` as the `(2, 100)` one.
-  - Extension: on `connected` the chip reads once and the item is created at `(2, 97)`; a `-32601` latched for `oncall.now` on the previous connection does not stop the chip on the next one (the latch is cleared before `chip.connected()` runs); on a non-connected state the cache is cleared (a pending latch for `oncall.now` is gone on the next connect); a focus event (`{ focused: true }`) re-reads only when the last read is over 60 s old; a connector-config event re-reads; changing `nimbus.oncall` config calls `settingChanged`; the three commands are registered.
+  - Fixture first: `makeFixture`'s `createStatusBarItem` (`test/unit/extension.test.ts:587`) records `(alignment, priority)` and returns a separate handle per priority, keeping `f.statusItem` as the `(2, 100)` one and exposing `f.egressStatusItem` (99) and `f.oncallStatusItem` (97); its `WindowApi` gains `onDidChangeWindowState` capturing the listener so a test can fire `{ focused: true }`. The connector-config and `onDidChangeConfiguration` hooks the fixture already has are reused.
+  - Extension: on `connected` the chip reads once and the item is created at `(2, 97)`; a `-32601` latched for `oncall.now` on the previous connection does not stop the chip on the next one; on a non-connected state the cache is cleared (a pending latch for `oncall.now` is gone on the next connect); a focus event (`{ focused: true }`) re-reads only when the last read is over 60 s old; a connector-config event re-reads; changing `nimbus.oncall` config calls `settingChanged`; the three commands are registered.
   - Choke point: a new `describe("on call reaches no gated call")` — no file under `src/oncall/` imports `egress/gated-client`, contains any of `CALLS`, or matches `/\.agents[A-Z]/` (check it fails on a planted offender, then remove it).
 - [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement.** Construct the cache and the controller **above** `resubscribe()` (`extension.ts:1241`), so `resubscribe` never reaches them in their temporal dead zone (or hold the controller in a `let` with a no-op default, as `contextView` is). Add `oncallCache.clear()` to `dropServiceCaches`. In the `connection.onState` listener (`extension.ts:1319-1334`) call `chip.connected()` **after** `dropServiceCaches()` (which clears `unsupportedLatch`), and `chip.disconnected()` on every non-connected state (`dropServiceCaches` runs only on connect); `onDidChangeWindowState?.((e) => e.focused && chip.focused())`; the connector-config subscription in `resubscribe()` also calls `chip.connectorConfigChanged()`; `onDidChangeConfiguration` on `nimbus.oncall` → `settingChanged()`; register the three commands with `openReadonlyJson`, `safeExternalUrl` and a non-cancellable progress runner; push every disposable to `ctx.subscriptions`. `package.json`: commands and the setting.
+- [ ] **Step 3: Implement.** Construct the cache and the controller **above** `resubscribe()` (`extension.ts:1241`), so `resubscribe` never reaches them in their temporal dead zone (or hold the controller in a `let` with a no-op default, as `contextView` is). Add `oncallCache.clear()` to `dropServiceCaches` (for the disconnected-then-reconnect path). In the `connection.onState` listener (`extension.ts:1319-1334`) call `chip.connected()` when connected — no ordering against `dropServiceCaches` is needed, since `connected()` itself clears the cache and its latch (Task 4) — and `chip.disconnected()` on every non-connected state (`dropServiceCaches` runs only on connect); `onDidChangeWindowState?.((e) => e.focused && chip.focused())`; the connector-config subscription in `resubscribe()` also calls `chip.connectorConfigChanged()`; `onDidChangeConfiguration` on `nimbus.oncall` → `settingChanged()`; register the three commands over the `CommandUi` adapters above; push every disposable to `ctx.subscriptions`. `package.json`: commands and the setting.
 - [ ] **Step 4: Run the full suite** → PASS.
 - [ ] **Step 5: Commit** `feat(oncall): the on-call chip in the status bar, and its three commands`.
 
@@ -299,18 +303,19 @@
 ### Task 12: Multi-line stripping, safe titles, and the remediation text
 
 **Files:**
-- Modify: `src/markdown-text.ts` (`stripLineControls`, `safeTitlePart`)
+- Modify: `src/markdown-text.ts` (`splitStrippedLines`, `stripLineControls`, `safeTitlePart`), `src/branch/prereview.ts` (`reviewBodyLines` calls `splitStrippedLines` instead of its own split and strip)
 - Create: `src/incidents/remediate.ts`
-- Test: `test/unit/markdown-text.test.ts`, `test/unit/incidents-remediate.test.ts`
+- Test: `test/unit/markdown-text.test.ts`, `test/unit/incidents-remediate.test.ts`, `test/unit/branch-prereview.test.ts` (unchanged, passing)
 
 **Interfaces:**
 - Produces:
-  - `stripLineControls(text: string, max: number): string` — split on `/\r\n|\r|\n| | /`; in each line every run of `[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]` (with `/u`) becomes one space; **no** Markdown escaping; cut on a line boundary at `max` characters with a last line `… (cut)`; joined with `\n`.
+  - `splitStrippedLines(text: string): string[]` — the shared step, moved out of `reviewBodyLines`: split on `/\r\n|\r|\n|\u2028|\u2029/` (escapes in the source, never the raw characters); in each line every run of `[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]` (with `/u`) becomes one space.
+  - `stripLineControls(text: string, max: number): string` — `splitStrippedLines`, **no** Markdown escaping; cut on a line boundary at `max` characters with a last line `… (cut)`; joined with `\n`.
   - `safeTitlePart(s: string): string` — `oneLine`, then `#`, `?`, `/`, `\` removed, clamped to 40, trimmed.
   - `RECORD_ID = /^inc_[0-9a-f]{16}$/`; `isRecordId(id: string): boolean`; `remediationMarkdown(id: string): string` — heading `## To act on it, at the terminal`, then the spec's prose verbatim with the two commands each in its own fenced `sh` block: `nimbus incident remediate <id>` and `nimbus incident remediate <id> --pick <n> --dry-run`; for a non-matching id, instead: ``This record's id is not in the expected form; run `nimbus incident list` and copy it from there.``
 
 - [ ] **Step 1: Write the failing tests.**
-  - `stripLineControls("a*b_[c]`d` {\"k\":1}", 100)` returns it unchanged; `"x‮y\u0000z"` → `"x y z"`; `"a b\rc"` → three lines; 70,000 chars of 100-char lines at 64,000 → ends with `"\n… (cut)"`, every line whole; `fenceFor` on the output of a text holding a run of 5 backticks is 6 backticks.
+  - `stripLineControls("a*b_[c]`d` {\"k\":1}", 100)` returns it unchanged; `"x\u202ey\u0000z"` → `"x y z"`; `"a\u2028b\rc"` → three lines; 70,000 chars of 100-char lines at 64,000 → ends with `"\n… (cut)"`, every line whole; `fenceFor` on the output of a text holding a run of 5 backticks is 6 backticks.
   - `safeTitlePart("pay#svc?/a\\b\nc")` has none of `#?/\` and no newline; 60 chars → 40; `"#?"` → `""`.
   - `remediationMarkdown("inc_0123456789abcdef")` contains ```` "```sh\nnimbus incident remediate inc_0123456789abcdef\n```" ```` and ```` "```sh\nnimbus incident remediate inc_0123456789abcdef --pick <n> --dry-run\n```" ````, `"you approve it at the terminal"` and `"The editor cannot run either."`; for `inc_XYZ`, `"inc_0123456789abcde f"`, `"inc_0123456789abcdef;"`, ``"inc_0123456789abcde`"`` and `"inc_0123456789abcdef\n"` it contains no `nimbus incident remediate` and does contain the not-expected-form sentence.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
@@ -394,7 +399,7 @@
   - Header `# <proseLine(title, 200)>` with no link; `"open · sev1 · pay · pagerduty"` (`no severity` when null, `service ?? triggerService`); `"Opened … · assembled … · checked …"`; record id and trigger item id in inline code; `triggerStillIndexed: false` → the spec's *no longer in the index* sentence.
   - Versions: one → `"Version 1 of 1"` line; unsorted `[v1, v3, v2]` → `v3, v2, v1` (a copy sorted with `(a, b) => b.version - a.version`; `d.versions` not mutated), each `assembled <formatTabTime>` (relative + ISO) and the first 12 of `sha256` in inline code.
   - The remediation block from Task 12 appears for a record id, and the not-expected-form sentence otherwise.
-  - Under `"As the Gateway assembled it:"` the Markdown is in a `markdown`-info fence longer than any backtick run inside; a `‮` and a `\u0000` are gone; 70,000 chars → cut with `"… (cut)"` on a line boundary; `"![x](https://evil.test/i.png)"` inside stays inside the fence, unescaped.
+  - Under `"As the Gateway assembled it:"` the Markdown is in a `markdown`-info fence longer than any backtick run inside; a `\u202e` and a `\u0000` are gone; 70,000 chars → cut with `"… (cut)"` on a line boundary; `"![x](https://evil.test/i.png)"` inside stays inside the fence, unescaped.
   - Cascade `{ markdown: "…" }` → under `"Where it sits among open incidents (live):"`, clamped at 8,000; `null`, `{ status: "unavailable" }`, `{ markdown: 3 }` → nothing.
   - `recordMissingMessage`: `no_item` → `"No incident record is stored for this id any more. Refresh the Incidents view."`; `not_assembled` with `triggerItemId: "pagerduty:Q1"` → `"The Gateway has not assembled a record for this incident yet. Trigger item: pagerduty:Q1."`; `"gone"` → `"gone"`.
   - `recordTitle("inc_0123456789abcdef")` → `"Incident inc_0123456789abcdef.md"`; `recordTitle("x#y")` → `"Incident record.md"`. `record.record` is never read (a getter that throws is not triggered).
@@ -443,7 +448,7 @@
 
 **Interfaces:**
 - Consumes: Tasks 13–18.
-- Produces: `interface IncidentCommandDeps { view: Pick<IncidentsView, "ensureLoaded" | "lastLoad" | "resolve" | "refresh">; client(): IncidentsClientLike | undefined; latch: UnsupportedLatch; pick<T extends QuickPickItemLike>(items: readonly T[], opts: { placeHolder: string }): Thenable<T | undefined>; withProgress<T>(title: string, body: () => Promise<T>): Promise<T>; open(title: string, content: string): Promise<void>; info(msg: string, ...items: string[]): Thenable<string | undefined>; error(msg: string, ...items: string[]): Thenable<string | undefined>; now(): number; log: Logger }`; `createIncidentCommands(deps): { showRecord(arg?: unknown): Promise<void>; showTimeline(arg?: unknown): Promise<void>; showFindings(arg?: unknown): Promise<void>; refresh(): void }` (the Quick Pick fallback is a private helper).
+- Produces: `interface IncidentCommandDeps extends CommandUi { view: Pick<IncidentsView, "ensureLoaded" | "lastLoad" | "resolve" | "refresh">; client(): IncidentsClientLike | undefined; latch: UnsupportedLatch }` (`CommandUi` from Task 9's `src/command-ui.ts`); `createIncidentCommands(deps): { showRecord(arg?: unknown): Promise<void>; showTimeline(arg?: unknown): Promise<void>; showFindings(arg?: unknown): Promise<void>; refresh(): void }` (the Quick Pick fallback is a private helper).
 
 - [ ] **Step 1: Write the failing tests.**
   - A row argument resolves through `view.resolve`; an unknown or forged argument falls back to a Quick Pick over the last load (open first, labels and descriptions as the rows); no load yet → `ensureLoaded()` first; `client()` undefined → the not-connected message before any `ensureLoaded`; *Retry* on a failed load calls `ensureLoaded({ force: true })`.
@@ -491,13 +496,13 @@
 - Test: `test/unit/briefs-render-oncall.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1 `mdLink`, `proseLine`, `formatTabTime`; Task 5 `staleLine`; `gapsFooter` (`src/briefs/render.ts`); `inlineCode`, `oneLine`.
+- Consumes: Task 1 `mdLink`, `proseLine`, `formatTabTime`; Task 3 `shiftParts`, `sourceAgeLine` (form `"tab"`); `gapsFooter` (`src/briefs/render.ts`); `inlineCode`, `oneLine`.
 - Produces: `ONCALL_BRIEF_TITLE = "On-call brief.md"`; `renderOncall(b: OncallBrief, now: number, safeUrl: (u: string) => string | undefined): string`.
 
 - [ ] **Step 1: Write the failing tests** — every arm, in the spec's order:
   - Freshness first: `lastSyncMs` set → `"PagerDuty last synced 12m ago"`; `no_sync_record` → `"PagerDuty has never been scheduled to sync"`; `never_synced` → `"PagerDuty has not finished a sync yet"`; always `"The incident's status is as PagerDuty last reported it to the index."`.
   - Incident: title linked when safe; `status · severity · urgency` each omitted when null; `assigned to 2 people` / `unassigned`; PagerDuty service id in inline code. Selection `explicit` → `"You chose this incident."`, `auto_assigned` → `"The newest active incident assigned to you."`, `auto_service` → `"The newest active incident on this service, whoever it is assigned to."`, unknown → its escaped string. `otherActiveIncidents` under `"Also active:"` with the item id in inline code and `"pick it from On-call Brief to brief it instead."`.
-  - `onCallNow: null` → `"The incident carries no PagerDuty service id, so who is on call for it is unknown."`; `ok` → `"Someone is on call for this service."`, or `"You are on call for this service."` with an `isMe` shift, never `"not on call"`; stale sources and gaps; reduced shift lines with no services and no `from`, `until` only when `endMs` is set.
+  - `onCallNow: null` → `"The incident carries no PagerDuty service id, so who is on call for it is unknown."`; `ok` → `"Someone is on call for this service."`, or `"You are on call for this service."` with an `isMe` shift, never `"not on call"`; stale sources and `onCallNow.gaps` (each once — a `no_data` status sentence does not repeat a gap printed beside it, as in Task 5); reduced shift lines with no services and no `from`, `until` only when `endMs` is set.
   - Binding: `pagerdutyServiceId` null → the *no PagerDuty service id … empty by construction* sentence; `nimbusServiceId` null → ``"No configured Nimbus service claims PagerDuty service `P1`, so the deploy, change and CI lanes below are empty by construction."``; both set → nothing.
   - Deployment with `"Timing only — not shown to have caused the incident."`; null → `"No deployment of this service started before the incident opened."` (nothing when unbound). Change `"+12 −3, 4 files"` (each part omitted when null) and `"a diffstat, not the diff."`; CI run. Messages `"2 of 7 shown"`, none → `"No chat about this service in the last 24 hours."`. Prior incidents with `resolved <time>`/`closed`/`still open` and `N of M`. `truncatedCount: 3` → `"3 more entries were cut for length."`. Gaps via `gapsFooter`.
   - Sentinel: an `assigneeEmails`/`resolvedByEmail` value `"leak@example.test"` appears nowhere in the output. Fixtures are typed `OncallBrief` (which has no synthesis text field; nothing else is read).
@@ -533,7 +538,7 @@
 
 **Interfaces:**
 - Consumes: Task 21 `GatedOncallBrief`; Tasks 22, 23; Task 15 `IncidentsView.resolve`; `AgentTimeoutError`, `jsonRpcErrorCode` (`@nimbus-dev/client`); `isEgressCancelled`, `GatewayNotConnected`.
-- Produces: `ONCALL_LATCH_METHOD = "agents.oncall"`, `ONCALL_AGENT_UNSUPPORTED = "This Gateway has no on-call agent — update the Nimbus Gateway (7.22 or later)."`, `ONCALL_PROGRESS = "Nimbus: building the on-call brief…"`, `CHOOSE = "Choose an Incident…"`; `interface OncallBriefDeps { gated: GatedOncallBrief; connected(): boolean; listOpen(): Promise<{ ok: true; records: readonly IncidentSummary[] } | { ok: false; reason: string }>; resolveRow(arg: unknown): IncidentSummary | undefined; firstDeclaredService(): string | undefined; latch: UnsupportedLatch }` plus `pick`, `input`, `open`, `error`, `now`, `safeUrl`, `log` typed as in Task 9's `OncallCommandDeps`, and `info`/`warn` typed as `error`; `runOncallBrief(deps: OncallBriefDeps, arg?: unknown): Promise<void>`. `listOpen` is wired to `incidentList({ open: true, source: "pagerduty", limit: 50 })` through `classifyIncidentError`.
+- Produces: `ONCALL_LATCH_METHOD = "agents.oncall"`, `ONCALL_AGENT_UNSUPPORTED = "This Gateway has no on-call agent — update the Nimbus Gateway (7.22 or later)."`, `ONCALL_PROGRESS = "Nimbus: building the on-call brief…"`, `CHOOSE = "Choose an Incident…"`; `interface OncallBriefDeps extends CommandUi { gated: GatedOncallBrief; connected(): boolean; listOpen(): Promise<{ ok: true; records: readonly IncidentSummary[] } | { ok: false; reason: string }>; resolveRow(arg: unknown): IncidentSummary | undefined; firstDeclaredService(): string | undefined; latch: UnsupportedLatch }` (`CommandUi` from Task 9); `runOncallBrief(deps: OncallBriefDeps, arg?: unknown): Promise<void>`. `listOpen` is built in Task 25.
 
 - [ ] **Step 1: Write the failing tests.**
   - A latched `agents.oncall` → `ONCALL_AGENT_UNSUPPORTED` before `listOpen`, `pick` or `gated`.
@@ -548,17 +553,17 @@
 ### Task 25: Wiring and the manifest for PR 2
 
 **Files:**
-- Modify: `src/vscode-shim.ts` (`TreeViewLike<T>` gains `readonly visible: boolean` and `onDidChangeVisibility(listener: (e: { visible: boolean }) => void): DisposableLike`), `test/unit/vscode-stub.ts` and the fake `createTreeView`s in `test/unit/extension.test.ts` (add both members), `src/extension.ts`, `package.json`
+- Modify: `src/vscode-shim.ts` (`TreeViewLike<T>` gains `readonly visible: boolean` and `onDidChangeVisibility(listener: (e: { visible: boolean }) => void): DisposableLike`), `test/unit/vscode-stub.ts`, the fake `createTreeView`s in `test/unit/extension.test.ts` (`:615` and the `:9666` override) and the one in `test/unit/hitl-surfaces.test.ts:30` (`fakeWindow()`) (add both members to each), `src/extension.ts`, `package.json`
 - Create: `test/unit/manifest-incidents.test.ts`
 - Test: that file, `test/unit/manifest-briefs.test.ts`, `test/unit/extension.test.ts` (its `createTreeView` assertion at line 1071 becomes `["nimbus.connectorsView", "nimbus.incidentsView"]`)
 
 **Interfaces:**
 - Consumes: Tasks 15, 19, 21, 23, 24.
-- Produces (in `extension.ts`): one `IncidentsView` over the raw client (ungated) and the shared latch; `deps.window.createTreeView("nimbus.incidentsView", …)` with `onDidChangeVisibility` → `createVisibilityRefresh(...).visibilityChanged(e.visible)` (and the initial `visible`); `gateOncallBrief(() => (connection.current().kind === "connected" ? nimbus() : undefined), egressGate, runWithProgress)` (`runWithProgress` at `extension.ts:428`, as `gatePremortem` uses); commands registered: the four incident commands and `nimbus.brief.oncall` → `runOncallBrief(deps, arg)`.
+- Produces (in `extension.ts`): one `IncidentsView` over the raw client (ungated) and the shared latch; `deps.window.createTreeView("nimbus.incidentsView", …)` with `onDidChangeVisibility` → `createVisibilityRefresh(...).visibilityChanged(e.visible)` (and the initial `visible`); `gateOncallBrief(() => (connection.current().kind === "connected" ? nimbus() : undefined), egressGate, runWithProgress)` (`runWithProgress` at `extension.ts:428`, as `gatePremortem` uses); the brief's deps: the Task 10 `CommandUi` object, `connected` = `connection.current().kind === "connected"`, `resolveRow` = `incidents.resolve`, `firstDeclaredService` from Task 10, `latch` = `unsupportedLatch`, and `listOpen` = a closure that returns `{ ok: false, reason: latchedIncident("incident.list", latch) }` when latched, `{ ok: false, reason: "Nimbus: not connected to the Gateway." }` with no client, else calls `incidentList({ open: true, source: "pagerduty", limit: 50 })` → `{ ok: true, records }`, mapping a throw through `classifyIncidentError(e, "incident.list", latch, log)` to `{ ok: false, reason: failure.message }`; commands registered: the four incident commands and `nimbus.brief.oncall` → `runOncallBrief(deps, arg)`.
 
 - [ ] **Step 1: Write the failing tests.**
   - Manifest: view `nimbus.incidentsView` named `Incidents` directly after `nimbus.branchView` in `contributes.views.nimbus`; a `viewsWelcome` on `!nimbus.connected` whose first three lines equal the other tree views' shared lines (`The Nimbus Gateway is not connected.`, `[Start Gateway](command:nimbus.startGateway)`, `[Troubleshoot](command:nimbus.troubleshootConnection)`) and whose fourth is `Once connected, the incident records the Gateway has assembled appear here.`; the five commands with their titles, category `Nimbus`, icons `$(refresh)`/`$(radio-tower)`, no `commandPalette` `when`, no `Focus`; `view/title` on `view == nimbus.incidentsView` for refresh (`navigation@1`) and findings (`navigation@2`), both in the title bar; `view/item/context` on `view == nimbus.incidentsView && viewItem =~ /^nimbus\.incident/` for record, timeline and findings; `nimbus.brief.oncall` on `view == nimbus.incidentsView && viewItem == nimbus.incident.pagerduty` only.
-  - Extension: on connect the view loads; a visibility event `true` starts the 5-minute refresh and `false` stops it; a reconnect clears the incident latches; the five commands are registered; `nimbus.brief.oncall` with a row from the view sends `{ incidentId }` through the gate.
+  - Extension: on connect the view loads; a visibility event `true` starts the 5-minute refresh and `false` stops it; a reconnect clears the incident latches; the five commands are registered; `nimbus.brief.oncall` with a row from the view sends `{ incidentId }` through the gate; run bare, its pick lists the records of `incidentList({ open: true, source: "pagerduty", limit: 50 })` (exact params), and a rejecting list call shows the separator *Open incidents could not be listed — …* with *assigned to me* and *A service…* still offered.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run the full suite** → PASS.
 - [ ] **Step 5: Commit** `feat(incidents): the Incidents view in the sidebar, and the On-call brief wired`.
 
@@ -579,4 +584,5 @@ The F5 pass in the spec's *F5 checks* against a live Gateway 12.7.4+ with PagerD
 
 ## Plan review findings not applied
 
-None. All 18 findings of the 2026-12-15 plan review held up against the code and the spec and are applied above.
+- Plan review (2026-12-15): none. All 18 findings held up against the code and the spec and are applied above.
+- Pre-flight scan F10 (do not hard-code the model in the commit trailer): rejected by the coordinator's ruling; the trailer stays `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` plus the `Claude-Session` line, as given.
