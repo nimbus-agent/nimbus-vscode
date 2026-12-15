@@ -1,0 +1,149 @@
+import type { PersonView } from "@nimbus-dev/client";
+import { describe, expect, it } from "vitest";
+import { personTitle, renderPerson } from "../../src/people/render.js";
+
+const base: PersonView = {
+  id: "p_1",
+  displayName: "Dana Cohen",
+  canonicalEmail: null,
+  githubLogin: null,
+  gitlabLogin: null,
+  slackHandle: null,
+  linearMemberId: null,
+  jiraAccountId: null,
+  notionUserId: null,
+  bitbucketUuid: null,
+  microsoftUserId: null,
+  discordUserId: null,
+  linked: false,
+  metadata: {},
+  itemCount: 12,
+};
+const mk = (o: Partial<PersonView>): PersonView => ({ ...base, ...o });
+
+describe("renderPerson", () => {
+  it("heads with the display name", () => {
+    expect(renderPerson(base).startsWith("# Dana Cohen\n")).toBe(true);
+  });
+
+  it("uses the no-name heading for null and e-mail-shaped names", () => {
+    expect(renderPerson(mk({ displayName: null }))).toContain("# A person with no name recorded");
+    const out = renderPerson(mk({ displayName: "x@y.io" }));
+    expect(out).toContain("# A person with no name recorded");
+    expect(out).not.toContain("x@y.io");
+  });
+
+  it("lists only set handles, in inline code", () => {
+    const out = renderPerson(mk({ githubLogin: "dana", slackHandle: "dc" }));
+    expect(out).toContain("GitHub");
+    expect(out).toContain("`dana`");
+    expect(out).toContain("Slack");
+    expect(out).not.toContain("GitLab");
+    expect(out).not.toContain("No account handle recorded.");
+  });
+
+  it("says so when there is no handle", () => {
+    expect(renderPerson(mk({ githubLogin: "  " }))).toContain("No account handle recorded.");
+  });
+
+  it("treats an e-mail-shaped handle as absent", () => {
+    const out = renderPerson(mk({ slackHandle: "dana@acme.com" }));
+    expect(out).not.toContain("dana@acme.com");
+    expect(out).toContain("No account handle recorded.");
+  });
+
+  it("names other services without their ids", () => {
+    const out = renderPerson(
+      mk({
+        jiraAccountId: "JIRA-SECRET-1",
+        linearMemberId: "LIN-SECRET-2",
+        notionUserId: "NOT-SECRET-3",
+        bitbucketUuid: "BB-SECRET-4",
+        microsoftUserId: "MS-SECRET-5",
+        discordUserId: "DC-SECRET-6",
+      }),
+    );
+    expect(out).toContain("Also known to:");
+    for (const s of ["Jira", "Linear", "Notion", "Bitbucket", "Microsoft", "Discord"]) {
+      expect(out).toContain(s);
+    }
+    expect(out).not.toContain("SECRET");
+  });
+
+  it("omits the services line when none", () => {
+    expect(renderPerson(base)).not.toContain("Also known to:");
+  });
+
+  it("has both linked sentences", () => {
+    expect(renderPerson(mk({ linked: true }))).toContain(
+      "Nimbus has linked this person's accounts across services.",
+    );
+    expect(renderPerson(base)).toContain(
+      "Nimbus knows this person from one service; their other accounts may be separate records.",
+    );
+  });
+
+  it("states the authored count, unknown when missing", () => {
+    expect(renderPerson(base)).toContain("Authored 12 items in the local index.");
+    const out = renderPerson({ ...base, itemCount: undefined } as unknown as PersonView);
+    expect(out).toContain("unknown");
+    expect(out).not.toContain("Authored 0");
+  });
+
+  it("shows the person id in inline code and the closing sentence", () => {
+    const out = renderPerson(base);
+    expect(out).toContain("`p_1`");
+    expect(out).toContain(
+      "From the local index, as of the last sync. Nimbus does not show e-mail addresses.",
+    );
+  });
+
+  it("does not show an e-mail-shaped person id", () => {
+    const p = mk({ id: "dana@acme.com" });
+    const out = renderPerson(p);
+    expect(out).toContain("The person id is not shown: it looks like an e-mail address.");
+    expect(out).not.toContain("dana@acme.com");
+    expect(personTitle(p, "a reviewer")).not.toContain("dana@acme.com");
+  });
+
+  it("never reads canonicalEmail or metadata", () => {
+    const p = mk({});
+    for (const k of ["canonicalEmail", "metadata"]) {
+      Object.defineProperty(p, k, {
+        get() {
+          throw new Error(`read ${k}`);
+        },
+      });
+    }
+    expect(() => renderPerson(p)).not.toThrow();
+    expect(() => personTitle(p, "x")).not.toThrow();
+  });
+
+  it("keeps sentinels in canonicalEmail and metadata out", () => {
+    const p = mk({
+      canonicalEmail: "SENTINEL-EMAIL@secret.example",
+      metadata: { note: "SENTINEL-META" },
+    });
+    const out = renderPerson(p) + personTitle(p, "x");
+    expect(out).not.toContain("SENTINEL");
+  });
+
+  it("escapes prose in the name and survives odd shapes", () => {
+    expect(renderPerson(mk({ displayName: "A*B\u2028C" }))).toContain("# A\\*B C");
+    expect(() => renderPerson({ id: 5, linked: "yes" } as unknown as PersonView)).not.toThrow();
+  });
+});
+
+describe("personTitle", () => {
+  it("uses the name", () => {
+    expect(personTitle(base, "a reviewer")).toBe("Person — Dana Cohen.md");
+  });
+  it("uses the fallback for null, blank or e-mail-shaped names", () => {
+    expect(personTitle(mk({ displayName: null }), "a reviewer")).toBe("Person — a reviewer.md");
+    expect(personTitle(mk({ displayName: " " }), "a reviewer")).toBe("Person — a reviewer.md");
+    expect(personTitle(mk({ displayName: "x@y.io" }), "a reviewer")).toBe("Person — a reviewer.md");
+  });
+  it("is Person.md when the part is empty", () => {
+    expect(personTitle(mk({ displayName: "///" }), "")).toBe("Person.md");
+  });
+});
