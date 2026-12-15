@@ -51,7 +51,7 @@ export type BriefContext =
    */
   | "prompted"
   /**
-   * agentsOncall — an incident, a service, or the caller's own identity; none
+   * agentsOncall â€” an incident, a service, or the caller's own identity; none
    * is an editor path, so the command asks (or takes the Incidents row). The
    * context panel never offers it: see `offerFor`.
    */
