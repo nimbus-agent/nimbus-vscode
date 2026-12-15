@@ -15,6 +15,8 @@ const svc = (id: string): ServiceView =>
   ({ id, declared: true, sources: [], repos: [], owners: [], notes: [] }) as unknown as ServiceView;
 
 const BASE = { agentVersion: 1, generatedAt: 0, latencyMs: 1, gaps: [] };
+const FIRST_CONNECTION = { name: "first" };
+const SECOND_CONNECTION = { name: "second" };
 
 interface Harness {
   deps: BriefCommandDeps;
@@ -208,6 +210,7 @@ function harness(
       },
     }),
     roots: () => ["/home/dev/proj"],
+    connection: () => FIRST_CONNECTION,
     repoRelative: async () => undefined,
     wordAtCursor: () => "cursorword",
     services: async () => ({
@@ -412,6 +415,55 @@ describe("brief commands", () => {
       expect(rec.errors).toEqual([]);
       expect(rec.debugs.length).toBeGreaterThan(0);
       expect(rec.debugs.join("\n")).not.toContain("secret-detail");
+    });
+
+    test("a reconnect while the tab opens skips the hand-off, so old owners are not written back", async () => {
+      const seen: unknown[] = [];
+      const rec = recordingLog();
+      let live: unknown = FIRST_CONNECTION;
+      const h = harness({
+        log: rec.log,
+        connection: () => live,
+        onOwnership: (b) => seen.push(b),
+        openReadonly: async () => {
+          live = SECOND_CONNECTION;
+        },
+      });
+      await createBriefCommands(h.deps).ownership();
+      expect(seen).toEqual([]);
+      expect(h.errors).toEqual([]);
+      expect(h.infos).toEqual([]);
+      expect(rec.debugs.some((m) => m.includes("connection changed"))).toBe(true);
+    });
+
+    test("a disconnect while the tab opens skips the hand-off too", async () => {
+      const seen: unknown[] = [];
+      let live: unknown = FIRST_CONNECTION;
+      const h = harness({
+        connection: () => live,
+        onOwnership: (b) => seen.push(b),
+        openReadonly: async () => {
+          live = undefined;
+        },
+      });
+      await createBriefCommands(h.deps).ownership();
+      expect(seen).toEqual([]);
+    });
+
+    test("a Retry sent on a new connection hands off when that connection is still live", async () => {
+      const seen: unknown[] = [];
+      let live: unknown = FIRST_CONNECTION;
+      const h = harness(
+        { connection: () => live, onOwnership: (b) => seen.push(b) },
+        new Error("boom"),
+      );
+      h.retryOnce = true;
+      h.onFirstFailure = () => {
+        live = SECOND_CONNECTION;
+      };
+      await createBriefCommands(h.deps).ownership();
+      expect(h.calls).toHaveLength(2);
+      expect(seen).toHaveLength(1);
     });
 
     test("without onOwnership the brief behaves as before", async () => {

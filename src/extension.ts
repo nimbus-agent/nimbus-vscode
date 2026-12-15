@@ -2185,6 +2185,7 @@ export function activateWithDeps(
     window: deps.window,
     log,
     onOwnership: (b) => knownPeople.replace("owner", ownershipPeople(b)),
+    connection: connectedClient,
   });
 
   // A workflow run is agent-bound — the Gateway expands saved steps into model

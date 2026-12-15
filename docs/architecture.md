@@ -2341,7 +2341,9 @@ touches a terminal (`createTerminal`, `sendText`).
   the user last saw: the reviewers of the newest *Your branch* load (a load
   with no reviews replaces them with none), the resolved owners of the newest
   *Who owns this?* (`resolved: true`, of the target and its parent directory
-  only, handed on only after the tab opened), and *you* from the newest
+  only, handed on only after the tab opened, and not at all when the
+  connection changed since the brief was sent, since the reconnect has cleared
+  the registry), and *you* from the newest
   standup or contribution record. Deduped by id, first label kept, at most 50.
   The palette's *Show Person* is a Quick Pick over it, grouped by source; with
   nobody in it, a message says how to meet someone. Rejected: an input box for
