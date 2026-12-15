@@ -339,6 +339,88 @@ describe("brief commands", () => {
     expect(h.infos).toEqual(['Nimbus: Open a file to run "Who owns this?".']);
   });
 
+  describe("ownership hands its owners on", () => {
+    function recordingLog(): { log: Logger; debugs: string[]; errors: string[] } {
+      const debugs: string[] = [];
+      const errors: string[] = [];
+      const log = {
+        error: (m: string) => errors.push(m),
+        warn: () => undefined,
+        info: () => undefined,
+        debug: (m: string) => debugs.push(m),
+      } as unknown as Logger;
+      return { log, debugs, errors };
+    }
+
+    test("a successful brief calls onOwnership once, with the brief, after the tab opens", async () => {
+      const seen: unknown[] = [];
+      const order: string[] = [];
+      const h = harness({
+        onOwnership: (b) => {
+          order.push("hand-on");
+          seen.push(b);
+        },
+        openReadonly: async () => {
+          order.push("open");
+        },
+      });
+      await createBriefCommands(h.deps).ownership();
+      expect(order).toEqual(["open", "hand-on"]);
+      expect(seen).toHaveLength(1);
+      expect((seen[0] as { kind: string }).kind).toBe("ownership");
+    });
+
+    test("cancelled at the gate does not call onOwnership", async () => {
+      const seen: unknown[] = [];
+      const h = harness({ onOwnership: (b) => seen.push(b) }, new EgressCancelled());
+      await createBriefCommands(h.deps).ownership();
+      expect(seen).toEqual([]);
+    });
+
+    test("a Gateway error does not call onOwnership", async () => {
+      const seen: unknown[] = [];
+      const h = harness({ onOwnership: (b) => seen.push(b) }, new Error("boom"));
+      await createBriefCommands(h.deps).ownership();
+      expect(h.errors).toHaveLength(1);
+      expect(seen).toEqual([]);
+    });
+
+    test("a rejecting open does not call onOwnership", async () => {
+      const seen: unknown[] = [];
+      const h = harness({
+        onOwnership: (b) => seen.push(b),
+        openReadonly: async () => {
+          throw new Error("no tab");
+        },
+      });
+      await createBriefCommands(h.deps).ownership();
+      expect(seen).toEqual([]);
+    });
+
+    test("a throwing onOwnership is logged at debug without its text and raises no notification", async () => {
+      const rec = recordingLog();
+      const h = harness({
+        log: rec.log,
+        onOwnership: () => {
+          throw new Error("secret-detail");
+        },
+      });
+      await createBriefCommands(h.deps).ownership();
+      expect(h.opened).toHaveLength(1);
+      expect(h.errors).toEqual([]);
+      expect(h.actions).toEqual([]);
+      expect(rec.errors).toEqual([]);
+      expect(rec.debugs.length).toBeGreaterThan(0);
+      expect(rec.debugs.join("\n")).not.toContain("secret-detail");
+    });
+
+    test("without onOwnership the brief behaves as before", async () => {
+      const h = harness();
+      await createBriefCommands(h.deps).ownership();
+      expect(h.opened).toHaveLength(1);
+    });
+  });
+
   test("decisions with an arg sends that service and shows no picker", async () => {
     const h = harness();
     await createBriefCommands(h.deps).decisions({ service: "pay" });

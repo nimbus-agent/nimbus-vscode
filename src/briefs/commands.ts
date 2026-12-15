@@ -1,4 +1,4 @@
-import type { ServiceView } from "@nimbus-dev/client";
+import type { OwnershipBrief, ServiceView } from "@nimbus-dev/client";
 import { parseServiceArg, type ServiceArg, type TermArg } from "../context/protocol.js";
 import { type GatedBriefs, isEgressCancelled } from "../egress/gated-client.js";
 import type { EgressMeta } from "../egress/preflight.js";
@@ -55,6 +55,11 @@ export interface BriefCommandDeps {
    * or the catalog is empty — the picker then offers only *All services*.
    */
   services(): Promise<{ repo: readonly ServiceView[]; all: readonly ServiceView[] } | undefined>;
+  /**
+   * Called once with the brief after a *Who owns this?* has rendered and opened,
+   * never on cancel, error or a failed open. A throw is logged and ignored.
+   */
+  onOwnership?(brief: OwnershipBrief): void;
   /** The word under the cursor of the active editor, to prefill the glossary prompt. */
   wordAtCursor(): string | undefined;
   /** Injected so relative times in rendered briefs stay deterministic in tests. */
@@ -456,7 +461,19 @@ export function createBriefCommands(deps: BriefCommandDeps): BriefCommands {
         ),
       );
       if (brief === undefined) return;
-      await afterSend("ownership", () => show("ownership", renderOwnership(brief)));
+      let opened = false;
+      await afterSend("ownership", async () => {
+        await show("ownership", renderOwnership(brief));
+        opened = true;
+      });
+      if (!opened) return;
+      // After the tab is open and outside contain(): a throw here must not offer
+      // Retry or raise a notification. The error text is not logged.
+      try {
+        deps.onOwnership?.(brief);
+      } catch {
+        deps.log.debug("nimbus.brief.ownership: onOwnership threw; ignored");
+      }
     },
 
     huddle: async () => {
