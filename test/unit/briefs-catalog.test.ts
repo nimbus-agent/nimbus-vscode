@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { BRIEF_CATALOG, type BriefId, briefSpec, needsEditor } from "../../src/briefs/catalog.js";
 
 describe("brief catalog", () => {
-  test("carries all ten briefs", () => {
+  test("carries all eleven briefs", () => {
     expect(BRIEF_CATALOG.map((b) => b.id)).toEqual([
       "why",
       "ghost",
@@ -15,6 +15,7 @@ describe("brief catalog", () => {
       "huddle",
       "janitor",
       "preflight",
+      "oncall",
     ]);
   });
 
@@ -66,6 +67,18 @@ describe("brief catalog", () => {
     expect(briefSpec("huddle").context).toBe("none");
     expect(briefSpec("janitor").context).toBe("prompted");
     expect(briefSpec("preflight").context).toBe("prompted");
+  });
+
+  test("the on-call brief takes an incident, not an editor", () => {
+    expect(briefSpec("oncall")).toEqual({
+      id: "oncall",
+      label: "On-call brief",
+      iconId: "flame",
+      command: "nimbus.brief.oncall",
+      context: "incident",
+      gated: true,
+    });
+    expect(needsEditor(briefSpec("oncall"))).toBe(false);
   });
 
   test("briefSpec throws on an unknown id rather than returning undefined", () => {

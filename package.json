@@ -388,6 +388,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.brief.oncall",
+        "title": "On-call brief",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.brief.janitor",
         "title": "Is this idle?",
         "category": "Nimbus"

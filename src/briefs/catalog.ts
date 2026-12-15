@@ -16,7 +16,8 @@ export type BriefId =
   | "ownership"
   | "decisions"
   | "glossary"
-  | "changelog";
+  | "changelog"
+  | "oncall";
 
 /** What the caller must supply before the brief can run. */
 export type BriefContext =
@@ -48,7 +49,13 @@ export type BriefContext =
    * agentsJanitor / agentsPreflight â€” the caller supplies a resource ref or a
    * git ref plus a namespace. Neither is an editor path, so these prompt.
    */
-  | "prompted";
+  | "prompted"
+  /**
+   * agentsOncall — an incident, a service, or the caller's own identity; none
+   * is an editor path, so the command asks (or takes the Incidents row). The
+   * context panel never offers it: see `offerFor`.
+   */
+  | "incident";
 
 export interface BriefSpec {
   readonly id: BriefId;
@@ -86,6 +93,7 @@ export const BRIEF_CATALOG: readonly BriefSpec[] = [
   gatedBrief("huddle", "Team huddle", "organization", "none"),
   gatedBrief("janitor", "Is this idle?", "trash", "prompted"),
   gatedBrief("preflight", "Safe to deploy?", "rocket", "prompted"),
+  gatedBrief("oncall", "On-call brief", "flame", "incident"),
 ];
 
 // Throws rather than returning undefined: every caller has a compile-time

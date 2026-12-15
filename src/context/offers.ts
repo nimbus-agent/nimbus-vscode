@@ -60,6 +60,11 @@ function offerFor(spec: BriefSpec, snapshot: ContextSnapshot): Offer | undefined
         return { ...base, args: [{ ref: branch }] };
       return base;
     }
+    // The panel is about the code you are reading; an on-call brief offered on
+    // every file would be noise, and it needs an incident, a service or an
+    // identity, none of which a file supplies.
+    case "incident":
+      return undefined;
     default: {
       // A new BriefContext member fails the build here rather than silently
       // dropping that brief out of the panel: this repo has no

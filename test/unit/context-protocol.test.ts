@@ -197,6 +197,14 @@ describe("which commands may carry an editor target", () => {
     expect(parseTermArg("ok")).toBeUndefined();
   });
 
+  test("the on-call brief takes no arguments, like huddle", () => {
+    const command = "nimbus.brief.oncall";
+    expect(validateInbound({ type: "run", command })).toEqual({ kind: "run", command, args: [] });
+    expect(validateInbound({ type: "run", command, args: [{ ref: "a.ts", line: 0 }] }).kind).toBe(
+      "rejected",
+    );
+  });
+
   test("that set is neither empty nor the whole catalog, so the test can fail", () => {
     const editorBacked = BRIEF_CATALOG.filter(takesTarget);
     expect(editorBacked.length).toBeGreaterThan(0);

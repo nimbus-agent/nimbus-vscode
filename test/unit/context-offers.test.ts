@@ -19,7 +19,9 @@ const withoutFile = buildSnapshot({ generation: 2 });
 
 describe("offersFor", () => {
   test("offers every brief when a file and a cursor line are known", () => {
-    expect(offersFor(withFile)).toHaveLength(BRIEF_CATALOG.length);
+    expect(offersFor(withFile)).toHaveLength(
+      BRIEF_CATALOG.filter((b) => b.context !== "incident").length,
+    );
   });
 
   test("pre-fills the editor target for the briefs that take one", () => {
@@ -93,13 +95,37 @@ describe("offersFor", () => {
     expect(offersFor(withoutFile).some((o) => o.briefId === "ownership")).toBe(false);
   });
 
+  // An on-call brief on every file would be noise: the panel is about the code
+  // being read, and the brief needs an incident, a service or an identity.
+  test("never offers the on-call brief", () => {
+    const withSelection = buildSnapshot({
+      generation: 4,
+      editor: {
+        path: "src/a.ts",
+        scheme: "file",
+        languageId: "typescript",
+        line: 1,
+        selection: "ledger",
+        isDirty: false,
+      },
+    });
+    const withBranch = buildSnapshot({
+      generation: 5,
+      git: { branch: "feat/x", changedPaths: [], repoRoot: "/w" },
+    });
+    for (const s of [withFile, withSelection, withBranch, withoutFile])
+      expect(offersFor(s).some((o) => o.briefId === "oncall")).toBe(false);
+  });
+
   test("never invents a command outside the catalog", () => {
     const known = new Set(BRIEF_CATALOG.map((b) => b.command));
     for (const offer of offersFor(withFile)) expect(known.has(offer.command)).toBe(true);
   });
 
   test("preserves catalog order so the panel is stable between renders", () => {
-    expect(offersFor(withFile).map((o) => o.briefId)).toEqual(BRIEF_CATALOG.map((b) => b.id));
+    expect(offersFor(withFile).map((o) => o.briefId)).toEqual(
+      BRIEF_CATALOG.filter((b) => b.context !== "incident").map((b) => b.id),
+    );
   });
 });
 
