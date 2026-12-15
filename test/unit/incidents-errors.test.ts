@@ -74,4 +74,27 @@ describe("classifyIncidentError", () => {
     );
     expect(f).toEqual({ kind: "failed", message: "socket closed" });
   });
+
+  test("a failed message is one line, control characters removed", () => {
+    const f = classifyIncidentError(
+      new Error("bad\nthing\u0007here"),
+      "incident.list",
+      createUnsupportedLatch(),
+      logger(),
+    );
+    expect(f).toEqual({ kind: "failed", message: "bad thing here" });
+  });
+
+  test("invalid and not-found logs carry the token, not the message", () => {
+    const log = logger();
+    classifyIncidentError(
+      rpc(-32602, "ERR_INCIDENT_AMBIGUOUS: item-123, item-456"),
+      "incident.get",
+      createUnsupportedLatch(),
+      log,
+    );
+    const logged = log.debug.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(logged).toContain("ERR_INCIDENT_AMBIGUOUS");
+    expect(logged).not.toContain("item-123");
+  });
 });

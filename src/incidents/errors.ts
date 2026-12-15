@@ -47,14 +47,14 @@ export function classifyIncidentError(
   }
   if (code === -32602) {
     if (token === "ERR_INCIDENT_NOT_FOUND") {
-      log.debug(`${method}: incident record not found`);
+      log.debug(`${method}: incident record not found (${token})`);
       return { kind: "notFound", message: TIMELINE_NOT_FOUND };
     }
     const message = oneLine(errMsg(e));
-    log.debug(`${method}: invalid params: ${message}`);
+    log.debug(`${method}: invalid params (${token ?? "no token"})`);
     return { kind: "invalid", message };
   }
-  const message = errMsg(e);
+  const message = oneLine(errMsg(e));
   log.warn(`${method} failed: ${message}`);
   return { kind: "failed", message };
 }

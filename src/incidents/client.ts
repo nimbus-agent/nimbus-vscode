@@ -11,7 +11,7 @@ import type {
 /**
  * The incident reads the editor uses, as a structural seam. All four read the
  * Gateway's local records and reach no model, so they sit outside the gate.
- * `incidentProposals` is deliberately absent (owner ruling): never expose it.
+ * The proposals method is deliberately absent (owner ruling; see the spec): never expose it.
  */
 export interface IncidentsClientLike {
   incidentList(p?: IncidentListParams): Promise<IncidentListResult>;
