@@ -81,6 +81,11 @@ describe("excellenceScopeItems", () => {
     expect(t?.description).toBe("owns 2 services");
   });
 
+  test("one service reads singular", () => {
+    const items = excellenceScopeItems({ ok: true, repo: [], all: [svc("a", ["@solo"])] });
+    expect(items.find((i) => i.scope?.kind === "team")?.description).toBe("owns 1 service");
+  });
+
   test("owners that are not teams are never offered", () => {
     const bad = [
       "alice@acme.com",
@@ -142,6 +147,14 @@ describe("window, params and meta", () => {
     expect(d30 && "windowDays" in d30).toBe(false);
     expect(d7).toMatchObject({ label: "Last 7 days", windowDays: 7, window: "7 days" });
     expect(d90).toMatchObject({ label: "Last 90 days", windowDays: 90, window: "90 days" });
+  });
+
+  test("only the default window has a description", () => {
+    expect(excellenceWindowItems().map((w) => w.description)).toEqual([
+      "the Gateway's default",
+      undefined,
+      undefined,
+    ]);
   });
 
   test("params never hold both scopes", () => {

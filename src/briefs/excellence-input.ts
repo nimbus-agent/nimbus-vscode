@@ -75,7 +75,7 @@ function teamItems(all: readonly ServiceView[]): ScopeItem[] {
   const ranked = [...teamCounts(all)].sort((a, b) => b[1] - a[1] || codeUnitCompare(a[0], b[0]));
   return ranked.slice(0, TEAM_LIMIT).map(([team, n]) => ({
     label: text(team),
-    description: text(`owns ${n} services`),
+    description: text(n === 1 ? "owns 1 service" : `owns ${n} services`),
     scope: { kind: "team", team },
   }));
 }
@@ -103,8 +103,8 @@ export type WindowChoice = QuickPickItemLike & { windowDays?: number; window: st
 export function excellenceWindowItems(): readonly WindowChoice[] {
   return [
     { label: "Last 30 days", description: "the Gateway's default", window: "30 days" },
-    { label: "Last 7 days", description: "7", windowDays: 7, window: "7 days" },
-    { label: "Last 90 days", description: "90", windowDays: 90, window: "90 days" },
+    { label: "Last 7 days", windowDays: 7, window: "7 days" },
+    { label: "Last 90 days", windowDays: 90, window: "90 days" },
   ];
 }
 
