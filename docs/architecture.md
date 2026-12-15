@@ -1942,10 +1942,10 @@ logged beyond counts and error messages: a read names people.
   for a window the user chose names CLI flags, so for `basis: "explicit"` the
   tab says *You chose this window* (and that it ends now when no `until` was
   sent) instead of repeating it.
-- **Records absent versus `no_records`.** `records` is owner-only and the Gateway
-  omits it for a client without the right: absent reads *not part of this
-  handoff — update the Gateway*, whereas `no_records` is an answer and reads as
-  one. The two are never merged into "no incidents".
+- **Records absent versus `no_records`.** `records` is absent when the Gateway
+  is older than 12.1, which does not send it to the editor: absent reads *not
+  part of this handoff — update the Nimbus Gateway*, whereas `no_records` is an
+  answer and reads as one. The two are never merged into "no incidents".
 - **Handoff windows.** *Show On-call Handoff* sends `{}` (your shift, else the
   last 12 hours); *…for…* picks 24 h / 3 d / 7 d / *Custom…* / *For one
   service…*. Custom asks *From* and *Until* (empty means now), sends them

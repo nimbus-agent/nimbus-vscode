@@ -18,12 +18,16 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 const two = (n: number): string => String(n).padStart(2, "0");
 
+/** False for NaN, an infinity, or a number outside the `Date` range. */
+const isValidInstant = (ms: number): boolean => !Number.isNaN(new Date(ms).getTime());
+
 /**
  * A future instant in the editor's local zone: `18:00` today, `tomorrow 09:00`
  * on the next local date, else `Mon 21 Dec 09:00`. A time not after `now` falls
- * back to `formatRelativeTime`.
+ * back to `formatRelativeTime`. An invalid instant reads `unknown`.
  */
 export function formatWallTime(now: number, ms: number): string {
+  if (!isValidInstant(ms)) return "unknown";
   if (ms <= now) return formatRelativeTime(now, ms);
   const d = new Date(ms);
   const hm = `${two(d.getHours())}:${two(d.getMinutes())}`;
@@ -34,8 +38,8 @@ export function formatWallTime(now: number, ms: number): string {
   return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${hm}`;
 }
 
-/** `formatWallTime` followed by the ISO instant, for a tab; `unknown` for null. */
+/** `formatWallTime` followed by the ISO instant, for a tab; `unknown` for null or an invalid instant. */
 export function formatTabTime(now: number, ms: number | null): string {
-  if (ms === null) return "unknown";
+  if (ms === null || !isValidInstant(ms)) return "unknown";
   return `${formatWallTime(now, ms)} (${new Date(ms).toISOString()})`;
 }

@@ -104,6 +104,43 @@ describe("renderHandoff robustness", () => {
   });
 });
 
+describe("renderHandoff top-level status", () => {
+  it("prints an unknown top-level status, escaped and clamped", () => {
+    const t = out(res({ status: "weird*" as never }));
+    expect(t).toContain("Status: weird\\*.");
+    const long = out(res({ status: "s".repeat(200) as never }));
+    expect(long).toContain(`Status: ${"s".repeat(80)}….`);
+  });
+  it("prints no status line for ok", () => {
+    expect(out(res())).not.toContain("Status:");
+  });
+});
+
+describe("renderHandoff clamps inline code", () => {
+  const long = "k".repeat(300);
+  it("clamps a known service name to 128", () => {
+    const t = out(res({ status: "no_match", service: "nope", known: [long] }));
+    expect(t).toContain(`\`${"k".repeat(128)}…\``);
+    expect(t).not.toContain("k".repeat(129));
+  });
+  it("clamps a deployment's serviceId to 128", () => {
+    const dep = {
+      id: "d1",
+      title: "Release",
+      url: null,
+      serviceId: long,
+      environment: "prod",
+      provider: "github",
+      conclusion: "success",
+      startedAtMs: NOW,
+      sha: "abcdef1",
+    };
+    const t = out(res({ deployments: counted([dep]) }));
+    expect(t).toContain(`\`${"k".repeat(128)}…\``);
+    expect(t).not.toContain("k".repeat(129));
+  });
+});
+
 describe("renderHandoff no_match", () => {
   it("lists known services and renders the shift only", () => {
     const t = out(

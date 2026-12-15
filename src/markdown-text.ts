@@ -43,10 +43,15 @@ export function oneLine(text: string): string {
   return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
 }
 
-/** The first `max` characters of `text`, and whether anything was cut. */
+/**
+ * At most the first `max` UTF-16 code units of `text`, and whether anything was
+ * cut. A cut never splits a surrogate pair: it backs off one unit instead.
+ */
 export function clampText(text: string, max: number): { text: string; clamped: boolean } {
   if (text.length <= max) return { text, clamped: false };
-  return { text: text.slice(0, max), clamped: true };
+  const last = text.charCodeAt(max - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? max - 1 : max;
+  return { text: text.slice(0, end), clamped: true };
 }
 
 /** `[text](href)` with every `)` in the accepted href written `%29`; `text` alone when `url` is null or `safeUrl` rejects it. */

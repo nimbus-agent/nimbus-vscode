@@ -1,5 +1,5 @@
 import type { OncallNowResult, OncallShiftView } from "@nimbus-dev/client";
-import { inlineCode, oneLine, proseLine } from "../markdown-text.js";
+import { inlineCode, plainLine, proseLine } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { shiftParts, sourceAgeLine } from "./text.js";
 
@@ -20,7 +20,7 @@ function statusLines(r: OncallNowResult): string[] {
       return [
         "No schedule, policy or service matched.",
         ...(r.known.length > 0
-          ? ["Known names:", ...r.known.map((k) => `- ${inlineCode(oneLine(k))}`)]
+          ? ["Known names:", ...r.known.map((k) => `- ${inlineCode(plainLine(k, 128))}`)]
           : []),
       ];
     default:

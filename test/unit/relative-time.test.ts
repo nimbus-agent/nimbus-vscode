@@ -29,3 +29,13 @@ describe("formatTabTime", () => {
     expect(formatTabTime(at(15, 10), ms)).toBe(`18:00 (${new Date(ms).toISOString()})`);
   });
 });
+
+describe("an invalid instant", () => {
+  const bad = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 9e15];
+  it.each(bad)("formatWallTime(%s) reads unknown", (ms) => {
+    expect(formatWallTime(at(15, 10), ms)).toBe("unknown");
+  });
+  it.each(bad)("formatTabTime(%s) reads unknown, no RangeError", (ms) => {
+    expect(formatTabTime(at(15, 10), ms)).toBe("unknown");
+  });
+});

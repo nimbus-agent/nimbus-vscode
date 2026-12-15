@@ -300,6 +300,19 @@ describe("showHandoffFor", () => {
       }
     });
 
+    it("Escape at the reopened Until (an until message) sends nothing more", async () => {
+      const t = setup({
+        picks: ["Custom…"],
+        inputs: ["-3d", "bogus", undefined],
+        sends: [rpcError(-32602, "oncall.handoff: until: not a time")],
+      });
+      await t.cmds.showHandoffFor();
+      expect(t.inputOpts.map((i) => i.prompt)).toEqual([FROM_PROMPT, UNTIL_PROMPT, UNTIL_PROMPT]);
+      expect(t.calls).toHaveLength(1);
+      expect(t.opened).toEqual([]);
+      expect(t.messages).toEqual([]);
+    });
+
     it("keeps the service through For one service then Custom", async () => {
       const t = setup({
         picks: ["For one service…", "Custom…"],
@@ -352,9 +365,42 @@ describe("errors", () => {
   });
 
   it("logs no title or name from a result", async () => {
-    const result = { ...(HANDOFF_OK as object), events: [], sentinel: "SECRET-NAME-123" };
+    const event = {
+      source: "pagerduty",
+      kind: "opened",
+      itemId: "i1",
+      title: "SECRET-NAME-123",
+      url: null,
+      atMs: 1,
+      atBasis: "provider",
+      key: "k",
+      from: null,
+      to: null,
+    };
+    const result = { ...(HANDOFF_OK as object), events: { items: [event], total: 1 } };
     const t = setup({ sends: [result] });
     await t.cmds.showHandoff();
+    expect(t.opened).toHaveLength(1);
+    expect(t.opened[0]?.[1]).toContain("SECRET-NAME-123");
     expect(t.logs.join("\n")).not.toContain("SECRET-NAME-123");
+  });
+
+  it("an open failure is not a failed read: no read message, no Retry, sent once", async () => {
+    const t = setup({ buttons: ["Retry"] });
+    t.deps.open = async () => {
+      throw new Error("open broke");
+    };
+    await expect(t.cmds.showHandoff()).rejects.toThrow("open broke");
+    expect(t.calls).toHaveLength(1);
+    expect(t.messages).toEqual([]);
+  });
+
+  it("a render failure is not a failed read: no read message, no Retry, sent once", async () => {
+    const malformed = { ...(HANDOFF_OK as object), events: [] };
+    const t = setup({ sends: [malformed, malformed], buttons: ["Retry"] });
+    await expect(t.cmds.showHandoff()).rejects.toThrow();
+    expect(t.calls).toHaveLength(1);
+    expect(t.messages).toEqual([]);
+    expect(t.opened).toEqual([]);
   });
 });

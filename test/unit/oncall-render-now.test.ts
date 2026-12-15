@@ -156,3 +156,12 @@ describe("renderOncallNow", () => {
     expect(line).toBe("*x* schedules never fetched — may be out of date.");
   });
 });
+
+describe("renderOncallNow clamps inline code", () => {
+  it("clamps a known name to 128", () => {
+    const long = "n".repeat(300);
+    const out = renderOncallNow(result({ status: "no_match", shifts: [], known: [long] }), NOW);
+    expect(out).toContain(`\`${"n".repeat(128)}…\``);
+    expect(out).not.toContain("n".repeat(129));
+  });
+});

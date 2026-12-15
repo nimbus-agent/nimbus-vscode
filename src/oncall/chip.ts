@@ -238,11 +238,13 @@ export function createOncallChipController(deps: OncallChipControllerDeps): Onca
       start();
     },
     // The command works with the chip setting off; the chip only follows the setting.
-    readNow: async () => {
+    readNow: async function readNow(): Promise<OncallRead> {
       if (!deps.isConnected()) return { kind: "disconnected" };
       const mine = generation;
       const r = await cache.get({ maxAgeMs: 0, ignoreBackoff: true });
-      if (mine !== generation) return r;
+      // A read begun on an older connection answers for that connection, not
+      // this one: read again if connected now, else say so.
+      if (mine !== generation) return readNow();
       if (r.kind === "unsupported") stop();
       render(r);
       return r;

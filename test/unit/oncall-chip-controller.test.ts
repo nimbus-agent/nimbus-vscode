@@ -312,6 +312,65 @@ describe("oncall chip controller", () => {
     expect(st.shows).toBe(0);
   });
 
+  describe("readNow across a connection change", () => {
+    function held() {
+      const st = { connected: true, gets: 0 };
+      const releases: Array<(r: OncallRead) => void> = [];
+      const cache: OncallNowCache = {
+        get: () => {
+          st.gets++;
+          return new Promise<OncallRead>((r) => {
+            releases.push(r);
+          });
+        },
+        lastGood: () => undefined,
+        clear: () => {},
+      };
+      const item: StatusBarItemHandle = {
+        text: "",
+        tooltip: undefined,
+        command: undefined,
+        backgroundColor: undefined,
+        show: () => {},
+        hide: () => {},
+        dispose: () => {},
+      };
+      const c = createOncallChipController({
+        item,
+        cache,
+        enabled: () => false,
+        isConnected: () => st.connected,
+        now: () => T0,
+        every: () => ({ dispose: () => {} }),
+      });
+      return { st, releases, c };
+    }
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+
+    it("a read from before a disconnect returns disconnected, not the stale result", async () => {
+      const { st, releases, c } = held();
+      const p = c.readNow();
+      st.connected = false;
+      c.disconnected();
+      releases[0]?.(ok({ youAreOnCall: true }));
+      expect(await p).toEqual({ kind: "disconnected" });
+      expect(st.gets).toBe(1);
+    });
+
+    it("a read from before a reconnect reads again on the new connection", async () => {
+      const { st, releases, c } = held();
+      const p = c.readNow();
+      c.disconnected();
+      c.connected();
+      releases[0]?.(ok({ youAreOnCall: true }));
+      await tick();
+      expect(st.gets).toBe(2);
+      const fresh = ok({ youAreOnCall: false });
+      releases[1]?.(fresh);
+      expect(await p).toEqual(fresh);
+    });
+  });
+
   it("readNow while disconnected returns disconnected without a get; setting off still reads", async () => {
     const { s, c } = setup({ connected: false });
     expect(await c.readNow()).toEqual({ kind: "disconnected" });

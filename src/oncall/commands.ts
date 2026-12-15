@@ -1,4 +1,4 @@
-import type { OncallHandoffParams, OncallHandoffResult, OncallNowResult } from "@nimbus-dev/client";
+import type { OncallHandoffParams, OncallHandoffResult } from "@nimbus-dev/client";
 import { jsonRpcErrorCode } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
 import { errMsg } from "../logging.js";
@@ -44,10 +44,7 @@ export function createOncallCommands(deps: OncallCommandDeps): {
       const r = await deps.readNow();
       switch (r.kind) {
         case "ok":
-          await deps.open(
-            ONCALL_NOW_TITLE,
-            renderOncallNow(r.result as OncallNowResult, deps.now()),
-          );
+          await deps.open(ONCALL_NOW_TITLE, renderOncallNow(r.result, deps.now()));
           return;
         case "disconnected":
           void deps.info(NOT_CONNECTED);
@@ -96,10 +93,11 @@ export function createOncallCommands(deps: OncallCommandDeps): {
         return;
       }
       const sent = params;
+      // Only the read sits in the try: a render or open failure is not a failed
+      // read, and its Retry would re-send a request that already succeeded.
+      let result: OncallHandoffResult;
       try {
-        const result = await deps.withProgress(HANDOFF_PROGRESS, () => client.oncallHandoff(sent));
-        await deps.open(HANDOFF_TITLE, renderHandoff(result, sent, deps.now(), deps.safeUrl));
-        return;
+        result = await deps.withProgress(HANDOFF_PROGRESS, () => client.oncallHandoff(sent));
       } catch (e) {
         if (isMethodNotFound(e)) {
           deps.latch.set(ONCALL_HANDOFF_METHOD, ONCALL_HANDOFF_UNSUPPORTED);
@@ -118,7 +116,10 @@ export function createOncallCommands(deps: OncallCommandDeps): {
         }
         const choice = await deps.error(`Nimbus: could not read the handoff: ${msg}`, RETRY);
         if (choice !== RETRY) return;
+        continue;
       }
+      await deps.open(HANDOFF_TITLE, renderHandoff(result, sent, deps.now(), deps.safeUrl));
+      return;
     }
   }
 

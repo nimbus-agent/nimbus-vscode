@@ -187,8 +187,8 @@ indexes* state with a link here, rather than an error. In an untrusted
 `boolean` (default `true`). Shows who is on call in the status bar, read from
 the PagerDuty or Jira Service Management schedules in the local index —
 `$(bell) On call` when you are, otherwise the person on call (or *N on call*),
-and `$(bell-slash) Nobody on call` on a warning background when a schedule has
-nobody on it. Its tooltip lists the shifts, the next one and how fresh each
+and `$(bell-slash) Nobody on call` on a warning background when nobody is on
+call on any indexed schedule (the Gateway's `none_on_call`). Its tooltip lists the shifts, the next one and how fresh each
 source is; clicking it opens the shift handoff. It is read once on connect,
 then every 5 minutes, when the window regains focus (if the last read is over
 a minute old) and when a connector's configuration changes. It is hidden when

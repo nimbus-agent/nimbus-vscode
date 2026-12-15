@@ -366,8 +366,9 @@ item below says only "VS Code" is unchecked, that is why.
   driven in a real editor. Check, against a live Gateway with PagerDuty or JSM
   indexed:
   - the chip: *On call* when you are on call, a name or *N on call* otherwise,
-    and *Nobody on call* on a warning background when a schedule has nobody on
-    it (the background clears when the rotation fills); hidden while
+    and *Nobody on call* on a warning background when nobody is on call on any
+    indexed schedule — status `none_on_call` (the background clears when the
+    rotation fills); hidden while
     disconnected, with no schedule indexed, and against a Gateway without
     `oncall.now`; a `$(warning)` icon, not the background, on a stale source;
     and, with the Gateway stopped, the last good read kept with a *Could not

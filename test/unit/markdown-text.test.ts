@@ -67,6 +67,11 @@ describe("clampText", () => {
   it("leaves short text alone", () => {
     expect(clampText("abc", 4)).toEqual({ text: "abc", clamped: false });
   });
+  it("never splits a surrogate pair at the cap", () => {
+    // "ab😀c": the emoji is code units 2 and 3; a cap of 3 would keep its high half.
+    expect(clampText("ab\u{1F600}c", 3)).toEqual({ text: "ab", clamped: true });
+    expect(clampText("ab\u{1F600}c", 4)).toEqual({ text: "ab\u{1F600}", clamped: true });
+  });
 });
 
 describe("oneLine", () => {

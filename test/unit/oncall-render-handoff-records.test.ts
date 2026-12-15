@@ -154,3 +154,15 @@ describe("cappedNote", () => {
     expect(cappedNote({ items: [1], total: 1 })).toBe("");
   });
 });
+
+describe("renderHandoffRecords clamps inline code", () => {
+  it("clamps a recordId to 128", () => {
+    const long = "r".repeat(300);
+    const t = renderHandoffRecords(
+      { records: records({ opened: counted([rec({ recordId: long })]) }) } as OncallHandoffResult,
+      NOW,
+    );
+    expect(t).toContain(`\`${"r".repeat(128)}…\``);
+    expect(t).not.toContain("r".repeat(129));
+  });
+});

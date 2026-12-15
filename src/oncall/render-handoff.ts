@@ -48,7 +48,7 @@ function recordLine(r: HandoffRecordRef, now: number, extra?: string): string {
   ];
   if (r.closedAtMs !== null) parts.push(`closed ${formatTabTime(now, r.closedAtMs)}`);
   if (extra !== undefined) parts.push(extra);
-  parts.push(inlineCode(oneLine(r.recordId)));
+  parts.push(serviceCode(r.recordId));
   return `- ${parts.join(" · ")}`;
 }
 
@@ -123,6 +123,7 @@ const WATCH_REASONS = new Map<string, string>([
   ["changed_state_repeatedly", "changed state repeatedly"],
 ]);
 
+/** An identifier from the Gateway as inline code, on one line, clamped to 128. */
 function serviceCode(s: string): string {
   return inlineCode(plainLine(s, 128));
 }
@@ -242,7 +243,7 @@ function eventLines(r: OncallHandoffResult, now: number, safeUrl: SafeUrl): stri
 function deploymentLine(d: HandoffDeployment, now: number, safeUrl: SafeUrl): string {
   const parts = [
     formatTabTime(now, d.startedAtMs),
-    inlineCode(oneLine(d.serviceId)),
+    serviceCode(d.serviceId),
     proseLine(d.environment, 80),
     `${proseLine(d.conclusion, 80)}: ${mdLink(proseLine(d.title, 200), d.url, safeUrl)}`,
     inlineCode(oneLine(d.sha).slice(0, 7)),
@@ -344,15 +345,13 @@ export function renderHandoff(
   safeUrl: SafeUrl,
 ): string {
   const out = [...headerLines(r, sent, now)];
+  if (r.status !== "ok" && r.status !== "no_match") {
+    out.push(`Status: ${proseLine(r.status, 80)}.`, "");
+  }
   if (r.status === "no_match") {
     out.push(`No configured service matches ${serviceCode(r.service ?? "")}.`, "");
     if (r.known.length > 0) {
-      out.push(
-        "Configured services:",
-        "",
-        ...r.known.map((k) => `- ${inlineCode(oneLine(k))}`),
-        "",
-      );
+      out.push("Configured services:", "", ...r.known.map((k) => `- ${serviceCode(k)}`), "");
     }
     out.push(...shiftLines(r, now));
     return `${out.join("\n").trimEnd()}\n`;

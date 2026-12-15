@@ -83,6 +83,22 @@ describe("oncall now cache", () => {
     expect(s.calls).toHaveBeenCalledTimes(2);
   });
 
+  it("a success clears the backoff", async () => {
+    let fail = true;
+    const s = setup(async () => {
+      if (fail) throw new Error("boom");
+      return result;
+    });
+    await s.cache.get({ maxAgeMs: 0 });
+    fail = false;
+    await s.cache.get({ maxAgeMs: 0, ignoreBackoff: true });
+    expect(s.calls).toHaveBeenCalledTimes(2);
+    // Still inside the 30 s window, but the failure is gone: a plain get calls.
+    s.advance(1);
+    expect((await s.cache.get({ maxAgeMs: 0 })).kind).toBe("ok");
+    expect(s.calls).toHaveBeenCalledTimes(3);
+  });
+
   it("calls again once the backoff has passed", async () => {
     const s = setup(async () => {
       throw new Error("boom");
@@ -148,6 +164,30 @@ describe("oncall now cache", () => {
     await s.cache.get({ maxAgeMs: 60_000 });
     expect(s.calls).toHaveBeenCalledTimes(2);
     expect(s.cache.lastGood()?.result).toBe(result2);
+  });
+
+  it("a new get while a stale read is pending calls afresh, and the stale one never lands", async () => {
+    let release: (r: OncallNowResult) => void = () => {};
+    let first = true;
+    const s = setup(() => {
+      if (first) {
+        first = false;
+        return new Promise<OncallNowResult>((res) => {
+          release = res;
+        });
+      }
+      return Promise.resolve(result2);
+    });
+    const stale = s.cache.get({ maxAgeMs: 0 });
+    s.cache.clear();
+    const fresh = await s.cache.get({ maxAgeMs: 0 });
+    expect(s.calls).toHaveBeenCalledTimes(2);
+    expect(fresh).toEqual({ kind: "ok", result: result2, at: 0 });
+    release(result);
+    await stale;
+    expect(s.cache.lastGood()?.result).toBe(result2);
+    expect(await s.cache.get({ maxAgeMs: 60_000 })).toEqual(fresh);
+    expect(s.calls).toHaveBeenCalledTimes(2);
   });
 
   it("is disconnected, with no call, when there is no client", async () => {
