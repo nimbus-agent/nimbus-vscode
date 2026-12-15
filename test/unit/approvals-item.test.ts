@@ -51,6 +51,13 @@ describe("approvals item", () => {
     expect(waiting([p("a", { expiresAt: NOW })], NOW)).toEqual([]);
   });
 
+  it("counts what is still waiting when some of a capped list expired", () => {
+    const many = Array.from({ length: 200 }, (_, i) =>
+      p(`p${i}`, i === 0 ? {} : { expiresAt: NOW - 1 }),
+    );
+    expect(formatApprovalsItem(ok(many), undefined, NOW)?.text).toBe("$(inbox) 1 waiting");
+  });
+
   it("shows 200+ at the Gateway's cap", () => {
     const many = Array.from({ length: 200 }, (_, i) => p(`p${i}`));
     expect(formatApprovalsItem(ok(many), undefined, NOW)?.text).toBe("$(inbox) 200+ waiting");

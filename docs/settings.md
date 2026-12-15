@@ -199,8 +199,8 @@ which adds one audit row per proposal, once. Approving stays at the terminal:
 is seen, with *Show*. Several new in one read share one notification, and on
 connect one notification summarises what is already waiting. Also toggled by
 *Toggle Approval Notifications* and from the status-bar quick menu. The queue is
-still read with this off while the status-bar item is on, and with both off it
-is not read at all.
+still read in the background with this off while the status-bar item is on; with
+both off it is read only when you run *Show Waiting Approvals*.
 
 ### `nimbus.oncall.showStatusBarItem`
 

@@ -54,7 +54,8 @@ export function formatApprovalsItem(
   const live = waiting(source.proposals, now);
   if (live.length === 0) return undefined;
 
-  const count = source.proposals.length >= GATEWAY_CAP ? `${GATEWAY_CAP}+` : String(live.length);
+  // `+` only while every one of a capped list is still waiting: the cap may hide more.
+  const count = live.length >= GATEWAY_CAP ? `${GATEWAY_CAP}+` : String(live.length);
   const lines: string[] = [];
   if (stale) {
     lines.push(
