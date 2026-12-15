@@ -343,6 +343,10 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | `tour.plan` quoting every path that holds a backslash: an unquoted Windows path (`C:\repo\a.ts`) fails the editor's command allowlist, so on Windows that step's command is hidden | *Show a Tour…* |
 | The `iac` connector's tools loaded when `nimbus connector auth iac --enable` runs, not only at Gateway start (seen 2026-12-15: every drift check failed with *prepare: the prepare tool is unavailable* until a restart) | *Show IaC Drift*, the *Infrastructure drift* row |
 | The filesystem connector pruning items under a removed directory, such as a deleted git worktree (seen 2026-12-15: 40 of 50 related items were copies under removed worktrees; the editor now drops them) | The context panel's *Related* |
+| The Jira connector moving to `/rest/api/3/search/jql`: Atlassian removed `/rest/api/3/search`, so every sync fails with HTTP 410 and no Jira epic can be indexed (seen 2026-12-15 on 12.7.4; Gateway main still calls the old endpoint) | *Pre-mortem an Epic…* on a Jira epic |
+| A way to bind an epic, or a tracker project, to a declared service: the pre-mortem takes services only from the epic's child issues' linked pull requests (or a `services` override the editor never sends), so a new epic with no linked PRs proposes no watchers | *Pre-mortem an Epic…* |
+| A drift check that runs on a refresh-only plan whose drift is an object deleted outside Terraform (seen 2026-12-15 on 12.7.4 with Terraform 1.17 and a `local_file` edited by hand: *prepare: the prepare reply cannot be shown*, though the plan's JSON meets the plan preview's own rules) | *Show IaC Drift*, the *Infrastructure drift* row |
+| `nimbus start` keeping its state file when another launcher binds the pipe first (seen 2026-12-15: the Gateway that won the race served the editor, but the CLI said *not running* until `gateway.json` was rewritten by hand) | Troubleshooting a restart |
 
 Every earlier ask — Nimbus
 [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual

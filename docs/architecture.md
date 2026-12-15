@@ -290,11 +290,13 @@ decisions:
   no-reply notice), beside the editor and without taking focus, behind a single
   `opening` promise every later write awaits. `src/real-stream-doc.ts` — a
   content provider on its own scheme, keyed by a sequence number rather than
-  the title — fires `onDidChange` at most every 100 ms, and the throttle is
-  flushed on `done`, cancel and error. For an edit preset the streaming tab
-  *is* the reply tab: at `done` its content is replaced by the prose (or the
-  whole reply, when the plan refuses or the diff fails) instead of a second
-  `Nimbus reply.md`.
+  the title, its URI built with `Uri.from` (never `Uri.parse`, which cuts a
+  title at `?` or `#` and drops the tab's `.md`; the brief and audit tabs
+  follow the same rule) — fires `onDidChange` at most every 100 ms, and the
+  throttle is flushed on `done`, cancel and error. For an edit preset the
+  streaming tab *is* the reply tab: at `done` its content is replaced by the
+  prose (or the whole reply, when the plan refuses or the diff fails) instead
+  of a second `Nimbus reply.md`.
 - **The diff waits for `done`.** It is built from the whole reply with the rules
   of *Quick Ask as a diff* above, re-read by path included; a cancelled or
   failed reply opens none.
@@ -1011,24 +1013,28 @@ dropped:
 - **Related lists only code in this repository.** An item with a file is kept
   only when its `rawMeta.repoRoot` realpaths to the active repository's root
   (an item naming no `repoRoot` is listed without an action — joining its path
-  onto this repository would open whichever file here shares it); its path passes `safeRepoPath`; it resolves inside the
-  root; and no directory between the root and the **resolved** target holds a
-  `.git` — which drops the copies `.claude/worktrees/<name>/` checkouts leave in
-  the index under this repository's root, a symlink into one included. A secret
-  or unresolvable file is listed with no action and never falls back to its
-  link; an item with no file opens `canonicalUrl ?? url`. `excerptStartLine` is
-  read as one-based, and it is where the index's excerpt **starts**, not the
-  symbol: on a real 12.7.4 index (measured 2026-12-14), 370 of 515 symbols in
-  this repository sit exactly 6 lines below it, and those near a file's top
-  fewer. So a code row carries its symbol's name too, and the click lands on
-  the first whole-word occurrence of it within 12 lines below that start
-  (`symbolLine`). A file edited since indexing can move it further: then the
-  declaration of that name nearest the start, anywhere in the file
+  onto this repository would open whichever file here shares it); its path
+  passes `safeRepoPath`; it resolves inside the root; and no directory between
+  the root and the **resolved** target holds a `.git` — which drops the copies
+  `.claude/worktrees/<name>/` checkouts leave in the index under this
+  repository's root, a symlink into one included. A secret file is listed with
+  no action and never falls back to its link; a file no longer on disk (a stale
+  copy from a removed worktree, say) is dropped, since a row that does nothing
+  on a click is noise — the F5 pass of 2026-12-15 found 40 of 50 related rows
+  were such copies; an item with no file opens `canonicalUrl ?? url`.
+  `excerptStartLine` is read as one-based, and it is where the index's excerpt
+  **starts**, not the symbol: on a real 12.7.4 index (measured 2026-12-14), 370
+  of 515 symbols in this repository sit exactly 6 lines below it, and those
+  near a file's top fewer. So a code row carries its symbol's name too, and the
+  click lands on the first whole-word occurrence of it within 12 lines below
+  that start (`symbolLine`). A file edited since indexing can move it further:
+  then the declaration of that name nearest the start, anywhere in the file
   (`function`, `class`, `const`, `type`, … followed by it — never a mere call
-  or import), and failing that the start itself. When every hit was dropped, the empty text says the
-  related items are in another checkout or repository rather than that nothing
-  is related — in a window opened on a worktree, whose items the index files
-  under the main repository, that is the common case. The cache key carries the repository root, since two
+  or import), and failing that the start itself. When every hit was dropped,
+  the empty text says the related items are in another checkout or repository,
+  or no longer on disk, rather than that nothing is related — in a window
+  opened on a worktree, whose items the index files under the main repository,
+  that is the common case. The cache key carries the repository root, since two
   roots in a multi-root window can share a relative path. This reverses an
   older rule that showed one row per checkout: a row in another checkout would
   open a file this window is not editing.
@@ -1381,10 +1387,13 @@ the blame hover, *Your branch* and the *Who owns this?* flow.
 - **The ambient owner comes from the catalog, not the brief.** The panel's
   *Service* section and the hover line read `servicesList` and match a service
   to the repository by URN (`github:acme/pay`, compared case-insensitively,
-  declared services first). The `ownership` brief can run model synthesis on
-  the Gateway, so it would be gated, slow and wrong for something that runs on
-  every cursor move; it stays an explicit command (*Who owns this?*), which
-  the section's rows run bare.
+  declared services first). The forge is read from the repository itself
+  (`forgeOfRepository`): looking the root up as a file inside a repository
+  found nothing, so until the F5 pass of 2026-12-15 the section always said the
+  repository was not in the catalog. The `ownership` brief can run model
+  synthesis on the Gateway, so it would be gated, slow and wrong for something
+  that runs on every cursor move; it stays an explicit command (*Who owns
+  this?*), which the section's rows run bare.
 - **The *Service* signal is uncached in the panel's controller** (`cacheKey`
   returns `undefined`). The controller's LRU has no TTL, and the two caches
   already own freshness and in-flight coalescing; a third would pin a stale
@@ -1425,6 +1434,24 @@ the blame hover, *Your branch* and the *Who owns this?* flow.
   backoff — and *Your branch*'s last-known service lists with them, so a new
   Gateway never shows the old one's services; *Nimbus: Refresh Services* does
   the same and refreshes *Your branch* and the panel.
+- **Rejected: parsing CODEOWNERS in the extension.** The Gateway already
+  fetches CODEOWNERS and judges it (`codeowners` says whether it was read), and
+  a second parser here would disagree with it on edge cases. The catalog also
+  maps services to repositories, not paths, so in a monorepo the *Service*
+  section and the hover line show every service the repository holds, and only
+  the *Who owns this?* brief narrows to the path. That is the catalog's
+  granularity, not a bug to fix in the editor.
+- **Rejected: fetching the deploy check inside the *Your branch* watcher.** The
+  watcher's state machine is the most intricate code in the repository, and the
+  check needs nothing it holds except the branch name. A small cache keyed on
+  service and branch, read by both *Your branch* and the panel, keeps the two
+  apart; *Sync Branch Now* and the view's refresh invalidate the branch's
+  entries.
+- **There is no way to choose a service by hand for the deploy check.** When
+  the repository maps to no declared service, no group and no row appear, and
+  *Safe to deploy?* remains the answer until the catalog knows the repository.
+  A setting or picker was left out on purpose: a deploy verdict for a service
+  the repository does not map to would be worse than none.
 
 ## Before you merge (PR 1)
 
@@ -1486,6 +1513,30 @@ local index, so, like the catalog, they sit outside the pre-flight gate.
   `accept-drift`) are text to copy, never run, and are withheld for a workdir a
   shell could misread — including any `\\` (a UNC path), which a POSIX shell
   reads as one `\` inside double quotes.
+- **Why pre-review renders the structured brief (the image).** Besides being
+  written for a terminal, the Gateway's markdown carries past review bodies as
+  Markdown the extension did not escape, and a remote image in one would be
+  fetched by the tab's preview. Every field of the brief goes through the
+  escaper its surface needs instead.
+- **Pre-review is offered from the watcher's state, never from a row that runs
+  it.** A *Your branch* row that ran it on every refresh would read up to 400
+  past pull requests on each tick for a result the user may never open. So it
+  is a palette command and an action on the pull-request row, both reading the
+  watcher; no row carries the URL. It also cannot run before the pull request
+  is open and synced, because `prreview.run` takes only the URL of an indexed
+  pull request (a Gateway ask in `docs/ROADMAP.md`).
+- **IaC drift has no status-bar item and no check command.** The bar already
+  carries the connection, the egress badge and the build, a scheduled check
+  already raises an OS notification, and a finding is about a directory, which
+  the context panel shows in context. `iac.driftCheck` and `iac.acceptDrift`
+  are CLI-only on the Gateway and not typed in the client, so the editor shows
+  the `nimbus iac` commands as text and runs nothing; accepting drift needs a
+  person typing at a terminal.
+- **A `clean` finding is shown.** On a Terraform file, "no drift as of 3 h ago"
+  is the answer, not noise. The row is suppressed only when the file is not
+  Terraform, no approved workdir matches, there are no findings, the read
+  failed, or the Gateway latched the method unsupported. An older Gateway is a
+  state the panel does not repeat on every Terraform file; the command says it.
 
 ## Before you merge (PR 2)
 
@@ -1512,16 +1563,44 @@ and reaches a model; the second reaches no model and writes nothing.
   new client.
 - **Params are exactly `{ epicRef }`.** Never `services` (a service list would
   be a second thing the user had not been asked about), and never the flag that
-  re-proposes watchers the Gateway already holds: re-sending after a write is
-  what would duplicate them. Nothing re-sends after a successful write, and the
-  2-minute timeout's message says watchers may already exist, because the
-  Gateway can finish a call the editor stopped waiting for.
+  re-proposes watchers: it first deletes the epic's tombstones, so it would
+  re-create watchers the owner deleted on purpose. A plain re-send duplicates
+  nothing, since each proposal comes back `created`, `already_present` or
+  `suppressed`, which is why *Retry* is offered after the timeout. Nothing
+  re-sends after a successful write, and the 2-minute timeout's message says
+  watchers may already exist, because the Gateway can finish a call the editor
+  stopped waiting for.
 - **Failures.** A `-32602` or an `AgentBriefError` shows the Gateway's own
   message and offers no Retry. An unsupported tracker is not an error: it
   comes back as a brief with `epic: null`, and the tab says the tracker is not
   covered and nothing was analysed. Any other failure offers Retry, and the
   timeout's message says watchers may already exist. Retry exists only before
   a successful write; once the call has succeeded nothing can re-send.
+- **It asks for an epic, not the branch, and is palette only.**
+  `agents.premortem` takes an epic reference (a Jira key, `jira:KEY`,
+  `linear:<ref>` or a `linear.app` URL); a branch means nothing to it. The
+  command is deliberately absent from `BRIEF_CATALOG`, so the Agents view, the
+  context panel's offers and the editor menus never offer it: an ambient or
+  one-click entry to a call that writes is what the owner's ruling excludes.
+  The last epic used in this workspace is remembered in `workspaceState` and
+  nothing else is.
+- **Why not the `"brief"` kind, and why not a new skippable one.** Under
+  `"brief"`, an *Always send Agent Briefs here* given for the read-only briefs
+  would silently authorise a call that writes. A new skippable kind was ruled
+  out by the owner: no *Always send here* for a write. Only an always-prompt
+  category fits. The Gateway does not ledger a brief made by an editor-kind
+  connection, so this preview is the only record the user gets of what the call
+  may do.
+- **`services` is never sent because it decides what is written.** The Gateway
+  derives one service per repository the epic's child pull requests touch, and
+  the services in force decide which watchers are created. Overriding them from
+  the open repository would both narrow the analysis and change the writes. A
+  new epic with no linked pull requests therefore proposes nothing, which is a
+  Gateway ask in `docs/ROADMAP.md`.
+- **Not `contain`.** The briefs' shared failure handler needs a `BriefId` from
+  the catalog and offers *Retry* on every error, including ones a retry cannot
+  fix, so the pre-mortem has its own handler. A `-32601` is latched and said
+  before the preview, so no preview is shown for a call that cannot run.
 
 ### Secret scan
 
@@ -1550,8 +1629,10 @@ and reaches a model; the second reaches no model and writes nothing.
   shown, logged or kept by a later change; only the redacted match is shown.
   The log gets counts.
 - **Findings in a tab, not the Problems panel.** At most 500, in a read-only
-  tab. Problems entries would also surface the model-backed lightbulb actions
-  on those lines (owner ruling), which is the opposite of the point.
+  tab. *Go to Secret Finding…* after a scan with none says so in a message (or
+  that the stopped scan found none) rather than opening an empty pick. Problems
+  entries would also surface the model-backed lightbulb actions on those lines
+  (owner ruling), which is the opposite of the point.
 - **Locating a code finding.** A finding names a service and an external id.
   `locate.ts` finds the item with a typed `queryItems` by service, type and the
   finding's modified time (verified on Gateway 12.7.4 on 2026-12-14: delta
@@ -1570,6 +1651,38 @@ and reaches a model; the second reaches no model and writes nothing.
   starts, not the match; the item type carries no body to count into, so the
   tab and the editor say *near line N*. A Gateway-side absolute line is on the
   roadmap.
+- **The scope is a source, never "this repository".** `securityScan` has no
+  repository or path parameter; its `service` is a connector id (`filesystem`),
+  not a catalog service. The modal, the progress notification and the tab
+  therefore say *code (filesystem)*, the source, or *everything indexed*. A
+  repository-scoped scan is a Gateway ask in `docs/ROADMAP.md`.
+- **The 10-minute timeout, and why not the default or none.** On 12.7.4 the
+  reply cannot arrive before the scan ends, so the connection's 120 s default
+  would give up on a large index and lose a result the Gateway still computes
+  and audits. `0` would wait forever behind a notification the user cannot
+  dismiss. Ten minutes is far beyond a regex pass over short excerpts, so
+  reaching it means something is wrong.
+- **Rejected ways to locate a finding.** Parsing the item's `external_id`
+  (`sym:<rk>:<relNorm>:<name>:<kind>`) was rejected: it is an internal key
+  format, and the path and the name can both contain `:`. Searching the file on
+  disk for the text around the match was rejected: it would need
+  `context_snippet`, which is never touched. A typed `queryItems` lookup of the
+  item's `rawMeta` was kept: typed, no raw SQL, bounded (at most 50 calls per
+  scan, four at a time).
+- **Not a Cancel that only stops waiting.** At 12.7.4 nothing stops the scan,
+  so a button that abandons the wait would read as *stop* and be untrue. Cancel
+  exists only when the job id arrived while the scan was still running.
+- **Nothing is kept past the window.** The last outcome (findings, scope, time)
+  is held in memory only and dropped on reload; it is never written to
+  `workspaceState`, a file or the log, which gets counts and no match, snippet
+  or title. Allowlisting a finding is an edit to `nimbus.toml`'s `[security]`,
+  not an RPC, so the tab shows each fingerprint and the key to add it to.
+  `agents.security`, the ranked scanner-findings brief, is a different method
+  that the Gateway refuses to an `editor` connection, and it is not used.
+- **Why a finding stays a plain tab entry even when openable.** Each finding
+  opens through its own re-check at the click; the scan-time answer only orders
+  the picker, with unopenable entries after a separator and their reason in
+  `detail`, since a Quick Pick item cannot be disabled.
 
 ## Know the code you're reading
 
@@ -1619,6 +1732,25 @@ Three briefs and a feature-flag surface, the second half of Phase 5.
   came back says that only 500 of N are shown in the Gateway's order, so the
   stale rows may be fewer than the report counts. The Gateway's `note` is
   shown, escaped. `-32602` for a picked service becomes a plain message.
+- **The ownership path is repository-relative.** *Who owns this?* has its own
+  `repoFile` context: it takes no argument, reads the active editor, and sends
+  the path relative to the root of the git repository containing the file
+  (falling back to the workspace-relative ref outside a repository). The
+  Gateway resolves a relative path by probing its configured roots, and the
+  root `nimbus init` registers is the repository root, so a workspace-relative
+  path misses when the workspace is a subfolder of the repository. The command
+  carries no path from a row or an offer, which is also why the panel offers it
+  bare.
+- **The hover looks a word up locally; it never calls `flagsShow` per word.**
+  `flagsList` is read once per declared service of the file's repository and
+  cached, and the hovered word is matched against that map. `flagsShow` runs
+  only for a word that matched exactly one flag; a key two providers share is
+  rendered from the two `FlagView`s already in hand, since `flagsShow` refuses
+  a bare key shared by two providers (`ERR_FLAGS_AMBIGUOUS`). Guessing flag
+  keys from naming patterns was rejected for the same reason the lookup is
+  local: only keys the index returned are matched. `envStates` is shown per
+  environment only when it is a flat record of string or boolean values, and is
+  otherwise left out, because its shape depends on the provider.
 
 ## Trust you can see
 
@@ -1974,7 +2106,10 @@ logged beyond counts and error messages: a read names people.
   last 12 hours); *…for…* picks 24 h / 3 d / 7 d / *Custom…* / *For one
   service…*. Custom asks *From* and *Until* (empty means now), sends them
   trimmed, and on a `-32602` reopens the box the Gateway's message names with
-  that message as the validation error, rather than guessing a time zone. A
+  that message leading the prompt as well as set as the validation error
+  (an editor does not run `validateInput` on a box's initial value, so the
+  validation text alone was never shown until the user typed), rather than
+  guessing a time zone. A
   `-32601` latches `oncall.handoff` until reconnect.
 - **`mdLink` moved.** The link renderer that `src/branch/prereview.ts` kept
   privately now lives in `src/markdown-text.ts` beside `proseLine` and
@@ -1983,6 +2118,15 @@ logged beyond counts and error messages: a read names people.
   read — belongs to the Gateway that produced it, so a reconnect clears it, and
   *Nimbus: Refresh Services* clears it with the catalog, deploy-check, flags
   and IaC drift caches.
+- **The handoff says only what it can prove about you.** `HandoffShiftSection`
+  has no `youAreOnCall`, so the tab says *You were on call in this window.*
+  when `mine` is non-empty and *You are on call now.* when an `onCallNow` entry
+  is `isMe`. With neither, an `ok` shift section carries no you-or-not-you
+  sentence at all: `onCallNow` is capped at 10 and cannot prove a negative. On
+  `no_match` the tab renders the shift section and the list of configured
+  services and nothing else, since the Gateway answers the shift without the
+  service filter and the other sections would read as "nothing happened" when
+  they were never asked.
 
 ## On call from the editor (PR 2)
 
@@ -2113,6 +2257,27 @@ imports no `vscode`; the tree view is created in `extension.ts`.
   `"incident"`: it needs an incident, a service or your identity, none of which
   is an editor path, and `offerFor` returns nothing for it, so the panel never
   offers it on every file.
+- **Why a tenth view, and what was rejected.** Incidents are something a user
+comes back to, so a Quick Pick alone was rejected; a group inside *Your branch*
+  or the Agents view was rejected because neither is about incidents and each
+  already has its own cadence. The palette commands still fall back to a Quick
+  Pick when run without a row.
+- **The brief's incident is picked, not typed.** Rejected: an input box for an
+  item id. Nobody knows `pagerduty:Q1X2…` by heart, and the `inc_…` id they can
+  see is the wrong one for `agents.oncall`. The pick is *Incidents assigned to
+  me*, the open PagerDuty incidents from `incident.list`, then *A service…*.
+- **No gate kind of its own for the brief.** Rejected, as for the team-day
+  briefs: unlike the pre-mortem it writes nothing, and the no-parameter shape's
+  `git config user.email` is a local read on the Gateway's machine, neither
+  egress nor a write, which the preview already says.
+- **Nothing here opens a terminal, even to type a command.** The agent-kit hint
+  types its command without running it; the incident tabs do not even do that.
+  `remediate` and `undo` are consent-gated actions that only a person at the
+terminal may approve (the CLI refuses `--yes` on purpose), and the rest of the
+owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
+  `undo`, the runbooks, the advisory switch) is refused by the Gateway to an
+  `editor` connection and not typed by the client. `egress-choke-point.test.ts`
+  keeps `createTerminal` and `sendText` out of `src/incidents/`.
 
 ## Your team and your day (PR 1)
 
@@ -2231,6 +2396,23 @@ structured brief, never the Gateway's prose.
 - **Not offered on the context panel.** The new `BriefContext` members `"self"`
   and `"serviceScope"` return nothing from `offerFor`: nothing in the file being
   read supplies them, and excellence's team arm and window cannot be asked there.
+- **Rejected scope and window shapes.** For excellence's scope, services only
+  was rejected: *how are my team's services doing* is the question the `team`
+  parameter answers, and the owner strings it matches are already in the
+  catalog the extension holds. A team typed into a box was rejected too: the
+  Gateway matches `team` exactly after trimming it, so a typo answers *no
+  services*, which reads as a fact about the team. For the standup's window, no
+  pick (always the Gateway's 24 hours) was rejected because on a Monday it
+  misses Friday. The pick's three choices cover a day, a weekend and a week.
+- **`"serviceScope"`, not `"service"`.** The new `BriefContext` member is
+  separate because the context panel's `"service"` brief commands take a `{
+  service }` argument from the panel (`src/context/protocol.ts`), and
+  excellence's scope has a team arm and a window that the panel cannot supply.
+- **DORA is not measured for every service in scope.** Without a single
+  `service` in scope (a team, or all declared services) the Gateway measures
+  DORA only for the most active services, at most three. The excellence tab
+  says so under *DORA*; with none active it says DORA was not measured for any,
+  rather than listing unknowns per service.
 
 ## Your team and your day (PR 2)
 

@@ -328,12 +328,14 @@ incidents. It found and fixed seven defects:
   sent brief's tab), *What does this mean?* pre-filling the word at the cursor
   and Escape sending nothing, the flag hover on a known name (verdict,
   environments, link) and not on the word's other segment, and *Show Feature
-  Flags…* for a service. Not yet checked:
-  - *What changed lately?*; *What does this mean?* with a selection and an
-    empty answer;
-  - the hover with `nimbus.flags.showHover` off, and a flag title holding
-    markup;
-  - *Show Feature Flags…* with *All flags*, disconnected, and over 500 flags.
+  Flags…* for a service. A second pass that evening confirmed *What changed
+  lately?* (the service sent, the tab opening as Markdown), *What does this
+  mean?* using a single-line selection without asking and sending `{}` for a
+  blank answer (the whole glossary), the hover with `nimbus.flags.showHover`
+  off (the flag part goes, blame and service stay), and *Show Feature Flags…*
+  with *All flags*. Not yet checked:
+  - a flag title holding markup;
+  - *Show Feature Flags…* disconnected, and over 500 flags.
 - **Phase 6, PR 1 (pre-review, deploy risk, IaC drift).** Confirmed:
   *Pre-review* on PR #171 straight after a branch switch, and on a branch with
   no PR (the *Sync Branch Now* offer); the deploy-check document with
@@ -343,7 +345,12 @@ incidents. It found and fixed seven defects:
   its command quoting the path. Every drift check failed with *prepare: the
   prepare tool is unavailable*: the Gateway loads the `iac` tools only at
   start, and `nimbus connector auth iac --enable` ran after it started (a
-  Gateway ask in `docs/ROADMAP.md`). Not yet checked:
+  Gateway ask in `docs/ROADMAP.md`). After a restart that evening the check
+  got past that and failed instead with *prepare: the prepare reply cannot be
+  shown* (Terraform 1.17, a hand-edited `local_file`, which Terraform reports
+  as deleted outside Terraform; another Gateway ask). The row read *Last check
+  failed:* with that reason, and the tab said *unknown*, never zero, for both
+  counts. Not yet checked:
   - a drift check that runs, and a `.tf` file in a module below the workdir;
   - *Pre-review* from the PR row, on a detached HEAD and with no remote;
   - the deploy check with `fail_at` unset.
@@ -351,9 +358,15 @@ incidents. It found and fixed seven defects:
   preview (the write first, *Send* and *Show full text* only), and an epic the
   index does not hold reported as an error with nothing written; *Scan the
   Index for Secrets…* (the pause warning, *Code only*, a result with no
-  findings) and *Go to Secret Finding…* after it. Not yet checked:
-  - a pre-mortem on a real Jira or Linear epic (it writes paused watchers),
-    and *Show full text* showing `{ epicRef }`;
+  findings) and *Go to Secret Finding…* after it. A second pass that evening,
+  on a real Jira epic the index could not hold, confirmed *Show full text*
+  showing `{ "epicRef": "SCRUM-5" }` and nothing else, the confirmation
+  continuing as a *Send* / *Cancel* notification beside it, *Cancel* sending
+  nothing, and a second run asking again rather than sending. Not yet checked:
+  - a pre-mortem that writes paused watchers: no Jira epic can be indexed
+    while the Gateway's Jira sync calls Atlassian's removed search endpoint,
+    and an epic yields services only through its child issues' linked pull
+    requests (both Gateway asks in `docs/ROADMAP.md`);
   - a scan with findings, and every *Go to Secret Finding…* case: a code
     finding at *near line N*, a link, a moved file, a symlink swapped after
     the scan, a secret-named file, nothing in the Problems panel.
