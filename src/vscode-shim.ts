@@ -202,6 +202,8 @@ export interface WindowApi {
     options: { location: number; title?: string; cancellable?: boolean },
     task: (progress: ProgressLike, token: CancellationTokenLike) => Thenable<R>,
   ): Thenable<R>;
+  /** The window gaining or losing focus; the on-call chip re-reads on focus. Optional, like any addition older fakes lack. */
+  onDidChangeWindowState?(listener: (e: { focused: boolean }) => void): DisposableLike;
 }
 
 export interface WorkspaceConfigSection {

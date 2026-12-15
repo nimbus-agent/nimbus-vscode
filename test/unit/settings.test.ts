@@ -45,6 +45,12 @@ describe("Settings", () => {
     expect(s.scmSkipSecretFiles()).toBe(true);
     expect(s.scmEgressProofTrailer()).toBe(false);
     expect(s.showDiagnosticCodeActions()).toBe(true);
+    expect(s.oncallShowStatusBarItem()).toBe(true);
+  });
+
+  test("the on-call chip setting reads nimbus.oncall.showStatusBarItem", () => {
+    const s = createSettings(makeWorkspace({ "oncall.showStatusBarItem": false }));
+    expect(s.oncallShowStatusBarItem()).toBe(false);
   });
 
   test("returns user-set values", () => {

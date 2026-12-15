@@ -147,6 +147,7 @@ A running Nimbus Gateway. See <https://nimbus-agent.dev/user-guide/install/> for
 | `nimbus.branch.showStatusBarItem` | `true` | Show the branch's latest CI run in the status bar; click to open Your Branch. |
 | `nimbus.branch.notifyBuildFinished` | `true` | Notify when a CI run for the branch you are on finishes (never for one already finished when first seen). |
 | `nimbus.branch.forgeHosts` | `{}` | Map extra git hosts (GitHub Enterprise, self-hosted GitLab) to `github` / `gitlab` / `bitbucket`. Ignored at workspace level in Restricted Mode. |
+| `nimbus.oncall.showStatusBarItem` | `true` | Show who is on call in the status bar, from indexed PagerDuty or Jira Service Management schedules; click to open the shift handoff. |
 | `nimbus.context.enabled` | `true` | Keep the Context view collecting. Off keeps the view visible but stops it reading your editor and asking the Gateway. |
 | `nimbus.codeLens.enabled` | `true` | Show an *Ask Nimbus* link above each function, which attaches it to Ask. |
 | `nimbus.diagnostics.showCodeActions` | `true` | Offer Nimbus actions on the lightbulb for errors and warnings. |

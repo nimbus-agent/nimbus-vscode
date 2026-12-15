@@ -182,6 +182,21 @@ indexes* state with a link here, rather than an error. In an untrusted
 (Restricted Mode) workspace the workspace-level value is ignored, as for
 [`nimbus.socketPath`](#nimbussocketpath).
 
+### `nimbus.oncall.showStatusBarItem`
+
+`boolean` (default `true`). Shows who is on call in the status bar, read from
+the PagerDuty or Jira Service Management schedules in the local index —
+`$(bell) On call` when you are, otherwise the person on call (or *N on call*),
+and `$(bell-slash) Nobody on call` on a warning background when a schedule has
+nobody on it. Its tooltip lists the shifts, the next one and how fresh each
+source is; clicking it opens the shift handoff. It is read once on connect,
+then every 5 minutes, when the window regains focus (if the last read is over
+a minute old) and when a connector's configuration changes. It is hidden when
+no schedule is indexed, while disconnected, and when the Gateway has no
+on-call view. A failed read keeps the last good one, marked with a warning,
+for up to an hour. It reads only the local index and reaches no model.
+*Nimbus: Show Who Is On Call* works with this off.
+
 ### `nimbus.context.enabled`
 
 `boolean` (default `true`). Keeps the **Context** view collecting. The view

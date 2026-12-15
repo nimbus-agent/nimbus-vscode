@@ -65,6 +65,7 @@ import {
   registerFunctionCodeLens,
   toggleCodeLensSetting,
 } from "./codelens/real-code-lens.js";
+import type { CommandUi } from "./command-ui.js";
 import { type AutoStarter, createAutoStarter } from "./connection/auto-start.js";
 import { type ConnectionState, createConnectionManager } from "./connection/connection-manager.js";
 import { buildIndexHealth, type IndexHealth } from "./connection/index-health.js";
@@ -116,6 +117,9 @@ import { createIacDriftCache } from "./iac/drift-cache.js";
 import type { LmToolsDeps } from "./lm-tools/lm-tools.js";
 import { registerNimbusLmTools } from "./lm-tools/real-lm-tools.js";
 import { createLogger, errMsg, type Logger } from "./logging.js";
+import { createOncallChipController } from "./oncall/chip.js";
+import { createOncallCommands } from "./oncall/commands.js";
+import { createOncallNowCache } from "./oncall/now-cache.js";
 import {
   buildQuickAskPrompt,
   clampContext,
@@ -1232,6 +1236,33 @@ export function activateWithDeps(
   // connection may be a different Gateway, so it is cleared beside the caches.
   const unsupportedLatch = createUnsupportedLatch();
 
+  // The on-call chip: oncall.now reads the local index and reaches no model, so
+  // it sits outside the egress gate. Built above resubscribe(), which tells it of
+  // connector-config changes. It reads on connect, every 5 minutes, on focus and
+  // on those changes; its reads are never logged, since they name people.
+  const oncallCache = createOncallNowCache({
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    now: () => Date.now(),
+    log,
+    latch: unsupportedLatch,
+  });
+  const oncallChip = createOncallChipController({
+    item: deps.window.createStatusBarItem(2, 97),
+    cache: oncallCache,
+    enabled: () => settings.oncallShowStatusBarItem(),
+    isConnected: () => connection.current().kind === "connected",
+    now: () => Date.now(),
+    every: (ms, fn) => {
+      const handle = setInterval(fn, ms);
+      return { dispose: () => clearInterval(handle) };
+    },
+  });
+  ctx.subscriptions.push({ dispose: () => oncallChip.dispose() });
+  const windowStateSub = deps.window.onDidChangeWindowState?.((e) => {
+    if (e.focused) oncallChip.focused();
+  });
+  if (windowStateSub !== undefined) ctx.subscriptions.push(windowStateSub);
+
   let hitlSubscription: DisposableLike | undefined;
   let connectorConfigSubscription: DisposableLike | undefined;
   let egressSubscription: DisposableLike | undefined;
@@ -1246,9 +1277,10 @@ export function activateWithDeps(
       void hitlRouter.handle(req);
     });
     disposeQuietly(connectorConfigSubscription);
-    connectorConfigSubscription = c.subscribeConnectorConfigChanged(() =>
-      connectorRefresh.trigger(),
-    );
+    connectorConfigSubscription = c.subscribeConnectorConfigChanged(() => {
+      connectorRefresh.trigger();
+      oncallChip.connectorConfigChanged();
+    });
     disposeQuietly(egressSubscription);
     egressSubscription = c.subscribeEgressAppended((ev) => {
       latestHeadId = ev.headId;
@@ -1324,10 +1356,13 @@ export function activateWithDeps(
       resubscribe();
       // The catalog and deploy checks belong to the Gateway that produced them.
       dropServiceCaches();
+      // After the caches are dropped, so the chip's first read is not fenced.
+      oncallChip.connected();
       void agentKit.maybeHint();
       log.info(`Nimbus connected to Gateway at ${s.socketPath}`);
       return;
     }
+    oncallChip.disconnected();
     if (s.kind === "disconnected" && settings.autoStartGateway() && !autoStartInFlight) {
       beginAutoStart(s.socketPath);
     }
@@ -1352,6 +1387,7 @@ export function activateWithDeps(
       renderStatusBar(connection.current());
     }
     if (e.affectsConfiguration("nimbus.agents")) agentsView.refresh();
+    if (e.affectsConfiguration("nimbus.oncall")) oncallChip.settingChanged();
     if (e.affectsConfiguration("nimbus.statusBarPollMs")) {
       clearInterval(egressTimer);
       egressTimer = setInterval(pollStatusBar, settings.statusBarPollMs());
@@ -1484,6 +1520,7 @@ export function activateWithDeps(
   });
   dropServiceCaches = (): void => {
     iacDriftCache.clear();
+    oncallCache.clear();
     catalogCache.clear();
     deployCheckCache.clear();
     flagsCache.clear();
@@ -2399,6 +2436,43 @@ export function activateWithDeps(
       safeUrl: safeExternalUrl,
     }),
   );
+  // Who is on call and the shift handoff: local-index reads, no model, so
+  // outside the egress gate. The handoff's service box is pre-filled with the
+  // active file's first declared service, read from the catalog only if it is
+  // already cached.
+  const firstDeclaredService = (): string | undefined => {
+    const file = branchActiveFile();
+    if (file === undefined) return undefined;
+    const forge = forgeInRepos(branchGit?.repositories() ?? [], file);
+    if (forge === undefined) return undefined;
+    const services = catalogCache.peek()?.services;
+    if (services === undefined) return undefined;
+    return servicesForRepo(services, repoUrn(forge)).find((s) => s.declared)?.id;
+  };
+  const commandUi: CommandUi = {
+    pick: (items, opts) => deps.window.showQuickPick(items, opts),
+    input: ({ prompt, value, validateInput }) =>
+      deps.window.showInputBox({ prompt, value, validateInput }),
+    withProgress: runWithProgress,
+    open: openReadonlyJson,
+    info: (m, ...items) => deps.window.showInformationMessage(m, {}, ...items),
+    warn: (m, ...items) => deps.window.showWarningMessage(m, {}, ...items),
+    error: (m, ...items) => deps.window.showErrorMessage(m, {}, ...items),
+    now: () => Date.now(),
+    safeUrl: safeExternalUrl,
+    log,
+  };
+  const oncallCommands = createOncallCommands({
+    ...commandUi,
+    readNow: () => oncallChip.readNow(),
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    latch: unsupportedLatch,
+    firstDeclaredService,
+  });
+  register("nimbus.showOncallNow", () => oncallCommands.showNow());
+  register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
+  register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
+
   register("nimbus.refreshServices", () => {
     dropServiceCaches();
     branchView.refresh();

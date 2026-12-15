@@ -173,3 +173,25 @@ describe("pre-mortem write path", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// The chip, Who Is On Call and the handoff read the local index and reach no
+// model, so they sit outside the gate. Nothing under src/oncall/ may reach a
+// gated call, directly or by importing the choke point.
+describe("on call reaches no gated call", () => {
+  const ONCALL = join(SRC, "oncall");
+
+  test("no file under src/oncall/ imports the gate or makes a gated call", () => {
+    const offenders: string[] = [];
+    for (const file of listTsFiles(ONCALL)) {
+      const text = readFileSync(file, "utf8");
+      if (text.includes("egress/gated-client")) offenders.push(`${file}: imports the gate`);
+      for (const call of CALLS) if (text.includes(call)) offenders.push(`${file}: ${call}`);
+      if (/\.agents[A-Z]/.test(text)) offenders.push(`${file}: an agents* call`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("the scan sees the on-call files", () => {
+    expect(listTsFiles(ONCALL).length).toBeGreaterThan(0);
+  });
+});
