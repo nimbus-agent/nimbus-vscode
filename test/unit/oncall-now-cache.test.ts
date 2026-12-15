@@ -99,6 +99,28 @@ describe("oncall now cache", () => {
     expect(s.calls).toHaveBeenCalledTimes(3);
   });
 
+  it("a failure newer than the stored read is not hidden by a reuse of that read", async () => {
+    let fail = false;
+    const s = setup(async () => {
+      if (fail) throw rpc(-32000, "down");
+      return result;
+    });
+    await s.cache.get({ maxAgeMs: 0 });
+    s.advance(10_000);
+    fail = true;
+    const failed = await s.cache.get({ maxAgeMs: 0, ignoreBackoff: true });
+    expect(failed.kind).toBe("failed");
+    s.advance(5_000);
+    // A focus read: the stored success is younger than 60 s, but a refresh failed since.
+    expect(await s.cache.get({ maxAgeMs: 60_000 })).toEqual(failed);
+    expect(s.calls).toHaveBeenCalledTimes(2);
+    // Past the backoff it reads again rather than reusing the older success.
+    s.advance(30_000);
+    fail = false;
+    expect((await s.cache.get({ maxAgeMs: 60_000 })).kind).toBe("ok");
+    expect(s.calls).toHaveBeenCalledTimes(3);
+  });
+
   it("calls again once the backoff has passed", async () => {
     const s = setup(async () => {
       throw new Error("boom");

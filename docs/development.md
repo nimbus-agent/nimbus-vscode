@@ -385,8 +385,11 @@ item below says only "VS Code" is unchecked, that is why.
     rejects (the box the message names reopens with the message and nothing is
     sent twice); the tab shows incident records, or says they are not part of
     the handoff on an older Gateway;
-  - against an older Gateway with no `oncall.now` or `oncall.handoff`: one
-    warning, no chip, and no further asks until reconnect.
+  - against an older Gateway with no `oncall.now`: no chip, one warning from
+    *Show Who Is On Call*, and no further asks until reconnect;
+  - against a Gateway with `oncall.now` but no `oncall.handoff`: the chip
+    stays; both handoff commands warn once, and after that warn before any
+    pick or request until reconnect.
 
 ## Conventions
 

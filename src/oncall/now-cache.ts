@@ -92,7 +92,9 @@ export function createOncallNowCache(deps: OncallNowCacheDeps): OncallNowCache {
     get: async (opts) => {
       const latched = deps.latch.get(ONCALL_NOW_METHOD);
       if (latched !== undefined) return { kind: "unsupported", message: latched };
-      if (entry !== undefined && deps.now() - entry.at < opts.maxAgeMs) {
+      // A failure is always newer than the stored read (a success clears it),
+      // so the stored read is reused only when no refresh has failed since.
+      if (failure === undefined && entry !== undefined && deps.now() - entry.at < opts.maxAgeMs) {
         return { kind: "ok", result: entry.result, at: entry.at };
       }
       if (

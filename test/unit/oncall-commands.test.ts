@@ -46,6 +46,14 @@ function setup(
       return items.length > 0 ? buttons.shift() : undefined;
     };
   const reads: OncallRead[] = [];
+  const client = {
+    oncallHandoff: async (p: OncallHandoffParams) => {
+      calls.push(p);
+      const next = sends.shift();
+      if (next instanceof Error) throw next;
+      return (next ?? HANDOFF_OK) as never;
+    },
+  };
   const deps: OncallCommandDeps = {
     pick: (async (items: readonly { label: string }[]) => {
       pickItems.push(items.map((i) => i.label));
@@ -79,17 +87,8 @@ function setup(
       reads.push(r);
       return r;
     },
-    client: () =>
-      o.connected === false
-        ? undefined
-        : {
-            oncallHandoff: async (p) => {
-              calls.push(p);
-              const next = sends.shift();
-              if (next instanceof Error) throw next;
-              return (next ?? HANDOFF_OK) as never;
-            },
-          },
+    // One client per connection, as the connection manager hands out.
+    client: () => (o.connected === false ? undefined : client),
     latch: createUnsupportedLatch(),
     firstDeclaredService: () => o.service,
   };
@@ -350,6 +349,31 @@ describe("errors", () => {
     expect(t.pickItems.length).toBe(picksBefore);
     expect(t.calls).toHaveLength(1);
     expect(t.messages.filter((m) => m[1] === ONCALL_HANDOFF_UNSUPPORTED)).toHaveLength(3);
+  });
+
+  it("a -32601 from a connection that has since been replaced is not latched; the read goes to the new one", async () => {
+    const t = setup({ picks: ["Last 24 hours"] });
+    const sent: string[] = [];
+    const newer = {
+      oncallHandoff: async () => {
+        sent.push("new");
+        return HANDOFF_OK;
+      },
+    };
+    let current: typeof newer | undefined = {
+      oncallHandoff: async () => {
+        sent.push("old");
+        // The reconnect lands while the old Gateway's answer is in flight.
+        current = newer;
+        throw rpcError(-32601, "Method not found");
+      },
+    };
+    t.deps.client = () => current;
+    await t.cmds.showHandoffFor();
+    expect(t.deps.latch.get(ONCALL_HANDOFF_METHOD)).toBeUndefined();
+    expect(sent).toEqual(["old", "new"]);
+    expect(t.opened).toHaveLength(1);
+    expect(t.messages.filter((m) => m[1] === ONCALL_HANDOFF_UNSUPPORTED)).toHaveLength(0);
   });
 
   it("another error offers Retry which re-sends the same params", async () => {

@@ -116,6 +116,10 @@ describe("plainLine", () => {
 describe("mdLink", () => {
   it("writes ) in the href as %29", () => {
     expect(mdLink("t", "https://x.test/a)b", (u) => u)).toBe("[t](https://x.test/a%29b)");
+    expect(mdLink("t", "https://x.test/runbook(a)", (u) => u)).toBe(
+      "[t](https://x.test/runbook%28a%29)",
+    );
+    expect(mdLink("t", "https://x.test/a(b", (u) => u)).toBe("[t](https://x.test/a%28b)");
   });
   it("returns the text alone when rejected or null", () => {
     expect(mdLink("t", "javascript:x", () => undefined)).toBe("t");

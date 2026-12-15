@@ -306,8 +306,9 @@ Phase 6's rules, unchanged, applied to every Gateway string here:
 - **Notifications, Quick Pick labels, tree rows, the status bar and its
   tooltip:** `oneLine(s)`, clamped to 80 characters for a name or title. The
   status-bar tooltip is a **plain string**, never a `MarkdownString`.
-- **Links** only through `safeExternalUrl`, and then with every `)` in the
-  accepted href written `%29`, so a URL cannot close the `[text](url)` early
+- **Links** only through `safeExternalUrl`, and then with every `(` and `)` in the
+  accepted href written `%28` / `%29`, so a URL cannot close the `[text](url)` early
+  or leave it unbalanced
   (pre-review's `link`, `prereview.ts:58-65`, moved to `markdown-text.ts` as
   `mdLink(text, url)` and shared); otherwise the text, unlinked.
 - **Tab titles** never carry Gateway text that could hold `#`, `?`, `/` or
@@ -1071,7 +1072,7 @@ Unit tests for every pure module, including:
   `\` and a newline), `detail` of an unexpected shape (a string, `null`, a
   nested object) rendered as JSON in a fence, 4,096-character cut, the 500
   note.
-- **Shared:** `mdLink` writing a `)` in an accepted URL as `%29`;
+- **Shared:** `mdLink` writing a `(` / `)` in an accepted URL as `%28` / `%29`;
   `escapeInline(oneLine(…))` removing a bidi override that `escapeInline`
   alone keeps, and `oneLine` running before the clamp; `stripLineControls`
   leaving `*`, `_`, `[`, `` ` `` and JSON punctuation untouched (no escaping)

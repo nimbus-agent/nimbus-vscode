@@ -100,6 +100,9 @@ export function createOncallCommands(deps: OncallCommandDeps): {
         result = await deps.withProgress(HANDOFF_PROGRESS, () => client.oncallHandoff(sent));
       } catch (e) {
         if (isMethodNotFound(e)) {
+          // An answer from a connection that has since been replaced says
+          // nothing about this one: ask the current Gateway instead.
+          if (deps.client() !== client) continue;
           deps.latch.set(ONCALL_HANDOFF_METHOD, ONCALL_HANDOFF_UNSUPPORTED);
           void deps.warn(ONCALL_HANDOFF_UNSUPPORTED);
           return;

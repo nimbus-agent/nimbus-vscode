@@ -54,14 +54,20 @@ export function clampText(text: string, max: number): { text: string; clamped: b
   return { text: text.slice(0, end), clamped: true };
 }
 
-/** `[text](href)` with every `)` in the accepted href written `%29`; `text` alone when `url` is null or `safeUrl` rejects it. */
+/**
+ * `[text](href)` with every `(` and `)` in the accepted href written `%28` /
+ * `%29` (a lone `)` closes the link early, an unbalanced `(` leaves it open);
+ * `text` alone when `url` is null or `safeUrl` rejects it.
+ */
 export function mdLink(
   text: string,
   url: string | null,
   safeUrl: (u: string) => string | undefined,
 ): string {
   const safe = url === null ? undefined : safeUrl(url);
-  return safe === undefined ? text : `[${text}](${safe.replace(/\)/g, "%29")})`;
+  return safe === undefined
+    ? text
+    : `[${text}](${safe.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
 }
 
 /**
