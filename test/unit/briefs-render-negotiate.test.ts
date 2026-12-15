@@ -82,9 +82,9 @@ const sub = (over: Record<string, unknown>) => ({
 describe("renderNegotiate", () => {
   test("a record about someone else yields nothing", () => {
     expect(OTHER_SUBJECT).toContain("someone other than you");
-    expect(renderNegotiate(brief({ subject: sub({ isOther: true }) }), NOW, safeExternalUrl)).toBe(
-      undefined,
-    );
+    expect(
+      renderNegotiate(brief({ subject: sub({ isOther: true }) }), NOW, safeExternalUrl),
+    ).toBeUndefined();
   });
 
   test("header, duration, evidence sentence, unavailable evidence", () => {
@@ -376,13 +376,13 @@ describe("renderNegotiate", () => {
       brief({
         gaps: [
           { category: "x", detail: "z".repeat(600) },
-          { category: "x", detail: "a‮b", remediation: "c‮d" },
+          { category: "x", detail: "a\u202Eb", remediation: "c\u202Ed" },
         ],
       }),
     );
     expect(out).not.toContain("z".repeat(501));
     expect(out).toContain(`${"z".repeat(500)}…`);
-    expect(out).not.toContain("‮");
+    expect(out).not.toContain("\u202E");
     expect(out).toContain("a b (c d)");
   });
 

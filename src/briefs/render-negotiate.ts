@@ -184,6 +184,37 @@ function header(query: Rec, unavailable: string[]): string[] {
   return out;
 }
 
+/**
+ * The identity gaps of an unresolved self, withheld from the tab: their text
+ * names a config key, so it goes to the log as redacted notes.
+ */
+function splitIdentityGaps(gaps: GapNote[]): { gaps: GapNote[]; redacted: string[] } {
+  const isIdentity = (g: GapNote) => String(g.category) === "missing_user_identity";
+  const redacted = gaps.filter(isIdentity).map((g) => {
+    const rem = g.remediation === undefined ? "" : ` (${oneLine(g.remediation)})`;
+    return `${oneLine(g.detail)}${rem}`;
+  });
+  return { gaps: gaps.filter((g) => !isIdentity(g)), redacted };
+}
+
+/** Who the record is about, then every lane. */
+function recordLines(brief: Rec, subject: Rec, now: number, safeUrl: Safe): string[] {
+  return [
+    ...whoLines(
+      typeof subject.displayName === "string" ? subject.displayName : null,
+      typeof subject.source === "string" ? subject.source : "",
+      {},
+    ),
+    ...lane("Pull requests authored", brief.authoredPrs, authored, safeUrl),
+    ...lane("Pull requests reviewed", brief.reviewedPrs, reviewed, safeUrl),
+    ...lane("Tickets", brief.tickets, tickets, safeUrl),
+    ...lane("Incidents", brief.incidents, incidents, safeUrl),
+    ...lane("Ownership", brief.ownership, (r) => ownership(r, now), safeUrl),
+    ...lane("Decisions", brief.decisions, decisions, safeUrl),
+    ...lane("Writing", brief.writing, writing, safeUrl),
+  ];
+}
+
 export function renderNegotiate(
   b: NegotiateBrief,
   now: number,
@@ -192,33 +223,16 @@ export function renderNegotiate(
   const brief = (isRec(b) ? b : {}) as Rec;
   const subject = isRec(brief.subject) ? brief.subject : {};
   if (subject.isOther === true) return undefined;
-  const unresolved = subject.personId === null;
   const out = header(isRec(brief.query) ? brief.query : {}, strings(brief.unavailableEvidence));
   let gaps = gapNotes(brief.gaps);
   const redacted: string[] = [];
-  if (unresolved) {
+  if (subject.personId === null) {
     out.push(UNRESOLVED_SELF, "");
-    const isIdentity = (g: GapNote) => String(g.category) === "missing_user_identity";
-    for (const g of gaps.filter(isIdentity)) {
-      const rem = g.remediation === undefined ? "" : ` (${oneLine(g.remediation)})`;
-      redacted.push(`${oneLine(g.detail)}${rem}`);
-    }
-    gaps = gaps.filter((g) => !isIdentity(g));
+    const split = splitIdentityGaps(gaps);
+    redacted.push(...split.redacted);
+    gaps = split.gaps;
   } else {
-    out.push(
-      ...whoLines(
-        typeof subject.displayName === "string" ? subject.displayName : null,
-        typeof subject.source === "string" ? subject.source : "",
-        {},
-      ),
-      ...lane("Pull requests authored", brief.authoredPrs, authored, safeUrl),
-      ...lane("Pull requests reviewed", brief.reviewedPrs, reviewed, safeUrl),
-      ...lane("Tickets", brief.tickets, tickets, safeUrl),
-      ...lane("Incidents", brief.incidents, incidents, safeUrl),
-      ...lane("Ownership", brief.ownership, (r) => ownership(r, now), safeUrl),
-      ...lane("Decisions", brief.decisions, decisions, safeUrl),
-      ...lane("Writing", brief.writing, writing, safeUrl),
-    );
+    out.push(...recordLines(brief, subject, now, safeUrl));
   }
   const src = sources(brief.sources);
   if (src.length > 0) out.push("## Sources", "", ...src);

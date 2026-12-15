@@ -1,4 +1,4 @@
-import type { ServiceView } from "@nimbus-dev/client";
+import type { ExcellenceBrief, ServiceView } from "@nimbus-dev/client";
 import { AgentTimeoutError, jsonRpcErrorCode } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
 import {
@@ -17,6 +17,7 @@ import {
   excellenceScopeItems,
   excellenceWindowItems,
   type ScopeList,
+  type WindowChoice,
 } from "./excellence-input.js";
 import type { RenderedBrief } from "./render.js";
 import { renderExcellence } from "./render-excellence.js";
@@ -219,27 +220,38 @@ async function runExcellence(deps: TeamDayDeps): Promise<void> {
   if (w === undefined) return;
 
   while (scope !== undefined) {
-    const params = excellenceParams(scope, w);
-    let show: () => Shown;
-    try {
-      const brief = await deps.gated.excellence(
-        params,
-        excellenceMeta(scope, w),
-        EXCELLENCE_PROGRESS,
-      );
-      show = () => ({ rendered: renderExcellence(brief), self: undefined });
-    } catch (e) {
-      const outcome = await fail(deps, EXCELLENCE, e, params.service);
-      if (outcome === "stop") return;
-      if (outcome === "choose") {
-        if (params.service !== undefined) refused.add(params.service);
-        scope = await chooseScope(deps, refused);
-      }
-      continue;
+    const attempt = await sendExcellence(deps, scope, w);
+    if (attempt.kind === "shown") {
+      await present(deps, EXCELLENCE, attempt.show);
+      return;
     }
-    await present(deps, EXCELLENCE, show);
-    return;
+    if (attempt.outcome === "stop") return;
+    if (attempt.outcome === "choose") {
+      if (attempt.service !== undefined) refused.add(attempt.service);
+      scope = await chooseScope(deps, refused);
+    }
   }
+}
+
+type ExcellenceAttempt =
+  | { kind: "shown"; show: () => Shown }
+  | { kind: "failed"; outcome: Outcome; service: string | undefined };
+
+/** One gated send: only the call sits inside the `try`; the render is a thunk. */
+async function sendExcellence(
+  deps: TeamDayDeps,
+  scope: ExcellenceScope,
+  w: WindowChoice,
+): Promise<ExcellenceAttempt> {
+  const params = excellenceParams(scope, w);
+  let brief: ExcellenceBrief;
+  try {
+    brief = await deps.gated.excellence(params, excellenceMeta(scope, w), EXCELLENCE_PROGRESS);
+  } catch (e) {
+    const outcome = await fail(deps, EXCELLENCE, e, params.service);
+    return { kind: "failed", outcome, service: params.service };
+  }
+  return { kind: "shown", show: () => ({ rendered: renderExcellence(brief), self: undefined }) };
 }
 
 /** Re-reads the catalog on every call, so a reopened pick is current. */

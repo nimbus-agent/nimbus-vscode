@@ -1,12 +1,72 @@
 import { describe, expect, it } from "vitest";
 import { isEmailShaped, nameOr } from "../../src/email-shaped.js";
 
+// The old `/[^\s@]+@[^\s@]+\.[^\s@]+/`, spelled out by brute force so the
+// backtracking pattern itself appears nowhere in the repository.
+function reference(s: string): boolean {
+  const word = (c: string | undefined): boolean => c !== undefined && c !== "@" && !/\s/.test(c);
+  for (let at = 1; at < s.length; at++) {
+    if (s[at] !== "@" || !word(s[at - 1])) continue;
+    for (let dot = at + 2; dot < s.length - 1; dot++) {
+      if (!word(s[dot - 1])) break;
+      if (s[dot] === "." && word(s[dot + 1])) return true;
+    }
+  }
+  return false;
+}
+
 describe("isEmailShaped", () => {
   it.each(["alice@acme.com", " alice@acme.com ", "Alice <alice@acme.com>"])("true: %s", (s) => {
     expect(isEmailShaped(s)).toBe(true);
   });
   it.each(["@payments", "group:default/payments", "a@b", ""])("false: %j", (s) => {
     expect(isEmailShaped(s)).toBe(false);
+  });
+  it.each([
+    "a@.b",
+    "a@b.",
+    "a@b. c",
+    "a @b.c",
+    "a@@b.c",
+    "a@b@c",
+    "x a@b.c y",
+    "a@b@c.d",
+    "a@b\t.c",
+    "a@b.c\u00a0",
+    "\u00a0a@b.c",
+    "a\u2003@b.c",
+  ])("agrees with the old pattern: %j", (s) => {
+    expect(isEmailShaped(s)).toBe(reference(s));
+  });
+  it("agrees with the old pattern on every string of up to 6 of `a . @ space`", () => {
+    const alphabet = ["a", ".", "@", " "];
+    let strings = [""];
+    for (let len = 1; len <= 6; len++) {
+      strings = strings.flatMap((p) => alphabet.map((c) => p + c));
+      for (const s of strings) expect(isEmailShaped(s), JSON.stringify(s)).toBe(reference(s));
+    }
+  });
+  it("many short runs before a dot elsewhere stay linear", () => {
+    const s = `${"a@b ".repeat(20_000)}x.y`;
+    const start = Date.now();
+    expect(isEmailShaped(s)).toBe(false);
+    expect(Date.now() - start).toBeLessThan(200);
+  });
+  it("a long a@a@a@… string returns quickly", () => {
+    const s = "a@".repeat(20_000);
+    const start = Date.now();
+    expect(isEmailShaped(s)).toBe(false);
+    expect(Date.now() - start).toBeLessThan(200);
+  });
+  it("a 10,000-character string with no dot returns quickly", () => {
+    const s = `a@${"b".repeat(9_998)}`;
+    expect(s).toHaveLength(10_000);
+    const start = Date.now();
+    expect(isEmailShaped(s)).toBe(false);
+    expect(Date.now() - start).toBeLessThan(200);
+  });
+  it("finds an address after a long run of @-separated words", () => {
+    expect(isEmailShaped(`${"a@".repeat(5_000)}b.c`)).toBe(true);
   });
 });
 

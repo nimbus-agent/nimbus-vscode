@@ -169,24 +169,29 @@ function flagLines(v: unknown): string[] {
   return out.flatMap((l, i) => (i === 0 ? [l] : ["", l]));
 }
 
+/** ` (not synced: …)` for a row's unsynced sources, or nothing. */
+function unsyncedSuffix(r: Rec): string {
+  const unsynced = codes(r.unsynced);
+  return unsynced === "" ? "" : ` (not synced: ${unsynced})`;
+}
+
+/** A `count` row's open count and its unknown-status part. */
+function incidentCount(r: Rec): string {
+  const n = num(r.open);
+  let open = "unknown open";
+  if (n !== null) open = r.capped === true ? `at least ${n} open` : `${n} open`;
+  const unknown = num(r.unknown) ?? 0;
+  const unknownPart = unknown > 0 ? `, ${unknown} with unknown status` : "";
+  return `${open}${unknownPart}`;
+}
+
 function incidentRow(r: Rec): string {
   const id = code(r.id);
   if (id === "") return "";
-  if (r.kind === "count") {
-    const n = num(r.open);
-    let open = "unknown open";
-    if (n !== null) open = r.capped === true ? `at least ${n} open` : `${n} open`;
-    const unknown = num(r.unknown) ?? 0;
-    const unknownPart = unknown > 0 ? `, ${unknown} with unknown status` : "";
-    const unsynced = codes(r.unsynced);
-    const unsyncedPart = unsynced === "" ? "" : ` (not synced: ${unsynced})`;
-    return `- ${id} — ${open}${unknownPart}${unsyncedPart}`;
-  }
+  if (r.kind === "count") return `- ${id} — ${incidentCount(r)}${unsyncedSuffix(r)}`;
   if (r.kind === "no_bindings") return `- ${id} — no incident source bound`;
   if (r.kind === "no_data") {
-    const unsynced = codes(r.unsynced);
-    const unsyncedPart = unsynced === "" ? "" : ` (not synced: ${unsynced})`;
-    return `- ${id} — no incident record yet — unknown, not zero${unsyncedPart}`;
+    return `- ${id} — no incident record yet — unknown, not zero${unsyncedSuffix(r)}`;
   }
   if (r.kind === "unsynced") {
     return `- ${id} — every bound source is unsynced${inParens(codes(r.sources))}, so no count is honest`;

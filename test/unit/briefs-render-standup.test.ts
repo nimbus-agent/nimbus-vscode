@@ -188,13 +188,13 @@ describe("renderStandup", () => {
       brief({
         gaps: [
           { category: "empty_index", detail: "z".repeat(600) },
-          { category: "empty_index", detail: "a‮b", remediation: "c‮d" },
+          { category: "empty_index", detail: "a\u202Eb", remediation: "c\u202Ed" },
         ],
       }),
     );
     expect(out).not.toContain("z".repeat(501));
     expect(out).toContain(`${"z".repeat(500)}…`);
-    expect(out).not.toContain("‮");
+    expect(out).not.toContain("\u202E");
     expect(out).toContain("a b (c d)");
   });
 
