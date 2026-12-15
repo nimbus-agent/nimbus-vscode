@@ -1,12 +1,19 @@
 import type {
   HandoffCounted,
+  HandoffDeployment,
+  HandoffEvent,
   HandoffGap,
   HandoffRecordRef,
   HandoffRecords,
+  HandoffShift,
+  OncallHandoffParams,
   OncallHandoffResult,
 } from "@nimbus-dev/client";
-import { inlineCode, oneLine, proseLine } from "../markdown-text.js";
-import { formatRelativeTime, formatTabTime } from "../sidebar/relative-time.js";
+import { escapeInline, inlineCode, mdLink, oneLine, proseLine } from "../markdown-text.js";
+import { formatRelativeTime, formatTabTime, formatWallTime } from "../sidebar/relative-time.js";
+import { shiftParts, sourceAgeLine, sourceLabel } from "./text.js";
+
+export const HANDOFF_TITLE = "On-call handoff.md";
 
 // `On-call handoff.md`, the incident-record part. Pure. `records` is owner-only:
 // absent and empty are different answers and read differently.
@@ -100,4 +107,250 @@ export function renderHandoffRecords(r: OncallHandoffResult, now: number): strin
   const gaps = handoffGapLines(records.gaps);
   if (gaps.length > 0) out.push(...gaps, "");
   return out.join("\n");
+}
+
+type SafeUrl = (u: string) => string | undefined;
+
+const WATCH_REASONS = new Map<string, string>([
+  ["reopened", "reopened"],
+  ["changed_state_repeatedly", "changed state repeatedly"],
+]);
+
+function headerLines(r: OncallHandoffResult, sent: OncallHandoffParams, now: number): string[] {
+  const w = r.window;
+  const out = [`From ${formatTabTime(now, w.fromMs)} to ${formatTabTime(now, w.toMs)}`, ""];
+  if (w.basis === "explicit") {
+    // The Gateway's reason for an explicit window names CLI flags.
+    out.push(
+      sent.until === undefined ? "You chose this window; it ends now." : "You chose this window.",
+    );
+  } else {
+    out.push(proseLine(w.reason, 500));
+  }
+  out.push("");
+  if (r.service !== null) out.push(`Service: ${proseLine(r.service, 128)}`, "");
+  for (const f of r.freshness) {
+    const src = proseLine(f.source, 80);
+    out.push(
+      f.lastSyncMs === null
+        ? `- ${src} never synced`
+        : `- ${src} synced ${formatRelativeTime(now, f.lastSyncMs)}`,
+    );
+  }
+  if (r.freshness.length > 0) out.push("");
+  out.push("From the local index, as of each source's last sync.", "");
+  if (r.historyStartsMs !== null) {
+    out.push(
+      `State changes are known from ${new Date(r.historyStartsMs).toISOString().slice(0, 10)}; earlier ones are not.`,
+      "",
+    );
+  }
+  return out;
+}
+
+function reducedShift(s: HandoffShift, now: number): string {
+  const parts = shiftParts(s, {
+    me: "you",
+    text: (t) => proseLine(t, 200),
+    time: (ms) => formatWallTime(now, ms),
+    schedule: true,
+    fromMs: s.startMs,
+    untilMs: s.endMs,
+  });
+  return `- ${parts.join(" · ")}`;
+}
+
+function shiftLines(r: OncallHandoffResult, now: number): string[] {
+  const sh = r.shift;
+  const out = ["## Your shift", ""];
+  switch (sh.status) {
+    case "ok":
+      if (sh.mine.length > 0) out.push("You were on call in this window.", "");
+      if (sh.onCallNow.some((s) => s.isMe)) out.push("You are on call now.", "");
+      break;
+    case "none_on_call":
+      out.push("Nobody is on call now, by the indexed schedules.", "");
+      break;
+    case "no_data":
+      out.push("No on-call schedule is indexed.", "");
+      break;
+    default:
+      out.push(`Status: ${proseLine(sh.status, 80)}.`, "");
+  }
+  for (const [title, list] of [
+    ["You were on call", sh.mine],
+    ["On call now", sh.onCallNow],
+    ["Next", sh.next],
+  ] as const) {
+    if (list.length === 0) continue;
+    out.push(`### ${title}`, "", ...list.map((s) => reducedShift(s, now)), "");
+  }
+  for (const src of sh.sources) {
+    const line = sourceAgeLine(src, now, "tab");
+    if (line !== undefined) out.push(line, "");
+  }
+  return out;
+}
+
+function eventLabel(e: HandoffEvent): string {
+  switch (e.kind) {
+    case "opened":
+    case "resolved":
+      return e.kind;
+    case "removed":
+      return "removed from the source";
+    case "state_changed":
+      return `${e.from === null ? "unknown" : proseLine(e.from, 80)} → ${e.to === null ? "unknown" : proseLine(e.to, 80)}`;
+    default:
+      return proseLine(e.kind, 80);
+  }
+}
+
+function withNote(lines: string[], c: HandoffCounted<unknown>): string[] {
+  const note = cappedNote(c);
+  return note === "" ? [...lines, ""] : [...lines, "", note, ""];
+}
+
+function eventLines(r: OncallHandoffResult, now: number, safeUrl: SafeUrl): string[] {
+  const out = ["## What happened", ""];
+  if (r.events.items.length === 0 && r.events.total === 0) {
+    return [...out, "No incident or alert changed state in this window.", ""];
+  }
+  const lines = r.events.items.map((e) => {
+    const observed = e.atBasis === "observed" ? " (when the index saw it)" : "";
+    return `- ${formatTabTime(now, e.atMs)} · ${escapeInline(sourceLabel(e.source))} · ${eventLabel(e)}: ${mdLink(proseLine(e.title, 200), e.url, safeUrl)}${observed}`;
+  });
+  return withNote([...out, ...lines], r.events);
+}
+
+function deploymentLine(d: HandoffDeployment, now: number, safeUrl: SafeUrl): string {
+  const parts = [
+    formatTabTime(now, d.startedAtMs),
+    inlineCode(oneLine(d.serviceId)),
+    proseLine(d.environment, 80),
+    `${proseLine(d.conclusion, 80)}: ${mdLink(proseLine(d.title, 200), d.url, safeUrl)}`,
+    inlineCode(oneLine(d.sha).slice(0, 7)),
+  ];
+  return `- ${parts.join(" · ")}`;
+}
+
+function deploymentLines(r: OncallHandoffResult, now: number, safeUrl: SafeUrl): string[] {
+  const out = ["## Deployments", ""];
+  if (r.deployments.items.length === 0 && r.deployments.total === 0) {
+    return [...out, "No deployment started in this window.", ""];
+  }
+  return withNote(
+    [...out, ...r.deployments.items.map((d) => deploymentLine(d, now, safeUrl))],
+    r.deployments,
+  );
+}
+
+function openLines(r: OncallHandoffResult, now: number, safeUrl: SafeUrl): string[] {
+  const out = ["## Still open", ""];
+  if (r.stillOpen.items.length === 0 && r.stillOpen.total === 0) {
+    return [...out, "No incident or alert is open.", ""];
+  }
+  const lines = r.stillOpen.items.map((o) => {
+    const parts = [
+      mdLink(proseLine(o.title, 200), o.url, safeUrl),
+      escapeInline(sourceLabel(o.source)),
+      o.severity === null ? "no severity" : proseLine(o.severity, 80),
+      `opened ${formatTabTime(now, o.openedAtMs)}`,
+    ];
+    if (o.acknowledged !== null) parts.push(o.acknowledged ? "acknowledged" : "not acknowledged");
+    return `- ${parts.join(" · ")}`;
+  });
+  return withNote([...out, ...lines], r.stillOpen);
+}
+
+function watchLines(r: OncallHandoffResult, now: number, safeUrl: SafeUrl): string[] {
+  const { flagged, deploysWithIncidents: corr, due } = r.watch;
+  const out = ["## Watch", ""];
+  if (flagged.total === 0 && corr.total === 0 && due.total === 0) {
+    return [...out, "Nothing to watch.", ""];
+  }
+  if (flagged.items.length > 0 || flagged.total > 0) {
+    out.push(
+      "### Flagged",
+      "",
+      ...withNote(
+        flagged.items.map(
+          (f) =>
+            `- ${WATCH_REASONS.get(f.reason) ?? proseLine(f.reason, 80)} · ${mdLink(proseLine(f.title, 200), f.url, safeUrl)} · ${proseLine(f.detail, 500)}`,
+        ),
+        flagged,
+      ),
+    );
+  }
+  if (corr.items.length > 0 || corr.total > 0) {
+    out.push(
+      "### Deploys followed by incidents",
+      "",
+      "Timing only — a deploy before an incident is not shown to have caused it.",
+      "",
+    );
+    const lines: string[] = [];
+    for (const c of corr.items) {
+      lines.push(deploymentLine(c.deployment, now, safeUrl));
+      for (const i of c.items) {
+        lines.push(
+          `  - ${escapeInline(sourceLabel(i.source))} · ${proseLine(i.title, 200)} · opened ${formatTabTime(now, i.openedAtMs)} · ${i.stillOpen ? "still open" : "closed"}`,
+        );
+      }
+    }
+    out.push(...withNote(lines, corr));
+  }
+  if (due.items.length > 0 || due.total > 0) {
+    out.push(
+      "### Due in the next 24 hours",
+      "",
+      ...withNote(
+        due.items.map((d) => {
+          const parts = [
+            mdLink(proseLine(d.title, 200), d.url, safeUrl),
+            proseLine(d.service, 80),
+            `due ${formatWallTime(now, d.dueMs)}`,
+          ];
+          if (d.overdue) parts.push("**overdue**");
+          return `- ${parts.join(" · ")}`;
+        }),
+        due,
+      ),
+    );
+  }
+  return out;
+}
+
+export function renderHandoff(
+  r: OncallHandoffResult,
+  sent: OncallHandoffParams,
+  now: number,
+  safeUrl: SafeUrl,
+): string {
+  const out = [...headerLines(r, sent, now)];
+  if (r.status === "no_match") {
+    out.push(`No configured service matches ${proseLine(r.service ?? "", 128)}.`, "");
+    if (r.known.length > 0) {
+      out.push(
+        "Configured services:",
+        "",
+        ...r.known.map((k) => `- ${inlineCode(oneLine(k))}`),
+        "",
+      );
+    }
+    out.push(...shiftLines(r, now));
+    return `${out.join("\n").trimEnd()}\n`;
+  }
+  out.push(
+    ...shiftLines(r, now),
+    ...eventLines(r, now, safeUrl),
+    ...deploymentLines(r, now, safeUrl),
+    ...openLines(r, now, safeUrl),
+    ...watchLines(r, now, safeUrl),
+  );
+  const records = renderHandoffRecords(r, now);
+  if (records !== "") out.push(records);
+  const gaps = handoffGapLines(r.gaps);
+  if (gaps.length > 0) out.push("## Gaps", "", ...gaps, "");
+  return `${out.join("\n").trimEnd()}\n`;
 }
