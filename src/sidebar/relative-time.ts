@@ -19,7 +19,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const two = (n: number): string => String(n).padStart(2, "0");
 
 /** False for NaN, an infinity, or a number outside the `Date` range. */
-const isValidInstant = (ms: number): boolean => !Number.isNaN(new Date(ms).getTime());
+export const isValidInstant = (ms: number): boolean => !Number.isNaN(new Date(ms).getTime());
 
 /**
  * A future instant in the editor's local zone: `18:00` today, `tomorrow 09:00`
@@ -42,4 +42,21 @@ export function formatWallTime(now: number, ms: number): string {
 export function formatTabTime(now: number, ms: number | null): string {
   if (ms === null || !isValidInstant(ms)) return "unknown";
   return `${formatWallTime(now, ms)} (${new Date(ms).toISOString()})`;
+}
+
+/**
+ * A past (or any) instant as a date and time in the editor's local zone, never
+ * relative: `Mon 14 Dec 07:30`. An invalid instant reads `unknown`.
+ */
+export function formatLocalDateTime(ms: number): string {
+  if (!isValidInstant(ms)) return "unknown";
+  const d = new Date(ms);
+  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** `YYYY-MM-DD` of an instant in the editor's local zone; undefined for an invalid instant. */
+export function localDateStamp(ms: number): string | undefined {
+  if (!isValidInstant(ms)) return undefined;
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
