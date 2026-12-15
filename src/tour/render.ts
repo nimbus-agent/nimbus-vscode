@@ -58,11 +58,15 @@ function isSafeLine(line: string): boolean {
   let quoted = false;
   let quoteBody = "";
   let wordStart = true;
-  for (const c of line) {
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charAt(i);
     if (quoted) {
       if (c === '"') {
         if (quoteBody.includes("\\") && !startsWithDrivePath(quoteBody)) return false;
         if (quoteBody.endsWith("\\")) return false;
+        // A quote wraps a whole word: PowerShell starts a new token after a closing quote.
+        const next = line.charAt(i + 1);
+        if (next !== "" && next !== " ") return false;
         quoted = false;
         wordStart = false;
       } else if (c === "\\" || isAllowed(c)) {
@@ -71,6 +75,7 @@ function isSafeLine(line: string): boolean {
         return false;
       }
     } else if (c === '"') {
+      if (!wordStart) return false;
       quoted = true;
       quoteBody = "";
       wordStart = false;
