@@ -268,21 +268,27 @@ function withoutRefused(list: ScopeList, refused: ReadonlySet<string>): ScopeLis
 async function present(deps: TeamDayDeps, info: BriefInfo, show: () => Shown): Promise<void> {
   const label = briefSpec(info.id).label;
   let self: TeamDaySelf | undefined;
+  let other = false;
   try {
     const shown = show();
     if (shown.rendered === undefined) {
       deps.log.info(`${info.method} returned a record about another person; nothing was opened`);
-      void deps.warn(OTHER_SUBJECT);
-      return;
+      other = true;
+    } else {
+      for (const note of shown.rendered.redacted) {
+        deps.log.info(`${info.method} note withheld from the tab: ${oneLine(note)}`);
+      }
+      await deps.open(teamDayTitle(info.id), shown.rendered.markdown);
+      self = shown.self;
     }
-    for (const note of shown.rendered.redacted) {
-      deps.log.info(`${info.method} note withheld from the tab: ${oneLine(note)}`);
-    }
-    await deps.open(teamDayTitle(info.id), shown.rendered.markdown);
-    self = shown.self;
   } catch (e) {
     deps.log.error(`${info.method} arrived but the tab could not be shown: ${oneLine(errMsg(e))}`);
     void deps.error(`${label} arrived but could not be shown: ${plainLine(errMsg(e), NOTIFY_MAX)}`);
+    return;
+  }
+  // Warned after the try, so no promise is left pending inside it.
+  if (other) {
+    void deps.warn(OTHER_SUBJECT);
     return;
   }
   // The tab is open: a failure handing on who you are is the extension's own,
