@@ -24,6 +24,7 @@ export const NO_KNOWN_PEOPLE =
 export const PEOPLE_PROGRESS = "Reading the person from the index\u2026";
 
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
+const CONNECTION_CHANGED = "The Gateway connection changed; run the command again.";
 const RETRY = "Retry";
 const COULD_NOT_READ = "Nimbus could not read that person.";
 const NOTIFY_MAX = 80;
@@ -39,6 +40,8 @@ export interface PeopleCommandDeps extends CommandUi {
   known(): readonly KnownPerson[];
   resolveReviewer(arg: unknown): { personId: string; label: string } | undefined;
   connected(): boolean;
+  /** The live connection's client, compared by identity only; undefined when disconnected. */
+  client(): unknown;
   latch: UnsupportedLatch;
 }
 
@@ -106,8 +109,20 @@ export function createPeopleCommands(deps: PeopleCommandDeps): {
     return { personId: picked.person.personId, label: picked.person.label };
   }
 
-  /** A failed read: say so, and decide whether to read again. */
-  async function onFailure(e: unknown, target: { personId: string }): Promise<boolean> {
+  /** A failed read through `before`: say so, and decide whether to read again. */
+  async function onFailure(
+    e: unknown,
+    target: { personId: string },
+    before: unknown,
+  ): Promise<boolean> {
+    // An answer from a connection since replaced says nothing about this one:
+    // neither latch it, nor log its message, nor re-send there.
+    const current = deps.client();
+    if (current !== before) {
+      if (current === undefined) void deps.info(NOT_CONNECTED);
+      else void deps.warn(CONNECTION_CHANGED);
+      return false;
+    }
     const f = personFailure(e, target.personId);
     if (f.kind === "notConnected") {
       void deps.info(NOT_CONNECTED);
@@ -134,10 +149,11 @@ export function createPeopleCommands(deps: PeopleCommandDeps): {
   /** The person, with Retry; undefined once said why not. Only the read sits in the try. */
   async function readPerson(target: { personId: string }): Promise<PersonRead | undefined> {
     for (;;) {
+      const before = deps.client();
       try {
         return await deps.withProgress(PEOPLE_PROGRESS, () => deps.cache.get(target.personId));
       } catch (e) {
-        if (!(await onFailure(e, target))) return undefined;
+        if (!(await onFailure(e, target, before))) return undefined;
       }
     }
   }

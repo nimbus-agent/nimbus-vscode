@@ -34,6 +34,8 @@ function setup(
     openFails?: boolean;
     buttons?: string[];
     picked?: (items: readonly { label: string }[]) => unknown;
+    /** What the connection becomes when a read fails: a new client, or none. */
+    replaceOnFailure?: "client" | "none";
   } = {},
 ) {
   const steps = [...(o.steps ?? [{ kind: "person", person: PERSON } as PersonRead])];
@@ -45,6 +47,7 @@ function setup(
   const progress: string[] = [];
   const picks: { items: readonly { label: string; kind?: number; description?: string }[] }[] = [];
   const latch = createUnsupportedLatch();
+  let identity: unknown = { gateway: 1 };
   const msg =
     (level: string) =>
     (text: string, ...items: string[]) => {
@@ -83,7 +86,11 @@ function setup(
       get: async (id: string) => {
         gets.push(id);
         const s = steps.shift();
-        if (s instanceof Error) throw s;
+        if (s instanceof Error) {
+          if (o.replaceOnFailure === "client") identity = { gateway: 2 };
+          if (o.replaceOnFailure === "none") identity = undefined;
+          throw s;
+        }
         if (s === undefined) throw new Error("no step");
         return s;
       },
@@ -92,6 +99,7 @@ function setup(
     known: () => o.known ?? [],
     resolveReviewer: o.resolve ?? (() => undefined),
     connected: () => o.connected !== false,
+    client: () => identity,
     latch,
   });
   return { cmds, gets, msgs, opened, logs, progress, picks, latch };
@@ -236,6 +244,45 @@ describe("people commands", () => {
     await t.cmds.showPerson({});
     expect(t.gets).toEqual(["p1"]);
     expect(t.opened).toEqual([]);
+  });
+
+  it.each([
+    ["-32601", rpc(-32601, "nope from the old one")],
+    ["-32000", rpc(-32000, "busy from the old one")],
+    ["-32602", rpc(-32602, "bad from the old one")],
+  ])("a %s from a replaced connection is neither latched nor retried", async (_c, err) => {
+    const t = setup({
+      steps: [err, { kind: "person", person: PERSON }],
+      resolve: () => ({ personId: "p1", label: "Dana" }),
+      buttons: ["Retry"],
+      replaceOnFailure: "client",
+    });
+    await t.cmds.showPerson({});
+    expect(t.latch.get(PEOPLE_METHOD)).toBeUndefined();
+    expect(t.gets).toEqual(["p1"]);
+    expect(t.msgs).toEqual([
+      {
+        level: "warn",
+        text: "The Gateway connection changed; run the command again.",
+        items: [],
+      },
+    ]);
+    expect(JSON.stringify(t.logs)).not.toContain("the old one");
+    expect(t.opened).toEqual([]);
+  });
+
+  it("a failure after the connection dropped says not connected", async () => {
+    const t = setup({
+      steps: [rpc(-32000, "busy")],
+      resolve: () => ({ personId: "p1", label: "Dana" }),
+      buttons: ["Retry"],
+      replaceOnFailure: "none",
+    });
+    await t.cmds.showPerson({});
+    expect(t.gets).toEqual(["p1"]);
+    expect(t.msgs).toEqual([
+      { level: "info", text: "Nimbus: not connected to the Gateway.", items: [] },
+    ]);
   });
 
   it("a rejecting open gets no Retry and logs no exception text or e-mail", async () => {

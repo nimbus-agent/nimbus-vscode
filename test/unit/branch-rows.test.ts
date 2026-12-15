@@ -181,7 +181,7 @@ describe("branchRows", () => {
     const group = rows.find((r) => r.label === "Reviews");
     expect(group?.children?.map((c) => c.label)).toEqual([
       "ann ✓ approved",
-      "unknown reviewer 💬 commented",
+      "a reviewer 💬 commented",
     ]);
   });
 
@@ -830,6 +830,29 @@ describe("reviewer rows", () => {
       entry({ id: "rv1", authorId: "p_1", authorName, state: "approved" }),
     ]);
     expect(out.reviewers[0]?.label).toBe("a reviewer");
+  });
+
+  it.each([
+    ["an address", "dana@acme.com"],
+    ["an address split by a zero-width space", "dana@\u200Bacme.com"],
+    ["only invisible characters", "\u200B"],
+  ])("never shows a name that is %s, on the row or the person", (_what, authorName) => {
+    const { rows, out } = reviewRowsOf([
+      entry({ id: "rv1", authorId: "p_1", authorName, state: "approved" }),
+      entry({ id: "rv2", authorId: null, authorName, state: "commented" }),
+    ]);
+    expect(rows.map((r) => r.label)).toEqual(["a reviewer ✓ approved", "a reviewer 💬 commented"]);
+    expect(out.reviewers.map((p) => p.label)).toEqual(["a reviewer"]);
+  });
+
+  it("clamps the row's name to one line of 80", () => {
+    const { rows } = reviewRowsOf([
+      entry({ id: "rv1", authorId: "p_1", authorName: `A\n${"b".repeat(100)}`, state: "approved" }),
+    ]);
+    const label = String(rows[0]?.label ?? "");
+    expect(label).not.toContain("\n");
+    expect(label.endsWith(" ✓ approved")).toBe(true);
+    expect(label.length).toBeLessThanOrEqual(81 + " ✓ approved".length);
   });
 
   it("clamps the person's label to one line of 80", () => {

@@ -29,6 +29,15 @@ const FALLBACK: Readonly<Record<KnownSource, string>> = {
 };
 const MAX = 50;
 
+/**
+ * A person's name as one line of at most 80, or `fallback` when it is blank,
+ * e-mail-shaped, or only invisible characters (which one line strips to "").
+ */
+export function personLabel(name: string | null, fallback: string): string {
+  const shown = plainLine(nameOr(name, fallback), 80);
+  return shown === "" ? fallback : shown;
+}
+
 export function createKnownPeople(): KnownPeople {
   const bySource = new Map<KnownSource, KnownPerson[]>();
   return {
@@ -38,7 +47,7 @@ export function createKnownPeople(): KnownPeople {
         if (p.personId === null || !isSendablePersonId(p.personId)) continue;
         next.push({
           personId: p.personId,
-          label: plainLine(nameOr(p.name, FALLBACK[from]), 80),
+          label: personLabel(p.name, FALLBACK[from]),
           from,
         });
       }

@@ -60,6 +60,12 @@ describe("createKnownPeople", () => {
     k.replace("you", [{ personId: "y", name: null }]);
     expect(k.list().map((p) => p.label)).toEqual(["a reviewer", "an owner", "you"]);
   });
+  it("falls back when a name is only invisible characters", () => {
+    const k = createKnownPeople();
+    k.replace("owner", [{ personId: "o1", name: "\u200B" }]);
+    k.replace("reviewer", [{ personId: "r1", name: "\u200B\u2060" }]);
+    expect(k.list().map((p) => p.label)).toEqual(["a reviewer", "an owner"]);
+  });
   it("drops unsendable ids and clamps labels", () => {
     const k = createKnownPeople();
     k.replace("reviewer", [

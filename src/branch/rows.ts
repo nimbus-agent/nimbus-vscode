@@ -1,6 +1,5 @@
 import type { ReviewEntry, ServiceView } from "@nimbus-dev/client";
-import { nameOr } from "../email-shaped.js";
-import { plainLine } from "../markdown-text.js";
+import { personLabel } from "../people/known-people.js";
 import { isSendablePersonId } from "../people/person-id.js";
 import { type DeployCheck, deployVerdictLine } from "../services/deploy-check.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
@@ -130,6 +129,7 @@ export type ReviewerPerson = { rowId: string; personId: string; label: string };
 /** The row's person, or undefined when it has no sendable id or its row id is taken. */
 function reviewerPerson(
   r: ReviewEntry,
+  label: string,
   generation: number,
   used: Set<string>,
 ): ReviewerPerson | undefined {
@@ -139,7 +139,7 @@ function reviewerPerson(
   const rowId = reviewerRowId(generation, r.id);
   if (used.has(rowId)) return undefined;
   used.add(rowId);
-  return { rowId, personId, label: plainLine(nameOr(r.authorName, "a reviewer"), 80) };
+  return { rowId, personId, label };
 }
 
 /** The rows and their people in one pass, so a row and its map entry cannot disagree. */
@@ -153,13 +153,15 @@ function reviewRows(
   for (const r of latestPerReviewer(reviews)) {
     const verb = r.state === null ? undefined : REVIEW_VERB[r.state];
     if (verb === undefined) continue;
+    // One name for the row and its person: never an address.
+    const name = personLabel(r.authorName, "a reviewer");
     const item: SidebarItem = {
-      label: `${r.authorName ?? "unknown reviewer"} ${verb}`,
+      label: `${name} ${verb}`,
       iconId: "account",
     };
     const url = safeExternalUrl(r.url);
     const row = url === undefined ? item : { ...item, command: openUrl(url) };
-    const person = reviewerPerson(r, generation, used);
+    const person = reviewerPerson(r, name, generation, used);
     if (person === undefined) {
       rows.push(row);
       continue;

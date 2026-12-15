@@ -2643,6 +2643,7 @@ export function activateWithDeps(
     known: () => knownPeople.list(),
     resolveReviewer: (arg) => branchView.reviewer(arg),
     connected: () => connection.current().kind === "connected",
+    client: connectedClient,
     latch: unsupportedLatch,
   });
   register("nimbus.showPerson", (arg) => people.showPerson(arg));
