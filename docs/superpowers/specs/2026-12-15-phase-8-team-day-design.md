@@ -434,8 +434,15 @@ Phase 7's rules, unchanged, applied to every Gateway string in this phase:
   null time reads *unknown*.
 - **No e-mail address in names or owners** (*Anti-goals*). A string is
   *e-mail-shaped* when it **contains** a match of `/[^\s@]+@[^\s@]+\.[^\s@]+/`
-  (unanchored, so `Alice <alice@acme.com>` and ` alice@acme.com ` match) — an
-  `@handle` has nothing before its `@`, so it does not match. The test applies
+  (unanchored, so `Alice <alice@acme.com>` and ` alice@acme.com ` match), **or**
+  contains one once every whitespace, `\p{Cc}` and `\p{Cf}` character is
+  deleted — an address split by a zero-width, bidi, hair or ordinary space
+  (`dana@\u200Bacme.com`, `dana@acme .com`) still reads as one, and the owner
+  rule is never to show it. A lone `@handle` has nothing before its `@`, so it
+  does not match; a handle after a word with a dot later (`Ping @dana.r`) now
+  does, and falls back — the accepted cost of the ruling. The check runs on the
+  raw value as well as the one-lined text, since `oneLine` turns those
+  characters into spaces first. The test applies
   to owner strings and to every person name this phase renders or registers
   (`displayName`, `authorName`, `OwnershipOwner.label`): the Gateway stores a
   bare mailbox's address as its display name (a Gmail sender,
