@@ -289,179 +289,119 @@ item below says only "VS Code" is unchecked, that is why.
   confirmed three entries on an error (never three per diagnostic), none from
   Auto Fix, and none on a Hint. Not checked: the labelling when two diagnostics
   share a line.
-- **Service surfaces (Phase 5).** Not yet driven in a real editor. Check, against
-  a Gateway with a populated service catalog:
-  - the context panel's *Service* section on a file in a repository that is in
-    the catalog (owners line; a declared service's deploy verdict), in one that
-    is not (*No service in the catalog*), and with a catalog cut at 1,000
-    (the truncation note);
-  - the blame hover's second part (`Service: …`), and that text such as
-    `**bold** [x](command:…)` in a service id or owner shows literally, not
-    as formatting or a link;
-  - *Your branch*: the *Deploy check* group expands on demand, stays as it is
-    (not collapsed) after *Refresh Your Branch*, opens the check tab from a
-    row, and keeps its rows after the catalog expires and refills;
-  - *Who owns this?* from a panel row: the preview shows a repo-relative
-    path, never an absolute one;
-  - *Nimbus: Refresh Services* and a reconnect: the section re-reads, and a
-    collapsed *Deploy check* group stays collapsed after a refresh;
-  - a Gateway that lacks `services.list` (`-32601`): the section shows one
-    plain *This Gateway has no service catalog* row, the hover and *Your
-    branch* show no service, and the output channel logs the read once, not
-    on every cursor move, until a reconnect or *Refresh Services*.
-- **Briefs and flags (Phase 5).** Not yet driven in a real editor. Check, against
-  a Gateway with a declared service matching the open repository:
-  - *Decisions here* and *What changed lately?* from the palette and the Agents
-    view: the pick lists this repository's services first, then the rest, then
-    *All services*; the preview names the service as an input and no file;
-    Escape sends nothing;
-  - *What does this mean?* with a selected word (no prompt), with a multi-line
-    selection and with none (the input box, pre-filled with the word at the
-    cursor); an empty answer asks for the whole glossary;
-  - the flag hover on a key the index knows (verdict, environments, link), on
-    `a.flag-key` with the cursor on each segment, on a word that is not a
-    flag (nothing), and with `nimbus.flags.showHover` off; a flag title such
-    as `**bold** [x](command:…)` shows literally;
-  - *Show Feature Flags…* with a service, with *All flags*, and with the
-    Gateway down (the not-connected message); a service with more than 500
-    flags says so; *Refresh Services* makes the hover re-read.
-- **Phase 6, PR 1 (pre-review, deploy risk, IaC drift).** Not yet driven in a
-  real editor. Check, against a live Gateway (12.7.4+):
-  - *Pre-review* from *Your branch*'s PR row (inline and context menu) and the
-    palette, on a branch with an indexed GitHub PR, on one without (the *Sync
-    Branch Now* offer), on a closed or merged PR, with no remote, on a detached
-    HEAD, and straight after a branch switch;
-  - the deploy-check document with `[preflight.risk] fail_at` set and unset,
-    and an escalated verdict; the line's `· advisory risk high` and
-    `(escalated)` wording;
-  - **IaC drift on Windows:** the stored spelling of a real workdir from
-    `nimbus connector writes enable iac`; a `.tf` file in it, and in a module
-    below it, shows the row; a `.tf` file elsewhere shows nothing; a
-    TypeScript file shows no *Infrastructure drift* heading, not even briefly;
-    *Show IaC Drift* updates an open panel's row;
-  - paste each rendered `nimbus iac` command into PowerShell, `cmd.exe` and a
-    POSIX shell and confirm it is the one command, correctly quoted.
 
-- **Phase 6, PR 2 (pre-mortem, secret scan).** Not yet driven in a real editor.
-  Check, against a live Gateway (12.7.4+):
-  - *Pre-mortem an Epic…* **writes paused watchers**: use a throwaway epic, or
-    accept the watchers. The preview names the write first, offers only *Send*
-    and *Show full text* (no *Always send here*, even after a skip was stored
-    for another kind), and *Show full text* shows `{ epicRef }` and nothing
-    else; an unsupported tracker gives a tab saying it is not covered and nothing was
-    analysed, and a `-32602` shows the Gateway's message with no Retry;
-    cancelling at the preview sends nothing; running it again after a write
-    does not send by itself;
-  - *Scan the Index for Secrets…*: the modal warns the Gateway pauses; the
-    three scopes; on 12.7.4 only the non-cancellable notification appears; the
-    Cancel path needs a Gateway that acknowledges before finishing; a result with no findings, and one with
-    findings, where no snippet appears anywhere, the tab or the output channel;
-  - *Go to Secret Finding…*: a code finding opens at *near line N*, a
-    non-code finding opens its link when safe, else says no link; a file moved or deleted since the scan
-    refuses; **a real symlink swapped to point outside the workspace after the
-    scan, before the click, is refused** (the check runs again at the click);
-    a secret-named file does open; nothing appears in the Problems panel.
+The round of 2026-12-15 drove Phases 5 to 8 in Antigravity against Gateway
+12.7.4, with a declared `nimbus-vscode` service (CODEOWNERS owner, `[preflight.risk]
+fail_at = "elevated"` and every day marked quiet, so the risk escalates), four
+flags from a local Unleash, a briefing run, a Terraform workdir, PR #171 and
+#190 checked out, and the separate `nimbus demo` Gateway for on-call and
+incidents. It found and fixed seven defects:
+- the Egress view read 5,000 rows per call; a busy ledger's reply passed the
+  client's 1 MB line limit, and the client then dropped the whole connection,
+  so Audit, Sessions, Incidents and the catalog failed together;
+- the context panel's *Service* section looked the repository root up as a
+  file inside a repository, so it always said the repository was not in the
+  catalog;
+- the flag hover matched only a flag's full key (`default:codeLens`), never
+  the bare name code uses;
+- *Related* listed stale index copies of files no longer on disk (removed
+  worktrees) as rows that did nothing — 40 of 50 on the tester's index;
+- every brief whose label ends in `?` opened as plain text, since `Uri.parse`
+  cut the tab name at the `?` and dropped its `.md`;
+- a rejected custom handoff window reopened its box without the Gateway's
+  reason (the editor does not validate a box's initial value);
+- *Go to Secret Finding…* after a scan with no findings opened an empty pick.
 
-- **Phase 7, PR 1 (on-call chip, who is on call, shift handoff).** Not yet
-  driven in a real editor. Check, against a live Gateway with PagerDuty or JSM
-  indexed:
-  - the chip: *On call* when you are on call, a name or *N on call* otherwise,
-    and *Nobody on call* on a warning background when nobody is on call on any
-    indexed schedule — status `none_on_call` (the background clears when the
-    rotation fills); hidden while
-    disconnected, with no schedule indexed, and against a Gateway without
-    `oncall.now`; a `$(warning)` icon, not the background, on a stale source;
-    and, with the Gateway stopped, the last good read kept with a *Could not
-    refresh* line, then hiding after an hour;
-  - the chip's tooltip lists the shifts with wall-clock *until* / *from* times,
-    and clicking it opens the handoff;
-  - the chip re-reads when the window regains focus after a minute away, and
-    when a connector's configuration changes;
-  - turning `nimbus.oncall.showStatusBarItem` off hides the chip and stops the
-    poll at once, and *Show Who Is On Call* still works;
-  - *Show On-call Handoff*, and *Show On-call Handoff for…* with each window
-    (24 hours, 3 days, 7 days), *For one service…*, and *Custom…* — a valid
-    `-36h` / `yesterday-09:00`, an empty *Until*, and a window the Gateway
-    rejects (the box the message names reopens with the message and nothing is
-    sent twice); the tab shows incident records, or says they are not part of
-    the handoff on an older Gateway;
-  - against an older Gateway with no `oncall.now`: no chip, one warning from
-    *Show Who Is On Call*, and no further asks until reconnect;
-  - against a Gateway with `oncall.now` but no `oncall.handoff`: the chip
-    stays; both handoff commands warn once, and after that warn before any
-    pick or request until reconnect.
-
-- **Phase 7, PR 2 (the Incidents view, its tabs, the On-call brief).** Not yet
-  driven in a real editor. Check, against a live Gateway 12.7.4 or later with
-  PagerDuty connected and at least one assembled record:
-  - the view: open incidents first, newest first, then *Recently closed (N)*; a
-    refresh does not collapse that group; it re-reads about every 5 minutes
-    while visible and not while collapsed or hidden; each status row (no
-    incident source connected; connected but no records yet; the Gateway
-    stopped); a Gateway without `incident.list` shows its message once, until
-    reconnect;
-  - the record tab, in the editor and in the Markdown preview: the Gateway's
-    Markdown stays inside the fence, nothing in it is clickable or fetched; the
-    two remediation lines pasted into PowerShell, `cmd.exe` and a POSIX shell,
-    each one command, and the listing they run is what the tab promised; a
-    record whose trigger item has left the index; a record with no cascade;
-  - the timeline tab on a real record (the *may be missing* notes first), and
-    the findings tab from a row with a service, from a row without one, from the
-    title bar, and with 500 findings;
-  - a record the Gateway has pruned since the last load (the not-found message,
-    then *Refresh*), and the Gateway restarted between loading and clicking (the
-    *connection changed* message, nothing re-sent);
-  - the On-call brief from the palette, the Agents view and a PagerDuty row (a
-    non-PagerDuty row offers no brief): each pick shape, the preview's text
-    (and the `{}` omission), a cancel at the preview that sends nothing, and a
-    reconnect during the preview that sends through the new connection;
-  - a run with no active incident assigned (information, not an error), a
-    service with none, an identity the Gateway cannot resolve (the warning in
-    plain text, no CLI flag shown anywhere), a closed incident chosen
-    explicitly (accepted), and a slow synthesis completing inside 120 s;
-  - the brief tab: freshness first, the service-mapping line against an
-    unmapped PagerDuty service, no addresses anywhere, and every link opening
-    only if it is http(s).
+- **Service surfaces (Phase 5).** Confirmed: the *Service* section's owners
+  line and deploy verdict, the blame hover's `Service:` part, the *Deploy
+  check* group (on demand, staying collapsed after *Refresh Your Branch*, its
+  row opening the check tab), and *Who owns this?* sending a repo-relative
+  path. Not yet checked:
+  - a catalog cut at 1,000 (the truncation note), and a repository not in it;
+  - markup such as `**bold** [x](command:…)` in a service id or owner showing
+    literally;
+  - the rows kept while the catalog expires and refills; *Refresh Services* and
+    a reconnect re-reading the section;
+  - a Gateway without `services.list` (`-32601`).
+- **Briefs and flags (Phase 5).** Confirmed: *Decisions here* (the pick, this
+  repository's service first; the preview naming the service and no file; a
+  sent brief's tab), *What does this mean?* pre-filling the word at the cursor
+  and Escape sending nothing, the flag hover on a known name (verdict,
+  environments, link) and not on the word's other segment, and *Show Feature
+  Flags…* for a service. Not yet checked:
+  - *What changed lately?*; *What does this mean?* with a selection and an
+    empty answer;
+  - the hover with `nimbus.flags.showHover` off, and a flag title holding
+    markup;
+  - *Show Feature Flags…* with *All flags*, disconnected, and over 500 flags.
+- **Phase 6, PR 1 (pre-review, deploy risk, IaC drift).** Confirmed:
+  *Pre-review* on PR #171 straight after a branch switch, and on a branch with
+  no PR (the *Sync Branch Now* offer); the deploy-check document with
+  `fail_at` set and an escalated verdict (`deploy risk elevated (escalated)`,
+  *couldn't tell* factors); the *Infrastructure drift* row on a `.tf` file in
+  the approved workdir and no heading on a TypeScript file; *Show IaC Drift*,
+  its command quoting the path. Every drift check failed with *prepare: the
+  prepare tool is unavailable*: the Gateway loads the `iac` tools only at
+  start, and `nimbus connector auth iac --enable` ran after it started (a
+  Gateway ask in `docs/ROADMAP.md`). Not yet checked:
+  - a drift check that runs, and a `.tf` file in a module below the workdir;
+  - *Pre-review* from the PR row, on a detached HEAD and with no remote;
+  - the deploy check with `fail_at` unset.
+- **Phase 6, PR 2 (pre-mortem, secret scan).** Confirmed: the pre-mortem's
+  preview (the write first, *Send* and *Show full text* only), and an epic the
+  index does not hold reported as an error with nothing written; *Scan the
+  Index for Secrets…* (the pause warning, *Code only*, a result with no
+  findings) and *Go to Secret Finding…* after it. Not yet checked:
+  - a pre-mortem on a real Jira or Linear epic (it writes paused watchers),
+    and *Show full text* showing `{ epicRef }`;
+  - a scan with findings, and every *Go to Secret Finding…* case: a code
+    finding at *near line N*, a link, a moved file, a symlink swapped after
+    the scan, a secret-named file, nothing in the Problems panel.
+- **Phase 7, PR 1 (on-call chip, who is on call, shift handoff).** Driven
+  against the demo Gateway. Confirmed: the chip reading *On call*, its tooltip
+  listing the shifts and the stale schedule with a warning icon, a click
+  opening the handoff; the chip hidden with no schedule indexed (the tester's
+  own Gateway); *Show On-call Handoff for…* with *Custom…* (`-36h` and an empty
+  *Until*), and a window the Gateway rejects reopening *From* with its reason.
+  Not yet checked:
+  - *Nobody on call*, a name or *N on call*, and a failed refresh;
+  - the focus and connector-change re-reads, and the setting turned off;
+  - an older Gateway without `oncall.now` or `oncall.handoff`.
+- **Phase 7, PR 2 (the Incidents view, its tabs, the On-call brief).** Driven
+  against the demo Gateway. Confirmed: the view's open record, the record tab
+  (the Gateway's Markdown fenced, the two remediation lines as text), the
+  timeline and findings tabs, the On-call brief from the palette on a
+  PagerDuty incident (preview, tab, freshness first), and *Reconnect to
+  Gateway* moving to a Gateway with no incident source. Not yet checked:
+  - *Recently closed (N)*, the 5-minute refresh while visible, a Gateway
+    without `incident.list`;
+  - a pruned record, and the Gateway restarted between load and click;
+  - the brief from the Agents view and a row, the `{}` and service picks, a
+    reconnect during the preview, and its three refusals.
 - **Phase 8, PR 1 (My standup, My contribution record, How are our services
-  doing?).** Not yet driven in a real editor. Check, against a live Gateway
-  12.7.4 or later:
-  - the standup, each window, with `me_person_id` set, with only `git config
-    user.email`, and with neither (the refusal's wording, and that the
-    Gateway's own message is only in the log); the preview's text and
-    omission; *Always send Agent Briefs here* covering all three briefs;
-  - the contribution record, each window, resolved and unresolved (including
-    with only `me_person_id` set, which 12.7.4 ignores here: the unresolved
-    sentence must say so, and the Gateway's `me_person_id` gap must be only in
-    the log); the preview's JSON showing no `personId`; a lane that fails (a
-    pass never run) reading *could not be measured*, never zero;
-  - excellence for a repository service, another declared service, a team from
-    the catalog, and all; a service removed from `nimbus.toml` since the
-    catalog was read (the reopened pick, the service gone from it); the teams
-    list showing no address, and an owner listed only by e-mail counted;
-  - a Gateway note that names `--person`, `--service` or `--team` shown once as
-    the terminal-option sentence, with each original in the log.
-- **Phase 8, PR 2 (the morning briefing, a tour, the people card).** Not yet
-  driven in a real editor. Check, against a live Gateway 12.7.4 or later:
-  - *Show Morning Briefing* with a run today, a run from yesterday (the
-    not-today line), briefing disabled, a demo Gateway, and never run (each
-    message's wording); *Show Earlier Briefings…* including a failed run, and a
-    run pruned between the list and the click (the pick reopens); the tab in the
-    editor and in the Markdown preview — nothing fetched, nothing clickable
-    inside the fence;
-  - *Show a Tour…* on a Gateway with several roots (the statement holds), with
-    no incidents (`oncall` skipped), and each shown command pasted into
-    PowerShell, `cmd.exe` and a POSIX shell; on Windows, whether the `why`
-    step's command is shown or hidden (an unquoted path is hidden);
-  - *Show Person* from a *Your branch* reviewer row and from the palette after
-    *Who owns this?* and after a standup; a second click inside 10 minutes
-    making no call (the Gateway's log); the time a `people.get` takes on the
-    tester's index, recorded in `docs/architecture.md`'s *Your team and your
-    day (PR 2)*; no address anywhere on the card or in the log;
-  - a reviewer row clicked after a reconnect, before the view reloads, opening
-    the pick rather than sending the old id; and a **direct connected →
-    connected Gateway swap** (no disconnected state between the two), checking
-    whether the reviewer map briefly rebuilds from the old Gateway's reviews
-    before the watcher re-reads — unchecked so far.
+  doing?).** Confirmed: each brief's pick, preview (the standup's and the
+  record's saying the Gateway resolves you; the record's body `{}`, so no
+  `personId`) and tab; excellence for this repository's service. On the
+  tester's index both briefs resolved through `git config user.email` to a
+  person with no GitHub account linked, so they showed no pull requests:
+  the GitHub side is a second person record (`asafgolombek`), which is the
+  Gateway's identity gap the tabs already state. Not yet checked:
+  - `me_person_id` set, and neither identity resolving;
+  - excellence for a team and for a service removed since the catalog read;
+  - a Gateway note naming `--person`, `--service` or `--team`.
+- **Phase 8, PR 2 (the morning briefing, a tour, the people card).** Confirmed:
+  *Show Morning Briefing* with a run today, and against a demo Gateway (its
+  message); *Show Earlier Briefings…* opening an older run with its not-today
+  line; *Show a Tour…* (on Windows both path-carrying steps hidden, as ruled);
+  *Show Person* from the palette after *Who owns this?*, from a reviewer row's
+  menu and from the pick, with no address on any card; `people.get` timed
+  (see `architecture.md`). Not yet checked:
+  - a failed and a pruned run, briefing disabled, and never run;
+  - a second click inside 10 minutes making no call;
+  - a reviewer row clicked after a reconnect, and a direct connected →
+    connected swap: `nimbus.socketPath` is read only on connect, so changing
+    it does nothing until *Reconnect to Gateway*, which passes through
+    *disconnected*.
 
 ## Conventions
 

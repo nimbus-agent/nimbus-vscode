@@ -402,6 +402,13 @@ export function createSecretScan(deps: SecretScanDeps): {
       return;
     }
     const record = last;
+    // An empty Quick Pick reads as broken: say the last scan found nothing.
+    if (record.rows.length === 0) {
+      await deps.info(
+        `The last scan of ${oneLine(scopeLabel(record.scope))} found no likely secrets.`,
+      );
+      return;
+    }
     const openable: PickItem<LocatedFinding>[] = [];
     const rest: PickItem<LocatedFinding>[] = [];
     for (const row of sortFindings(record.rows)) {

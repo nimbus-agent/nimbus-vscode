@@ -1599,7 +1599,13 @@ Three briefs and a feature-flag surface, the second half of Phase 5.
 - **The hover matches the segment under the cursor.** The word is widened over
   `-`, `.` and `:`; the whole word is tried first, then only the
   `.`/`:`-delimited segment the cursor is in, so `config.flags.new-nav`
-  finds `new-nav` but a neighbouring segment does not. One match is read with
+  finds `new-nav` but a neighbouring segment does not. Each flag is listed
+  under its key **and** its bare name, the part after the key's last `:`:
+  every provider keys a flag with a prefix (`<project>:<flag>` for
+  LaunchDarkly, Flagsmith and Unleash, `<kind>:<id>` for Statsig) while code
+  names only the flag, so a map of keys alone never matched a word in a real
+  file (the F5 round of 2026-12-15, on an Unleash flag `default:codeLens`). A
+  name two projects share lists both flags. One match is read with
   `flagsShow("<provider>:<key>")` (a bare key can be ambiguous; the provider
   prefix cannot). The hover is a single **untrusted** `MarkdownString`: keys,
   titles, environments and URLs come from a flag provider, so they are
@@ -1649,17 +1655,23 @@ troubleshooter that hangs on the half-broken Gateway it is opened for.
   `{ limit: 200 }` alone returned the ledger's first 200 rows — on a real
   12.7.4 install, four months old out of 37,000, which also made every append
   read come back full and reload (found in the F5 round of 2026-12-14).
-  `readNewest` reads `{ since: now − window, limit: 5,000 }` over widening
+  `readNewest` reads `{ since: now − window, limit: 1,000 }` over widening
   windows (5 min, 1 h, 1 d, 7 d, 30 d, 365 d, then the whole ledger, and a
   window reaching past the epoch is the whole ledger) until one holds 200
   rows, and keeps the 200 highest ids. A window that comes back at the
-  5,000-row cap was cut off at its *old* end, so it is never shown as is: it is
+  1,000-row cap was cut off at its *old* end, so it is never shown as is: it is
   halved toward the last window that held too few, up to 12 times, until one
   fits. If none does (thousands of rows inside one step, or one millisecond),
   the narrowest overflowing window's rows are joined to the complete smaller
   window's: the smaller window's newest rows show, but of a burst too dense to
-  split only its oldest 5,000 come back, the most an oldest-first read allows.
-  Never an empty view for a ledger with rows. The limit is clamped to 4,999, the most a complete window can
+  split only its oldest 1,000 come back, the most an oldest-first read allows.
+  The read is 1,000 rows, not the 5,000 the Gateway allows: the client refuses
+  any reply line over 1 MB and then drops the **whole connection**, failing
+  every other call in flight. A row is about 220 bytes with its summary capped
+  at 256 on the Gateway, so 5,000 rows passed 1 MB on a real ledger with a busy
+  day of syncs (the F5 round of 2026-12-15: Audit, Sessions, Incidents and the
+  catalog all failed with *Message exceeds 1MB line limit*).
+  Never an empty view for a ledger with rows. The limit is clamped to 999, the most a complete window can
   hold, and a load superseded by a refresh stops reading. `appendLatest` does nothing until the view has
   loaded on this connection (a view nobody opened costs no reads), reloads in
   full when its cache is empty, and otherwise reads `egressList { since:
@@ -2342,6 +2354,9 @@ touches a terminal (`createTerminal`, `sendText`).
   from a reviewer row's context menu or the palette, one read per click. It is
   not on the blame hover either: the hover holds a name and an address, never a
   person id, and an author→person lookup is a Gateway ask (owner ruling 1).
+  Measured in the F5 round of 2026-12-15 on Gateway 12.7.4: a `people.get`
+  for a person with 473 items took about 120 ms (three reads, 114–122 ms), and
+  the card opened about 1.3 s after the pick.
 - **The registry is exactly owner ruling 1's set.** `known-people.ts` holds
   the people the editor already has a person id for in this window, from three
   sources, each replacing its own entries on every update so the set is what

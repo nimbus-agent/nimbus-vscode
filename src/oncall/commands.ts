@@ -145,9 +145,15 @@ export function createOncallCommands(deps: OncallCommandDeps): {
     return until === undefined ? undefined : withService(since, until);
   }
 
+  // The Gateway's reason also leads the prompt: an editor does not run
+  // validateInput on a box's initial value, so on a real reopen the reason
+  // stayed hidden until the user typed.
+  const withComplaint = (prompt: string, complaint: string | undefined): string =>
+    complaint === undefined ? prompt : `${complaint} — ${prompt}`;
+
   const askFrom = async (value: string, complaint?: string): Promise<string | undefined> => {
     const v = await deps.input({
-      prompt: FROM_PROMPT,
+      prompt: withComplaint(FROM_PROMPT, complaint),
       value,
       validateInput: (x) =>
         complaint !== undefined && x === value
@@ -159,7 +165,7 @@ export function createOncallCommands(deps: OncallCommandDeps): {
 
   const askUntil = async (value: string, complaint?: string): Promise<string | undefined> => {
     const v = await deps.input({
-      prompt: UNTIL_PROMPT,
+      prompt: withComplaint(UNTIL_PROMPT, complaint),
       value,
       validateInput: (x) =>
         complaint !== undefined && x === value

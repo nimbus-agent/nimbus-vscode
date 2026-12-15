@@ -261,7 +261,8 @@ describe("showHandoffFor", () => {
       });
       await t.cmds.showHandoffFor();
       const reopened = t.inputOpts[2];
-      expect(reopened?.prompt).toBe(UNTIL_PROMPT);
+      // The reason leads the prompt too: an editor does not validate a box's initial value.
+      expect(reopened?.prompt).toBe(`oncall.handoff: until: not a time second — ${UNTIL_PROMPT}`);
       expect(reopened?.value).toBe("bogus");
       expect(reopened?.validateInput("bogus")).toBe("oncall.handoff: until: not a time second");
       expect(reopened?.validateInput("-1d")).toBeUndefined();
@@ -279,7 +280,7 @@ describe("showHandoffFor", () => {
       });
       await t.cmds.showHandoffFor();
       expect(t.inputOpts.slice(2).map((i) => [i.prompt, i.value])).toEqual([
-        [FROM_PROMPT, "nope"],
+        [`oncall.handoff: since: bad — ${FROM_PROMPT}`, "nope"],
         [UNTIL_PROMPT, ""],
       ]);
       expect(t.inputOpts[2]?.validateInput("nope")).toBe("oncall.handoff: since: bad");
@@ -306,7 +307,11 @@ describe("showHandoffFor", () => {
         sends: [rpcError(-32602, "oncall.handoff: until: not a time")],
       });
       await t.cmds.showHandoffFor();
-      expect(t.inputOpts.map((i) => i.prompt)).toEqual([FROM_PROMPT, UNTIL_PROMPT, UNTIL_PROMPT]);
+      expect(t.inputOpts.map((i) => i.prompt)).toEqual([
+        FROM_PROMPT,
+        UNTIL_PROMPT,
+        `oncall.handoff: until: not a time — ${UNTIL_PROMPT}`,
+      ]);
       expect(t.calls).toHaveLength(1);
       expect(t.opened).toEqual([]);
       expect(t.messages).toEqual([]);

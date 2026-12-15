@@ -317,6 +317,7 @@ which owns the width of the client surface.
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
+| A reply over the 1 MB line limit failing only its own call, not the whole connection (today the reader latches and every call in flight fails with it; seen 2026-12-15, when one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together) | Every view |
 
 `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every other method the earlier table
 listed, the per-call timeout on `agentInvoke` / `askStream` included.
@@ -340,6 +341,8 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | An index on `item(author_id)`, so `people.get`'s item count is not a full table scan (today each card costs one, which is why it is read only on a click and cached, misses included) | *Show Person* |
 | `tour.plan` with a root or repository parameter, so the tour can be about the folder open here (today its first step takes the first configured root with indexed code) | *Show a Tour…* |
 | `tour.plan` quoting every path that holds a backslash: an unquoted Windows path (`C:\repo\a.ts`) fails the editor's command allowlist, so on Windows that step's command is hidden | *Show a Tour…* |
+| The `iac` connector's tools loaded when `nimbus connector auth iac --enable` runs, not only at Gateway start (seen 2026-12-15: every drift check failed with *prepare: the prepare tool is unavailable* until a restart) | *Show IaC Drift*, the *Infrastructure drift* row |
+| The filesystem connector pruning items under a removed directory, such as a deleted git worktree (seen 2026-12-15: 40 of 50 related items were copies under removed worktrees; the editor now drops them) | The context panel's *Related* |
 
 Every earlier ask — Nimbus
 [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual

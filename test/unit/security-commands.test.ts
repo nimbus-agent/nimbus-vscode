@@ -631,6 +631,15 @@ describe("goTo", () => {
     expect(t.pick).not.toHaveBeenCalled();
   });
 
+  test("after a scan with no findings says so, rather than opening an empty pick", async () => {
+    const { t, s } = await scanned([]);
+    await s.goTo();
+    expect(t.info).toHaveBeenCalledWith(
+      "The last scan of code (filesystem) found no likely secrets.",
+    );
+    expect(t.pick).not.toHaveBeenCalled();
+  });
+
   async function scanned(
     findings: SecurityFinding[],
     t = make(),
