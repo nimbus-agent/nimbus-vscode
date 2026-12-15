@@ -36,12 +36,14 @@ import type { ReviewThread } from "./branch/threads.js";
 import { createWalkController, type StepPresenter } from "./branch/walk-controller.js";
 import { createBranchWatcher } from "./branch/watcher.js";
 import { createBriefCommands } from "./briefs/commands.js";
+import type { ScopeList } from "./briefs/excellence-input.js";
 import { createNamespaceStore } from "./briefs/namespace-store.js";
 import { type OncallBriefDeps, runOncallBrief } from "./briefs/oncall-command.js";
 import { sameFile, toRelativeRef, whyParams } from "./briefs/params.js";
 import { createPeekHover } from "./briefs/peek-hover.js";
 import { runPremortem } from "./briefs/premortem-command.js";
 import { registerWhyPeekHover } from "./briefs/real-hover.js";
+import { createTeamDayCommands } from "./briefs/team-day-commands.js";
 import { createAttachEntry, type DropEntry, type IndexHit } from "./chat/attach-entry.js";
 import { createAttachmentCache } from "./chat/attachment-cache.js";
 import { toRepoRelative } from "./chat/attachment-paths.js";
@@ -100,6 +102,7 @@ import {
   gateRawBriefs,
   gateRawParticipantBriefs,
   gateRawWorkflowRun,
+  gateTeamDayBriefs,
   isEgressCancelled,
   type ProgressRunner,
 } from "./egress/gated-client.js";
@@ -2092,26 +2095,42 @@ export function activateWithDeps(
     return editor?.document.uri.scheme === "file" ? editor : undefined;
   };
 
+  // The service catalog as the pickers see it: the active file's repository's
+  // services, then every one, or why there are none. Never rejects. An empty
+  // catalog is still `ok` — the scope pick says so itself.
+  const catalogScope = async (): Promise<ScopeList> => {
+    try {
+      const read = await catalogCache.get();
+      if (read.kind === "disconnected") {
+        return { ok: false, reason: "not connected to the Gateway" };
+      }
+      if (read.kind === "unsupported") {
+        return { ok: false, reason: "this Gateway has no service catalog" };
+      }
+      if (read.kind === "failed") return { ok: false, reason: read.message };
+      const all = read.read.services;
+      const editor = activeFileEditor();
+      const forge = editor === undefined ? undefined : await forgeForPath(editor.document.fileName);
+      return {
+        ok: true,
+        repo: forge === undefined ? [] : servicesForRepo(all, repoUrn(forge)),
+        all,
+      };
+    } catch (e) {
+      log.debug(`service picker catalog failed: ${errMsg(e)}`);
+      return { ok: false, reason: errMsg(e) };
+    }
+  };
+
   // The catalog behind the service pickers (the per-service briefs and Show
-  // Feature Flags): the active file's repository's services, then every one.
-  // Never rejects. undefined — only *All services* / *All flags* offered — when
-  // disconnected, on an older Gateway with no catalog (`unsupported`), when the
-  // read failed, or when the catalog is empty.
+  // Feature Flags), over catalogScope. undefined — only *All services* / *All
+  // flags* offered — when disconnected, on an older Gateway with no catalog
+  // (`unsupported`), when the read failed, or when the catalog is empty.
   const servicePickCatalog = async (): Promise<
     { repo: readonly ServiceView[]; all: readonly ServiceView[] } | undefined
   > => {
-    try {
-      const read = await catalogCache.get();
-      if (read.kind !== "ok") return undefined; // disconnected, unsupported or failed
-      const all = read.read.services;
-      if (all.length === 0) return undefined;
-      const editor = activeFileEditor();
-      const forge = editor === undefined ? undefined : await forgeForPath(editor.document.fileName);
-      return { repo: forge === undefined ? [] : servicesForRepo(all, repoUrn(forge)), all };
-    } catch (e) {
-      log.debug(`service picker catalog failed: ${errMsg(e)}`);
-      return undefined;
-    }
+    const r = await catalogScope();
+    return r.ok && r.all.length > 0 ? { repo: r.repo, all: r.all } : undefined;
   };
 
   const briefCommands = createBriefCommands({
@@ -2551,6 +2570,25 @@ export function activateWithDeps(
     latch: unsupportedLatch,
   };
   register("nimbus.brief.oncall", (arg) => runOncallBrief(oncallBriefDeps, arg));
+
+  // My standup, My contribution record and How are our services doing?:
+  // gated under "brief", with the client resolved only after the preview
+  // clears. None takes an argument — the contribution record is only ever
+  // about you — so nothing a caller passes is forwarded.
+  const teamDay = createTeamDayCommands({
+    ...commandUi,
+    gated: gateTeamDayBriefs(
+      () => (connection.current().kind === "connected" ? nimbus() : undefined),
+      egressGate,
+      runWithProgress,
+    ),
+    connected: () => connection.current().kind === "connected",
+    latch: unsupportedLatch,
+    services: catalogScope,
+  });
+  register("nimbus.brief.standup", () => teamDay.standup());
+  register("nimbus.brief.negotiate", () => teamDay.negotiate());
+  register("nimbus.brief.excellence", () => teamDay.excellence());
 
   register("nimbus.refreshServices", () => {
     dropServiceCaches();
