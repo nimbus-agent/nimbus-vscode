@@ -86,6 +86,18 @@ function laterRunLine(
   return `A later run, ${formatRelativeTime(now, at)}, ${word}${tail}.`;
 }
 
+/**
+ * The selected run's own outcome when it was not `ok` (a run opened from
+ * *Show Earlier Briefings…* may be skipped or failed). Apart from
+ * `laterRunLine`, which is about a different, later run.
+ */
+function runStatusLine(run: BriefingRun): string | undefined {
+  if (run.status === "ok") return undefined;
+  const word = statusWord(proseLine(str(run.status), 500));
+  const tail = tailAfterStatus(run.errorMsg, (s) => proseLine(s, 500));
+  return `This run ${word}${tail}.`;
+}
+
 function freshnessLines(
   run: BriefingRun,
   status: BriefingStatusResult | undefined,
@@ -124,6 +136,8 @@ export function renderBriefing(
 ): string {
   const when = formatTabTime(opts.now, isNum(run.firedAt) ? run.firedAt : null);
   const out: string[] = ["# Morning briefing", "", `${when} · ${sourceText(run.firedBy)}`, ""];
+  const own = runStatusLine(run);
+  if (own !== undefined) out.push(own, "");
   const headline = proseLine(str(run.headline), 500);
   if (headline !== "") out.push(headline, "");
   const counts = countsLine(run.counts);

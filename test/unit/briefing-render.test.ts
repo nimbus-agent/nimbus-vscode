@@ -294,3 +294,53 @@ describe("PR #190 review: a recorded success with no briefing", () => {
     expect(lastRunSucceeded(status({ lastRun: 3 }))).toBe(false);
   });
 });
+
+describe("PR #190 review: the selected run's own status", () => {
+  const header = (md: string): string[] => md.split("\n").slice(0, 6);
+  it("names a non-ok run's status and error just under the header", () => {
+    const md = renderBriefing(
+      run({ status: "failed", errorMsg: "the calendar timed out" }),
+      undefined,
+      { now: NOW, laterRunLine: false },
+    );
+    expect(header(md)).toEqual([
+      "# Morning briefing",
+      "",
+      expect.stringContaining("· by schedule"),
+      "",
+      "This run failed: the calendar timed out.",
+      "",
+    ]);
+  });
+  it("leaves the error out when null or blank, and escapes and clamps both at 500", () => {
+    for (const errorMsg of [null, "  \n "]) {
+      const md = renderBriefing(run({ status: "skipped", errorMsg }), undefined, opts);
+      expect(md).toContain("\nThis run skipped.\n");
+    }
+    const md = renderBriefing(
+      run({ status: "a*b", errorMsg: `*x*${"e".repeat(600)}` }),
+      undefined,
+      opts,
+    );
+    expect(md).toContain("This run a\\*b: \\*x\\*");
+    expect(md).toContain(`${"e".repeat(400)}`);
+    expect(md).not.toContain("e".repeat(500));
+  });
+  it("uses did not succeed for a missing or blank status word", () => {
+    for (const st of [undefined, "  "]) {
+      expect(renderBriefing(run({ status: st, errorMsg: "boom" }), undefined, opts)).toContain(
+        "This run did not succeed: boom.",
+      );
+    }
+  });
+  it("adds nothing for an ok run, and stays apart from the later-run line", () => {
+    expect(renderBriefing(run(), undefined, opts)).not.toContain("This run ");
+    const later = new Date(2026, 11, 15, 8, 0, 0).getTime();
+    const s = status({
+      lastRun: { ...run(), id: "br_2", firedAt: later, status: "failed", errorMsg: "late" },
+    });
+    const md = renderBriefing(run({ status: "skipped", errorMsg: "early" }), s, opts);
+    expect(md).toContain("This run skipped: early.");
+    expect(md).toContain("A later run, 2h ago, failed: late.");
+  });
+});

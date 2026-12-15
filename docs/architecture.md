@@ -2269,7 +2269,10 @@ touches a terminal (`createTerminal`, `sendText`).
   than sending one Gateway's id to another. `ERR_BRIEFING_NOT_FOUND`, a run
   pruned in between (matched by token before the code, though it arrives on
   `-32602`), says how many days the Gateway keeps briefings and reopens the
-  pick, read again.
+  pick, read again. A picked run that did not succeed says so under the
+  header (*This run failed: …*), its status through the same word rule as
+  the later-run line and its error escaped and cut at 500, left out when
+  blank; the later-run line stays a separate thing, about a different run.
 - **One latch for the namespace.** A `-32601` on any `briefing.*` method
   latches all four, since the namespace is present or absent as a whole.
 
