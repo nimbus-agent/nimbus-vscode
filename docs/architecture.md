@@ -1989,9 +1989,12 @@ imports no `vscode`; the tree view is created in `extension.ts`.
   Owner ruling. The Gateway **stores** each proposal row as it lists them, so a
   read that looked harmless would write on the Gateway from a tab opening. The
   record and timeline tabs instead show `nimbus incident remediate <id>` and its
-  `--pick <n> --dry-run` form as two fenced `sh` lines (a fence, so a
+  `--pick N --dry-run` form as two fenced `sh` lines (a fence, so a
   triple-click copies one command), for an id of the form `inc_` plus 16 hex
-  digits; any other id shows a sentence and no command. The editor never runs
+  digits; any other id shows a sentence and no command. The placeholder is a
+  bare `N`, and the prose says to replace it: the earlier `<n>`, pasted
+  unedited, made a shell read `<n> --dry-run` as redirections and create or
+  overwrite a file named `--dry-run`. The editor never runs
   either. `egress-choke-point.test.ts` fails if the method's name appears in any
   file under `src/`, and `IncidentsClientLike` simply lacks it.
 - **Two list reads, one status decided after the merge.** `incidentList({ open:

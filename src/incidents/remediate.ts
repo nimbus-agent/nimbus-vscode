@@ -17,8 +17,8 @@ export function remediationMarkdown(id: string): string {
     heading,
     "To see the remediation proposals for this incident, run:",
     `\`\`\`sh\nnimbus incident remediate ${id}\n\`\`\``,
-    "The Gateway works them out and stores them when you run this. To see what one would do without running it, pick it by its number:",
-    `\`\`\`sh\nnimbus incident remediate ${id} --pick <n> --dry-run\n\`\`\``,
+    "The Gateway works them out and stores them when you run this. To see what one would do without running it, pick it by its number, replacing N with the proposal's number:",
+    `\`\`\`sh\nnimbus incident remediate ${id} --pick N --dry-run\n\`\`\``,
     "To run one, drop --dry-run; you approve it at the terminal. The editor cannot run either.",
   ].join("\n\n");
 }

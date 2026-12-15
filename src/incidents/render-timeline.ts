@@ -22,8 +22,10 @@ function eventLine(e: IncidentTimelineEvent, now: number): string {
   const when = typeof e.atMs === "number" ? formatTabTime(now, e.atMs) : "unknown time";
   const head = `${when} · ${proseLine(str(e.source), FIELD_MAX)} · ${proseLine(str(e.kind), FIELD_MAX)}`;
   const observed = e.atBasis === "observed" ? " (when the index saw it)" : "";
-  const item = typeof e.itemId === "string" ? ` · ${inlineCode(oneLine(e.itemId))}` : "";
-  const rule = typeof e.rule === "string" ? ` · rule ${inlineCode(oneLine(e.rule))}` : "";
+  const itemId = oneLine(str(e.itemId));
+  const ruleId = oneLine(str(e.rule));
+  const item = itemId === "" ? "" : ` · ${inlineCode(itemId)}`;
+  const rule = ruleId === "" ? "" : ` · rule ${inlineCode(ruleId)}`;
   return `${head}: ${proseLine(str(e.text), TEXT_MAX)}${observed}${item}${rule}`;
 }
 
@@ -35,7 +37,7 @@ export function renderTimeline(t: IncidentTimelineResult, now: number): string {
       : `Version ${t.version} of ${t.currentVersion}`;
   parts.push(`# ${version}`);
   const notes: unknown[] = Array.isArray(t.notes) ? t.notes : [];
-  const noteLines = notes.filter((n): n is string => typeof n === "string" && n !== "");
+  const noteLines = notes.filter((n): n is string => typeof n === "string" && oneLine(n) !== "");
   if (noteLines.length > 0) {
     parts.push(
       [

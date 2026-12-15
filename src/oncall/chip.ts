@@ -1,5 +1,5 @@
 import type { OncallNowResult, OncallShiftView } from "@nimbus-dev/client";
-import { plainLine } from "../markdown-text.js";
+import { noCodicons, plainLine } from "../markdown-text.js";
 import { formatRelativeTime, formatWallTime } from "../sidebar/relative-time.js";
 import type { DisposableLike, StatusBarItemHandle } from "../vscode-shim.js";
 import { ONCALL_STALE_MS, type OncallNowCache, type OncallRead } from "./now-cache.js";
@@ -29,7 +29,7 @@ export type ChipView = {
 
 /** A Gateway string for the chip text: one line, 40 chars, `$(` written `\$(`. */
 export function chipName(s: string): string {
-  return plainLine(s, 40).replaceAll("$(", "\\$(");
+  return noCodicons(plainLine(s, 40));
 }
 
 const tipText = (s: string): string => plainLine(s, 80);

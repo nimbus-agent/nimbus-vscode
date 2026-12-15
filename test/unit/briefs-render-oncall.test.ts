@@ -1,6 +1,7 @@
 import type { OncallBrief } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { ONCALL_BRIEF_TITLE, renderOncall } from "../../src/briefs/render-oncall.js";
+import { formatTabTime } from "../../src/sidebar/relative-time.js";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 const MIN = 60_000;
@@ -220,7 +221,7 @@ describe("renderOncall", () => {
     expect(out).toContain("+12 −3, 4 files");
     expect(out).toContain("a diffstat, not the diff.");
     expect(out).toContain("CI \\#9");
-    expect(out).toContain("failure");
+    expect(out).toContain(`failure · ran ${formatTabTime(NOW, NOW - 45 * MIN)}`);
   });
 
   it("says no deployment when bound and none", () => {
@@ -308,6 +309,42 @@ describe("renderOncall", () => {
     );
     expect(out).toContain("3 more entries were cut for length.");
     expect(out).toContain("_Data gaps: lane failed_");
+  });
+
+  it("clamps gap text to 500 before escaping it", () => {
+    const out = render(
+      brief({
+        gaps: [
+          {
+            category: "data",
+            detail: `${"*".repeat(600)}\nx`,
+            remediation: `${"r".repeat(600)}`,
+          } as never,
+        ],
+      }),
+    );
+    expect(out).toContain(`_Data gaps: ${"\\*".repeat(500)}… (${"r".repeat(500)}…)_`);
+    expect(out).not.toContain("r".repeat(501));
+    expect(out).not.toContain("\\*".repeat(501));
+  });
+
+  it("renders none_on_call and no_match", () => {
+    const base = { asOfMs: NOW, shifts: [], next: [], sources: [], gaps: [] };
+    expect(render(brief({ onCallNow: { ...base, status: "none_on_call" } }))).toContain(
+      "Nobody is on call for this service now, by the indexed schedules.",
+    );
+    expect(render(brief({ onCallNow: { ...base, status: "no_match" } }))).toContain(
+      "No indexed schedule covers this service.",
+    );
+  });
+
+  it("an unknown freshness reason says the sync time is unknown", () => {
+    const out = render(
+      brief({
+        syncFreshness: { lastSyncMs: null, ageMs: null, reason: "later" as never },
+      }),
+    );
+    expect(out.startsWith("PagerDuty's last sync time is unknown.")).toBe(true);
   });
 
   it("never shows an e-mail address", () => {

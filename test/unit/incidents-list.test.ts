@@ -222,5 +222,8 @@ describe("incident rows", () => {
     expect(incidentRows({ kind: "failed", message: "boom\nnow" }, NOW)).toEqual([
       { label: "Could not list incidents: boom now", iconId: "error" },
     ]);
+    expect(incidentRows({ kind: "failed", message: "e".repeat(300) }, NOW)).toEqual([
+      { label: `Could not list incidents: ${"e".repeat(80)}…`, iconId: "error" },
+    ]);
   });
 });

@@ -1,10 +1,13 @@
 import type { OncallBrief } from "@nimbus-dev/client";
-import { inlineCode, mdLink, oneLine, proseLine } from "../markdown-text.js";
+import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { shiftParts, sourceAgeLine } from "../oncall/text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { gapsFooter } from "./render.js";
 
 export const ONCALL_BRIEF_TITLE = "On-call brief.md";
+
+/** Each gap's detail and remediation, clamped unescaped before `gapsFooter` escapes them. */
+const GAP_MAX = 500;
 
 // `On-call brief.md`, from the structured `OncallBrief`. Pure. Only structured
 // fields are read: never the synthesis text, and never an e-mail address
@@ -65,8 +68,10 @@ function incidentSection(b: Rec, safe: Safe, now: number): string[] {
   if (meta.length > 0) out.push(meta.join(" · "), "");
   const facts: string[] = [`opened ${formatTabTime(now, num(inc.openedAtMs))}`];
   const n = Array.isArray(inc.assigneeEmails) ? inc.assigneeEmails.length : null;
-  if (n !== null)
-    facts.push(n === 0 ? "unassigned" : `assigned to ${n} ${n === 1 ? "person" : "people"}`);
+  if (n !== null) {
+    const who = n === 1 ? "person" : "people";
+    facts.push(n === 0 ? "unassigned" : `assigned to ${n} ${who}`);
+  }
   const svc = code(inc.pagerdutyServiceId);
   if (svc !== "") facts.push(`PagerDuty service ${svc}`);
   out.push(facts.join(" · "), "");
@@ -249,10 +254,10 @@ function changeSection(b: Rec, safe: Safe, now: number): string[] {
     const lines = [add === null ? "" : `+${add}`, del === null ? "" : `−${del}`].filter(
       (p) => p !== "",
     );
-    const stat = [
-      lines.join(" "),
-      files === null ? "" : `${files} ${files === 1 ? "file" : "files"}`,
-    ].filter((p) => p !== "");
+    const fileNoun = files === 1 ? "file" : "files";
+    const stat = [lines.join(" "), files === null ? "" : `${files} ${fileNoun}`].filter(
+      (p) => p !== "",
+    );
     const facts = [
       num(c.mergedAtMs) === null ? "" : `merged ${formatTabTime(now, num(c.mergedAtMs))}`,
       stat.join(", "),
@@ -263,7 +268,7 @@ function changeSection(b: Rec, safe: Safe, now: number): string[] {
   if (isRec(b.ciRun)) {
     const r = b.ciRun;
     out.push("## Its CI run", "", `**${link(r, safe, "(untitled run)")}**`, "");
-    const facts = [prose(r.conclusion, 80), formatTabTime(now, num(r.atMs))].filter(
+    const facts = [prose(r.conclusion, 80), `ran ${formatTabTime(now, num(r.atMs))}`].filter(
       (p) => p !== "",
     );
     out.push(facts.join(" · "), "");
@@ -296,20 +301,19 @@ function messagesSection(b: Rec, safe: Safe, now: number): string[] {
   return out;
 }
 
+function priorEnd(p: Rec, now: number): string {
+  const resolved = num(p.resolvedAtMs);
+  if (resolved !== null) return `resolved ${formatTabTime(now, resolved)}`;
+  return p.closed === true ? "closed" : "still open";
+}
+
 function priorSection(b: Rec, safe: Safe, now: number): string[] {
   const prior = list(b.priorIncidents);
   if (prior.length === 0) return [];
   const out = ["## Earlier incidents", ""];
   for (const p of prior) {
-    const resolved = num(p.resolvedAtMs);
-    const end =
-      resolved !== null
-        ? `resolved ${formatTabTime(now, resolved)}`
-        : p.closed === true
-          ? "closed"
-          : "still open";
     out.push(
-      `- ${link(p, safe, "(untitled incident)")} · opened ${formatTabTime(now, num(p.openedAtMs))} · ${end}`,
+      `- ${link(p, safe, "(untitled incident)")} · opened ${formatTabTime(now, num(p.openedAtMs))} · ${priorEnd(p, now)}`,
     );
   }
   const counts = isRec(b.counts) ? b.counts : {};
@@ -336,14 +340,16 @@ export function renderOncall(
     ...priorSection(r, safeUrl, now),
   ];
   const cut = num(r.truncatedCount);
-  if (cut !== null && cut > 0)
-    out.push(`${cut} more ${cut === 1 ? "entry was" : "entries were"} cut for length.`, "");
+  if (cut !== null && cut > 0) {
+    const entries = cut === 1 ? "entry was" : "entries were";
+    out.push(`${cut} more ${entries} cut for length.`, "");
+  }
   const gaps = (Array.isArray(r.gaps) ? r.gaps : [])
     .filter(isRec)
     .map((g) => ({
-      detail: typeof g.detail === "string" ? oneLine(g.detail) : "",
+      detail: typeof g.detail === "string" ? plainLine(g.detail, GAP_MAX) : "",
       ...(typeof g.remediation === "string" && oneLine(g.remediation) !== ""
-        ? { remediation: oneLine(g.remediation) }
+        ? { remediation: plainLine(g.remediation, GAP_MAX) }
         : {}),
     }))
     .filter((g) => g.detail !== "");

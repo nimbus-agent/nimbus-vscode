@@ -9,7 +9,9 @@ describe("remediationMarkdown", () => {
     const md = remediationMarkdown(ID);
     expect(md).toContain("## To act on it, at the terminal");
     expect(md).toContain(`\`\`\`sh\nnimbus incident remediate ${ID}\n\`\`\``);
-    expect(md).toContain(`\`\`\`sh\nnimbus incident remediate ${ID} --pick <n> --dry-run\n\`\`\``);
+    expect(md).toContain(`\`\`\`sh\nnimbus incident remediate ${ID} --pick N --dry-run\n\`\`\``);
+    expect(md).toContain("replacing N with the proposal's number");
+    expect(md).not.toContain("<n>");
     expect(md).toContain("you approve it at the terminal");
     expect(md).toContain("The editor cannot run either.");
   });

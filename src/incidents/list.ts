@@ -1,5 +1,5 @@
 import type { IncidentListResult, IncidentSummary } from "@nimbus-dev/client";
-import { plainLine } from "../markdown-text.js";
+import { noCodicons, plainLine } from "../markdown-text.js";
 import { codeUnitCompare } from "../services/repo-urn.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { SidebarItem } from "../sidebar/tree-view.js";
@@ -78,6 +78,17 @@ export function incidentDescription(s: IncidentSummary, now: number): string {
   return parts.join(" · ");
 }
 
+/** A Quick Pick item's label and description for a summary, with `$(` escaped. */
+export function incidentPickText(
+  s: IncidentSummary,
+  now: number,
+): { label: string; description: string } {
+  return {
+    label: noCodicons(plainLine(s.title, 80)),
+    description: noCodicons(incidentDescription(s, now)),
+  };
+}
+
 export const rowId = (id: string): string => `incident:${id}`;
 
 function iconFor(status: string): string {
@@ -130,7 +141,7 @@ export function incidentRows(load: IncidentLoad, now: number): SidebarItem[] {
       return [{ label: load.message, iconId: "info" }];
     case "failed":
       return [
-        { label: `Could not list incidents: ${plainLine(load.message, 200)}`, iconId: "error" },
+        { label: `Could not list incidents: ${plainLine(load.message, 80)}`, iconId: "error" },
       ];
     case "rows": {
       const rows = load.open.map((s) => row(s, now));

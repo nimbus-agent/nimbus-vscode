@@ -680,8 +680,9 @@ URI segment; any other id falls back to `Incident record.md`):
    To see the remediation proposals for this incident, run:
        nimbus incident remediate inc_0123456789abcdef
    The Gateway works them out and stores them when you run this. To see what
-   one would do without running it, pick it by its number:
-       nimbus incident remediate inc_0123456789abcdef --pick <n> --dry-run
+   one would do without running it, pick it by its number, replacing N with
+   the proposal's number:
+       nimbus incident remediate inc_0123456789abcdef --pick N --dry-run
    To run one, drop --dry-run; you approve it at the terminal. The editor
    cannot run either.
    ```
@@ -689,7 +690,9 @@ URI segment; any other id falls back to `Incident record.md`):
    rendered as prose plus two fenced `sh` lines (a fence, not inline code, so
    a triple-click copies exactly the line). An id of any other shape: *This
    record's id is not in the expected form; run `nimbus incident list` and
-   copy it from there.* No command is shown.
+   copy it from there.* No command is shown. The placeholder is a bare `N`,
+   never `<n>`: pasted unedited into a shell, `<n> --dry-run` is read as two
+   redirections and creates or overwrites a file named `--dry-run`.
 4. **The record** under *As the Gateway assembled it:* — `record.markdown`
    through the multi-line rule (stripped, clamped at 64,000 characters, in a
    `fenceFor` fence with info string `markdown`).
@@ -1062,7 +1065,7 @@ Unit tests for every pure module, including:
   `not_assembled` as messages.
 - **Remediation:** the command lines for `inc_0123456789abcdef`; no command for
   `inc_XYZ`, an id with a space, a `;`, a backtick or a newline; the dry-run
-  line carrying `--pick <n> --dry-run` in that order.
+  line carrying `--pick N --dry-run` in that order, and no `<n>`.
 - **Timeline:** notes first; `observed` wording; null `itemId` and `rule`;
   `ERR_INCIDENT_NOT_FOUND`'s message; no `version` ever sent; the title
   falling back to `Incident timeline.md` for a non-`inc_` id.

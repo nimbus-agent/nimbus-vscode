@@ -85,6 +85,14 @@ export function plainLine(s: string, max: number): string {
   return `${text}${clamped ? "…" : ""}`;
 }
 
+/**
+ * Plain text for a label that renders `$(name)` as a codicon (a Quick Pick item,
+ * the status bar): every `$(` written `\$(`, so Gateway text cannot draw an icon.
+ */
+export function noCodicons(text: string): string {
+  return text.replaceAll("$(", "\\$(");
+}
+
 /** `text` split on every line-break kind, each line with control, format and separator runs turned into one space. */
 export function splitStrippedLines(text: string): string[] {
   return text

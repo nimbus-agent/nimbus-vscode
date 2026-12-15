@@ -19,6 +19,10 @@ export const FINDINGS_LIMIT = 500;
 
 const DETAIL_MAX = 4096;
 const FIELD_MAX = 200;
+const KIND_RANK = new Map([
+  ["radar", 0],
+  ["anomaly", 1],
+]);
 
 export type FindingsScope =
   | { kind: "all" }
@@ -110,7 +114,7 @@ export function renderFindings(
     if (list === undefined) groups.set(kind, [x]);
     else list.push(x);
   }
-  const rank = (k: string): number => (k === "radar" ? 0 : k === "anomaly" ? 1 : 2);
+  const rank = (k: string): number => KIND_RANK.get(k) ?? 2;
   const kinds = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || codeUnitCompare(a, b));
   for (const kind of kinds) {
     const list = [...(groups.get(kind) ?? [])].sort(

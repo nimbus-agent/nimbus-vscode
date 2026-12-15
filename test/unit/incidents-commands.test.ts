@@ -259,6 +259,16 @@ describe("resolving the incident", () => {
     expect(label).not.toContain("\n");
   });
 
+  it("the pick escapes a codicon in Gateway text", async () => {
+    const odd = sum({ id: ID, title: "$(alert) down", severity: "$(zap)", service: "pay" });
+    const t = setup({ last: { kind: "rows", open: [odd], recent: [], openCapped: false } });
+    await t.cmds.showRecord();
+    const item = t.pickCalls[0]?.items[0];
+    expect(item?.label).toBe("\\$(alert) down");
+    expect(item?.description).toContain("\\$(zap)");
+    expect(item?.description).not.toMatch(/(^|[^\\])\$\(/);
+  });
+
   it("escaping the pick sends nothing", async () => {
     const t = setup({ last: ROWS, picks: [undefined] });
     await t.cmds.showRecord();

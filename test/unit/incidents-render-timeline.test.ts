@@ -65,6 +65,22 @@ describe("renderTimeline", () => {
     expect(out).toContain("rule `same-service`");
   });
 
+  it("drops a note that is blank once one-lined", () => {
+    const out = renderTimeline(tl({ notes: ["\n\u200b\t", " "] }), NOW);
+    expect(out).not.toContain("What this timeline may be missing:");
+    const mixed = renderTimeline(tl({ notes: ["\n", "real"] }), NOW);
+    expect(mixed).toContain("What this timeline may be missing:\n- real\n");
+    expect(mixed).not.toContain("- \n");
+  });
+
+  it("treats a blank item id or rule as absent", () => {
+    const out = renderTimeline(tl({ events: [ev({ itemId: " \n ", rule: "\u200b" })] }), NOW);
+    const line = out.split("\n").find((l) => l.includes("pagerduty · alert")) ?? "";
+    expect(line).toMatch(/Paging \\\*oncall\\\*$/);
+    expect(line).not.toContain("`");
+    expect(line).not.toContain("rule ");
+  });
+
   it("clamps long event text to 500", () => {
     const out = renderTimeline(tl({ events: [ev({ text: "x".repeat(900) })] }), NOW);
     expect(out).toContain(`${"x".repeat(500)}…`);

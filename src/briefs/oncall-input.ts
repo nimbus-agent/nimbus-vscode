@@ -1,6 +1,6 @@
 import type { IncidentSummary, OncallParams } from "@nimbus-dev/client";
 import type { EgressMeta } from "../egress/preflight.js";
-import { incidentDescription } from "../incidents/list.js";
+import { incidentPickText } from "../incidents/list.js";
 import { oneLine, plainLine } from "../markdown-text.js";
 import type { QuickPickItemLike } from "../vscode-shim.js";
 
@@ -53,7 +53,7 @@ export function oncallPickItems(
   ];
   if (!list.ok) {
     items.push({
-      label: `Open incidents could not be listed — ${plainLine(list.reason, 200)}`,
+      label: `Open incidents could not be listed — ${plainLine(list.reason, 80)}`,
       kind: SEPARATOR,
     });
   } else {
@@ -64,8 +64,7 @@ export function oncallPickItems(
       items.push({ label: "Open PagerDuty incidents", kind: SEPARATOR });
       for (const s of target) {
         items.push({
-          label: plainLine(s.title, 80),
-          description: incidentDescription(s, now),
+          ...incidentPickText(s, now),
           choice: { kind: "incident", incidentId: s.triggerItemId, title: s.title },
         });
       }
@@ -117,7 +116,7 @@ export function oncallMeta(t: OncallTarget): EgressMeta {
       return {
         action: "On-call brief",
         files: [],
-        inputs: [`incident: ${plainLine(t.title, 80)} (${t.incidentId})`],
+        inputs: [`incident: ${plainLine(t.title, 80)} (${plainLine(t.incidentId, 200)})`],
         omissions: [],
       };
     case "service":

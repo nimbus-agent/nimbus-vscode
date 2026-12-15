@@ -148,6 +148,14 @@ async function fail(deps: OncallBriefDeps, e: unknown, sent: OncallParams): Prom
   return (await deps.error(message, RETRY)) === RETRY ? "retry" : "stop";
 }
 
+function noActiveMessage(sent: OncallParams): string {
+  if (sent.incidentId !== undefined) return INCIDENT_NOT_FOUND;
+  if (sent.service !== undefined) {
+    return `No active incident on ${plainLine(sent.service, 64)} in the Nimbus index.`;
+  }
+  return NO_ACTIVE_FOR_ME;
+}
+
 function refusalFor(
   token: string | undefined,
   sent: OncallParams,
@@ -156,12 +164,7 @@ function refusalFor(
     case "ERR_ONCALL_NO_ACTIVE_INCIDENT":
       return {
         kind: "info",
-        message:
-          sent.incidentId !== undefined
-            ? INCIDENT_NOT_FOUND
-            : sent.service !== undefined
-              ? `No active incident on ${plainLine(sent.service, 64)} in the Nimbus index.`
-              : NO_ACTIVE_FOR_ME,
+        message: noActiveMessage(sent),
       };
     case "ERR_ONCALL_IDENTITY_UNRESOLVED":
       return { kind: "warn", message: IDENTITY_UNRESOLVED };

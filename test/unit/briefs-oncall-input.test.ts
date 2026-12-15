@@ -65,6 +65,23 @@ describe("oncallPickItems", () => {
       label: "Open incidents could not be listed — boom",
     });
     expect(choices(items).map((c) => c.kind)).toEqual(["me", "service"]);
+    const long = oncallPickItems({ ok: false, reason: "r".repeat(300) }, NOW);
+    expect(long[1]?.label).toBe(`Open incidents could not be listed — ${"r".repeat(80)}…`);
+  });
+
+  test("a codicon in Gateway text is escaped", () => {
+    const items = oncallPickItems(
+      { ok: true, records: [summary({ title: "$(alert) down", severity: "$(zap)" })] },
+      NOW,
+    );
+    expect(items[2]?.label).toBe("\\$(alert) down");
+    expect(items[2]?.description).toContain("\\$(zap)");
+    expect(items[2]?.description).not.toMatch(/(^|[^\\])\$\(/);
+    expect(items[2]?.choice).toEqual({
+      kind: "incident",
+      incidentId: "pagerduty:Q1",
+      title: "$(alert) down",
+    });
   });
 
   test("an empty list says so", () => {
@@ -153,6 +170,12 @@ describe("oncallMeta", () => {
     const inc = oncallMeta({ kind: "incident", incidentId: "pagerduty:Q1", title: "a\nb" });
     expect(inc.inputs).toEqual(["incident: a b (pagerduty:Q1)"]);
     expect(inc.omissions).toEqual([]);
+    const oddId = oncallMeta({
+      kind: "incident",
+      incidentId: `pagerduty:\nQ${"9".repeat(300)}`,
+      title: "t",
+    });
+    expect(oddId.inputs).toEqual([`incident: t (pagerduty: Q${"9".repeat(188)}…)`]);
     const svc = oncallMeta({ kind: "service", service: "pay" });
     expect(svc.inputs).toEqual(["service: pay"]);
     expect(svc.omissions).toEqual([]);

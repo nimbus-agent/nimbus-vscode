@@ -5,7 +5,7 @@ import type { UnsupportedLatch } from "../rpc-errors.js";
 import type { IncidentsClientLike } from "./client.js";
 import { classifyIncidentError, type IncidentMethod, latchedIncident } from "./errors.js";
 import { CONNECTION_CHANGED, type IncidentsView } from "./incidents-view.js";
-import { type IncidentLoad, incidentDescription, NO_DATA_ROW, NONE_ROW } from "./list.js";
+import { type IncidentLoad, incidentPickText, NO_DATA_ROW, NONE_ROW } from "./list.js";
 import {
   FINDINGS_LIMIT,
   type FindingsScope,
@@ -99,8 +99,7 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     if (summaries === undefined) return undefined;
     const now = deps.now();
     const items: IncidentPick[] = summaries.map((s) => ({
-      label: plainLine(s.title, NOTIFY_MAX),
-      description: incidentDescription(s, now),
+      ...incidentPickText(s, now),
       summary: s,
     }));
     const picked = await deps.pick(items, { placeHolder: PICK_PLACEHOLDER });
