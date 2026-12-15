@@ -9,12 +9,15 @@ import {
   gateAskStream,
   gateCheckedAskStream,
   gateLazyAskStream,
+  gateOncallBrief,
   gatePremortem,
   gateRawBriefs,
   gateRawParticipantBriefs,
   isEgressCancelled,
+  ONCALL_TIMEOUT_MS,
   PREMORTEM_TIMEOUT_MS,
   type RawBriefClient,
+  type RawOncallClient,
   type RawParticipantBriefClient,
   type RawPremortemClient,
 } from "../../src/egress/gated-client.js";
@@ -625,5 +628,63 @@ describe("gatePremortem", () => {
     );
     await run("PROJ-1", META_PM, "Pre-mortem…");
     expect(titles).toEqual(["Pre-mortem…"]);
+  });
+});
+
+describe("gateOncallBrief", () => {
+  const BRIEF = { brief: "b" } as unknown as import("@nimbus-dev/client").OncallBrief;
+  const META_OC: EgressMeta = { action: "On-call brief", files: [], omissions: [] };
+  const PARAMS = { incidentId: "P123" };
+
+  function fakeClient(label: string, calls: unknown[][]): RawOncallClient {
+    return {
+      agentsOncall: async (p, o) => {
+        calls.push([label, p, o]);
+        return BRIEF;
+      },
+    };
+  }
+
+  test("checks kind brief with the stringified params and sends exactly them with the timeout", async () => {
+    const calls: unknown[][] = [];
+    const gate = fakeGate("send");
+    const run = gateOncallBrief(() => fakeClient("A", calls), gate);
+    expect(await run(PARAMS, META_OC, "On-call brief…")).toBe(BRIEF);
+    expect(gate.recorded[0]?.kind).toBe("brief");
+    expect(gate.recorded[0]?.prompt).toBe(JSON.stringify(PARAMS, null, 2));
+    expect(calls).toEqual([["A", PARAMS, { timeoutMs: 120000 }]]);
+    expect(ONCALL_TIMEOUT_MS).toBe(120_000);
+  });
+
+  test("getClient is called only after check resolves send", async () => {
+    const calls: unknown[][] = [];
+    let current: RawOncallClient = fakeClient("A", calls);
+    const gate: EgressGate = {
+      check: async () => {
+        current = fakeClient("B", calls);
+        return "send";
+      },
+      record: () => undefined,
+      lastPayload: () => undefined,
+    };
+    await gateOncallBrief(() => current, gate)(PARAMS, META_OC, "t");
+    expect(calls.map((c) => c[0])).toEqual(["B"]);
+  });
+
+  test("no client after Send throws GatewayNotConnected", async () => {
+    const run = gateOncallBrief(() => undefined, fakeGate("send"));
+    await expect(run(PARAMS, META_OC, "t")).rejects.toBeInstanceOf(GatewayNotConnected);
+  });
+
+  test("cancel throws EgressCancelled and calls nothing", async () => {
+    const calls: unknown[][] = [];
+    let asked = false;
+    const run = gateOncallBrief(() => {
+      asked = true;
+      return fakeClient("A", calls);
+    }, fakeGate("cancel"));
+    await expect(run(PARAMS, META_OC, "t")).rejects.toBeInstanceOf(EgressCancelled);
+    expect(calls).toEqual([]);
+    expect(asked).toBe(false);
   });
 });

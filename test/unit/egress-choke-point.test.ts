@@ -51,6 +51,7 @@ const GATED_BRIEF_CALLS = [
   ".agentsExpert(",
   ".agentsImpact(",
   ".agentsPremortem(",
+  ".agentsOncall(",
 ];
 
 // agents* calls that are deliberately NOT gated.
@@ -193,5 +194,52 @@ describe("on call reaches no gated call", () => {
 
   test("the scan sees the on-call files", () => {
     expect(listTsFiles(ONCALL).length).toBeGreaterThan(0);
+  });
+});
+
+// The Incidents view reads the local index and reaches no model, so nothing
+// under src/incidents/ may reach a gated call, import the choke point, or run
+// anything in a terminal. Proposal rows are never read by the editor.
+describe("incidents reach no gated call", () => {
+  const INCIDENTS = join(SRC, "incidents");
+
+  test("no file under src/ names the proposals method", () => {
+    // Needles built with join so this file does not trip other greps.
+    const needles = [["incident", "Proposals"].join(""), ["incident", "proposals"].join(".")];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(
+      offenders,
+      "owner ruling 2026-12-15: incident.proposals stores proposal rows; the editor never calls it",
+    ).toEqual([]);
+  });
+
+  test("no file under src/incidents/ imports the gate or makes a gated call", () => {
+    const offenders: string[] = [];
+    for (const file of listTsFiles(INCIDENTS)) {
+      const text = readFileSync(file, "utf8");
+      if (text.includes("egress/gated-client")) offenders.push(`${file}: imports the gate`);
+      for (const call of CALLS) if (text.includes(call)) offenders.push(`${file}: ${call}`);
+      if (/\.agents[A-Z]/.test(text)) offenders.push(`${file}: an agents* call`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("no file under src/incidents/ opens or writes to a terminal", () => {
+    const offenders: string[] = [];
+    for (const file of listTsFiles(INCIDENTS)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of ["createTerminal", "sendText"]) {
+        if (text.includes(n)) offenders.push(`${file}: ${n}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("the scan sees the incidents files", () => {
+    expect(listTsFiles(INCIDENTS).length).toBeGreaterThan(0);
   });
 });

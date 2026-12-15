@@ -19,6 +19,8 @@ import type {
   ImpactParams,
   JanitorBrief,
   JanitorParams,
+  OncallBrief,
+  OncallParams,
   OwnershipBrief,
   OwnershipParams,
   PreflightBrief,
@@ -407,6 +409,42 @@ export function gatePremortem(
     if (client === undefined) throw new GatewayNotConnected();
     return withProgress(progressTitle, () =>
       client.agentsPremortem(params, { timeoutMs: PREMORTEM_TIMEOUT_MS }),
+    );
+  };
+}
+
+// ---------------------------------------------------------------------------
+// On-call brief.
+//
+// A prompting brief under the shared "brief" kind. Same lazy-client rule as
+// gatePremortem: the client is resolved only after the gate says send, so a
+// reconnect during the preview sends through the live client.
+
+export const ONCALL_TIMEOUT_MS = 120_000;
+
+export interface RawOncallClient {
+  agentsOncall(p?: OncallParams, o?: { timeoutMs?: number }): Promise<OncallBrief>;
+}
+
+export type GatedOncallBrief = (
+  params: OncallParams,
+  meta: EgressMeta,
+  progressTitle: string,
+) => Promise<OncallBrief>;
+
+export function gateOncallBrief(
+  getClient: () => RawOncallClient | undefined,
+  gate: EgressGate,
+  withProgress: ProgressRunner = (_title, body) => body(),
+): GatedOncallBrief {
+  return async (params, meta, progressTitle) => {
+    if ((await gate.check("brief", JSON.stringify(params, null, 2), meta)) === "cancel") {
+      throw new EgressCancelled();
+    }
+    const client = getClient();
+    if (client === undefined) throw new GatewayNotConnected();
+    return withProgress(progressTitle, () =>
+      client.agentsOncall(params, { timeoutMs: ONCALL_TIMEOUT_MS }),
     );
   };
 }
