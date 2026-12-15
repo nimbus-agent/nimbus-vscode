@@ -22,6 +22,7 @@ import {
   INCIDENTS_UNSUPPORTED,
   TIMELINE_NOT_FOUND,
 } from "../../src/incidents/errors.js";
+import { CONNECTION_CHANGED } from "../../src/incidents/incidents-view.js";
 import {
   type IncidentLoad,
   incidentDescription,
@@ -363,12 +364,18 @@ describe("showRecord", () => {
     ]);
     const u = setup({
       last: ROWS,
-      gets: [{ record: null, reason: "not_assembled", triggerItemId: "x".repeat(200) }],
+      gets: [
+        { record: null, reason: "not_assembled", triggerItemId: "pagerduty:incident:PABC123" },
+      ],
     });
     await u.cmds.showRecord(row(OPEN));
-    expect(u.messages[0]?.[0]).toBe("info");
-    expect((u.messages[0]?.[1] ?? "").length).toBe(81); // plainLine: 80 and an ellipsis
-    expect(u.messages[0]?.[1]?.endsWith("…")).toBe(true);
+    expect(u.messages).toEqual([
+      [
+        "info",
+        "The Gateway has not assembled a record for this incident yet. Trigger item: pagerduty:incident:PABC123.",
+        [],
+      ],
+    ]);
   });
 });
 
@@ -499,6 +506,60 @@ describe("errors", () => {
     await expect(t.cmds.showRecord(row(OPEN))).rejects.toThrow();
     expect(t.messages).toHaveLength(0);
     expect(t.calls).toHaveLength(1);
+  });
+
+  it("a Retry after the client was replaced stops with the connection-changed message", async () => {
+    const t = setup({ last: ROWS, buttons: ["Retry"], gets: [new Error("socket closed")] });
+    const other = { ...t.deps.client() } as IncidentsClientLike;
+    let replaced = false;
+    const cmds = createIncidentCommands({
+      ...t.deps,
+      client: () => (replaced ? other : t.deps.client()),
+      error: async (m: string, ...items: string[]) => {
+        replaced = true;
+        return t.deps.error(m, ...items);
+      },
+    });
+    await cmds.showRecord(row(OPEN));
+    expect(t.messages.at(-1)).toEqual(["warn", CONNECTION_CHANGED, []]);
+    expect(t.calls).toHaveLength(1);
+    expect(t.opened).toHaveLength(0);
+  });
+
+  it("a client replaced during the pick stops before sending the old load's id", async () => {
+    const t = setup({ last: ROWS, picks: ["Payments down"] });
+    const other = { ...t.deps.client() } as IncidentsClientLike;
+    let replaced = false;
+    const cmds = createIncidentCommands({
+      ...t.deps,
+      client: () => (replaced ? other : t.deps.client()),
+      pick: (async (items, opts) => {
+        replaced = true;
+        return t.deps.pick(items, opts);
+      }) as CommandUi["pick"],
+    });
+    await cmds.showRecord();
+    expect(t.calls).toHaveLength(0);
+    expect(t.messages).toEqual([["warn", CONNECTION_CHANGED, []]]);
+  });
+
+  it("an error from a client replaced mid-call is not latched, and stops", async () => {
+    const latch = createUnsupportedLatch();
+    const t = setup({ last: ROWS, latch });
+    const other = { ...t.deps.client() } as IncidentsClientLike;
+    let replaced = false;
+    const first = t.deps.client() as IncidentsClientLike;
+    const cmds = createIncidentCommands({
+      ...t.deps,
+      client: () => (replaced ? other : first),
+      withProgress: async () => {
+        replaced = true;
+        throw rpc(-32601, "Method not found");
+      },
+    });
+    await cmds.showRecord(row(OPEN));
+    expect(latch.get("incident.get")).toBeUndefined();
+    expect(t.messages).toEqual([["warn", CONNECTION_CHANGED, []]]);
   });
 
   it("a Retry after the connection dropped says not connected", async () => {

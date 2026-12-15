@@ -4,7 +4,7 @@ import { plainLine } from "../markdown-text.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
 import type { IncidentsClientLike } from "./client.js";
 import { classifyIncidentError, type IncidentMethod, latchedIncident } from "./errors.js";
-import type { IncidentsView } from "./incidents-view.js";
+import { CONNECTION_CHANGED, type IncidentsView } from "./incidents-view.js";
 import { type IncidentLoad, incidentDescription, NO_DATA_ROW, NONE_ROW } from "./list.js";
 import {
   FINDINGS_LIMIT,
@@ -110,12 +110,15 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
   /**
    * One read, with the latch, the connection check and Retry. Only the read
    * sits in the try: a render or open failure is not a failed read, and its
-   * Retry would re-send a request that already succeeded.
+   * Retry would re-send a request that already succeeded. `origin` is the
+   * client whose load the incident came from: once it is replaced, the id is
+   * not re-sent to another Gateway.
    */
   async function read<T>(
     method: IncidentMethod,
     progress: string,
     what: string,
+    origin: IncidentsClientLike | undefined,
     call: (c: IncidentsClientLike) => Promise<T>,
   ): Promise<T | undefined> {
     for (;;) {
@@ -129,12 +132,21 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
         void deps.info(NOT_CONNECTED);
         return undefined;
       }
+      if (origin !== undefined && c !== origin) {
+        void deps.warn(CONNECTION_CHANGED);
+        return undefined;
+      }
       try {
         return await deps.withProgress(progress, () => call(c));
       } catch (e) {
         // An answer from a connection that has since been replaced says
-        // nothing about this one: ask the current Gateway instead.
-        if (deps.client() !== c) continue;
+        // nothing about this one: neither latch it nor re-send there.
+        const current = deps.client();
+        if (current !== c) {
+          if (current === undefined) void deps.info(NOT_CONNECTED);
+          else void deps.warn(CONNECTION_CHANGED);
+          return undefined;
+        }
         const f = classifyIncidentError(e, method, deps.latch, deps.log);
         switch (f.kind) {
           case "unsupported":
@@ -156,12 +168,16 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
 
   async function showRecord(arg?: unknown): Promise<void> {
     if (unavailable("incident.get")) return;
+    const origin = deps.client();
     const s = await target(arg);
     if (s === undefined) return;
-    const r = await read("incident.get", RECORD_PROGRESS, "record", (c) => c.incidentGet(s.id));
+    const r = await read("incident.get", RECORD_PROGRESS, "record", origin, (c) =>
+      c.incidentGet(s.id),
+    );
     if (r === undefined) return;
     if (r.record === null) {
-      void deps.info(plainLine(recordMissingMessage(r), NOTIFY_MAX));
+      // Its Gateway parts are clamped inside; the sentence is kept whole.
+      void deps.info(recordMissingMessage(r));
       return;
     }
     await deps.open(recordTitle(s.id), renderRecord(r.record, deps.now()));
@@ -169,9 +185,10 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
 
   async function showTimeline(arg?: unknown): Promise<void> {
     if (unavailable("incident.timeline")) return;
+    const origin = deps.client();
     const s = await target(arg);
     if (s === undefined) return;
-    const r = await read("incident.timeline", TIMELINE_PROGRESS, "timeline", (c) =>
+    const r = await read("incident.timeline", TIMELINE_PROGRESS, "timeline", origin, (c) =>
       c.incidentTimeline({ id: s.id }),
     );
     if (r === undefined) return;
@@ -181,12 +198,15 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
   async function showFindings(arg?: unknown): Promise<void> {
     if (unavailable("incident.findings")) return;
     let scope: FindingsScope = { kind: "all" };
+    // Only a scope taken from an incident ties the read to its connection.
+    let origin: IncidentsClientLike | undefined;
     if (arg !== undefined) {
+      origin = deps.client();
       const s = await target(arg);
       if (s === undefined) return;
       scope = s.service === null ? { kind: "unmapped" } : { kind: "service", service: s.service };
     }
-    const r = await read("incident.findings", FINDINGS_PROGRESS, "findings", (c) =>
+    const r = await read("incident.findings", FINDINGS_PROGRESS, "findings", origin, (c) =>
       c.incidentFindings({ limit: FINDINGS_LIMIT }),
     );
     if (r === undefined) return;

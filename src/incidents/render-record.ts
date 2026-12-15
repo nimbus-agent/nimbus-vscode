@@ -2,7 +2,14 @@
 // Markdown, which is shown inside a code block, never as live Markdown. Pure: no `vscode`.
 
 import type { IncidentGetResult, IncidentRecordDetail, IncidentVersion } from "@nimbus-dev/client";
-import { fenceFor, inlineCode, oneLine, proseLine, stripLineControls } from "../markdown-text.js";
+import {
+  fenceFor,
+  inlineCode,
+  oneLine,
+  plainLine,
+  proseLine,
+  stripLineControls,
+} from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { isRecordId, remediationMarkdown } from "./remediate.js";
 
@@ -61,13 +68,15 @@ export function renderRecord(d: IncidentRecordDetail, now: number): string {
   return `${parts.filter((p) => p !== "").join("\n\n")}\n`;
 }
 
+/** A notification's text; the Gateway's parts of it (the id, an unknown reason) are clamped, not the sentence. */
 export function recordMissingMessage(r: Extract<IncidentGetResult, { record: null }>): string {
   if (r.reason === "no_item") {
     return "No incident record is stored for this id any more. Refresh the Incidents view.";
   }
   if (r.reason === "not_assembled") {
-    const item = r.triggerItemId === undefined ? "" : ` Trigger item: ${oneLine(r.triggerItemId)}.`;
+    const id = r.triggerItemId === undefined ? undefined : plainLine(r.triggerItemId, 80);
+    const item = id === undefined ? "" : ` Trigger item: ${id}.`;
     return `The Gateway has not assembled a record for this incident yet.${item}`;
   }
-  return oneLine(r.reason);
+  return plainLine(r.reason, 80);
 }

@@ -8,6 +8,7 @@ import {
   createIncidentsView,
   createVisibilityRefresh,
   INCIDENTS_REFRESH_MS,
+  RENDER_APPLIED_MS,
 } from "../../src/incidents/incidents-view.js";
 import { rowId } from "../../src/incidents/list.js";
 import type { Logger } from "../../src/logging.js";
@@ -75,6 +76,7 @@ function make(
     connection?: ReturnType<typeof fakeConnection>;
     latch?: UnsupportedLatch;
     connected?: () => boolean;
+    now?: () => number;
   } = {},
 ) {
   const { c, incidentList } = client(list);
@@ -85,7 +87,7 @@ function make(
     connection,
     client: () => (connected() ? c : undefined),
     latch,
-    now: () => NOW,
+    now: opts.now ?? (() => NOW),
     log,
   });
   return { iv, incidentList, connection, latch };
@@ -292,15 +294,43 @@ describe("createIncidentsView", () => {
 
   it("a forced load does not join one already in flight", async () => {
     const gate = deferred<void>();
+    let n = 0;
     const { iv, incidentList } = make(async () => {
+      const id = ++n <= 2 ? "a" : "b";
       await gate.promise;
-      return result("ok", [sum({ id: "a" })]);
+      return result("ok", [sum({ id })]);
     });
     const one = iv.ensureLoaded();
     const two = iv.ensureLoaded({ force: true });
     gate.resolve();
-    await Promise.all([one, two]);
+    const [gotOne, gotTwo] = await Promise.all([one, two]);
     expect(incidentList).toHaveBeenCalledTimes(4);
+    expect(gotOne.kind === "rows" && gotOne.open.map((s) => s.id)).toEqual(["a"]);
+    expect(gotTwo.kind === "rows" && gotTwo.open.map((s) => s.id)).toEqual(["b"]);
+    expect(iv.lastLoad()).toBe(gotTwo);
+  });
+
+  it("a load from ensureLoaded is not reused once the render window has passed", async () => {
+    let now = NOW;
+    let records = [sum({ id: "a" })];
+    const { iv, incidentList } = make(async () => result("ok", records), { now: () => now });
+    await iv.ensureLoaded();
+    const calls = incidentList.mock.calls.length;
+    now += RENDER_APPLIED_MS + 1;
+    records = [sum({ id: "b" })];
+    expect((await iv.view.getChildren()).map((r) => r.id)).toEqual([rowId("b")]);
+    expect(incidentList).toHaveBeenCalledTimes(calls + 2);
+  });
+
+  it("the public refresh after an ensureLoaded load reads again", async () => {
+    let records = [sum({ id: "a" })];
+    const { iv, incidentList } = make(async () => result("ok", records));
+    await iv.ensureLoaded();
+    const calls = incidentList.mock.calls.length;
+    records = [sum({ id: "b" })];
+    iv.refresh();
+    expect((await iv.view.getChildren()).map((r) => r.id)).toEqual([rowId("b")]);
+    expect(incidentList).toHaveBeenCalledTimes(calls + 2);
   });
 
   it("disconnected: the view shows createDataView's placeholder and reads nothing", async () => {

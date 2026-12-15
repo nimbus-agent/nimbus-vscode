@@ -147,4 +147,31 @@ describe("recordMissingMessage", () => {
     );
     expect(recordMissingMessage(miss({ record: null, reason: "gone" }))).toBe("gone");
   });
+
+  it("keeps a realistic trigger item id whole", () => {
+    expect(
+      recordMissingMessage(
+        miss({
+          record: null,
+          reason: "not_assembled",
+          triggerItemId: "pagerduty:incident:PABC123",
+        }),
+      ),
+    ).toBe(
+      "The Gateway has not assembled a record for this incident yet. Trigger item: pagerduty:incident:PABC123.",
+    );
+  });
+
+  it("clamps the trigger item id and an unknown reason, not the sentence", () => {
+    expect(
+      recordMissingMessage(
+        miss({ record: null, reason: "not_assembled", triggerItemId: "x".repeat(200) }),
+      ),
+    ).toBe(
+      `The Gateway has not assembled a record for this incident yet. Trigger item: ${"x".repeat(80)}….`,
+    );
+    expect(recordMissingMessage(miss({ record: null, reason: `a\n${"r".repeat(200)}` }))).toBe(
+      `a ${"r".repeat(78)}…`,
+    );
+  });
 });
