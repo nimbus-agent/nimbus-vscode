@@ -573,6 +573,26 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showBriefing",
+        "title": "Show Morning Briefing",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showEarlierBriefings",
+        "title": "Show Earlier Briefings…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showTour",
+        "title": "Show a Tour…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showPerson",
+        "title": "Show Person",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showIncidentRecord",
         "title": "Show Incident Record",
         "category": "Nimbus"
@@ -1182,6 +1202,11 @@
           "command": "nimbus.brief.oncall",
           "when": "view == nimbus.incidentsView && viewItem == nimbus.incident.pagerduty",
           "group": "2_brief"
+        },
+        {
+          "command": "nimbus.showPerson",
+          "when": "view == nimbus.branchView && viewItem == nimbus.branch.reviewer",
+          "group": "1_person"
         },
         {
           "command": "nimbus.preReview",

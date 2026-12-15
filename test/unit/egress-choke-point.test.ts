@@ -269,3 +269,61 @@ describe("the contribution record is about you only", () => {
     ).toBe(true);
   });
 });
+
+// The morning briefing, the tour and Show Person read the local index and reach
+// no model, so they sit outside the gate. Nothing under their folders may reach
+// a gated call, import the choke point, or run anything in a terminal.
+describe("briefing, tour and people reach no gated call", () => {
+  const DIRS = ["briefing", "tour", "people"].map((d) => join(SRC, d));
+  const files = (): string[] => DIRS.flatMap((d) => listTsFiles(d));
+
+  test("no file under src/briefing/, src/tour/ or src/people/ imports the gate or makes a gated call", () => {
+    const offenders: string[] = [];
+    for (const file of files()) {
+      const text = readFileSync(file, "utf8");
+      if (text.includes("egress/gated-client")) offenders.push(`${file}: imports the gate`);
+      for (const call of CALLS) if (text.includes(call)) offenders.push(`${file}: ${call}`);
+      if (/\.agents[A-Z]/.test(text)) offenders.push(`${file}: an agents* call`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("no file under src/briefing/, src/tour/ or src/people/ opens or writes to a terminal", () => {
+    const offenders: string[] = [];
+    for (const file of files()) {
+      const text = readFileSync(file, "utf8");
+      for (const n of ["createTerminal", "sendText"]) {
+        if (text.includes(n)) offenders.push(`${file}: ${n}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("the scan sees the briefing, tour and people files", () => {
+    for (const d of DIRS) expect(listTsFiles(d).length, d).toBeGreaterThan(0);
+  });
+});
+
+// Running a briefing composes a new one and may raise a desktop notification;
+// the editor only reads stored runs. The method appears nowhere in src/.
+describe("a briefing is never run", () => {
+  // Needles built with join so this file does not trip other greps.
+  const needles = [["briefing", "RunNow"].join(""), ["briefing", "runNow"].join(".")];
+
+  test("no file under src/ names the run-now method", () => {
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(offenders, "owner ruling 2026-12-15: running a briefing stays at the terminal").toEqual(
+      [],
+    );
+  });
+
+  test("the scan sees the files", () => {
+    const all = listTsFiles(SRC).map((f) => f.replace(/\\/g, "/"));
+    expect(all.some((f) => f.endsWith("src/briefing/client.ts"))).toBe(true);
+    expect(all.length).toBeGreaterThan(100);
+  });
+});

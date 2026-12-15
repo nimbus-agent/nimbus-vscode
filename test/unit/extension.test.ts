@@ -38,6 +38,7 @@ import {
 } from "../../src/extension.js";
 import type { LmToolsDeps } from "../../src/lm-tools/lm-tools.js";
 import type { Logger } from "../../src/logging.js";
+import { NO_KNOWN_PEOPLE } from "../../src/people/commands.js";
 import { noTargetNote } from "../../src/quick-ask-edit.js";
 import type { GitApiLike, GitRepositoryLike } from "../../src/scm/git-types.js";
 import type { RankedResult } from "../../src/search.js";
@@ -10093,6 +10094,132 @@ describe("Your branch wiring", () => {
       });
     });
   });
+
+  // Show Person from a reviewer row: the row resolves only through the view's
+  // map of its last load, the person is read through the shared cache, and a
+  // reconnect clears the cache, the registry and the map together.
+  describe("Show Person from a reviewer row", () => {
+    const PR_URL = "https://github.com/acme/widgets/pull/1";
+    const REVIEW: ReviewEntry = {
+      id: "r1",
+      authorId: "p_ada",
+      authorName: "Ada",
+      state: "approved",
+      kind: null,
+      path: null,
+      line: null,
+      inReplyTo: null,
+      body: null,
+      url: `${PR_URL}#pullrequestreview-1`,
+      modifiedAt: 1_000,
+    };
+    const PERSON = {
+      id: "p_ada",
+      displayName: "Ada",
+      canonicalEmail: null,
+      githubLogin: "ada",
+      gitlabLogin: null,
+      slackHandle: null,
+      jiraAccountId: null,
+      linearMemberId: null,
+      notionUserId: null,
+      bitbucketUuid: null,
+      microsoftUserId: null,
+      discordUserId: null,
+      linked: false,
+      itemCount: 3,
+      metadata: {},
+    };
+
+    function peopleClient(peopleGet: ReturnType<typeof vi.fn>): () => Promise<ClientLike> {
+      const base = branchClient({ conclusion: "success", resolveCalls: 0 });
+      return async () => {
+        const c = (await base()) as unknown as Record<string, unknown>;
+        c["itemsReviews"] = async () => ({
+          found: true,
+          pr: { id: "github:pr-1", service: "github", title: "Add widgets", url: PR_URL },
+          reviews: [REVIEW],
+          reviewsTruncated: false,
+          comments: [],
+          truncated: false,
+        });
+        c["peopleGet"] = peopleGet;
+        return c as unknown as ClientLike;
+      };
+    }
+
+    async function reviewerRow(f: ReturnType<typeof setup>["f"]): Promise<{ id?: string }> {
+      const provider = f.treeProviders.get("nimbus.branchView");
+      if (provider === undefined) throw new Error("branch view not registered");
+      const roots = (await provider.getChildren(undefined)) as Array<{ label: string }>;
+      const group = roots.find((r) => r.label.startsWith("Reviews"));
+      if (group === undefined) throw new Error("no Reviews group");
+      const rows = (await provider.getChildren(group)) as Array<{
+        id?: string;
+        contextValue?: string;
+      }>;
+      const row = rows.find((r) => r.contextValue === "nimbus.branch.reviewer");
+      if (row === undefined) throw new Error("no reviewer row");
+      return row;
+    }
+
+    const quickPick = (f: ReturnType<typeof setup>["f"]) =>
+      f.deps.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
+
+    test("a row reads its own person once; a reconnect clears the cache and retires the old row", async () => {
+      const peopleGet = vi.fn(async () => PERSON);
+      const { f } = setup({ client: peopleClient(peopleGet) });
+      try {
+        await settle();
+        const first = await reviewerRow(f);
+        expect(first.id).toMatch(/^nimbus\.branch\.reviewer:\d+:r1$/);
+        await cmd(f, "nimbus.showPerson")(first);
+        expect(peopleGet).toHaveBeenCalledTimes(1);
+        expect(peopleGet).toHaveBeenCalledWith("p_ada");
+        expect(f.openedDocs.at(-1)?.title).toBe("Person — Ada.md");
+        // Within 10 minutes the cache answers.
+        await cmd(f, "nimbus.showPerson")(first);
+        expect(peopleGet).toHaveBeenCalledTimes(1);
+        expect(quickPick(f)).not.toHaveBeenCalled();
+
+        await cmd(f, "nimbus.reconnect")();
+        await settle();
+        const second = await reviewerRow(f);
+        expect(second.id).not.toBe(first.id);
+        await cmd(f, "nimbus.showPerson")(second);
+        // The cache was cleared on reconnect: the new load's row reads again.
+        expect(peopleGet).toHaveBeenCalledTimes(2);
+
+        // The old row object — the same review, an earlier generation — is no
+        // longer known to the view: it falls back to the pick and sends nothing.
+        await cmd(f, "nimbus.showPerson")(first);
+        expect(quickPick(f)).toHaveBeenCalledTimes(1);
+        const items = (quickPick(f).mock.calls[0]?.[0] ?? []) as Array<{ label: string }>;
+        const labels = items.map((i) => i.label);
+        expect(labels).toEqual(["Reviewers on this branch's pull request", "Ada"]);
+        expect(peopleGet).toHaveBeenCalledTimes(2);
+      } finally {
+        teardown(f);
+      }
+    });
+
+    test("after a reconnect with no view reload, the palette knows no one", async () => {
+      const peopleGet = vi.fn(async () => PERSON);
+      const { f } = setup({ client: peopleClient(peopleGet) });
+      try {
+        await settle();
+        await reviewerRow(f); // the load hands Ada to the registry
+        await cmd(f, "nimbus.reconnect")();
+        await settle();
+        await cmd(f, "nimbus.showPerson")();
+        expect(f.infoMessages).toContain(NO_KNOWN_PEOPLE);
+        expect(quickPick(f)).not.toHaveBeenCalled();
+        expect(peopleGet).not.toHaveBeenCalled();
+      } finally {
+        teardown(f);
+      }
+    });
+  });
 });
 
 describe("faster attaching: mentions, suggestion, drop", () => {
@@ -11640,6 +11767,126 @@ describe("the team-day briefs", () => {
       await flush();
       await cmd(f, "nimbus.brief.standup")();
       expect(agentsStandup).toHaveBeenCalledTimes(2);
+    } finally {
+      teardown(f);
+    }
+  });
+});
+
+describe("the morning briefing, the tour and Show Person", () => {
+  const STANDUP = (displayName: string | null) => ({
+    kind: "standup",
+    gaps: [],
+    query: { sinceMs: Date.now() - 86_400_000, nowMs: Date.now() },
+    identity: { personId: "p_me", displayName, source: "git", personRowExists: true },
+  });
+  type Answers = NonNullable<Parameters<typeof makeFixture>[0]["quickPickAnswers"]>;
+  const answers = (...items: unknown[]): Answers => items as Answers;
+  const pickLabels = (f: Captured & { deps: ActivateDeps }, call: number): string[] => {
+    const qp = f.deps.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
+    return ((qp.mock.calls[call]?.[0] ?? []) as Array<{ label: string }>).map((i) => i.label);
+  };
+
+  test("the four commands are registered", async () => {
+    const f = makeFixture({});
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      for (const id of [
+        "nimbus.showBriefing",
+        "nimbus.showEarlierBriefings",
+        "nimbus.showTour",
+        "nimbus.showPerson",
+      ]) {
+        expect(f.commandHandlers.has(id), id).toBe(true);
+      }
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("the briefing and the tour reach the Gateway's reads", async () => {
+    const briefingLatest = vi.fn(async () => ({ run: null }));
+    const briefingStatus = vi.fn(async () => {
+      throw new Error("status down");
+    });
+    const briefingList = vi.fn(async () => ({ runs: [] }));
+    const tourPlan = vi.fn(async () => {
+      throw Object.assign(new Error("Method not found"), { code: -32601 });
+    });
+    const f = makeFixture({
+      openClient: makeFakeClient({
+        briefingLatest,
+        briefingStatus,
+        briefingList,
+        tourPlan,
+      } as unknown as Partial<ClientLike>),
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.showBriefing")();
+      expect(briefingLatest).toHaveBeenCalledTimes(1);
+      expect(f.infoMessages).toContain("No briefing has run yet.");
+      await cmd(f, "nimbus.showEarlierBriefings")();
+      expect(briefingList).toHaveBeenCalledWith({ limit: 30 });
+      await cmd(f, "nimbus.showTour")();
+      expect(tourPlan).toHaveBeenCalledWith({});
+      expect(f.warnMessages.some((m) => m.startsWith("This Gateway has no tour"))).toBe(true);
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("after a standup, Show Person from the palette lists you", async () => {
+    const agentsStandup = vi.fn(async () => STANDUP("Dana"));
+    const f = makeFixture({
+      openClient: makeFakeClient({ agentsStandup } as unknown as Partial<ClientLike>),
+      quickPickAnswers: answers(standupWindowItems()[0], undefined),
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.brief.standup")();
+      expect(agentsStandup).toHaveBeenCalledTimes(1);
+      await cmd(f, "nimbus.showPerson")();
+      expect(pickLabels(f, 1)).toEqual(["You", "Dana"]);
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("an e-mail-shaped name for you is shown as you", async () => {
+    const agentsStandup = vi.fn(async () => STANDUP("dana@example.com"));
+    const f = makeFixture({
+      openClient: makeFakeClient({ agentsStandup } as unknown as Partial<ClientLike>),
+      quickPickAnswers: answers(standupWindowItems()[0], undefined),
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.brief.standup")();
+      await cmd(f, "nimbus.showPerson")();
+      expect(pickLabels(f, 1)).toEqual(["You", "you"]);
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("a reconnect forgets who you are", async () => {
+    const agentsStandup = vi.fn(async () => STANDUP("Dana"));
+    const f = makeFixture({
+      openClient: makeFakeClient({ agentsStandup } as unknown as Partial<ClientLike>),
+      quickPickAnswers: answers(standupWindowItems()[0]),
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.brief.standup")();
+      await cmd(f, "nimbus.reconnect")();
+      await flush();
+      await cmd(f, "nimbus.showPerson")();
+      expect(f.infoMessages).toContain(NO_KNOWN_PEOPLE);
     } finally {
       teardown(f);
     }

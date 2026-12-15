@@ -35,6 +35,7 @@ import { servicesToSync, syncNow } from "./branch/sync-now.js";
 import type { ReviewThread } from "./branch/threads.js";
 import { createWalkController, type StepPresenter } from "./branch/walk-controller.js";
 import { createBranchWatcher } from "./branch/watcher.js";
+import { createBriefingCommands } from "./briefing/commands.js";
 import { createBriefCommands } from "./briefs/commands.js";
 import type { ScopeList } from "./briefs/excellence-input.js";
 import { createNamespaceStore } from "./briefs/namespace-store.js";
@@ -128,6 +129,9 @@ import { createLogger, errMsg, type Logger } from "./logging.js";
 import { createOncallChipController } from "./oncall/chip.js";
 import { createOncallCommands } from "./oncall/commands.js";
 import { createOncallNowCache } from "./oncall/now-cache.js";
+import { createPeopleCommands } from "./people/commands.js";
+import { createKnownPeople, ownershipPeople } from "./people/known-people.js";
+import { createPersonCache } from "./people/person-cache.js";
 import {
   buildQuickAskPrompt,
   clampContext,
@@ -205,6 +209,7 @@ import {
   type EgressBadgeInputs,
 } from "./status-bar/egress-status-bar-item.js";
 import { createStatusBarController, type StatusBarInputs } from "./status-bar/status-bar-item.js";
+import { createTourCommands } from "./tour/commands.js";
 import { uniqueScheme } from "./unique-scheme.js";
 import type {
   CancellationTokenLike,
@@ -1526,7 +1531,19 @@ export function activateWithDeps(
     log,
     latch: unsupportedLatch,
   });
+  // The people met in this window (reviewers, owners, you) and the person
+  // cards read for them: both belong to the Gateway that named them, so a
+  // reconnect clears them with the caches above. The reviewer rows rely on
+  // this, since Your branch does not hand the registry an empty list on
+  // reconnect; it only stops resolving its old rows.
+  const knownPeople = createKnownPeople();
+  const personCache = createPersonCache({
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    now: () => Date.now(),
+  });
   dropServiceCaches = (): void => {
+    knownPeople.clear();
+    personCache.clear();
     iacDriftCache.clear();
     oncallCache.clear();
     catalogCache.clear();
@@ -1714,6 +1731,12 @@ export function activateWithDeps(
       declaredServices,
       check: (service, branch) => deployCheckCache.get(service, branch),
     },
+    // Each load replaces the reviewers it last handed on, none included.
+    onReviewers: (p) =>
+      knownPeople.replace(
+        "reviewer",
+        p.map((r) => ({ personId: r.personId, name: r.label })),
+      ),
   });
   ctx.subscriptions.push(catalogCache.onDidFill(() => branchView.refresh()));
 
@@ -2158,6 +2181,7 @@ export function activateWithDeps(
     defaultNamespace: () => settings.defaultNamespace(),
     window: deps.window,
     log,
+    onOwnership: (b) => knownPeople.replace("owner", ownershipPeople(b)),
   });
 
   // A workflow run is agent-bound — the Gateway expands saved steps into model
@@ -2585,10 +2609,43 @@ export function activateWithDeps(
     connected: () => connection.current().kind === "connected",
     latch: unsupportedLatch,
     services: catalogScope,
+    // The registry applies the no-name rule: an e-mail-shaped name reads as *you*.
+    onSelf: (self) =>
+      knownPeople.replace("you", [{ personId: self.personId, name: self.displayName }]),
   });
   register("nimbus.brief.standup", () => teamDay.standup());
   register("nimbus.brief.negotiate", () => teamDay.negotiate());
   register("nimbus.brief.excellence", () => teamDay.excellence());
+
+  // The morning briefing, the tour and Show Person read the local index and
+  // reach no model, so none is gated. The briefing commands only read stored
+  // runs; running one stays at the terminal.
+  const connectedClient = (): NimbusClient | undefined =>
+    connection.current().kind === "connected" ? nimbus() : undefined;
+  const briefing = createBriefingCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showBriefing", () => briefing.showLatest());
+  register("nimbus.showEarlierBriefings", () => briefing.showEarlier());
+  const tour = createTourCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showTour", () => tour.show());
+  // A reviewer row resolves only through the view's map of its last load;
+  // anything else, the palette included, picks from the people met here.
+  const people = createPeopleCommands({
+    ...commandUi,
+    cache: personCache,
+    known: () => knownPeople.list(),
+    resolveReviewer: (arg) => branchView.reviewer(arg),
+    connected: () => connection.current().kind === "connected",
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showPerson", (arg) => people.showPerson(arg));
 
   register("nimbus.refreshServices", () => {
     dropServiceCaches();
