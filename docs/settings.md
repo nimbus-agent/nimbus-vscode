@@ -182,6 +182,26 @@ indexes* state with a link here, rather than an error. In an untrusted
 (Restricted Mode) workspace the workspace-level value is ignored, as for
 [`nimbus.socketPath`](#nimbussocketpath).
 
+### `nimbus.approvals.showStatusBarItem`
+
+`boolean` (default `true`). Shows `$(inbox) N waiting` in the status bar while
+outside agents (over MCP, through the agent kit) have proposed writes waiting
+for your approval, and nothing otherwise. Its tooltip lists them, oldest first,
+with when each expires; clicking it lists them (*Show Waiting Approvals*). The
+queue is read on connect, every minute and when the window regains focus. Each
+read reaches no model; the Gateway marks overdue proposals expired as it reads,
+which adds one audit row per proposal, once. Approving stays at the terminal:
+`nimbus approvals <id>`.
+
+### `nimbus.approvals.notify`
+
+`boolean` (default `true`). Shows a notification the first time a new proposal
+is seen, with *Show*. Several new in one read share one notification, and on
+connect one notification summarises what is already waiting. Also toggled by
+*Toggle Approval Notifications* and from the status-bar quick menu. The queue is
+still read with this off while the status-bar item is on, and with both off it
+is not read at all.
+
 ### `nimbus.oncall.showStatusBarItem`
 
 `boolean` (default `true`). Shows who is on call in the status bar, read from

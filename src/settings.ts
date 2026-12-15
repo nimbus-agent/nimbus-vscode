@@ -27,6 +27,8 @@ export interface Settings {
   /** host → forge id; validated by `parseRemote`, so the raw object is passed through. */
   branchForgeHosts(): Record<string, unknown>;
   oncallShowStatusBarItem(): boolean;
+  approvalsShowStatusBarItem(): boolean;
+  approvalsNotify(): boolean;
   hitlAlwaysModal(): boolean;
   logLevel(): LogLevel;
 }
@@ -55,6 +57,8 @@ export function createSettings(workspace: WorkspaceApi): Settings {
     branchShowStatusBarItem: () => cfg().get<boolean>("branch.showStatusBarItem", true),
     branchNotifyBuildFinished: () => cfg().get<boolean>("branch.notifyBuildFinished", true),
     oncallShowStatusBarItem: () => cfg().get<boolean>("oncall.showStatusBarItem", true),
+    approvalsShowStatusBarItem: () => cfg().get<boolean>("approvals.showStatusBarItem", true),
+    approvalsNotify: () => cfg().get<boolean>("approvals.notify", true),
     branchForgeHosts: () => {
       const v = cfg().get<unknown>("branch.forgeHosts", {});
       return typeof v === "object" && v !== null && !Array.isArray(v)

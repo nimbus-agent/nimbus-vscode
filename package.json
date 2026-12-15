@@ -558,6 +558,16 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "nimbus.showApprovals",
+        "title": "Show Waiting Approvals",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.toggleApprovalNotifications",
+        "title": "Toggle Approval Notifications",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showOncallNow",
         "title": "Show Who Is On Call",
         "category": "Nimbus"
@@ -1656,6 +1666,16 @@
           "type": "boolean",
           "default": true,
           "description": "Show who is on call in the status bar, from PagerDuty or Jira Service Management schedules in the local index. Hidden when no schedule is indexed. Click to open the shift handoff."
+        },
+        "nimbus.approvals.showStatusBarItem": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show how many outside agents' proposed writes are waiting for your approval in the status bar. Hidden when none are waiting. Click to see them."
+        },
+        "nimbus.approvals.notify": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notification when an outside agent proposes a write that waits for your approval. One per new proposal; on connect, one summary of what is already waiting."
         },
         "nimbus.context.enabled": {
           "type": "boolean",

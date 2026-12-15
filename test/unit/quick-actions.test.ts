@@ -8,6 +8,7 @@ type Picked = (QuickPickItemLike & { command: string }) | undefined;
 function makeDeps(
   pick: Picked,
   codeLensEnabled = true,
+  approvalsNotify = true,
 ): {
   menu: ReturnType<typeof createQuickActions>;
   executed: string[];
@@ -29,14 +30,19 @@ function makeDeps(
     registerCommand: () => ({ dispose: () => undefined }),
   };
   return {
-    menu: createQuickActions({ window, commands, codeLensEnabled: () => codeLensEnabled }),
+    menu: createQuickActions({
+      window,
+      commands,
+      codeLensEnabled: () => codeLensEnabled,
+      approvalsNotify: () => approvalsNotify,
+    }),
     executed,
     shownItems,
   };
 }
 
 describe("createQuickActions", () => {
-  test("offers exactly the five actions", async () => {
+  test("offers exactly the seven actions", async () => {
     const d = makeDeps(undefined);
     await d.menu.show();
     const commandsOffered = d.shownItems[0]?.map((i) => i.command);
@@ -46,6 +52,8 @@ describe("createQuickActions", () => {
       "nimbus.reconnect",
       "nimbus.openLogs",
       "nimbus.toggleCodeLens",
+      "nimbus.showApprovals",
+      "nimbus.toggleApprovalNotifications",
     ]);
   });
 
@@ -73,5 +81,25 @@ describe("createQuickActions", () => {
     const d = makeDeps(undefined);
     await d.menu.show();
     expect(d.executed).toEqual([]);
+  });
+
+  test("offers the waiting approvals", async () => {
+    const d = makeDeps(undefined);
+    await d.menu.show();
+    expect(d.shownItems[0]?.[5]?.label).toBe("$(inbox) Show waiting approvals");
+  });
+
+  test("while approval notifications are on, the toggle offers to turn them off", async () => {
+    const d = makeDeps(undefined, true, true);
+    await d.menu.show();
+    expect(d.shownItems[0]?.[6]?.label).toBe("$(bell-slash) Turn off approval notifications");
+  });
+
+  test("while approval notifications are off, the toggle offers to turn them on", async () => {
+    const d = makeDeps(undefined, true, false);
+    await d.menu.show();
+    const entry = d.shownItems[0]?.[6];
+    expect(entry?.label).toBe("$(bell) Turn on approval notifications");
+    expect(entry?.command).toBe("nimbus.toggleApprovalNotifications");
   });
 });

@@ -327,3 +327,53 @@ describe("a briefing is never run", () => {
     expect(all.length).toBeGreaterThan(100);
   });
 });
+
+// The approvals queue is read-only: an editor connection may list and read
+// proposals, never approve or decline them (the Gateway refuses both, and only
+// a person at a terminal may approve). Nothing under src/approvals/ reaches a
+// gated call or a terminal; the terminal typing lives in extension.ts.
+describe("the approvals queue is read-only", () => {
+  const APPROVALS = join(SRC, "approvals");
+
+  test("no file under src/ names approve or decline", () => {
+    // Needles built with join so this file does not trip other greps.
+    const needles = [
+      ["approvals", "Approve"].join(""),
+      ["approvals", "Decline"].join(""),
+      ["approvals", "approve"].join("."),
+      ["approvals", "decline"].join("."),
+    ];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(offenders, "approving stays at the terminal").toEqual([]);
+  });
+
+  test("no file under src/approvals/ imports the gate or makes a gated call", () => {
+    const offenders: string[] = [];
+    for (const file of listTsFiles(APPROVALS)) {
+      const text = readFileSync(file, "utf8");
+      if (text.includes("egress/gated-client")) offenders.push(`${file}: imports the gate`);
+      for (const call of CALLS) if (text.includes(call)) offenders.push(`${file}: ${call}`);
+      if (/\.agents[A-Z]/.test(text)) offenders.push(`${file}: an agents* call`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("no file under src/approvals/ opens or writes to a terminal", () => {
+    const offenders: string[] = [];
+    for (const file of listTsFiles(APPROVALS)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of ["createTerminal", "sendText"]) {
+        if (text.includes(n)) offenders.push(`${file}: ${n}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("the scan sees the approvals files", () => {
+    expect(listTsFiles(APPROVALS).length).toBeGreaterThan(0);
+  });
+});

@@ -14,6 +14,11 @@ import {
 } from "@nimbus-dev/client";
 import * as vscode from "vscode";
 import { createAgentKit, type McpJsonRead } from "./agent-kit-commands.js";
+import { createApprovalsCommands } from "./approvals/commands.js";
+import { createApprovalsController } from "./approvals/controller.js";
+import type { ApprovalsNotice } from "./approvals/notify.js";
+import { createNotifyTracker } from "./approvals/notify.js";
+import { createApprovalsQueueCache } from "./approvals/queue-cache.js";
 import { activeFileIn } from "./audit/active-file.js";
 import { createAuditCommands } from "./audit/commands.js";
 import { looksBinaryFile } from "./branch/binary-file.js";
@@ -68,6 +73,7 @@ import {
   fetchFunctionCandidates,
   registerFunctionCodeLens,
   toggleCodeLensSetting,
+  toggleNimbusBooleanSetting,
 } from "./codelens/real-code-lens.js";
 import type { CommandUi } from "./command-ui.js";
 import { type AutoStarter, createAutoStarter } from "./connection/auto-start.js";
@@ -1271,8 +1277,38 @@ export function activateWithDeps(
     },
   });
   ctx.subscriptions.push({ dispose: () => oncallChip.dispose() });
+
+  // The approvals queue: approvals.list reads the Gateway's queue of writes
+  // outside agents proposed, and reaches no model, so it sits outside the
+  // egress gate. Read on connect, every minute and on focus; approving stays
+  // at the terminal. Notices go to the commands, built further down.
+  let announceApproval: (n: ApprovalsNotice) => void = () => {};
+  const approvalsCache = createApprovalsQueueCache({
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    now: () => Date.now(),
+    log,
+    latch: unsupportedLatch,
+  });
+  const approvals = createApprovalsController({
+    item: deps.window.createStatusBarItem(2, 96),
+    cache: approvalsCache,
+    tracker: createNotifyTracker(),
+    showItem: () => settings.approvalsShowStatusBarItem(),
+    notify: () => settings.approvalsNotify(),
+    isConnected: () => connection.current().kind === "connected",
+    now: () => Date.now(),
+    every: (ms, fn) => {
+      const handle = setInterval(fn, ms);
+      return { dispose: () => clearInterval(handle) };
+    },
+    announce: (n) => announceApproval(n),
+  });
+  ctx.subscriptions.push({ dispose: () => approvals.dispose() });
   const windowStateSub = deps.window.onDidChangeWindowState?.((e) => {
-    if (e.focused) oncallChip.focused();
+    if (e.focused) {
+      oncallChip.focused();
+      approvals.focused();
+    }
   });
   if (windowStateSub !== undefined) ctx.subscriptions.push(windowStateSub);
 
@@ -1324,6 +1360,19 @@ export function activateWithDeps(
 
   // The agent-kit hint: folder 0 only, read from disk, never sent anywhere.
   const folder0 = (): WorkspaceFolderLike | undefined => deps.workspace.workspaceFolders?.[0];
+  // Types a command into a `Nimbus` terminal in folder 0 without running it:
+  // the user reads it and presses Enter themselves. Shared by the agent-kit
+  // hint and the approvals tab.
+  const openTerminalTyped =
+    deps.openTerminalWithCommand ??
+    ((cmd: string): void => {
+      const cwd = folder0()?.uri.fsPath;
+      const terminal = vscode.window.createTerminal(
+        cwd === undefined ? { name: "Nimbus" } : { name: "Nimbus", cwd },
+      );
+      terminal.sendText(cmd, false);
+      terminal.show();
+    });
   const agentKit = createAgentKit({
     window: deps.window,
     readMcpJson: async () => {
@@ -1343,17 +1392,7 @@ export function activateWithDeps(
     isConnected: () => connection.current().kind === "connected",
     workspaceState: ctx.workspaceState,
     globalState: ctx.globalState,
-    openTerminalWithCommand:
-      deps.openTerminalWithCommand ??
-      ((cmd) => {
-        const cwd = folder0()?.uri.fsPath;
-        const terminal = vscode.window.createTerminal(
-          cwd === undefined ? { name: "Nimbus" } : { name: "Nimbus", cwd },
-        );
-        // Typed, not run: the user reads it and presses Enter themselves.
-        terminal.sendText(cmd, false);
-        terminal.show();
-      }),
+    openTerminalWithCommand: openTerminalTyped,
     log,
   });
   // Started untrusted, the hint waits for this; the kit's own session flag
@@ -1371,11 +1410,13 @@ export function activateWithDeps(
       dropServiceCaches();
       // After the caches are dropped, so the chip's first read is not fenced.
       oncallChip.connected();
+      approvals.connected();
       void agentKit.maybeHint();
       log.info(`Nimbus connected to Gateway at ${s.socketPath}`);
       return;
     }
     oncallChip.disconnected();
+    approvals.disconnected();
     if (s.kind === "disconnected" && settings.autoStartGateway() && !autoStartInFlight) {
       beginAutoStart(s.socketPath);
     }
@@ -1401,6 +1442,7 @@ export function activateWithDeps(
     }
     if (e.affectsConfiguration("nimbus.agents")) agentsView.refresh();
     if (e.affectsConfiguration("nimbus.oncall")) oncallChip.settingChanged();
+    if (e.affectsConfiguration("nimbus.approvals")) approvals.settingChanged();
     if (e.affectsConfiguration("nimbus.statusBarPollMs")) {
       clearInterval(egressTimer);
       egressTimer = setInterval(pollStatusBar, settings.statusBarPollMs());
@@ -2300,6 +2342,7 @@ export function activateWithDeps(
     window: deps.window,
     commands: deps.commands,
     codeLensEnabled: settings.codeLensEnabled,
+    approvalsNotify: settings.approvalsNotify,
   });
 
   const register = (id: string, handler: (...args: unknown[]) => unknown): void => {
@@ -2561,6 +2604,24 @@ export function activateWithDeps(
   register("nimbus.showOncallNow", () => oncallCommands.showNow());
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
+
+  const approvalsCommands = createApprovalsCommands({
+    ...commandUi,
+    readNow: () => approvals.readNow(),
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    writeClipboard,
+    openTerminalWithCommand: openTerminalTyped,
+    isTrusted: () => deps.workspace.isTrusted,
+  });
+  announceApproval = (n) => {
+    approvalsCommands
+      .onNotice(n)
+      .catch((e: unknown) => log.warn(`approvals notice failed: ${errMsg(e)}`));
+  };
+  register("nimbus.showApprovals", () => approvalsCommands.showApprovals());
+  register("nimbus.toggleApprovalNotifications", () =>
+    toggleNimbusBooleanSetting("approvals.notify"),
+  );
 
   // The incident commands: a row resolves only through the view's host-held
   // map; anything else picks from the view's last load.

@@ -45,14 +45,41 @@ function codeLensToggle(enabled: boolean): QuickAction {
       };
 }
 
+const SHOW_APPROVALS: QuickAction = {
+  label: "$(inbox) Show waiting approvals",
+  description: "Outside agents' proposed writes waiting for you",
+  command: "nimbus.showApprovals",
+};
+
+// Offers whichever way the approval notifications can go.
+function approvalNotificationsToggle(enabled: boolean): QuickAction {
+  return enabled
+    ? {
+        label: "$(bell-slash) Turn off approval notifications",
+        description: "Stop notifying when an agent proposes a write",
+        command: "nimbus.toggleApprovalNotifications",
+      }
+    : {
+        label: "$(bell) Turn on approval notifications",
+        description: "Notify when an agent proposes a write",
+        command: "nimbus.toggleApprovalNotifications",
+      };
+}
+
 export function createQuickActions(deps: {
   window: WindowApi;
   commands: CommandsApi;
   codeLensEnabled: () => boolean;
+  approvalsNotify: () => boolean;
 }): QuickActionsMenu {
   return {
     async show(): Promise<void> {
-      const items = [...ACTIONS, codeLensToggle(deps.codeLensEnabled())];
+      const items = [
+        ...ACTIONS,
+        codeLensToggle(deps.codeLensEnabled()),
+        SHOW_APPROVALS,
+        approvalNotificationsToggle(deps.approvalsNotify()),
+      ];
       const pick = await deps.window.showQuickPick(items, {
         placeHolder: "Nimbus: choose an action",
         matchOnDescription: true,

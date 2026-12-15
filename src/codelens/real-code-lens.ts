@@ -158,8 +158,16 @@ const TARGET = {
  * workspace can report the workspace value as a folder value.
  */
 export async function toggleCodeLensSetting(): Promise<void> {
+  await toggleNimbusBooleanSetting(SETTING);
+}
+
+/**
+ * Flips a window-scoped boolean `nimbus.*` setting (default `true`) at the level
+ * its value comes from, by the same rule as the lens toggle above.
+ */
+export async function toggleNimbusBooleanSetting(key: string): Promise<void> {
   const config = vscode.workspace.getConfiguration("nimbus");
-  const current = config.get<boolean>(SETTING, true);
-  const level = pickWriteLevel(config.inspect<boolean>(SETTING));
-  await config.update(SETTING, !current, TARGET[level]);
+  const current = config.get<boolean>(key, true);
+  const level = pickWriteLevel(config.inspect<boolean>(key));
+  await config.update(key, !current, TARGET[level]);
 }
