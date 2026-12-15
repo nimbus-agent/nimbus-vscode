@@ -42,7 +42,7 @@ const NO_ACTIVE_FOR_ME =
 const IDENTITY_UNRESOLVED =
   'Nimbus could not tell which indexed person you are, so it cannot find the incidents assigned to you. Set [user] mePersonId in nimbus.toml ("nimbus people list" shows yours), or choose an incident or a service.';
 const INCIDENT_NOT_FOUND = "That incident is no longer in the Nimbus index.";
-const NOTIFY_MAX = 200;
+const NOTIFY_MAX = 80;
 
 export interface OncallBriefDeps extends CommandUi {
   gated: GatedOncallBrief;
@@ -74,9 +74,10 @@ export async function runOncallBrief(deps: OncallBriefDeps, arg?: unknown): Prom
 
   while (target !== undefined) {
     const params = oncallParams(target);
+    const meta = oncallMeta(target);
     let brief: OncallBrief;
     try {
-      brief = await deps.gated(params, oncallMeta(target), ONCALL_PROGRESS);
+      brief = await deps.gated(params, meta, ONCALL_PROGRESS);
     } catch (e) {
       const outcome = await fail(deps, e, params);
       if (outcome === "stop") return;
@@ -124,20 +125,18 @@ async function fail(deps: OncallBriefDeps, e: unknown, sent: OncallParams): Prom
     void deps.warn(ONCALL_AGENT_UNSUPPORTED);
     return "stop";
   }
-  const code = jsonRpcErrorCode(e);
-  if (code === -32000) {
-    const refusal = refusalFor(rpcErrorToken(e), sent);
-    if (refusal !== undefined) {
-      // The Gateway's text points at a CLI flag: the log only.
-      deps.log.info(`agents.oncall refused: ${oneLine(errMsg(e))}`);
-      const answer =
-        refusal.kind === "warn"
-          ? await deps.warn(refusal.message, CHOOSE)
-          : await deps.info(refusal.message, CHOOSE);
-      return answer === CHOOSE ? "choose" : "stop";
-    }
+  // Keyed on the token alone, whatever code it arrives under: its text names a
+  // CLI flag and must never be shown.
+  const refusal = refusalFor(rpcErrorToken(e), sent);
+  if (refusal !== undefined) {
+    deps.log.info(`agents.oncall refused: ${oneLine(errMsg(e))}`);
+    const answer =
+      refusal.kind === "warn"
+        ? await deps.warn(refusal.message, CHOOSE)
+        : await deps.info(refusal.message, CHOOSE);
+    return answer === CHOOSE ? "choose" : "stop";
   }
-  if (code === -32602) {
+  if (jsonRpcErrorCode(e) === -32602) {
     deps.log.warn(`agents.oncall rejected the request: ${oneLine(errMsg(e))}`);
     void deps.error(plainLine(errMsg(e), NOTIFY_MAX));
     return "stop";
@@ -158,9 +157,11 @@ function refusalFor(
       return {
         kind: "info",
         message:
-          sent.service === undefined
-            ? NO_ACTIVE_FOR_ME
-            : `No active incident on ${plainLine(sent.service, 64)} in the Nimbus index.`,
+          sent.incidentId !== undefined
+            ? INCIDENT_NOT_FOUND
+            : sent.service !== undefined
+              ? `No active incident on ${plainLine(sent.service, 64)} in the Nimbus index.`
+              : NO_ACTIVE_FOR_ME,
       };
     case "ERR_ONCALL_IDENTITY_UNRESOLVED":
       return { kind: "warn", message: IDENTITY_UNRESOLVED };

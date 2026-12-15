@@ -293,6 +293,9 @@ describe("the tab", () => {
     expect(t.gatedCalls).toHaveLength(1);
     for (const [, , items] of t.messages) expect(items).not.toContain("Retry");
     expect(t.messages.every(([, m]) => !m.includes("\n"))).toBe(true);
+    expect(t.messages).toEqual([
+      ["error", "The on-call brief arrived but could not be shown: tab broke", []],
+    ]);
   });
 });
 
@@ -379,7 +382,37 @@ describe("errors", () => {
   it("-32602: a long message is clamped", async () => {
     const t = setup({ picks: [ME_LABEL], answers: [rpc(-32602, "x".repeat(5000))] });
     await runOncallBrief(t.deps);
-    expect(t.messages[0]?.[1].length).toBeLessThan(500);
+    expect(t.messages[0]?.[1]).toBe(`${"x".repeat(80)}…`);
+  });
+
+  it("a generic failure's message is clamped to 80", async () => {
+    const t = setup({ picks: [ME_LABEL], answers: [new Error("y".repeat(5000))] });
+    await runOncallBrief(t.deps);
+    expect(t.messages[0]?.[1]).toBe(`Nimbus On-call brief failed: ${"y".repeat(80)}…`);
+  });
+
+  it("no active incident after an incidentId reads as not found", async () => {
+    const t = setup({
+      rows: new Map([["row1", PD]]),
+      answers: [rpc(-32000, `ERR_ONCALL_NO_ACTIVE_INCIDENT: use ${CLI_FLAG}`)],
+    });
+    await runOncallBrief(t.deps, { id: "row1" });
+    expect(t.messages).toEqual([
+      ["info", "That incident is no longer in the Nimbus index.", [CHOOSE]],
+    ]);
+  });
+
+  it("an ERR_ONCALL_* token under another code is still a refusal, its text never shown", async () => {
+    for (const code of [-32603, -32602, 1]) {
+      const t = setup({
+        picks: [ME_LABEL],
+        answers: [rpc(code, `ERR_ONCALL_IDENTITY_UNRESOLVED: pass ${CLI_FLAG}`)],
+      });
+      await runOncallBrief(t.deps);
+      expect(t.messages[0]?.[0]).toBe("warn");
+      expect(t.messages[0]?.[2]).toEqual([CHOOSE]);
+      expect(shown(t)).not.toContain(CLI_FLAG);
+    }
   });
 
   it("-32601: latched and said; the next run stops before the pick", async () => {
