@@ -51,7 +51,8 @@ function setup(impl: () => Promise<{ proposals: ApprovalProposal[] }>) {
     },
   };
 }
-const capture = (token: string, message: string) => new JsonRpcError(message, -32001, { code: token });
+const capture = (token: string, message: string) =>
+  new JsonRpcError(message, -32001, { code: token });
 const notFound = () => Object.assign(new Error("Method not found"), { code: -32601 });
 
 describe("approvals error classifier", () => {
