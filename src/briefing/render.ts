@@ -145,8 +145,9 @@ export function renderBriefing(
   out.push("Built from the local index, as of each source's last sync, without a model.", "");
   const fresh = freshnessLines(run, status, opts);
   for (const line of fresh) out.push(line, "");
-  out.push(...bodySection(run.markdown), "");
   out.push(
+    ...bodySection(run.markdown),
+    "",
     "To run one now, at the terminal:",
     "",
     "```sh",
