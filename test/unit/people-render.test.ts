@@ -196,3 +196,21 @@ describe("adversarial e-mail screening", () => {
     );
   });
 });
+
+describe("whitespace-split addresses", () => {
+  it.each([
+    ["U+200A", "\u200a"],
+    ["U+2009", "\u2009"],
+    ["U+202F", "\u202f"],
+    ["U+205F", "\u205f"],
+    ["U+1680", "\u1680"],
+    ["tab", "\t"],
+    ["space", " "],
+  ])("%s inside an address", (_n, ch) => {
+    const addr = `dana@acme${ch}.com`;
+    const p = mk({ id: addr, githubLogin: addr, slackHandle: addr, displayName: addr });
+    expect(renderPerson(p)).not.toContain("acme");
+    expect(personTitle(p, "a reviewer")).not.toContain("acme");
+    expect(personTitle(mk({ displayName: null }), addr)).not.toContain("acme");
+  });
+});

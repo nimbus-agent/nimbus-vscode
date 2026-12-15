@@ -34,14 +34,14 @@ function scan(s: string): boolean {
   return false;
 }
 
-// Characters a renderer or a reader never sees: deleted, not spaced, so an address
-// hidden by one still counts. A single class, no backtracking.
-// Tab, newline and the like are real separators and stay.
-const INVISIBLE = /(?![\t\n\v\f\r])[\p{Cc}\p{Cf}\u00a0\u2028\u2029]/gu;
+// The owner rule is that an address is never shown, so one split by whitespace or an
+// invisible character counts too: the second scan runs with every whitespace, control and
+// format character deleted. A single class, no backtracking.
+const SPLITTERS = /[\s\p{Cc}\p{Cf}]/gu;
 
-/** True for an address as written, and for one that is only an address once invisible characters are deleted. */
+/** True for an address as written, and for one that is only an address once whitespace and invisible characters are deleted. */
 export function isEmailShaped(s: string): boolean {
-  return scan(s) || scan(s.replace(INVISIBLE, ""));
+  return scan(s) || scan(s.replace(SPLITTERS, ""));
 }
 
 export function nameOr(name: string | null, fallback: string): string {

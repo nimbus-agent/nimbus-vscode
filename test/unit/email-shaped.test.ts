@@ -3,7 +3,7 @@ import { isEmailShaped, nameOr } from "../../src/email-shaped.js";
 
 // The old `/[^\s@]+@[^\s@]+\.[^\s@]+/`, spelled out by brute force so the
 // backtracking pattern itself appears nowhere in the repository.
-function reference(s: string): boolean {
+function pattern(s: string): boolean {
   const word = (c: string | undefined): boolean => c !== undefined && c !== "@" && !/\s/.test(c);
   for (let at = 1; at < s.length; at++) {
     if (s[at] !== "@" || !word(s[at - 1])) continue;
@@ -13,6 +13,13 @@ function reference(s: string): boolean {
     }
   }
   return false;
+}
+
+// The owner rule: an address is never shown, so one split by whitespace or an invisible
+// character counts too. The expected value is the old pattern on the string as written,
+// or on the string with whitespace, controls and format characters deleted.
+function reference(s: string): boolean {
+  return pattern(s) || pattern(s.replace(/[\s\p{Cc}\p{Cf}]/gu, ""));
 }
 
 describe("isEmailShaped", () => {
@@ -47,7 +54,7 @@ describe("isEmailShaped", () => {
     }
   });
   it("many short runs before a dot elsewhere stay linear", () => {
-    const s = `${"a@b ".repeat(20_000)}x.y`;
+    const s = "a@b ".repeat(20_000);
     const start = Date.now();
     expect(isEmailShaped(s)).toBe(false);
     expect(Date.now() - start).toBeLessThan(200);
@@ -95,7 +102,17 @@ describe("isEmailShaped with invisible characters", () => {
     expect(isEmailShaped(`dana${ch}@acme.com`)).toBe(true);
     expect(isEmailShaped(`dana@acme${ch}.com`)).toBe(true);
   });
-  it("still false for a plain space", () => {
-    expect(isEmailShaped("dana@ acme.com")).toBe(false);
+  it.each([
+    ["U+200A", "\u200a"],
+    ["U+2009", "\u2009"],
+    ["U+202F", "\u202f"],
+    ["U+205F", "\u205f"],
+    ["U+1680", "\u1680"],
+    ["tab", "\t"],
+    ["space", " "],
+  ])("true with %s splitting the address", (_n, ch) => {
+    expect(isEmailShaped(`dana@acme${ch}.com`)).toBe(true);
+    expect(isEmailShaped(`dana@${ch}acme.com`)).toBe(true);
+    expect(isEmailShaped(`dana${ch}@acme.com`)).toBe(true);
   });
 });

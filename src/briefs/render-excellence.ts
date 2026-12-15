@@ -66,7 +66,7 @@ function owners(v: unknown): string {
   for (const o of list(v)) {
     if (typeof o.value !== "string" || o.value.trim() === "") continue;
     const text = oneLine(o.value);
-    if (isEmailShaped(text)) {
+    if (isEmailShaped(o.value) || isEmailShaped(text)) {
       addresses += 1;
       continue;
     }

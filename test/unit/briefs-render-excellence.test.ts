@@ -63,6 +63,20 @@ describe("renderExcellence", () => {
     expect(out).not.toContain("SENTINEL_");
   });
 
+  test("an owner whose address hides an invisible character is not shown by name", () => {
+    const out = md({
+      services: [
+        {
+          id: "x",
+          declared: true,
+          owners: [{ value: "dana@\u200bacme.com", source: "catalog" }],
+        },
+      ],
+    });
+    expect(out).not.toContain("acme");
+    expect(out).toContain("1 owner listed by e-mail address");
+  });
+
   test("empty services", () => {
     expect(md({ services: [], query: q({ team: "core" }) })).toContain(
       "No service in the catalog is owned by `core`.",
