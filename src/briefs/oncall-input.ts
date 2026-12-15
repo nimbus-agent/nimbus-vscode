@@ -3,6 +3,7 @@ import type { EgressMeta } from "../egress/preflight.js";
 import { incidentPickText } from "../incidents/list.js";
 import { noCodicons, oneLine, plainLine } from "../markdown-text.js";
 import type { QuickPickItemLike } from "../vscode-shim.js";
+import { SELF_LOOKUP_OMISSION } from "./self-window.js";
 
 // Pure: what the user picks for the on-call brief, and what the pre-flight
 // gate's preview lists. No `vscode`.
@@ -26,8 +27,6 @@ const SERVICE_MAX = 64;
 
 const ME_DETAIL =
   "The Gateway works out who you are: me_person_id under [user] in nimbus.toml, else git config user.email on its machine.";
-const ME_OMISSION =
-  "The Gateway looks up who you are itself; it may run git config user.email on its own machine to do so.";
 
 function isPagerDuty(s: IncidentSummary): boolean {
   return (
@@ -110,7 +109,7 @@ export function oncallMeta(t: OncallTarget): EgressMeta {
         action: "On-call brief",
         files: [],
         inputs: ["the incidents assigned to you"],
-        omissions: [ME_OMISSION],
+        omissions: [SELF_LOOKUP_OMISSION],
       };
     case "incident":
       return {
