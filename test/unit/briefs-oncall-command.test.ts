@@ -344,7 +344,7 @@ describe("errors", () => {
     expect(shown(t)).not.toContain(CLI_FLAG);
   });
 
-  it("identity unresolved: a warning naming mePersonId, with Choose an Incident…", async () => {
+  it("identity unresolved: a warning naming me_person_id, with Choose an Incident…", async () => {
     const t = setup({
       picks: [ME_LABEL],
       answers: [rpc(-32000, `ERR_ONCALL_IDENTITY_UNRESOLVED: pass ${CLI_FLAG}`)],
@@ -354,7 +354,9 @@ describe("errors", () => {
     const [kind, m, items] = t.messages[0] ?? ["", "", []];
     expect(kind).toBe("warn");
     expect(m).toContain("Nimbus could not tell which indexed person you are");
-    expect(m).toContain("[user] mePersonId");
+    expect(m).toContain("me_person_id");
+    expect(m).not.toContain("mePersonId");
+    expect(m).toContain("under [user] in nimbus.toml");
     expect(m).toContain("nimbus people list");
     expect(items).toEqual([CHOOSE]);
     expect(shown(t)).not.toContain(CLI_FLAG);

@@ -34,6 +34,9 @@ describe("oncallPickItems", () => {
     const items = oncallPickItems({ ok: true, records: [summary({})] }, NOW);
     expect(items[0]?.label).toBe("$(account) Incidents assigned to me");
     expect(items[0]?.detail).toContain("git config user.email");
+    expect(items[0]?.detail).toContain("me_person_id");
+    expect(items[0]?.detail).not.toContain("mePersonId");
+    expect(items[0]?.detail).not.toContain("OS user name");
     expect(items[1]).toMatchObject({ kind: -1, label: "Open PagerDuty incidents" });
     expect(items.at(-1)?.label).toBe("$(server) A service…");
     expect(choices(items)).toEqual([

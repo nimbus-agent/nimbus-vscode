@@ -40,7 +40,7 @@ const TIMEOUT_MESSAGE = "The on-call brief did not answer within 2 minutes.";
 const NO_ACTIVE_FOR_ME =
   "No active incident is assigned to you in the Nimbus index. The index counts an incident active until it has synced it resolved.";
 const IDENTITY_UNRESOLVED =
-  'Nimbus could not tell which indexed person you are, so it cannot find the incidents assigned to you. Set [user] mePersonId in nimbus.toml ("nimbus people list" shows yours), or choose an incident or a service.';
+  'Nimbus could not tell which indexed person you are, so it cannot find the incidents assigned to you. Set me_person_id under [user] in nimbus.toml ("nimbus people list" shows yours), or choose an incident or a service.';
 const INCIDENT_NOT_FOUND = "That incident is no longer in the Nimbus index.";
 const NOTIFY_MAX = 80;
 

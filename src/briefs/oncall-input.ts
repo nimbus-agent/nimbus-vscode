@@ -25,7 +25,7 @@ const SEPARATOR = -1;
 const SERVICE_MAX = 64;
 
 const ME_DETAIL =
-  "The Gateway works out who you are: [user] mePersonId in nimbus.toml, else git config user.email on its machine, else your OS user name.";
+  "The Gateway works out who you are: me_person_id under [user] in nimbus.toml, else git config user.email on its machine.";
 const ME_OMISSION =
   "The Gateway looks up who you are itself; it may run git config user.email on its own machine to do so.";
 
