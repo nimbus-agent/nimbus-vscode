@@ -330,6 +330,19 @@ export async function blameSection(
  * secret or unresolvable file is listed but never opened, and never falls back
  * to its link. An item without a file opens its link, if it is http(s).
  */
+/** Whether `target` sits below a directory holding its own `.git` under `realRoot`. */
+async function inNestedCheckout(
+  fs: { hasGitDir(dir: string): Promise<boolean> },
+  realRoot: string,
+  target: string,
+): Promise<boolean> {
+  const segments = relative(realRoot, target).split(sep);
+  for (let k = 1; k < segments.length; k++) {
+    if (await fs.hasGitDir(join(realRoot, ...segments.slice(0, k)))) return true;
+  }
+  return false;
+}
+
 async function placeItem(
   i: RankedSearchItem,
   file: string | undefined,
@@ -363,10 +376,7 @@ async function placeItem(
   if (where !== "ok" || target === undefined) return {};
   // Checked on the resolved target, so a symlink into a nested checkout is
   // caught as surely as a direct path.
-  const segments = relative(realRoot, target).split(sep);
-  for (let k = 1; k < segments.length; k++) {
-    if (await fs.hasGitDir(join(realRoot, ...segments.slice(0, k)))) return "drop";
-  }
+  if (await inNestedCheckout(fs, realRoot, target)) return "drop";
   const symbol = i.rawMeta?.["name"];
   return {
     action: {
