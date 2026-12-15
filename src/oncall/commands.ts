@@ -1,0 +1,236 @@
+import type { OncallHandoffParams, OncallHandoffResult, OncallNowResult } from "@nimbus-dev/client";
+import { jsonRpcErrorCode } from "@nimbus-dev/client";
+import type { CommandUi } from "../command-ui.js";
+import { errMsg } from "../logging.js";
+import { oneLine } from "../markdown-text.js";
+import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
+import {
+  FROM_PROMPT,
+  type HandoffChoice,
+  handoffWindowItems,
+  reopenTarget,
+  SERVICE_PROMPT,
+  UNTIL_PROMPT,
+  validateHandoffService,
+  validateHandoffTime,
+} from "./handoff-window.js";
+import { ONCALL_NOW_UNSUPPORTED, type OncallRead } from "./now-cache.js";
+import { HANDOFF_TITLE, renderHandoff } from "./render-handoff.js";
+import { renderOncallNow } from "./render-now.js";
+
+export const ONCALL_HANDOFF_METHOD = "oncall.handoff";
+export const ONCALL_HANDOFF_UNSUPPORTED =
+  "This Gateway has no on-call handoff — update the Nimbus Gateway (10.65 or later), or it was started without a local index.";
+export const ONCALL_NOW_TITLE = "On call now.md";
+export const HANDOFF_PROGRESS = "Reading the handoff from the index…";
+
+const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
+const RETRY = "Retry";
+
+export interface OncallCommandDeps extends CommandUi {
+  readNow(): Promise<OncallRead>;
+  client(): { oncallHandoff(p: OncallHandoffParams): Promise<OncallHandoffResult> } | undefined;
+  latch: UnsupportedLatch;
+  firstDeclaredService(): string | undefined;
+}
+
+export function createOncallCommands(deps: OncallCommandDeps): {
+  showNow(): Promise<void>;
+  showHandoff(): Promise<void>;
+  showHandoffFor(): Promise<void>;
+} {
+  async function showNow(): Promise<void> {
+    for (;;) {
+      const r = await deps.readNow();
+      switch (r.kind) {
+        case "ok":
+          await deps.open(
+            ONCALL_NOW_TITLE,
+            renderOncallNow(r.result as OncallNowResult, deps.now()),
+          );
+          return;
+        case "disconnected":
+          void deps.info(NOT_CONNECTED);
+          return;
+        case "unsupported":
+          void deps.warn(r.message || ONCALL_NOW_UNSUPPORTED);
+          return;
+        case "failed": {
+          const msg = oneLine(r.message);
+          if (r.code === -32602) {
+            deps.log.warn(`oncall.now rejected the request: ${msg}`);
+            void deps.error(msg);
+            return;
+          }
+          const choice = await deps.warn(`Nimbus: could not read who is on call: ${msg}`, RETRY);
+          if (choice !== RETRY) return;
+        }
+      }
+    }
+  }
+
+  /** Sends one handoff. `reopen` is set for a custom window: a -32602 asks again. */
+  async function send(
+    initial: OncallHandoffParams,
+    custom: { since: string; until: string; service?: string } | undefined,
+  ): Promise<void> {
+    let params = initial;
+    let entry = custom;
+    let complaint: string | undefined;
+    for (;;) {
+      if (entry !== undefined && complaint !== undefined) {
+        const reopened = await reopenBoxes(entry, complaint);
+        if (reopened === undefined) return;
+        entry = reopened;
+        params = customParams(reopened);
+        complaint = undefined;
+      }
+      const latched = deps.latch.get(ONCALL_HANDOFF_METHOD);
+      if (latched !== undefined) {
+        void deps.warn(latched);
+        return;
+      }
+      const client = deps.client();
+      if (client === undefined) {
+        void deps.info(NOT_CONNECTED);
+        return;
+      }
+      const sent = params;
+      try {
+        const result = await deps.withProgress(HANDOFF_PROGRESS, () => client.oncallHandoff(sent));
+        await deps.open(HANDOFF_TITLE, renderHandoff(result, sent, deps.now(), deps.safeUrl));
+        return;
+      } catch (e) {
+        if (isMethodNotFound(e)) {
+          deps.latch.set(ONCALL_HANDOFF_METHOD, ONCALL_HANDOFF_UNSUPPORTED);
+          void deps.warn(ONCALL_HANDOFF_UNSUPPORTED);
+          return;
+        }
+        const msg = oneLine(errMsg(e));
+        if (jsonRpcErrorCode(e) === -32602) {
+          deps.log.warn(`oncall.handoff rejected the window: ${msg}`);
+          if (entry === undefined) {
+            void deps.error(msg);
+            return;
+          }
+          complaint = msg;
+          continue;
+        }
+        const choice = await deps.error(`Nimbus: could not read the handoff: ${msg}`, RETRY);
+        if (choice !== RETRY) return;
+      }
+    }
+  }
+
+  async function reopenBoxes(
+    entry: { since: string; until: string; service?: string },
+    complaint: string,
+  ): Promise<{ since: string; until: string; service?: string } | undefined> {
+    const withService = (since: string, until: string) => ({
+      since,
+      until,
+      ...(entry.service !== undefined ? { service: entry.service } : {}),
+    });
+    if (reopenTarget(complaint) === "until") {
+      const until = await askUntil(entry.until, complaint);
+      return until === undefined ? undefined : withService(entry.since, until);
+    }
+    const since = await askFrom(entry.since, complaint);
+    if (since === undefined) return undefined;
+    const until = await askUntil(entry.until);
+    return until === undefined ? undefined : withService(since, until);
+  }
+
+  const askFrom = async (value: string, complaint?: string): Promise<string | undefined> => {
+    const v = await deps.input({
+      prompt: FROM_PROMPT,
+      value,
+      validateInput: (x) =>
+        complaint !== undefined && x === value
+          ? complaint
+          : validateHandoffTime(x, { allowEmpty: false }),
+    });
+    return v?.trim();
+  };
+
+  const askUntil = async (value: string, complaint?: string): Promise<string | undefined> => {
+    const v = await deps.input({
+      prompt: UNTIL_PROMPT,
+      value,
+      validateInput: (x) =>
+        complaint !== undefined && x === value
+          ? complaint
+          : validateHandoffTime(x, { allowEmpty: true }),
+    });
+    return v?.trim();
+  };
+
+  function customParams(c: {
+    since: string;
+    until: string;
+    service?: string;
+  }): OncallHandoffParams {
+    return {
+      since: c.since,
+      ...(c.until !== "" ? { until: c.until } : {}),
+      ...(c.service !== undefined ? { service: c.service } : {}),
+    };
+  }
+
+  /** Before any pick: a latched or disconnected Gateway is told, not asked. */
+  function unavailable(): boolean {
+    const latched = deps.latch.get(ONCALL_HANDOFF_METHOD);
+    if (latched !== undefined) {
+      void deps.warn(latched);
+      return true;
+    }
+    if (deps.client() === undefined) {
+      void deps.info(NOT_CONNECTED);
+      return true;
+    }
+    return false;
+  }
+
+  async function pickWindow(includeService: boolean): Promise<HandoffChoice | undefined> {
+    const picked = await deps.pick(handoffWindowItems({ includeService }), {
+      placeHolder: "Handoff window",
+    });
+    return picked?.choice;
+  }
+
+  async function showHandoff(): Promise<void> {
+    if (unavailable()) return;
+    await send({}, undefined);
+  }
+
+  async function showHandoffFor(): Promise<void> {
+    if (unavailable()) return;
+    let choice = await pickWindow(true);
+    if (choice === undefined) return;
+    let service: string | undefined;
+    if (choice.kind === "service") {
+      const s = await deps.input({
+        prompt: SERVICE_PROMPT,
+        value: deps.firstDeclaredService() ?? "",
+        validateInput: validateHandoffService,
+      });
+      if (s === undefined) return;
+      service = s.trim();
+      choice = await pickWindow(false);
+      if (choice === undefined) return;
+    }
+    if (choice.kind === "params") {
+      await send(service !== undefined ? { ...choice.params, service } : choice.params, undefined);
+      return;
+    }
+    if (choice.kind !== "custom") return;
+    const since = await askFrom("");
+    if (since === undefined) return;
+    const until = await askUntil("");
+    if (until === undefined) return;
+    const entry = { since, until, ...(service !== undefined ? { service } : {}) };
+    await send(customParams(entry), entry);
+  }
+
+  return { showNow, showHandoff, showHandoffFor };
+}
