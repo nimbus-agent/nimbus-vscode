@@ -121,9 +121,9 @@ describe("renderCard header", () => {
       { authorName: null, body: null },
     );
     const { text } = renderCard(input({ thread: t }));
-    expect(text[0]).toContain("unknown reviewer ·");
+    expect(text[0]).toContain("A reviewer ·");
     expect(text[1]).toBe("(no text)");
-    expect(text[2]).toBe("↳ unknown reviewer: (no text)");
+    expect(text[2]).toBe("↳ a reviewer: (no text)");
   });
   test("reply keeps newlines", () => {
     const t = thread({ replies: [entry({ id: "c2", body: "a\nb" })] });
@@ -219,5 +219,22 @@ describe("conversationDocument", () => {
     const doc = conversationDocument(input());
     expect(doc.startsWith("# Review thread on GitHub\n\n")).toBe(true);
     expect(doc).toContain("\n\nplease rename");
+  });
+});
+
+describe("renderCard author names", () => {
+  test.each([
+    ["an address", "dana@acme.com"],
+    ["an address split by an invisible character", "dana@\u200Bacme.com"],
+  ])("never shows %s, on the root or a reply", (_label, name) => {
+    const t = thread({ replies: [entry({ id: "c2", authorName: name })] }, { authorName: name });
+    const { text } = renderCard(input({ thread: t }));
+    expect(text.join("\n")).not.toMatch(/acme/i);
+    expect(text[0]).toMatch(/^A reviewer \u00B7/);
+    expect(text[2]).toMatch(/^\u21B3 a reviewer: /);
+  });
+  test("a null name reads the same way", () => {
+    const { text } = renderCard(input({ thread: thread({}, { authorName: null }) }));
+    expect(text[0]).toMatch(/^A reviewer \u00B7/);
   });
 });

@@ -73,7 +73,7 @@ describe("formatThread", () => {
       ]),
     );
     expect(t.text).toBe(
-      "bob wrote:\nplease rename\n\ncarol wrote:\nagreed\n\nunknown reviewer wrote:\n(no text)",
+      "bob wrote:\nplease rename\n\ncarol wrote:\nagreed\n\nA reviewer wrote:\n(no text)",
     );
     expect(t.omittedReplies).toBe(0);
     expect(t.rootCut).toBe(false);
@@ -301,5 +301,18 @@ describe("reviewMeta", () => {
     const whole = buildReplyPrompt(ctx({ excerpt: { ...base, truncated: false } }));
     expect(cut).toContain(`of src/a.ts (truncated)\n`);
     expect(whole).not.toContain("(truncated)");
+  });
+});
+
+describe("formatThread author names", () => {
+  test.each([
+    ["an address", "dana@acme.com"],
+    ["an address split by an invisible character", "dana@\u200Bacme.com"],
+    ["a null name", null],
+  ])("never shows %s", (_label, name) => {
+    const t = formatThread(thread({ authorName: name }, [{ authorName: name, body: "ok" }]));
+    expect(t.text).not.toMatch(/acme/i);
+    expect(t.text).toContain("A reviewer wrote:");
+    expect(t.text.split("\n\n")[1]).toMatch(/^A reviewer wrote:/);
   });
 });

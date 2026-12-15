@@ -222,7 +222,7 @@ describe("branchRows", () => {
       // On a line of a path inside the repository: Suggest a fix is offered.
       expect(first?.contextValue).toBe("nimbus.branch.thread.fixable");
       expect(first?.payload).toEqual({ key: "1" });
-      expect(file?.children?.[1]?.label).toBe('unknown reviewer: "(no text)"');
+      expect(file?.children?.[1]?.label).toBe('a reviewer: "(no text)"');
     });
 
     it("keeps the refusal tooltip on a path outside the repo", () => {
@@ -1009,5 +1009,24 @@ describe("createBranchView reviewers", () => {
     expect(subs).toBe(2);
     t.view.dispose();
     expect(t.conn.disposed()).toBe(subs);
+  });
+});
+
+describe("thread row author names", () => {
+  it.each([
+    ["an address", "dana@acme.com"],
+    ["an address split by an invisible character", "dana@\u200Bacme.com"],
+    ["a null name", null],
+  ])("never shows %s", (_label, name) => {
+    const rows = branchRows(
+      ready({
+        reviews: reviews([], [entry({ id: "1", path: "src/a.ts", line: 3, authorName: name })]),
+      }),
+      NOW,
+    );
+    const group = rows.find((r) => r.label.startsWith("Comments"));
+    const label = group?.children?.[0]?.children?.[0]?.label ?? "";
+    expect(label).not.toMatch(/acme/i);
+    expect(label).toContain("a reviewer");
   });
 });

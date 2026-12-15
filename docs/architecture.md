@@ -2167,7 +2167,13 @@ structured brief, never the Gateway's prose.
   Neither is ever drawn as `0`, which would read as a quiet week.
 - **No e-mail addresses in names or owners.** A name, a display name or an
   owner shaped like an e-mail address is never shown (`src/email-shaped.ts`; a
-  person's name falls back to *you*). An owner that is **only** an address is
+  person's name falls back to *you*). A review author's name is held to the same
+  rule on every *Your branch* surface — the reviewer rows, the thread rows, the
+  walkthrough card, the text the review actions send (and so their preview) and
+  the draft-reply buffer's file name — through `reviewerLabel` in
+  `src/people/known-people.ts`: an address, or a blank name, reads *a reviewer*
+  (*A reviewer* where it opens a line or sentence), once, in `REVIEWER_FALLBACK`;
+  it replaces the old *unknown reviewer*. An owner that is **only** an address is
   counted: *N owners listed by e-mail address*, after any named owners. Free
   Gateway text is not screened and can contain an address: gap notes, lane
   reasons, evidence titles, catalog errors and the briefing body.

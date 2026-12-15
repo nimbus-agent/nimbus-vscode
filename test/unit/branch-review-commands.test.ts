@@ -355,6 +355,27 @@ describe("Draft reply", () => {
     return harness({ invoke: () => invoke, ...over }, threads);
   }
 
+  test.each([
+    ["an address", "dana@acme.com"],
+    ["an address split by an invisible character", "dana@\u200Bacme.com"],
+    ["a null name", null],
+  ])("the buffer's file name never carries %s", async (_label, name) => {
+    const { deps, cmds } = drafting({}, [thread({}, { authorName: name })]);
+    await cmds.draftReply("c1");
+    const arg = vi.mocked(deps.openUntitled).mock.calls[0]?.[0];
+    expect(arg?.fileName).not.toMatch(/acme/i);
+    expect(arg?.fileName).toBe("Reply to reviewer.md");
+  });
+
+  test("the preview text sent to the model never carries an address", async () => {
+    const invoke = vi.fn().mockResolvedValue({ reply: draftReply });
+    const { cmds } = harness({ invoke: () => invoke }, [
+      thread({}, { authorName: "dana@\u200Bacme.com" }),
+    ]);
+    await cmds.draftReply("c1");
+    for (const c of invoke.mock.calls) expect(JSON.stringify(c)).not.toMatch(/acme/i);
+  });
+
   test("drafts into an untitled Markdown buffer, then offers Copy and open on GitHub", async () => {
     const { deps, cmds } = drafting();
     vi.mocked(deps.window.showInformationMessage).mockResolvedValue(

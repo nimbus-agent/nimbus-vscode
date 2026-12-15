@@ -1,5 +1,5 @@
 import type { ReviewEntry, ServiceView } from "@nimbus-dev/client";
-import { personLabel } from "../people/known-people.js";
+import { personLabel, reviewerLabel } from "../people/known-people.js";
 import { isSendablePersonId } from "../people/person-id.js";
 import { type DeployCheck, deployVerdictLine } from "../services/deploy-check.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
@@ -186,7 +186,7 @@ function threadRow(
   view: CommentView,
   withPath = false,
 ): SidebarItem {
-  const author = t.root.authorName ?? "unknown reviewer";
+  const author = reviewerLabel(t.root.authorName);
   const first = t.root.body === null ? "" : firstLine(t.root.body, 60);
   const text = first === "" ? "(no text)" : first;
   const quoted = `${author}: "${text}"`;

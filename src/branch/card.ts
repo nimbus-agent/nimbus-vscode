@@ -1,3 +1,4 @@
+import { reviewerLabel } from "../people/known-people.js";
 import { isSecretPath } from "../scm/diff.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { HandledState } from "./handled.js";
@@ -72,21 +73,19 @@ export function commandArg(key: string): string {
     .replaceAll(")", "%29");
 }
 
-const UNKNOWN_REVIEWER = "unknown reviewer";
 const NO_TEXT = "(no text)";
 
 export function renderCard(c: CardInput): { text: string[]; actions: string } {
   const { thread: t } = c;
   const header = [
-    t.root.authorName ?? UNKNOWN_REVIEWER,
+    reviewerLabel(t.root.authorName, true),
     formatRelativeTime(c.now, t.root.modifiedAt),
     ...(t.path === null ? [] : [t.line === null ? t.path : `${t.path} L${t.line}`]),
     `comment ${c.position} of ${c.count}`,
   ].join(" · ");
 
   const text = [header, t.root.body ?? NO_TEXT];
-  for (const r of t.replies)
-    text.push(`↳ ${r.authorName ?? UNKNOWN_REVIEWER}: ${r.body ?? NO_TEXT}`);
+  for (const r of t.replies) text.push(`↳ ${reviewerLabel(r.authorName)}: ${r.body ?? NO_TEXT}`);
   if (c.state === "reopened") text.push("New reply since you handled it.");
   if (c.state === "handled") text.push("Handled (only on this machine).");
   if (c.drift) text.push("Line is from the PR's version; it may have moved.");

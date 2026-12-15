@@ -1,5 +1,6 @@
 import { lineEndOffset, lineStartOffsets } from "../diagnostics/context.js";
 import type { EgressMeta } from "../egress/preflight.js";
+import { reviewerLabel } from "../people/known-people.js";
 import { clampContext, QUICK_ASK_MAX_CONTEXT_CHARS } from "../quick-ask.js";
 import type { ReviewThread } from "./threads.js";
 
@@ -14,7 +15,6 @@ export const REVIEW_EXCERPT_LINES = 20;
 /** Lines either side of the comment line that a suggested fix may replace. */
 export const REVIEW_FIX_RADIUS = 5;
 
-const UNKNOWN_REVIEWER = "unknown reviewer";
 const NO_TEXT = "(no text)";
 const ROOT_CUT = "[comment truncated]";
 const MOVED =
@@ -27,7 +27,7 @@ export interface ClampedThread {
 }
 
 function render(e: ReviewThread["root"]): string {
-  return `${e.authorName ?? UNKNOWN_REVIEWER} wrote:\n${e.body ?? NO_TEXT}`;
+  return `${reviewerLabel(e.authorName, true)} wrote:\n${e.body ?? NO_TEXT}`;
 }
 
 function omittedNote(n: number): string {

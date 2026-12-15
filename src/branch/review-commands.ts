@@ -1,6 +1,7 @@
 import { reportCommandFailure } from "../command-failure.js";
 import type { GatedAgentInvoke } from "../egress/gated-client.js";
 import type { Logger } from "../logging.js";
+import { personLabel } from "../people/known-people.js";
 import { oneShotInvokeOptions, replyOrNotify } from "../quick-ask.js";
 import { type Containment, containPath } from "../scm/contain-path.js";
 import { isSecretPath } from "../scm/diff.js";
@@ -101,7 +102,8 @@ function matchLineEndings(block: string, text: string, excerpt: CodeExcerpt): st
 
 /** A name safe for an untitled buffer: the author reduced to [A-Za-z0-9._-]. */
 function bufferName(author: string | null): string {
-  const safe = (author ?? "").replace(/[^A-Za-z0-9._-]/g, "");
+  // Blank and e-mail-shaped names come back "" so no address reaches the file name.
+  const safe = personLabel(author, "").replace(/[^A-Za-z0-9._-]/g, "");
   return `Reply to ${safe.length > 0 ? safe : "reviewer"}.md`;
 }
 

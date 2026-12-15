@@ -22,8 +22,10 @@ export interface KnownPeople {
 }
 
 const ORDER: readonly KnownSource[] = ["reviewer", "owner", "you"];
+/** What a reviewer with no usable name is called; the one place the words live. */
+export const REVIEWER_FALLBACK = "a reviewer";
 const FALLBACK: Readonly<Record<KnownSource, string>> = {
-  reviewer: "a reviewer",
+  reviewer: REVIEWER_FALLBACK,
   owner: "an owner",
   you: "you",
 };
@@ -36,6 +38,14 @@ const MAX = 50;
 export function personLabel(name: string | null, fallback: string): string {
   const shown = plainLine(nameOr(name, fallback), 80);
   return shown === "" ? fallback : shown;
+}
+
+/** A review author's name, or "a reviewer" ("A reviewer" when the name opens a sentence or line). */
+export function reviewerLabel(name: string | null, sentenceStart = false): string {
+  const fallback = sentenceStart
+    ? REVIEWER_FALLBACK.charAt(0).toUpperCase() + REVIEWER_FALLBACK.slice(1)
+    : REVIEWER_FALLBACK;
+  return personLabel(name, fallback);
 }
 
 export function createKnownPeople(): KnownPeople {
