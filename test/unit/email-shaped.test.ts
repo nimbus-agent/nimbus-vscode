@@ -78,3 +78,24 @@ describe("nameOr", () => {
     expect(nameOr("Dana", "someone")).toBe("Dana");
   });
 });
+
+describe("isEmailShaped with invisible characters", () => {
+  it.each([
+    ["ZWSP", "\u200b"],
+    ["LRM", "\u200e"],
+    ["RLO", "\u202e"],
+    ["soft hyphen", "\u00ad"],
+    ["BOM", "\ufeff"],
+    ["C0", "\u0001"],
+    ["NBSP", "\u00a0"],
+    ["LS", "\u2028"],
+    ["PS", "\u2029"],
+  ])("true with %s inside the address", (_n, ch) => {
+    expect(isEmailShaped(`dana@${ch}acme.com`)).toBe(true);
+    expect(isEmailShaped(`dana${ch}@acme.com`)).toBe(true);
+    expect(isEmailShaped(`dana@acme${ch}.com`)).toBe(true);
+  });
+  it("still false for a plain space", () => {
+    expect(isEmailShaped("dana@ acme.com")).toBe(false);
+  });
+});

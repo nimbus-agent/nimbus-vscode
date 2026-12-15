@@ -12,7 +12,7 @@ function isWordChar(c: string | undefined): boolean {
  * `@`, then a run of such characters holding a `.` that has at least one
  * run character on each side.
  */
-export function isEmailShaped(s: string): boolean {
+function scan(s: string): boolean {
   let i = 0;
   while (i < s.length) {
     if (s[i] !== "@" || !isWordChar(s[i - 1])) {
@@ -32,6 +32,16 @@ export function isEmailShaped(s: string): boolean {
     i = end;
   }
   return false;
+}
+
+// Characters a renderer or a reader never sees: deleted, not spaced, so an address
+// hidden by one still counts. A single class, no backtracking.
+// Tab, newline and the like are real separators and stay.
+const INVISIBLE = /(?![\t\n\v\f\r])[\p{Cc}\p{Cf}\u00a0\u2028\u2029]/gu;
+
+/** True for an address as written, and for one that is only an address once invisible characters are deleted. */
+export function isEmailShaped(s: string): boolean {
+  return scan(s) || scan(s.replace(INVISIBLE, ""));
 }
 
 export function nameOr(name: string | null, fallback: string): string {

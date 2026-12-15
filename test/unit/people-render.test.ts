@@ -147,3 +147,52 @@ describe("personTitle", () => {
     expect(personTitle(mk({ displayName: "///" }), "")).toBe("Person.md");
   });
 });
+
+describe("adversarial e-mail screening", () => {
+  const chars: [string, string][] = [
+    ["ZWSP", "\u200b"],
+    ["LRM", "\u200e"],
+    ["RLO", "\u202e"],
+    ["C0", "\u0001"],
+    ["soft hyphen", "\u00ad"],
+  ];
+  const leaks = (p: PersonView, fallback = "a reviewer"): void => {
+    expect(renderPerson(p)).not.toContain("acme");
+    expect(personTitle(p, fallback)).not.toContain("acme");
+  };
+  describe.each(chars)("%s inside an address", (_n, ch) => {
+    const addr = `dana@${ch}acme.com`;
+    it("in displayName", () => leaks(mk({ displayName: addr })));
+    it("in a handle", () => {
+      leaks(mk({ githubLogin: addr, gitlabLogin: addr, slackHandle: addr }));
+    });
+    it("in id", () => leaks(mk({ id: addr })));
+    it("in the fallback label", () => leaks(mk({ displayName: null }), addr));
+  });
+  it("a whitespace-padded handle", () => leaks(mk({ slackHandle: "  dana@acme.com\t " })));
+  it("a mixed-case handle", () =>
+    leaks(mk({ githubLogin: "Dana@ACME.com".replace("ACME", "Acme") })));
+  it("mailto:", () =>
+    leaks(mk({ displayName: "mailto:dana@acme.com", slackHandle: "mailto:dana@acme.com" })));
+  it("angle brackets", () =>
+    leaks(mk({ displayName: "<dana@acme.com>", githubLogin: "<dana@acme.com>" })));
+  it("a name with an address in angle brackets gives the no-name heading", () => {
+    const p = mk({ displayName: "Dana <dana@acme.com>" });
+    expect(renderPerson(p)).toContain("# A person with no name recorded");
+    leaks(p);
+  });
+  it("an unsendable, non-address id is hidden without the e-mail sentence", () => {
+    const out = renderPerson(mk({ id: "p 1" }));
+    expect(out).toContain("The person id is not shown.");
+    expect(out).not.toContain("p 1");
+    expect(out).not.toContain("e-mail address.\n\nThe person id");
+  });
+  it("a git: id is hidden", () => {
+    expect(renderPerson(mk({ id: "git:x" }))).not.toContain("git:x");
+  });
+  it("a blank service id is not listed", () => {
+    expect(renderPerson(mk({ jiraAccountId: "  ", notionUserId: "n" }))).toMatch(
+      /Also known to: Notion\./,
+    );
+  });
+});

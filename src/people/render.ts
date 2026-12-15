@@ -1,6 +1,7 @@
 import type { PersonView } from "@nimbus-dev/client";
 import { isEmailShaped } from "../email-shaped.js";
 import { inlineCode, oneLine, plainLine, proseLine, safeTitlePart } from "../markdown-text.js";
+import { isSendablePersonId } from "./person-id.js";
 
 // The person card, from `people.get`'s `PersonView`. Pure. `canonicalEmail` and
 // `metadata` are never read, an e-mail-shaped value is never shown, and the other
@@ -35,7 +36,7 @@ const OTHER_SERVICES: readonly {
 function shownText(v: unknown): string {
   if (typeof v !== "string") return "";
   const t = oneLine(v);
-  return t === "" || isEmailShaped(t) ? "" : t;
+  return t === "" || isEmailShaped(v) || isEmailShaped(t) ? "" : t;
 }
 
 function accountLines(p: PersonView): string[] {
@@ -47,10 +48,13 @@ function accountLines(p: PersonView): string[] {
   return lines.length > 0 ? lines : ["No account handle recorded."];
 }
 
+/** A service id counts only as a non-blank string; its value is never shown. */
+function shownId(v: unknown): boolean {
+  return typeof v === "string" && v.trim() !== "";
+}
+
 function otherServices(p: PersonView): string {
-  const names = OTHER_SERVICES.filter(({ key }) => p[key] !== null && p[key] !== undefined).map(
-    (s) => s.label,
-  );
+  const names = OTHER_SERVICES.filter(({ key }) => shownId(p[key])).map((s) => s.label);
   return names.length > 0 ? `Also known to: ${names.join(", ")}.` : "";
 }
 
@@ -69,9 +73,12 @@ function authoredLine(p: PersonView): string {
 }
 
 function idLine(p: PersonView): string {
-  const id = typeof p.id === "string" ? oneLine(p.id) : "";
-  if (id === "") return "";
-  if (isEmailShaped(id)) return "The person id is not shown: it looks like an e-mail address.";
+  const id = typeof p.id === "string" ? p.id : "";
+  if (oneLine(id) === "") return "";
+  if (isEmailShaped(id) || isEmailShaped(oneLine(id))) {
+    return "The person id is not shown: it looks like an e-mail address.";
+  }
+  if (!isSendablePersonId(id)) return "The person id is not shown.";
   return `Person id: ${inlineCode(plainLine(id, 200))}`;
 }
 
@@ -92,6 +99,7 @@ export function renderPerson(p: PersonView): string {
 
 export function personTitle(p: PersonView, fallbackLabel: string): string {
   const name = shownText(p.displayName);
-  const part = safeTitlePart(name === "" ? fallbackLabel : name);
+  const fallback = isEmailShaped(fallbackLabel) ? "" : fallbackLabel;
+  const part = safeTitlePart(name === "" ? fallback : name);
   return part === "" ? "Person.md" : `Person — ${part}.md`;
 }
