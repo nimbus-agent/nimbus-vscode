@@ -1,7 +1,13 @@
 import type { GapNote, NegotiateBrief } from "@nimbus-dev/client";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
-import { gapNotes, gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
+import {
+  clampGaps,
+  gapNotes,
+  gapsFooter,
+  type RenderedBrief,
+  withoutFlagAdvice,
+} from "./render.js";
 import { whoLines } from "./render-self.js";
 
 // `My contribution record.md`, from the structured `NegotiateBrief`. Pure. The record
@@ -218,7 +224,7 @@ export function renderNegotiate(
   if (src.length > 0) out.push("## Sources", "", ...src);
   const flagged = withoutFlagAdvice(gaps);
   redacted.push(...flagged.redacted);
-  const footer = gapsFooter({ gaps: flagged.gaps });
+  const footer = gapsFooter({ gaps: clampGaps(flagged.gaps) });
   return {
     markdown: `${out.join("\n").trimEnd()}${footer}\n`,
     redacted: redacted.map((x) => plainLine(x, 500)),

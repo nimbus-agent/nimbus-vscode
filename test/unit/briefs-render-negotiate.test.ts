@@ -371,6 +371,21 @@ describe("renderNegotiate", () => {
     expect(md(brief())).toContain("About: Dana");
   });
 
+  test("a long gap is clamped at 500 and format characters are stripped", () => {
+    const out = md(
+      brief({
+        gaps: [
+          { category: "x", detail: "z".repeat(600) },
+          { category: "x", detail: "a‮b", remediation: "c‮d" },
+        ],
+      }),
+    );
+    expect(out).not.toContain("z".repeat(501));
+    expect(out).toContain(`${"z".repeat(500)}…`);
+    expect(out).not.toContain("‮");
+    expect(out).toContain("a b (c d)");
+  });
+
   test("a flag-advising gap becomes the note and is returned", () => {
     const r = renderNegotiate(
       brief({ gaps: [{ category: "x", detail: "Pass --person to see more" }] }),

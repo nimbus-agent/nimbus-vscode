@@ -180,6 +180,22 @@ describe("renderStandup", () => {
   test("a missing count with no rows is unknown, not zero", () => {
     const out = md({ ...brief(), counts: {} } as unknown as StandupBrief);
     expect(out).not.toContain("None in this window.");
+    expect(out).toContain("Count unknown.");
+  });
+
+  test("a long gap is clamped at 500 and format characters are stripped", () => {
+    const out = md(
+      brief({
+        gaps: [
+          { category: "empty_index", detail: "z".repeat(600) },
+          { category: "empty_index", detail: "a‮b", remediation: "c‮d" },
+        ],
+      }),
+    );
+    expect(out).not.toContain("z".repeat(501));
+    expect(out).toContain(`${"z".repeat(500)}…`);
+    expect(out).not.toContain("‮");
+    expect(out).toContain("a b (c d)");
   });
 
   test("a fully listed non-messages section has no status line", () => {

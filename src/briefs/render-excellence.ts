@@ -1,7 +1,13 @@
 import type { ExcellenceBrief } from "@nimbus-dev/client";
 import { isEmailShaped } from "../email-shaped.js";
 import { inlineCode, oneLine, plainLine, proseLine } from "../markdown-text.js";
-import { gapNotes, gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
+import {
+  clampGaps,
+  gapNotes,
+  gapsFooter,
+  type RenderedBrief,
+  withoutFlagAdvice,
+} from "./render.js";
 
 // `Nimbus — How are our services doing?.md`, from the structured `ExcellenceBrief`. Pure. Every
 // lane is measured or says why it was not; a missing or non-numeric count is unknown,
@@ -110,7 +116,8 @@ function changeRow(r: Rec): string {
   if (r.kind === "quiet") return `- ${id} — no merged pull request or deploy recorded`;
   if (r.kind === "not_measurable") {
     const gaps = strings(r.gaps).map((g) => proseLine(g, 500));
-    return `- ${id} — cannot be measured: ${gaps.join("; ")}`;
+    const reason = gaps.length === 0 ? "no reason given" : gaps.join("; ");
+    return `- ${id} — cannot be measured: ${reason}`;
   }
   return `- ${id} — ${kindText(r.kind)}`;
 }
@@ -231,7 +238,7 @@ export function renderExcellence(b: ExcellenceBrief): RenderedBrief {
     ...lane("Open incidents", brief.incidents, incidentLines),
   ];
   const flagged = withoutFlagAdvice(gapNotes(brief.gaps));
-  const footer = gapsFooter({ gaps: flagged.gaps });
+  const footer = gapsFooter({ gaps: clampGaps(flagged.gaps) });
   return {
     markdown: `${out.join("\n").trimEnd()}${footer}\n`,
     redacted: flagged.redacted.map((x) => plainLine(x, 500)),

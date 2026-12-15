@@ -1,7 +1,13 @@
 import type { StandupBrief } from "@nimbus-dev/client";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
-import { gapNotes, gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
+import {
+  clampGaps,
+  gapNotes,
+  gapsFooter,
+  type RenderedBrief,
+  withoutFlagAdvice,
+} from "./render.js";
 import { whoLines } from "./render-self.js";
 
 // `My standup.md`, from the structured `StandupBrief`. Pure. `identity.personId` is
@@ -35,7 +41,7 @@ function row(r: Rec, now: number, safe: Safe): string {
 }
 
 function status(listed: number, count: number | null, threads: number | null): string {
-  if (count === null && listed === 0) return "";
+  if (count === null && listed === 0) return "Count unknown.";
   const total = count ?? listed;
   const across = threads !== null && threads > 0 ? `, across ${threads} threads` : "";
   if (total === 0) return "None in this window.";
@@ -85,7 +91,7 @@ export function renderStandup(b: StandupBrief, now: number, safeUrl: Safe): Rend
   if (cut > 0) notes.push(`${cut} more entries were cut for length.`);
   if (notes.length > 0) out.push(...notes.flatMap((n) => [n, ""]));
   const { gaps, redacted } = withoutFlagAdvice(gapNotes(brief.gaps));
-  const footer = gapsFooter({ gaps });
+  const footer = gapsFooter({ gaps: clampGaps(gaps) });
   return {
     markdown: `${out.join("\n").trimEnd()}${footer}\n`,
     redacted: redacted.map((x) => plainLine(x, 500)),

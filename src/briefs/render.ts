@@ -13,7 +13,7 @@ import type {
 } from "@nimbus-dev/client";
 
 import { safeExternalUrl } from "../branch/safety.js";
-import { escapeInline, inlineCode, oneLine } from "../markdown-text.js";
+import { escapeInline, inlineCode, oneLine, plainLine } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 
 // Pure brief → markdown. Sink-agnostic by design: the editor surfaces pipe these
@@ -40,6 +40,19 @@ export function gapsFooter(brief: {
     return `${escapeInline(g.detail)}${remediation.length > 0 ? ` (${remediation})` : ""}`;
   });
   return `\n\n_Data gaps: ${parts.join("; ")}_`;
+}
+
+/**
+ * Gap text made one line and clamped at 500, as the newer tab renderers treat all
+ * other Gateway prose. `gapsFooter` escapes it afterwards. Run after
+ * `withoutFlagAdvice`, so detection and the log see the whole text.
+ */
+export function clampGaps(gaps: GapNote[]): GapNote[] {
+  return gaps.map((g) =>
+    g.remediation === undefined
+      ? { ...g, detail: plainLine(g.detail, 500) }
+      : { ...g, detail: plainLine(g.detail, 500), remediation: plainLine(g.remediation, 500) },
+  );
 }
 
 /** The gaps of a brief that are safe to read: a string `detail`, and a string or absent `remediation`. */

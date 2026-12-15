@@ -208,6 +208,26 @@ describe("renderExcellence", () => {
     expect(md({ incidents: { ok: true, value } })).toContain("unknown open");
   });
 
+  test("a not_measurable row with no gaps says no reason was given", () => {
+    const rows = [{ id: "e", kind: "not_measurable", gaps: [] }];
+    const out = md({ change: { ok: true, value: { rows, top: [] } } });
+    expect(out).toContain("`e` — cannot be measured: no reason given");
+    expect(out).not.toContain("cannot be measured: \n");
+  });
+
+  test("a long gap is clamped at 500 and format characters are stripped", () => {
+    const out = md({
+      gaps: [
+        { category: "x", detail: "z".repeat(600) },
+        { category: "x", detail: "a‮b", remediation: "c‮d" },
+      ],
+    });
+    expect(out).not.toContain("z".repeat(501));
+    expect(out).toContain(`${"z".repeat(500)}…`);
+    expect(out).not.toContain("‮");
+    expect(out).toContain("a b (c d)");
+  });
+
   test("a --team gap becomes the flag note, original redacted", () => {
     const r = renderExcellence(
       brief({ gaps: [{ category: "x", detail: "pass --team core to narrow" }] }),
