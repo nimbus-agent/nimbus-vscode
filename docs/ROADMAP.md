@@ -127,7 +127,7 @@ otherwise switch to.
 | What Nimbus did in a session or that mentions a file | — | ✅ *Show Tool Calls…* (tool calls; what left the machine is the egress ledger) |
 | A live egress feed; the history of approval requests | — | ✅ live Egress view and badge, *Show Approval History…* |
 | Answer a consent prompt raised by the editor's own call | — | ✅ |
-| Approve an outside agent's proposal | `nimbus approvals` | Shown here, done at the terminal ([Later](#later-part-1) shows it) |
+| Approve an outside agent's proposal | `nimbus approvals` | Shown here (the approvals queue, read-only), done at the terminal |
 
 ### Connectors, workflows and the index
 
@@ -221,10 +221,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   `steps_json` is opaque to the gateway at save time, so a malformed workflow
   saves cleanly and fails only when it runs. Needs its own validation design
   first.
-- **The approvals queue, read-only** · *reachable* — `approvals.list` / `approvals.get`: an
-  outside agent's proposed writes, each with the `nimbus approvals …` command to
-  copy. The gateway serves the queue to an `editor` connection and refuses it
-  approve and decline, so approving stays at the terminal.
 - **Marketplace, browse-only** · *reachable* — `registry.list` / `search` / `info`; install is
   a copied `nimbus extension install` command.
 - **Schedules and standing rules, read-only** · *reachable* — `standing.list` / `show` /
@@ -342,6 +338,7 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | `tour.plan` with a root or repository parameter, so the tour can be about the folder open here (today its first step takes the first configured root with indexed code) | *Show a Tour…* |
 | `tour.plan` quoting every path that holds a backslash: an unquoted Windows path (`C:\repo\a.ts`) fails the editor's command allowlist, so on Windows that step's command is hidden | *Show a Tour…* |
 | The `iac` connector's tools loaded when `nimbus connector auth iac --enable` runs, not only at Gateway start (seen 2026-12-15: every drift check failed with *prepare: the prepare tool is unavailable* until a restart) | *Show IaC Drift*, the *Infrastructure drift* row |
+| An event when a proposal enters or leaves the approvals queue, so the editor need not read it every minute | The approvals status-bar item and notification |
 | The filesystem connector pruning items under a removed directory, such as a deleted git worktree (seen 2026-12-15: 40 of 50 related items were copies under removed worktrees; the editor now drops them) | The context panel's *Related* |
 | The Jira connector moving to `/rest/api/3/search/jql`: Atlassian removed `/rest/api/3/search`, so every sync fails with HTTP 410 and no Jira epic can be indexed (seen 2026-12-15 on 12.7.4; Gateway main still calls the old endpoint) | *Pre-mortem an Epic…* on a Jira epic |
 | A way to bind an epic, or a tracker project, to a declared service: the pre-mortem takes services only from the epic's child issues' linked pull requests (or a `services` override the editor never sends), so a new epic with no linked PRs proposes no watchers | *Pre-mortem an Epic…* |

@@ -114,6 +114,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/markdown-text.ts` | The fence rule (`fenceFor`), inline code spans and the one inline Markdown escaper, shared by the session export and the audit documents. |
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
+| `src/approvals/` | The read-only approvals queue. Pure `client.ts` (the `ApprovalsClientLike` seam: `approvalsList` and `approvalsGet` only, and the error classifier that reads the `ERR_*` token from the error's data), `queue-cache.ts` (one list read at a time, as the on-call cache), `item.ts` (the status-bar item), `notify.ts` (which proposals notify), `render.ts` (the pick rows, the detail tab and the command text), `controller.ts` (the polling) and `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *The approvals queue, read-only*. |
 | `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
 | `src/incidents/` | The Incidents view (`nimbus.incidentsView`, Phase 7, PR 2). Pure `client.ts` (the `IncidentsClientLike` seam: `incidentList` / `incidentGet` / `incidentTimeline` / `incidentFindings` and nothing else), `list.ts` (the two reads merged, one status, rows), `incidents-view.ts` (`createDataView`, the host-held row map, the visible-only refresh), `render-record.ts` / `render-timeline.ts` / `render-findings.ts`, `remediate.ts` (command text, never run) and `errors.ts`, plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. See *On call from the editor (PR 2)*. |
 | `src/briefing/` | The morning briefing (Phase 8, PR 2). `client.ts` (the `BriefingClientLike` seam: `briefingLatest` / `briefingList` / `briefingGet` / `briefingStatus` and nothing else, the error classifier, and the one latch the four methods share), pure `render.ts` (the extension's header, the freshness lines, the Gateway's Markdown fenced, the no-run messages) and `pick.ts` (the earlier-briefings items), plus `commands.ts` over injected deps. No `vscode`, reaches no model, writes nothing, so outside the pre-flight gate. See *Your team and your day (PR 2)*. |
@@ -1985,6 +1986,68 @@ Approval History…*, *Show Tool Calls…*, *Verify Audit Chain*, the
 troubleshooter's index health, and the Egress view showing the newest rows and
 appending live. It found the oldest-first `egressList` read described under
 *The view holds its rows*.
+
+## The approvals queue, read-only
+
+Outside agents that talk to Nimbus over MCP can propose a write (a GitHub
+comment, a Jira change). It waits in the Gateway's approvals queue until a
+person approves it at a terminal, and the agent is usually blocked until then.
+The owner's goal was to **notice that something is waiting at all**; reading a
+proposal closely comes second.
+
+- **What the Gateway offers.** `approvals.list` (no parameters, oldest first,
+  at most 200) and `approvals.get` serve an `editor` connection;
+  `approvals.approve` and `approvals.decline` refuse it, and approve accepts
+  only a person at a terminal (`--yes` and scripts are refused). The editor
+  never names either method, and `test/unit/egress-choke-point.test.ts` fails
+  if any file under `src/` does.
+- **Both reads write, once per proposal.** Before answering, the Gateway marks
+  every overdue proposal `expired` and writes an audit row for each. The update
+  matches only rows still `proposed`, so a proposal expires once: polling adds
+  no rows. The CLI's own reads do the same.
+- **Status bar plus a notification (owner's pick).** A status-bar item alone is
+  missed; a notification alone leaves no trace. The item (`$(inbox) N waiting`,
+  `200+` at the Gateway's cap) shows only while something waits; a notification
+  fires once per new proposal. The first read after connecting never notifies
+  one by one: it gives one summary of what is already waiting, so a reconnect
+  does not bring a storm, and several new proposals in one read share one
+  notice. Seen ids live in memory only, so after a reload a proposal still
+  waiting earns that one summary line again.
+- **Every minute, on connect and on focus.** Faster than the on-call chip's 5
+  minutes because an agent is blocked until the owner answers, and the read is
+  a small local query. Polling runs while either setting is on: the
+  notification needs the reads with the item hidden. With notifications off
+  the tracker still observes, so turning them on later replays nothing. The
+  Gateway sends no event when a proposal arrives (a Gateway ask in
+  `docs/ROADMAP.md`).
+- **Gateway errors.** A capture error arrives as JSON-RPC `-32001` with its
+  `ERR_*` token in the error's `data.code`, never in `code` or the message, so
+  `approvalsErrorToken` reads the data first. `ERR_CAPTURE_FORBIDDEN_CLIENT`
+  latches like a missing method until reconnect: it cannot change sooner.
+- **A finished proposal resolves.** `approvals.get` returns a proposal that is
+  no longer waiting, with its `state` (finished rows are kept 90 days); it
+  rejects only for an unknown id or a capture that is not an action. So the
+  editor checks `state` and the expiry itself: a finished one opens no tab and
+  offers no command, says it was answered or expired and reopens the list once.
+  Any other error is reported as itself, never as "answered".
+- **Command text only.** The tab shows `nimbus approvals <id>` and its
+  `--decline` form, only for an id in the Gateway's form (`cap_` plus 32 hex
+  digits), so nothing a shell could misread is ever offered. *Copy Approve
+  Command* copies it; *Open in Terminal* types it into a `Nimbus` terminal
+  without running it (the agent-kit hint's helper), so the person presses Enter
+  and answers the Gateway's own prompt. Not offered in Restricted Mode.
+- **Agent text is third-party.** `label`, `summary` and `inputLines` are the
+  agent's. One line, clamped and with `$(` escaped in the item, the
+  notification and the pick; escaped or fenced in the tab; never logged.
+  `labelSource` says whether the agent or the agent kit supplied the label,
+  never that anyone verified it.
+- **Rejected: an Approvals view, and a group in the Audit view.** A view would
+  be an eleventh in the container doing what the item and the notification
+  already do. Audit is a record of what happened; pending items would blur it,
+  and approval history already covers decisions.
+- **The quick menu** gains *Show waiting approvals* and a toggle for the
+  notifications, as it has one for the lenses. The item setting stays in
+  Settings: the item already hides itself when nothing waits.
 
 ## Conventions
 

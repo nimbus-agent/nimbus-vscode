@@ -415,6 +415,12 @@ incidents. It found and fixed seven defects:
     connected swap: `nimbus.socketPath` is read only on connect, so changing
     it does nothing until *Reconnect to Gateway*, which passes through
     *disconnected*.
+- **The approvals queue (read-only).** Not driven in a real editor yet: a
+  proposal needs an MCP agent with the agent kit. To check: the item appearing
+  within a minute of a proposal; one notification per new proposal and one
+  summary on connect; the tab's commands and *Open in Terminal* typing without
+  running; the item going once the proposal is approved at the terminal; the
+  quick-menu toggle; a Gateway without `approvals.list`.
 
 ## Conventions
 
