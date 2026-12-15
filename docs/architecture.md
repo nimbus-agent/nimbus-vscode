@@ -2309,8 +2309,12 @@ touches a terminal (`createTerminal`, `sendText`).
   holding a backslash is a Gateway ask. The `why` step's absolute path is the
   user's own, in a tab on the same machine, so it is shown.
 - **Errors.** `-32601` latches *no tour* (7.31 or later, or no local index);
-  `-32603` says the Gateway has no local index; `-32602` shows the message;
-  anything else *Nimbus could not plan a tour: …* with *Retry*.
+  `-32603` says the Gateway has no local index; `-32602` shows the message,
+  or *Nimbus could not plan a tour.* when it is blank; anything else *Nimbus
+  could not plan a tour: …* with *Retry*. A failure that arrives after the
+  connection was replaced says *The Gateway connection changed; run the
+  command again.* and is neither latched, logged nor retried. The Gateway's
+  message reaches the log as one line of at most 500.
 
 ### The people card
 
@@ -2355,13 +2359,18 @@ touches a terminal (`createTerminal`, `sendText`).
   never shown: the card says *The person id is not shown: it looks like an
   e-mail address.*, and an unsendable one is not shown at all. A Gateway error
   message that is e-mail-shaped, or contains the id that was sent, is neither
-  shown nor logged; the user sees *Nimbus could not read that person.*
+  shown nor logged; the user sees *Nimbus could not read that person.*, as
+  they do for a blank `-32602` message. A failure that arrives after the
+  connection was replaced says *The Gateway connection changed; run the
+  command again.* and is neither latched, logged nor retried, as the tour's.
 - **The reviewer row map.** A reviewer row whose author has a sendable id gets
   `contextValue: nimbus.branch.reviewer` and the id
   `nimbus.branch.reviewer:<connection generation>:<reviewId>`, keyed on the
   review as the view's other rows are keyed on what they show, never on
   position. Its rows and the view's `row id → person` map for that load are
-  built in one pass, so the two cannot disagree. *Show Person* reads the
+  built in one pass, so the two cannot disagree, and the row's label and its
+  person's share one name: an e-mail-shaped, blank or invisible-only name
+  reads *a reviewer* on both. *Show Person* reads the
   person only from that host-held map of the last load, looked up by the
   argument's own `id` and never from a payload; a row the map does not know
   opens the pick. The generation is bumped, and the map emptied, by the view's

@@ -2,7 +2,7 @@ import type { TourPlanParams, TourPlanResult } from "@nimbus-dev/client";
 import { jsonRpcErrorCode } from "@nimbus-dev/client";
 import type { Logger } from "../logging.js";
 import { errMsg } from "../logging.js";
-import { oneLine } from "../markdown-text.js";
+import { plainLine } from "../markdown-text.js";
 import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
 
 // The tour's one read, as a structural seam. It reads the local index and
@@ -12,6 +12,8 @@ export interface TourClientLike {
 }
 
 export const TOUR_METHOD = "tour.plan";
+
+const LOG_MAX = 500;
 
 export const TOUR_UNSUPPORTED =
   "This Gateway has no tour — update the Nimbus Gateway (7.31 or later), or it was started without a local index.";
@@ -37,11 +39,11 @@ export function classifyTourError(e: unknown, latch: UnsupportedLatch, log: Logg
   }
   const code = jsonRpcErrorCode(e);
   if (code === -32603) {
-    log.info(`tour: ${oneLine(errMsg(e))}`);
+    log.info(`tour: ${plainLine(errMsg(e), LOG_MAX)}`);
     return { kind: "noIndex", message: TOUR_NO_INDEX };
   }
   if (code === -32602) {
-    log.info(`tour: ${oneLine(errMsg(e))}`);
+    log.info(`tour: ${plainLine(errMsg(e), LOG_MAX)}`);
     return { kind: "invalid", message: errMsg(e) };
   }
   return { kind: "failed", message: errMsg(e) };

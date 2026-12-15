@@ -11,7 +11,14 @@ const rpc = (code: number, message: string): Error => Object.assign(new Error(me
 const PLAN = { t0: NOW, steps: [], more: [], skipped: [] } as unknown as TourPlanResult;
 
 function setup(
-  o: { steps?: unknown[]; connected?: boolean; openFails?: boolean; buttons?: string[] } = {},
+  o: {
+    steps?: unknown[];
+    connected?: boolean;
+    openFails?: boolean;
+    buttons?: string[];
+    /** What the connection becomes when a read fails: a new client, or none. */
+    replaceOnFailure?: "client" | "none";
+  } = {},
 ) {
   const steps = [...(o.steps ?? [PLAN])];
   const buttons = [...(o.buttons ?? [])];
@@ -21,14 +28,20 @@ function setup(
   const logs: string[] = [];
   const progress: string[] = [];
   const latch = createUnsupportedLatch();
+  let current: unknown;
   const client = {
     tourPlan: async (p?: unknown) => {
       calls.push(p);
       const s = steps.shift();
-      if (s instanceof Error) throw s;
+      if (s instanceof Error) {
+        if (o.replaceOnFailure === "client") current = { tourPlan: client.tourPlan };
+        if (o.replaceOnFailure === "none") current = undefined;
+        throw s;
+      }
       return s as TourPlanResult;
     },
   };
+  current = o.connected === false ? undefined : client;
   const msg =
     (level: string) =>
     (text: string, ...items: string[]) => {
@@ -60,7 +73,7 @@ function setup(
   };
   const cmds = createTourCommands({
     ...ui,
-    client: () => (o.connected === false ? undefined : client),
+    client: () => current as typeof client | undefined,
     latch,
   });
   return { cmds, calls, msgs, opened, logs, progress, latch };
@@ -102,6 +115,71 @@ describe("tour commands", () => {
     expect(m?.items).toEqual([]);
     expect(m?.text.startsWith("bad ")).toBe(true);
     expect(m?.text.length).toBeLessThanOrEqual(81);
+  });
+
+  it("-32602 with an empty message falls back to the could-not sentence", async () => {
+    for (const message of ["", "  \u200B "]) {
+      const t = setup({ steps: [rpc(-32602, message)] });
+      await t.cmds.show();
+      expect(t.msgs.at(-1)).toEqual({
+        level: "error",
+        text: "Nimbus could not plan a tour.",
+        items: [],
+      });
+    }
+  });
+
+  it("clamps the Gateway's message in the log to one line of 500", async () => {
+    for (const code of [-32602, -32603]) {
+      const t = setup({ steps: [rpc(code, `a\nb ${"x".repeat(700)}`)] });
+      await t.cmds.show();
+      const line = t.logs.find((l) => l.startsWith("tour: "));
+      expect(line).toBeDefined();
+      expect(line).not.toContain("\n");
+      expect(line?.length).toBeLessThanOrEqual("tour: ".length + 501);
+    }
+  });
+
+  it.each([
+    ["-32601", rpc(-32601, "nope from the old one")],
+    ["-32000", rpc(-32000, "busy from the old one")],
+    ["-32603", rpc(-32603, "db from the old one")],
+  ])("a %s from a replaced connection is neither latched nor retried", async (_c, err) => {
+    const t = setup({ steps: [err, PLAN], buttons: ["Retry"], replaceOnFailure: "client" });
+    await t.cmds.show();
+    expect(t.latch.get(TOUR_METHOD)).toBeUndefined();
+    expect(t.calls).toHaveLength(1);
+    expect(t.msgs).toEqual([
+      {
+        level: "warn",
+        text: "The Gateway connection changed; run the command again.",
+        items: [],
+      },
+    ]);
+    expect(t.logs.join("\n")).not.toContain("the old one");
+    expect(t.opened).toEqual([]);
+  });
+
+  it("a failure after the connection dropped says not connected", async () => {
+    const t = setup({ steps: [rpc(-32000, "busy")], buttons: ["Retry"], replaceOnFailure: "none" });
+    await t.cmds.show();
+    expect(t.calls).toHaveLength(1);
+    expect(t.msgs).toEqual([
+      { level: "info", text: "Nimbus: not connected to the Gateway.", items: [] },
+    ]);
+  });
+
+  it.each([
+    ["null", null],
+    ["a string", "a tour"],
+    ["a number", 7],
+  ])("a plan that is %s is the bad-shape error, with no tab and no Retry", async (_w, plan) => {
+    const t = setup({ steps: [plan] });
+    await t.cmds.show();
+    expect(t.opened).toEqual([]);
+    expect(t.msgs).toEqual([
+      { level: "error", text: "The Gateway sent a tour this editor cannot read.", items: [] },
+    ]);
   });
 
   it("another failure offers Retry, which calls again", async () => {

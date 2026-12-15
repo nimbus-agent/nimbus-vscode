@@ -16,6 +16,7 @@ export const TOUR_PROGRESS = "Planning a tour of your index…";
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const CONNECTION_CHANGED = "The Gateway connection changed; run the command again.";
 const BAD_SHAPE = "The Gateway sent a tour this editor cannot read.";
+const COULD_NOT_PLAN = "Nimbus could not plan a tour.";
 const RETRY = "Retry";
 const NOTIFY_MAX = 80;
 
@@ -54,9 +55,11 @@ export function createTourCommands(deps: TourCommandDeps): { show(): Promise<voi
       case "noIndex":
         void deps.warn(f.message);
         return false;
-      case "invalid":
-        void deps.error(plainLine(f.message, NOTIFY_MAX));
+      case "invalid": {
+        const shown = plainLine(f.message, NOTIFY_MAX);
+        void deps.error(shown.trim() === "" ? COULD_NOT_PLAN : shown);
         return false;
+      }
       case "failed": {
         const message = `Nimbus could not plan a tour: ${plainLine(f.message, NOTIFY_MAX)}`;
         const choice = await deps.error(message, RETRY);

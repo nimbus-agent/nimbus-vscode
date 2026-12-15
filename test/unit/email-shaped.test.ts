@@ -77,6 +77,22 @@ describe("isEmailShaped", () => {
   });
 });
 
+describe("isEmailShaped false boundaries", () => {
+  // Names, handles and refs that sit near the shape but are not an address:
+  // a pronoun parenthesis, initials, a spaced @ (no dot once spaces go), a
+  // bare team, a scoped handle and a Backstage ref.
+  it.each([
+    "Dana Ruiz (she/her)",
+    "J. R. R. Tolkien",
+    "Dana @ Acme Inc",
+    "platform",
+    "@acme/payments-team",
+    "user:default/dana.ruiz",
+  ])("false: %j", (s) => {
+    expect(isEmailShaped(s)).toBe(false);
+  });
+});
+
 describe("nameOr", () => {
   it.each([null, "  ", "x@y.io"])("falls back for %j", (n) => {
     expect(nameOr(n, "someone")).toBe("someone");

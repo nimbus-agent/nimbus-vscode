@@ -2,7 +2,7 @@ import { jsonRpcErrorCode } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
 import { isEmailShaped } from "../email-shaped.js";
 import { errMsg } from "../logging.js";
-import { noCodicons, oneLine, plainLine } from "../markdown-text.js";
+import { noCodicons, plainLine } from "../markdown-text.js";
 import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
 import type { QuickPickItemLike } from "../vscode-shim.js";
 import type { KnownPerson, KnownSource } from "./known-people.js";
@@ -28,6 +28,7 @@ const CONNECTION_CHANGED = "The Gateway connection changed; run the command agai
 const RETRY = "Retry";
 const COULD_NOT_READ = "Nimbus could not read that person.";
 const NOTIFY_MAX = 80;
+const LOG_MAX = 500;
 
 const GROUPS: ReadonlyArray<{ from: KnownSource; title: string }> = [
   { from: "reviewer", title: "Reviewers on this branch's pull request" },
@@ -68,10 +69,11 @@ function personFailure(e: unknown, personId: string): PersonFailure {
     return { kind, message: COULD_NOT_READ };
   }
   if (jsonRpcErrorCode(e) === -32602) {
+    const shown = plainLine(raw, NOTIFY_MAX);
     return {
       kind: "invalid",
-      message: plainLine(raw, NOTIFY_MAX),
-      logLine: `people: ${oneLine(raw)}`,
+      message: shown.trim() === "" ? COULD_NOT_READ : shown,
+      logLine: `people: ${plainLine(raw, LOG_MAX)}`,
     };
   }
   return {
@@ -181,6 +183,7 @@ export function createPeopleCommands(deps: PeopleCommandDeps): {
     try {
       await deps.open(personTitle(read.person, target.label), renderPerson(read.person));
     } catch {
+      // No exception text, unlike the other surfaces: an open error can echo the title, which holds a name.
       deps.log.error("person arrived but the tab could not be shown");
       void deps.error("The person arrived but could not be shown.");
     }

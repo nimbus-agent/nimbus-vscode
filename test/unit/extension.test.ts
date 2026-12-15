@@ -11856,6 +11856,54 @@ describe("the morning briefing, the tour and Show Person", () => {
     }
   });
 
+  test("after Who owns this?, Show Person from the palette lists the owner", async () => {
+    const agentsOwnership = vi.fn(async () => ({
+      ...BRIEF_BASE,
+      kind: "ownership",
+      query: { path: "src/a.ts", service: null, itemUrl: null },
+      target: {
+        kind: "source_file",
+        displayPath: "src/a.ts",
+        owners: [
+          { externalId: "p_ada", label: "Ada", share: 0.7, resolved: true },
+          { externalId: "git:b@x.io", label: "b@x.io", share: 0.3, resolved: false },
+        ],
+        ownerCount: 2,
+        ownersAboveFloor: 2,
+        truncated: false,
+      },
+      parentDirectory: null,
+      service: null,
+      coverage: {
+        lastPassAt: null,
+        lastDurationMs: 0,
+        rootsTotal: 1,
+        rootsCovered: 1,
+        rootsWithRemote: 1,
+        filesCovered: 1,
+        filesExcluded: 0,
+        servicesBound: 0,
+        ownersEmitted: 2,
+        entitiesReaped: 0,
+      },
+    }));
+    const f = makeFixture({
+      workspaceFolders: [{ uri: { fsPath: "/home/dev/proj" } }],
+      activeEditor: { text: "x", fileName: "/home/dev/proj/src/a.ts" },
+      openClient: makeFakeClient({ agentsOwnership } as unknown as Partial<ClientLike>),
+    });
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.brief.ownership")();
+      expect(agentsOwnership).toHaveBeenCalledTimes(1);
+      await cmd(f, "nimbus.showPerson")();
+      expect(pickLabels(f, 0)).toEqual(["Owners from your last Who owns this?", "Ada"]);
+    } finally {
+      teardown(f);
+    }
+  });
+
   test("an e-mail-shaped name for you is shown as you", async () => {
     const agentsStandup = vi.fn(async () => STANDUP("dana@example.com"));
     const f = makeFixture({

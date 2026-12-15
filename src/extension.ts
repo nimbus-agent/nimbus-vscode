@@ -1537,8 +1537,11 @@ export function activateWithDeps(
   // this, since Your branch does not hand the registry an empty list on
   // reconnect; it only stops resolving its old rows.
   const knownPeople = createKnownPeople();
+  // The live client, or undefined unless connected; read per call, never captured.
+  const connectedClient = (): NimbusClient | undefined =>
+    connection.current().kind === "connected" ? nimbus() : undefined;
   const personCache = createPersonCache({
-    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    client: connectedClient,
     now: () => Date.now(),
   });
   dropServiceCaches = (): void => {
@@ -2620,8 +2623,6 @@ export function activateWithDeps(
   // The morning briefing, the tour and Show Person read the local index and
   // reach no model, so none is gated. The briefing commands only read stored
   // runs; running one stays at the terminal.
-  const connectedClient = (): NimbusClient | undefined =>
-    connection.current().kind === "connected" ? nimbus() : undefined;
   const briefing = createBriefingCommands({
     ...commandUi,
     client: connectedClient,

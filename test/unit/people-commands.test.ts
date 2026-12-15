@@ -220,6 +220,31 @@ describe("people commands", () => {
     expect(t.msgs[0]?.text.length).toBeLessThanOrEqual(81);
   });
 
+  it("-32602 with an empty message falls back to the could-not sentence", async () => {
+    for (const message of ["", "  \u200B "]) {
+      const t = setup({
+        steps: [rpc(-32602, message)],
+        resolve: () => ({ personId: "p1", label: "Dana" }),
+      });
+      await t.cmds.showPerson({});
+      expect(t.msgs).toEqual([
+        { level: "error", text: "Nimbus could not read that person.", items: [] },
+      ]);
+    }
+  });
+
+  it("clamps the Gateway's -32602 message in the log to one line of 500", async () => {
+    const t = setup({
+      steps: [rpc(-32602, `a\nb ${"x".repeat(700)}`)],
+      resolve: () => ({ personId: "p1", label: "Dana" }),
+    });
+    await t.cmds.showPerson({});
+    const line = t.logs.find((l) => l.startsWith("people: "));
+    expect(line).toBeDefined();
+    expect(line).not.toContain("\n");
+    expect(line?.length).toBeLessThanOrEqual("people: ".length + 501);
+  });
+
   it("other errors offer Retry, which asks again for the same id", async () => {
     const t = setup({
       steps: [rpc(-32000, "busy"), { kind: "person", person: PERSON }],
