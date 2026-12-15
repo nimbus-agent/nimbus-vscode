@@ -63,12 +63,12 @@
 
 **Files:**
 - Modify: `src/briefs/catalog.ts` (`BriefId` + `"standup" | "negotiate" | "excellence"`; `BriefContext` + `"self"` and `"serviceScope"`, each with a doc comment from the spec; the three `gatedBrief` rows appended after `oncall`), `src/context/offers.ts` (`case "self": case "serviceScope": return undefined;` with the spec's reason as a comment), `package.json` (the three command entries only, titles as in *Global Constraints*)
-- Test: `test/unit/briefs-catalog.test.ts` (id list gains the three), `test/unit/context-offers.test.ts` (the two catalog filters exclude `"self"` and `"serviceScope"` too), `test/unit/context-protocol.test.ts`, `test/unit/manifest-briefs.test.ts`, `test/unit/agents.test.ts` (unchanged)
+- Test: `test/unit/briefs-catalog.test.ts` (id list gains the three), `test/unit/context-offers.test.ts` (the two catalog filters exclude `"self"` and `"serviceScope"` too), `test/unit/context-protocol.test.ts`, `test/unit/manifest-briefs.test.ts`, `test/unit/agents.test.ts` (unchanged: its built-in group test derives its expectation from `BRIEF_CATALOG`, so it covers the three rows without failing first)
 
 **Interfaces:**
 - Produces: `briefSpec("standup")` → `{ label: "My standup", iconId: "calendar", context: "self" }`; `briefSpec("negotiate")` → `{ label: "My contribution record", iconId: "graph", context: "self" }`; `briefSpec("excellence")` → `{ label: "How are our services doing?", iconId: "pulse", context: "serviceScope" }`; each `command: nimbus.brief.<id>`, `gated: true`.
 
-- [ ] **Step 1: Write the failing tests.** The three rows with those contexts; `needsEditor` false for each; `builtInBriefRows()` includes the three labels; `offersFor` returns no offer with `briefId` in the three across a snapshot with a path and line, one with a selection, one with a branch, and an empty one; `validateInbound({ type: "run", command: "nimbus.brief.excellence", args: [{ service: "pay" }] })` is rejected (not in the `{ service }` set), and the same for `nimbus.brief.negotiate` with `[{ personId: "x" }]`; manifest: the three are contributed, palette-visible, not in `editor/context`, not palette-gated on `editorIsOpen`.
+- [ ] **Step 1: Write the failing tests.** The three rows with those contexts; `needsEditor` false for each; `offersFor` returns no offer with `briefId` in the three across a snapshot with a path and line, one with a selection, one with a branch, and an empty one; `validateInbound({ type: "run", command: "nimbus.brief.excellence", args: [{ service: "pay" }] })` is rejected (not in the `{ service }` set), and the same for `nimbus.brief.negotiate` with `[{ personId: "x" }]`; manifest: the three are contributed, palette-visible, not in `editor/context`, not palette-gated on `editorIsOpen`.
 - [ ] **Step 2: Run** the five files → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the full suite** → PASS.
@@ -133,12 +133,12 @@
 - Produces:
   - `FLAG_NOTE = "The Gateway left a note that refers to a terminal option; it is in the Nimbus log."`
   - `type RenderedBrief = { markdown: string; redacted: string[] }`
-  - `withoutFlagAdvice(gaps: readonly GapNote[]): { gaps: GapNote[]; redacted: string[] }` — a gap whose `detail` or `remediation` contains `--person`, `--service` or `--team` becomes `{ category: g.category, detail: FLAG_NOTE }` and its original `oneLine(detail)` (plus ` (<remediation>)` when present) is pushed to `redacted`.
+  - `withoutFlagAdvice(gaps: readonly GapNote[]): { gaps: GapNote[]; redacted: string[] }` — a gap whose `detail` or `remediation` contains `--person`, `--service` or `--team` becomes `{ category: g.category, detail: FLAG_NOTE }` and its original `oneLine(detail)` (plus ` (<oneLine(remediation)>)` when present) is pushed to `redacted`.
   - `whoLines(name: string | null, source: string, opts: { personRowExists?: boolean }): string[]` (`render-self.ts`) — *About: <proseLine(name, 200)>* or *About: you* via `nameOr`, then the source sentence by a `Map`: `override`, `git`, `os` (the spec's three sentences, *My standup* item 2), else *Identified by: <inline source>.*; `personRowExists === false` adds the spec's *No person record…* sentence.
   - `STANDUP_TITLE = "Nimbus — My standup.md"`; `renderStandup(b: StandupBrief, now: number, safeUrl: (u: string) => string | undefined): RenderedBrief`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - Flag advice: a gap naming `--person` in `detail`, one naming `--team` in `remediation`, one naming `--service` → replaced by `FLAG_NOTE`, originals in `redacted` in order; a gap naming `nimbus people list` kept unchanged.
+  - Flag advice: a gap naming `--person` in `detail`, one naming `--team` in `remediation`, one naming `--service` → replaced by `FLAG_NOTE`, originals in `redacted` in order; a two-line `remediation` reaches `redacted` as one line; a gap naming `nimbus people list` kept unchanged.
   - Standup: header *Since <formatTabTime(now, query.sinceMs)>, up to <formatTabTime(now, query.nowMs)>.* with `query.sinceMs` an absolute instant (a fixture at `now − 86_400_000` renders a time one day back, never *1970*); each `identity.source` sentence and `"weird"` → ``Identified by: `weird`.``; `displayName` `"dana@acme.com"` → *About: you* and the address nowhere in the output; `personRowExists: false` sentence.
   - Sections in order *Pull requests in progress*, *Merged*, *Reviews*, *Tickets opened*, *Incidents*, *Messages*; a row `<time> · <inline service> · <title>`, title linked only when `safeUrl` accepts, `last_touch` adds *(when the index last touched it)*; per section: 2 listed of count 5 → *Showing 2 of 5.*; count 0 → *None in this window.*; count 3, none listed → *3 in the window, none listed.*; messages add *across N threads*.
   - Notes only when non-zero: `approximateCount`, `nonGithubMergedPrs`, `truncatedCount` (the spec's three sentences); all zero → none.
@@ -155,19 +155,21 @@
 
 **Interfaces:**
 - Consumes: Task 5 `whoLines`, `withoutFlagAdvice`, `RenderedBrief`; `gapsFooter`, `mdLink`, `proseLine`, `inlineCode`, `formatTabTime`.
-- Produces: `NEGOTIATE_TITLE = "Nimbus — My contribution record.md"`; `OTHER_SUBJECT = "Nimbus returned a contribution record about someone other than you. The editor shows only your own; nothing of it was opened."`; `UNRESOLVED_SELF` (the spec's sentence, *My contribution record* item 2, verbatim); `renderNegotiate(b: NegotiateBrief, now: number, safeUrl: (u: string) => string | undefined): RenderedBrief | undefined` — `undefined` only for `subject.isOther: true`.
+- Produces: `NEGOTIATE_TITLE = "Nimbus — My contribution record.md"`; `OTHER_SUBJECT = "Nimbus returned a contribution record about someone other than you. The editor shows only your own; nothing of it was opened."`; `UNRESOLVED_SELF` (the spec's sentence, *My contribution record* item 2, verbatim); `renderNegotiate(b: NegotiateBrief, now: number, safeUrl: (u: string) => string | undefined): RenderedBrief | undefined` — `undefined` only for `subject.isOther: true`; when `subject.personId === null` the *Who* section is `UNRESOLVED_SELF` in place of `whoLines`.
 
 - [ ] **Step 1: Write the failing tests.**
   - `isOther: true` → `undefined` (whatever else the fixture holds).
   - Header *Your contribution record, the last 90 days.* from `query.sinceMs: 7_776_000_000` (a duration; 180 days → *the last 180 days*); the always-present evidence sentence; `unavailableEvidence` → *Not in the index at all: a, b.*, empty → no line.
-  - `subject.personId: null` → `UNRESOLVED_SELF` (contains `git config user.email`, `GitHub login`, and that `me_person_id` is not read), no lane heading, and a `missing_user_identity` gap absent from the markdown and present in `redacted`.
+  - `subject.personId: null` (source `"unresolved"`) → `UNRESOLVED_SELF` (contains `git config user.email`, `GitHub login`, and that `me_person_id` is not read), no `About:` and no `Identified by:` line, no lane heading, and a `missing_user_identity` gap absent from the markdown and present in `redacted`.
   - Each lane `null` → *Could not be measured — the data gaps below say why.*; a lane with zeros renders its zeros.
-  - Authored: `mergedCoverage { covered: 3, total: 5 }` → *(merge state known for 3 of 5)*, `{ 5, 5 }` → no coverage text; `stats` → *+A −D across F files — a diffstat, not the diff*; `stats: null` → *size unknown*.
+  - Authored: `mergedCoverage { covered: 3, total: 5 }` → *(merge state known for 3 of 5)*, `{ 5, 5 }` → no coverage text; `stats` → *+A −D across F files — a diffstat, not the diff*, with `statsCoverage` partial → its coverage text, complete → none; `stats: null` → *size unknown*.
+  - Each other lane's wording with distinct numbers: reviewed (*approved*, *changes requested*, *other or unknown*); tickets (*opened*, *closed by a pull request you authored*); incidents (*resolved*, *assigned*, the `unattributable` and `errorIssuesAssigned` sentences); decisions (*authored*, the `unattributable` sentence); writing (*docs*, *notes*, *messages*).
   - `agentActions`: `{ 0, 0 }` → nothing; `{ 2, 0 }` → *2 excluded as made by an agent*; `{ 0, 1 }` → *1 more may be*; `{ 2, 1 }` → both, `; `-joined.
-  - Ownership: directories `/home/x/repo`, `\\\\srv\\share`, `C:\\repo` each → *(a repository root)* and no path in the output; `src/pay` in inline code; `truncated` → *(the first 50)*; `lastPassAt: null` → *The ownership pass has never run.*; `unmappedIdentitiesInIndex` never rendered.
+  - Ownership: directories `/home/x/repo`, `\\\\srv\\share`, `C:\\repo` each → *(a repository root)* and no path in the output; `src/pay` in inline code; `truncated` → *(the first 50)*; `lastPassAt: null` → *The ownership pass has never run.*, an instant → *as of the ownership pass <formatTabTime(now, lastPassAt)>*; `unmappedIdentitiesInIndex` never rendered.
   - Evidence: refs as bullets, linked only when safe; `total` 7 with 5 refs → *and 2 more*.
   - Sources: the `personalDocsConfigured: false` sentence with `personalDocsConfigKey` in inline code; recognised in inline code; unrecognised → *Configured but matched nothing: …*.
-  - A blank `subject.displayName` (`" "`) reads *About: you*.
+  - A blank `subject.displayName` (`" "`) reads *About: you*; so does `"dana@acme.com"`, and the address appears nowhere in the output.
+  - A `--person` gap → `FLAG_NOTE` in the markdown, its text in `redacted`.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(briefs): render your contribution record — a lane that failed is never a zero`.
 
@@ -303,6 +305,7 @@
   - Body under *As the Gateway composed it:* in a `markdown` fence longer than a 5-backtick run inside it; a `\u202e` and a `\u0000` gone; 70,000 chars → ends `… (cut)`; `markdown: null` → *This run stored no text.*
   - The run-now section: a fenced `sh` block holding exactly `nimbus briefing now`, then `RUN_NOW_NOTE`.
   - `briefingTitle` for a valid instant and `NaN`.
+  - The status word and `errorMsg` in both *later run* and `noRunMessage`: the status through `proseLine` in the tab and `plainLine(…, NOTIFY_MAX)` in the message (an unknown status string escaped); an `errorMsg` that is `null` or blank drops `: <errorMsg>` and the sentence ends after the status (*A later run, 2h ago, failed.*); a test for each.
   - `noRunMessage`: `demo`; `!enabled`; `lastRun` `skipped` with `errorMsg` (clamped to 80); never run with `nextFireMs` and without; `undefined` status → *No briefing has run yet.*
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(briefing): the morning briefing tab — our header, the Gateway's Markdown fenced`.
@@ -316,13 +319,13 @@
 **Interfaces:**
 - Consumes: Tasks 12, 13; `CommandUi`.
 - Produces:
-  - `briefingPickItems(runs: readonly BriefingRunSummary[]): ReadonlyArray<QuickPickItemLike & { runId: string }>` — label `formatLocalDateTime(firedAt)`; description *run by hand* for `manual`, plus *skipped* / *failed* (a non-`ok` status as its string), `" · "`-joined; detail the headline, or `errorMsg` when not `ok`; all three through `noCodicons(plainLine(…, 80))`; a blank `id` skipped.
+  - `briefingPickItems(runs: readonly BriefingRunSummary[]): ReadonlyArray<QuickPickItemLike & { runId: string }>` — label `formatLocalDateTime(firedAt)`; description *run by hand* for `manual`, plus *skipped* / *failed* (a non-`ok` status as its string), `" · "`-joined; detail the headline, or `errorMsg` when not `ok` and not null or blank; all three through `noCodicons(plainLine(…, 80))`; a blank `id` skipped.
   - `interface BriefingCommandDeps extends CommandUi { client(): BriefingClientLike | undefined; latch: UnsupportedLatch }`
   - `createBriefingCommands(deps: BriefingCommandDeps): { showLatest(): Promise<void>; showEarlier(): Promise<void> }`
 
 - [ ] **Step 1: Write the failing tests.**
   - `showLatest`: `briefingLatest` and `briefingStatus` called together under `"Reading the briefing…"`; a run → opens `briefingTitle(firedAt)` with `laterRunLine: true`; `run: null` → info `noRunMessage(status)`, no tab; a rejecting status read → logged, tab rendered with `status` undefined; a rejecting latest read → the error path.
-  - `showEarlier`: `briefingList({ limit: 30 })` under `"Reading the briefings…"`; no runs → info *No briefing has run yet.*; pick labels for `manual`, `skipped`, `failed`, a headline with a newline, `$(x)` and 300 chars; a pick → `briefingGet(id)` and `briefingStatus()` together, the tab with `laterRunLine: false`; `notFound` → info *That briefing is no longer stored; the Gateway keeps briefings for 14 days.* with a fixture `retentionDays: 14` (the clause dropped when the status read failed), and the list is read and picked again; Escape → nothing.
+  - `showEarlier`: `briefingList({ limit: 30 })` under `"Reading the briefings…"`; no items after `briefingPickItems` (no runs, or every `id` blank) → info *No briefing has run yet.* and no pick; pick labels for `manual`, `skipped`, `failed`, a headline with a newline, `$(x)` and 300 chars; a pick → `briefingGet(id)` and `briefingStatus()` together, the tab with `laterRunLine: false`; `notFound` → info *That briefing is no longer stored; the Gateway keeps briefings for 14 days.* with a fixture `retentionDays: 14` (the clause dropped when the status read failed), and the list is read and picked again; Escape → nothing.
   - Errors: latched → `BRIEFING_UNSUPPORTED` before any call; `-32601` → latched and shown; other → *Nimbus could not read the briefing: <msg>* with `"Retry"`, which repeats the read; disconnected → the disconnected message. A rejecting `open` → *arrived but could not be shown*, no Retry.
   - No log line contains a headline or Markdown sentinel.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
@@ -416,7 +419,7 @@
 
 **Files:**
 - Modify: `src/branch/rows.ts` (`reviewRows` returns rows and people in one pass; `branchRowsAndReviewers`), `src/branch/branch-view.ts` (the map, `reviewer(arg)`, `onReviewers`, `onConnectionChange`)
-- Test: `test/unit/branch-rows.test.ts`, `test/unit/branch-view.test.ts`
+- Test: `test/unit/branch-rows.test.ts` (both the rows and its existing `describe("createBranchView")`; there is no `branch-view.test.ts`)
 
 **Interfaces:**
 - Consumes: Task 17 `isSendablePersonId`; Task 4 `nameOr`; `plainLine`.
@@ -507,6 +510,12 @@ The F5 pass in the spec's *F5 checks* against a live Gateway 12.7.4+. Then retir
 - After `ERR_BRIEFING_NOT_FOUND` the list is read again before the pick reopens, so the pruned run is gone from it.
 - A person-cache read that started before a reconnect still settles for its caller; it is only not stored.
 - `isEmailShaped`/`nameOr` live in a new top-level `src/email-shaped.ts`, shared by PR 1's renderers and pick and PR 2's people code.
+- An unresolved contribution-record subject shows `UNRESOLVED_SELF` in place of the *About* and source lines, which would otherwise read *About: you* and ``Identified by: `unresolved`.`` above it.
+- A briefing run's `errorMsg` that is null or blank is left out of the *later run* line, the no-run message and the pick's detail (which then shows the headline); the status word is escaped like any Gateway string.
+
+## Plan review findings not applied
+
+- Plan review (2026-12-15): none. All 7 findings held up against the code and the spec and are applied above.
 
 ## Self-review
 
