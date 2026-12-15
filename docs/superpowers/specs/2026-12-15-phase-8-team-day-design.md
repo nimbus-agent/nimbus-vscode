@@ -432,7 +432,7 @@ Phase 7's rules, unchanged, applied to every Gateway string in this phase:
 - **Times:** in the past, `formatTabTime` (relative plus ISO) in a tab and
   `formatRelativeTime` in a row or pick; in the future, `formatWallTime`. A
   null time reads *unknown*.
-- **No e-mail address**, anywhere (*Anti-goals*). A string is
+- **No e-mail address in names or owners** (*Anti-goals*). A string is
   *e-mail-shaped* when it **contains** a match of `/[^\s@]+@[^\s@]+\.[^\s@]+/`
   (unanchored, so `Alice <alice@acme.com>` and ` alice@acme.com ` match) — an
   `@handle` has nothing before its `@`, so it does not match. The test applies
@@ -442,7 +442,9 @@ Phase 7's rules, unchanged, applied to every Gateway string in this phase:
   `G/people/parse-from-header.ts:76-89` via
   `G/connectors/_lib/gmail/api.ts:173-180`), so an e-mail-shaped name is
   replaced by the surface's no-name text (*you*, *a reviewer*, *an owner*,
-  *A person with no name recorded*).
+  *A person with no name recorded*). Free Gateway text is not screened and
+  can contain an address: gap notes, lane reasons, evidence titles, catalog
+  errors and the briefing body.
 - **Nothing personal in the log.** Log lines carry method names, statuses,
   counts and error codes; never a name, title, handle, headline or Markdown.
   The one exception is the Gateway message of a mapped error (below), logged
@@ -874,7 +876,13 @@ small and fast, and may wait on `git config` on the Gateway's machine). Opens
 `stripLineControls(command, 1_000)` the text must be one line, start with
 `nimbus `, and contain none of `` ` ``, `$`, `%`, `!` and `\"` (*Anti-goals*:
 POSIX shells, interactive bash, `cmd.exe` and PowerShell between them expand
-or break out on each). Then it is a fenced `sh` block
+or break out on each), and no backslash may appear outside a double-quoted
+argument — a POSIX shell would eat it, so `nimbus why /tmp/a\b.ts` is refused
+and shown as text. Inside a quoted argument a backslash is kept, so the two
+Windows-path forms stay accepted: the Gateway's `quoteForDisplay` form with
+backslashes doubled (`nimbus why "C:\\Users\\Dana Ruiz\\a.ts" --line 3`) and
+single backslashes (`nimbus why "C:\Users\Dana Ruiz\a.ts" --line 3`). Then it
+is a fenced `sh` block
 (a fence, so a triple-click copies exactly the line). Otherwise: *This step's
 command is not shown: it holds characters a shell would expand. Run `nimbus
 wow` at the terminal to see it.* `args` is not read: `command` is the
@@ -978,11 +986,18 @@ tab title.
 **Feeding the registry and the rows.**
 
 - *Your branch* (`src/branch/rows.ts`): `reviewRows` gives a reviewer row
-  `id: nimbus.branch.reviewer:<ReviewEntry.id>` — keyed on the review, as the
-  view's other rows are keyed on what they show (`nimbus.branch.thread:<key>`),
-  never on position, so a row from an earlier load cannot resolve to whoever
-  sits at its index now — and `contextValue: nimbus.branch.reviewer` **only
-  when** its `authorId` passes `isSendablePersonId`. The rows and the view's
+  `id: nimbus.branch.reviewer:<generation>:<ReviewEntry.id>` — keyed on the
+  review, as the view's other rows are keyed on what they show
+  (`nimbus.branch.thread:<key>`), never on position, so a row from an earlier
+  load cannot resolve to whoever sits at its index now; and carrying the
+  view's **connection generation**, a counter bumped by the same
+  `connection.onState` subscription that clears the map, so a row from
+  before a reconnect misses the new map — even when the new load holds the
+  same review — and falls back to the pick rather than sending the previous
+  Gateway's person id to the new one. (Per connection, not per load: a load
+  generation would change every reviewer row's `TreeItem.id` on each
+  refresh.) It gets that id and `contextValue: nimbus.branch.reviewer`
+  **only when** its `authorId` passes `isSendablePersonId`. The rows and the view's
   `id → { personId, label }` map of its last load are built in the same pass
   over `latestPerReviewer`, after `reviewRows`' own `verb === undefined`
   skip, so a row and its map entry cannot disagree; the view hands the same
@@ -1121,9 +1136,12 @@ narrower than proposed:
   section rather than becoming standup-only dead code: negotiate does produce
   `os` on 12.7.4.
 - **Finding 4's alternative id.** `nimbus.branch.reviewer:<loadSeq>:<n>` was
-  not taken: keyed on `ReviewEntry.id`, an earlier row still naming the same
-  review resolves to the same reviewer, which is right, and the id follows
-  the view's existing convention.
+  not taken as proposed: the id stays keyed on `ReviewEntry.id`, following the
+  view's existing convention, never on position. A later ruling (PR #189's
+  review) added a connection generation in front of it,
+  `nimbus.branch.reviewer:<generation>:<reviewId>`, so a row from before a
+  reconnect misses the new map and opens the pick, as the wiring test
+  requires.
 - **Finding 7's choice of clamp.** Notifications take Phase 7's 80, not the
   draft's 200, so the two phases' notifications read alike.
 - **Finding 10's e-mail-shaped names.** Replaced by each surface's no-name
@@ -1215,8 +1233,10 @@ Unit tests for every pure module, including:
   numbering continued, `skipped` with each kind label and an unknown one; an
   `oncall` reason holding `[x](command:…)`, a backtick fence and a newline
   coming out as text; `commandBlock` accepting `nimbus why /a/b.ts --line 3`
-  and refusing a command with `` ` ``, `$(`, `$HOME`, `%`, `!`, `\"`, a
-  newline, or not starting `nimbus `; no `args` read; the empty-tour sentence with and
+  and both quoted Windows-path forms, and refusing a command with `` ` ``,
+  `$(`, `$HOME`, `%`, `!`, `\"`, a newline, a backslash outside a quoted
+  argument (`nimbus why /tmp/a\b.ts`, shown as text), or not starting
+  `nimbus `; no `args` read; the empty-tour sentence with and
   without `skipped`; `-32603` and `-32601` wording.
 - **People:** `isSendablePersonId` refusing empty, 257 characters, a space, a
   bidi override, `git:a@b.c`; the registry replacing per source, deduping,
@@ -1228,7 +1248,9 @@ Unit tests for every pure module, including:
   registry label; `none` as a message; reviewer rows carrying `id` and
   `contextValue` only with a sendable `authorId`; the row map resolving a row
   of the last load, and a row id from an earlier load whose review is not in
-  this one falling back to the pick even when this load has reviewers; a
+  this one falling back to the pick even when this load has reviewers, as
+  does a row from before a reconnect whose review is in the new load (its id
+  carries the earlier connection generation); a
   load with no reviews emptying the registry's reviewers; *Who owns this?*
   registering only `resolved` owners with sendable ids.
 - **Choke point:** the new assertions, each shown to fail on a planted

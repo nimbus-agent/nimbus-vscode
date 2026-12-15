@@ -2159,10 +2159,12 @@ structured brief, never the Gateway's prose.
 - **Unknown is not zero.** A missing or non-numeric count reads *unknown*; a
   lane that failed reads *could not be measured*, with the data gaps saying why.
   Neither is ever drawn as `0`, which would read as a quiet week.
-- **No e-mail addresses.** A name, a display name or an owner shaped like an
-  e-mail address is never shown (`src/email-shaped.ts`; a person's name falls
-  back to *you*). An owner that is **only** an address is counted: *N owners
-  listed by e-mail address*, after any named owners.
+- **No e-mail addresses in names or owners.** A name, a display name or an
+  owner shaped like an e-mail address is never shown (`src/email-shaped.ts`; a
+  person's name falls back to *you*). An owner that is **only** an address is
+  counted: *N owners listed by e-mail address*, after any named owners. Free
+  Gateway text is not screened and can contain an address: gap notes, lane
+  reasons, evidence titles, catalog errors and the briefing body.
 - **Who you are, and why the contribution record says `me_person_id` does not
   apply.** The three briefs resolve you differently on Gateway 12.7.4, and the
   tabs say so rather than printing *nothing happened* over *Nimbus does not know
