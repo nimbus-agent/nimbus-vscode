@@ -9,7 +9,14 @@ import type {
   OncallHandoffParams,
   OncallHandoffResult,
 } from "@nimbus-dev/client";
-import { escapeInline, inlineCode, mdLink, oneLine, proseLine } from "../markdown-text.js";
+import {
+  escapeInline,
+  inlineCode,
+  mdLink,
+  oneLine,
+  plainLine,
+  proseLine,
+} from "../markdown-text.js";
 import { formatRelativeTime, formatTabTime, formatWallTime } from "../sidebar/relative-time.js";
 import { shiftParts, sourceAgeLine, sourceLabel } from "./text.js";
 
@@ -116,6 +123,15 @@ const WATCH_REASONS = new Map<string, string>([
   ["changed_state_repeatedly", "changed state repeatedly"],
 ]);
 
+function serviceCode(s: string): string {
+  return inlineCode(plainLine(s, 128));
+}
+
+function isoDate(ms: number): string {
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? "unknown" : d.toISOString().slice(0, 10);
+}
+
 function headerLines(r: OncallHandoffResult, sent: OncallHandoffParams, now: number): string[] {
   const w = r.window;
   const out = [`From ${formatTabTime(now, w.fromMs)} to ${formatTabTime(now, w.toMs)}`, ""];
@@ -128,7 +144,7 @@ function headerLines(r: OncallHandoffResult, sent: OncallHandoffParams, now: num
     out.push(proseLine(w.reason, 500));
   }
   out.push("");
-  if (r.service !== null) out.push(`Service: ${proseLine(r.service, 128)}`, "");
+  if (r.service !== null) out.push(`Service: ${serviceCode(r.service)}`, "");
   for (const f of r.freshness) {
     const src = proseLine(f.source, 80);
     out.push(
@@ -141,7 +157,7 @@ function headerLines(r: OncallHandoffResult, sent: OncallHandoffParams, now: num
   out.push("From the local index, as of each source's last sync.", "");
   if (r.historyStartsMs !== null) {
     out.push(
-      `State changes are known from ${new Date(r.historyStartsMs).toISOString().slice(0, 10)}; earlier ones are not.`,
+      `State changes are known from ${isoDate(r.historyStartsMs)}; earlier ones are not.`,
       "",
     );
   }
@@ -329,7 +345,7 @@ export function renderHandoff(
 ): string {
   const out = [...headerLines(r, sent, now)];
   if (r.status === "no_match") {
-    out.push(`No configured service matches ${proseLine(r.service ?? "", 128)}.`, "");
+    out.push(`No configured service matches ${serviceCode(r.service ?? "")}.`, "");
     if (r.known.length > 0) {
       out.push(
         "Configured services:",

@@ -74,12 +74,33 @@ describe("renderHandoff header", () => {
         historyStartsMs: Date.parse("2026-12-01T00:00:00Z"),
       }),
     );
-    expect(t).toContain("Service: api\\_svc");
+    expect(t).toContain("Service: `api_svc`");
     expect(t).toContain("pagerduty synced 12m ago");
     expect(t).toContain("jsm never synced");
     expect(t).toContain("From the local index, as of each source's last sync.");
     expect(t).toContain("State changes are known from");
     expect(t).toContain("earlier ones are not.");
+  });
+});
+
+describe("renderHandoff robustness", () => {
+  it("does not throw on an unusable history date", () => {
+    for (const v of [Number.NaN, 8.64e15 + 1, Number.POSITIVE_INFINITY]) {
+      expect(out(res({ historyStartsMs: v }))).toContain("State changes are known from unknown;");
+    }
+  });
+  it("escapes markup in a freshness source", () => {
+    const t = out(res({ freshness: [{ source: "[x](command:evil)", lastSyncMs: null }] }));
+    expect(t).toContain("\\[x\\]");
+    expect(t).not.toContain("[x](command:evil)");
+  });
+  it("codes and clamps a service with backticks", () => {
+    const t = out(res({ service: `a\`b${"z".repeat(200)}` }));
+    expect(t).toContain("Service: ``a`b");
+    expect(t).not.toContain("z".repeat(129));
+  });
+  it("says a deployment-free window is empty", () => {
+    expect(out(res())).toContain("No deployment started in this window.");
   });
 });
 
@@ -93,7 +114,7 @@ describe("renderHandoff no_match", () => {
         shift: { status: "none_on_call", mine: [], onCallNow: [], next: [], sources: [] },
       }),
     );
-    expect(t).toContain("No configured service matches nope.");
+    expect(t).toContain("No configured service matches `nope`.");
     expect(t).toContain("Configured services:");
     expect(t).toContain("`a`");
     expect(t).toContain("Nobody is on call now, by the indexed schedules.");
