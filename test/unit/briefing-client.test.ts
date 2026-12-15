@@ -31,7 +31,7 @@ describe("classifyBriefingError", () => {
     );
     expect(r).toEqual({ kind: "notFound" });
     expect(latchedBriefing(latch)).toBeUndefined();
-    expect(l.debug).toHaveBeenCalledWith(
+    expect(l.info).toHaveBeenCalledWith(
       'briefing: run not found: ERR_BRIEFING_NOT_FOUND: no briefing run "x"',
     );
   });
@@ -54,7 +54,8 @@ describe("classifyBriefingError", () => {
     const l = log();
     const r = classifyBriefingError(rpc(-32000, "boom"), latch, l);
     expect(r).toEqual({ kind: "failed", message: "boom" });
-    expect(l.info).toHaveBeenCalledWith("briefing failed: boom");
+    expect(l.info).not.toHaveBeenCalled();
+    expect(l.debug).not.toHaveBeenCalled();
     expect(l.warn).not.toHaveBeenCalled();
     expect(latchedBriefing(latch)).toBeUndefined();
   });

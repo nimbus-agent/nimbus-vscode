@@ -2,7 +2,7 @@ import type { BriefingRun, BriefingStatusResult } from "@nimbus-dev/client";
 import { jsonRpcErrorCode } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
 import { errMsg } from "../logging.js";
-import { oneLine, plainLine } from "../markdown-text.js";
+import { plainLine } from "../markdown-text.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
 import { type BriefingClientLike, classifyBriefingError, latchedBriefing } from "./client.js";
 import { briefingPickItems } from "./pick.js";
@@ -18,8 +18,8 @@ export const LIST_PROGRESS = "Reading the briefings…";
 export const LIST_LIMIT = 30;
 
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
-const CONNECTION_CHANGED =
-  "The Gateway connection changed. Run Show Earlier Briefings… again to pick from this one.";
+const CONNECTION_CHANGED = "The Gateway connection changed; run the command again.";
+const BAD_SHAPE = "The Gateway sent a briefing reply this editor cannot read.";
 const NO_RUN = "No briefing has run yet.";
 const RETRY = "Retry";
 const NOTIFY_MAX = 80;
@@ -31,7 +31,10 @@ export interface BriefingCommandDeps extends CommandUi {
   latch: UnsupportedLatch;
 }
 
-type Read<T> = { kind: "ok"; value: T } | { kind: "notFound" } | { kind: "stop" };
+type Read<T> =
+  | { kind: "ok"; value: T; client: BriefingClientLike }
+  | { kind: "notFound" }
+  | { kind: "stop" };
 
 function noLongerStored(status: BriefingStatusResult | undefined): string {
   const days: unknown = status?.retentionDays;
@@ -88,7 +91,7 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
         return { kind: "stop" };
       }
       try {
-        return { kind: "ok", value: await deps.withProgress(progress, () => call(c)) };
+        return { kind: "ok", value: await deps.withProgress(progress, () => call(c)), client: c };
       } catch (e) {
         // An answer from a connection that has since been replaced says
         // nothing about this one: neither latch it nor re-send there.
@@ -126,7 +129,7 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
       const body = renderBriefing(run, status, { now: deps.now(), laterRunLine });
       await deps.open(briefingTitle(run.firedAt), body);
     } catch (e) {
-      deps.log.error(`briefing arrived but the tab could not be shown: ${oneLine(errMsg(e))}`);
+      deps.log.error("briefing arrived but the tab could not be shown");
       void deps.error(
         `The briefing arrived but could not be shown: ${plainLine(errMsg(e), NOTIFY_MAX)}`,
       );
@@ -143,7 +146,7 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
         readStatus(c),
       ]);
       if (!latest.ok) throw latest.e;
-      return { run: latest.v.run, status };
+      return { run: latest.v?.run, status };
     });
     if (r.kind === "notFound") {
       void deps.warn(noLongerStored(undefined));
@@ -151,7 +154,11 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
     }
     if (r.kind !== "ok") return;
     const { run, status } = r.value;
-    if (run === null || run === undefined) {
+    if (run === undefined) {
+      void deps.error(BAD_SHAPE);
+      return;
+    }
+    if (run === null) {
       void deps.info(noRunMessage(status, deps.now()));
       return;
     }
@@ -160,7 +167,6 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
 
   async function showEarlier(): Promise<void> {
     for (;;) {
-      const origin = deps.client();
       const listed = await read("briefing.list", LIST_PROGRESS, undefined, (c) =>
         c.briefingList({ limit: LIST_LIMIT }),
       );
@@ -177,7 +183,7 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
       const picked = await deps.pick(items, { placeHolder: "Pick a briefing" });
       if (picked === undefined) return;
       let status: BriefingStatusResult | undefined;
-      const got = await read("briefing.get", LATEST_PROGRESS, origin, async (c) => {
+      const got = await read("briefing.get", LATEST_PROGRESS, listed.client, async (c) => {
         const [run, s] = await Promise.all([
           c.briefingGet(picked.runId).then(
             (v) => ({ ok: true as const, v }),
@@ -187,7 +193,7 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
         ]);
         status = s;
         if (!run.ok) throw run.e;
-        return run.v.run;
+        return run.v?.run;
       });
       if (got.kind === "notFound") {
         // Not awaited: the pick reopens now, not when the message is dismissed.
@@ -195,6 +201,10 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
         continue;
       }
       if (got.kind !== "ok") return;
+      if (got.value === undefined) {
+        void deps.error(BAD_SHAPE);
+        return;
+      }
       await present(got.value, status, false);
       return;
     }

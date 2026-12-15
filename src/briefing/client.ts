@@ -43,7 +43,7 @@ export function classifyBriefingError(
 ): BriefingFailure {
   const token = rpcErrorToken(e);
   if (token === "ERR_BRIEFING_NOT_FOUND") {
-    log.debug(`briefing: run not found: ${oneLine(errMsg(e))}`);
+    log.info(`briefing: run not found: ${oneLine(errMsg(e))}`);
     return { kind: "notFound" };
   }
   if (isMethodNotFound(e)) {
@@ -51,9 +51,8 @@ export function classifyBriefingError(
     log.info("briefing: the Gateway has no such method");
     return { kind: "unsupported", message: BRIEFING_UNSUPPORTED };
   }
-  const message = oneLine(errMsg(e));
-  log.info(`briefing failed: ${message}`);
-  return { kind: "failed", message };
+  // The caller logs the method and code; the message is for the UI only.
+  return { kind: "failed", message: oneLine(errMsg(e)) };
 }
 
 // All four keys are set together, so one key stands for all.

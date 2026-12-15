@@ -7,6 +7,7 @@ import { briefingPickItems } from "../../src/briefing/pick.js";
 import { briefingTitle, noRunMessage, renderBriefing } from "../../src/briefing/render.js";
 import type { CommandUi } from "../../src/command-ui.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { codeUnitCompare } from "../../src/services/repo-urn.js";
 import { formatLocalDateTime } from "../../src/sidebar/relative-time.js";
 
 const NOW = new Date(2026, 11, 15, 10, 0, 0).getTime();
@@ -208,7 +209,7 @@ describe("showLatest", () => {
     const t = setup({ latest: [{ run: r }], status: [s] });
     await t.cmds.showLatest();
     expect(t.progress).toEqual(["Reading the briefing…"]);
-    expect(t.calls.sort()).toEqual(["latest", "status"]);
+    expect([...t.calls].sort(codeUnitCompare)).toEqual(["latest", "status"]);
     expect(t.opened).toEqual([
       [briefingTitle(AT), renderBriefing(r, s, { now: NOW, laterRunLine: true })],
     ]);
@@ -457,5 +458,42 @@ describe("logging", () => {
     const t = setup({ latest: [rpc(-32000, "SECRET_GATEWAY_TEXT")] });
     await t.cmds.showLatest();
     expect(t.logs.some((l) => l.includes("briefing.latest") && l.includes("-32000"))).toBe(true);
+    for (const l of t.logs) expect(l).not.toContain("SECRET_GATEWAY_TEXT");
+  });
+  it("logs no exception text when the tab cannot be shown", async () => {
+    const t = setup({ latest: [{ run: run() }], openFails: true });
+    await t.cmds.showLatest();
+    for (const l of t.logs) expect(l).not.toContain("open broke");
+    expect(t.logs.some((l) => l.includes("could not be shown"))).toBe(true);
+  });
+  it("treats a null result as a shape problem, without Retry", async () => {
+    const t = setup({ latest: [null] });
+    await t.cmds.showLatest();
+    expect(t.messages.every((m) => m[2].length === 0)).toBe(true);
+    expect(t.calls.filter((c) => c === "latest")).toHaveLength(1);
+    const u = setup({ list: [{ runs: [summary()] }], get: [null], picks: ["br_1"] });
+    await u.cmds.showEarlier();
+    expect(u.messages.every((m) => m[2].length === 0)).toBe(true);
+    expect(u.calls.filter((c) => c.startsWith("get:"))).toHaveLength(1);
+  });
+  it("compares a picked id with the client that listed it, across a Retry", async () => {
+    const a = setup({ list: [rpc(-32000, "locked")], buttons: ["Retry"], picks: ["br_1"] });
+    const second: BriefingClientLike = {
+      briefingLatest: async () => ({ run: null }),
+      briefingList: async () => ({ runs: [summary()] }),
+      briefingGet: async () => ({ run: run() }),
+      briefingStatus: async () => status(),
+    };
+    const first = a.deps.client();
+    let swapped = false;
+    const errorFn = a.deps.error;
+    a.deps.error = ((...x: Parameters<typeof errorFn>) => {
+      swapped = true;
+      return errorFn(...x);
+    }) as CommandUi["error"];
+    a.deps.client = () => (swapped ? second : first);
+    await createBriefingCommands(a.deps).showEarlier();
+    expect(a.opened).toHaveLength(1);
+    expect(a.messages.some((m) => m[0] === "warn")).toBe(false);
   });
 });
