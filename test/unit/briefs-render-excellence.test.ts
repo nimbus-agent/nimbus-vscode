@@ -203,6 +203,48 @@ describe("renderExcellence", () => {
     expect(out).toContain("odd");
   });
 
+  test.each([
+    ["missing", undefined],
+    ["non-numeric", "x"],
+    ["null", null],
+  ])("a %s unknown-status count is not available, never zero", (_, unknown) => {
+    const row: Record<string, unknown> = { id: "a", kind: "count", open: 0, capped: false };
+    if (unknown !== undefined) row.unknown = unknown;
+    row.unsynced = [];
+    const out = md({ incidents: { ok: true, value: [row] } });
+    expect(out).toContain("- `a` — 0 open (unknown-status count not available)");
+  });
+
+  test("an explicit zero unknown-status count adds nothing", () => {
+    const value = [{ id: "a", kind: "count", open: 4, capped: false, unknown: 0, unsynced: [] }];
+    const out = md({ incidents: { ok: true, value } });
+    expect(out).toContain("- `a` — 4 open\n");
+    expect(out).not.toContain("not available");
+  });
+
+  test("a 1,000-character id, key or source is clamped in its code span", () => {
+    const long = "x".repeat(1_000);
+    const clamped = `\`${"x".repeat(200)}…\``;
+    const out = md({
+      query: q({ service: long }),
+      services: [{ id: long, declared: true, owners: [] }],
+      change: { ok: true, value: { rows: [{ id: long, kind: "odd" }], top: [long] } },
+      flags: {
+        ok: true,
+        value: { kind: "counts", staleKeys: [long], unsynced: [long], zeroRows: [long] },
+      },
+      incidents: {
+        ok: true,
+        value: [
+          { id: long, kind: "count", open: 1, capped: false, unknown: 0, unsynced: [long] },
+          { id: "b", kind: "unsynced", sources: [long] },
+        ],
+      },
+    });
+    expect(out).toContain(clamped);
+    expect(out).not.toContain("x".repeat(201));
+  });
+
   test("a non-numeric open count is unknown, not zero", () => {
     const value = [{ id: "a", kind: "count", open: "x", capped: false, unknown: 0, unsynced: [] }];
     expect(md({ incidents: { ok: true, value } })).toContain("unknown open");

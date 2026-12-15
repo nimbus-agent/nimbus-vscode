@@ -130,12 +130,16 @@ function writing(r: Rec): string[] {
   return [`Writing: ${parts}.`];
 }
 
+/** An id, service or name from the Gateway as inline code, clamped. */
+const codeOf = (s: string): string => inlineCode(plainLine(s, 200));
+
+/** The absolute-path test runs on the whole normalised text, before the clamp. */
 function directoryLabel(d: string): string {
-  return isAbsoluteLabel(oneLine(d)) ? "(a repository root)" : inlineCode(oneLine(d));
+  return isAbsoluteLabel(oneLine(d)) ? "(a repository root)" : codeOf(d);
 }
 
 function ownership(r: Rec, now: number): string[] {
-  const services = strings(r.services).map((s) => inlineCode(oneLine(s)));
+  const services = strings(r.services).map(codeOf);
   const dirs = strings(r.directories).map(directoryLabel);
   const lines = [
     `Services: ${services.length > 0 ? services.join(", ") : "none recorded"}.`,
@@ -155,12 +159,12 @@ function sources(v: unknown): string[] {
   const out: string[] = [];
   if (v.personalDocsConfigured === false) {
     const key = typeof v.personalDocsConfigKey === "string" ? oneLine(v.personalDocsConfigKey) : "";
-    const named = key === "" ? "" : ` (${inlineCode(key)} in nimbus.toml)`;
+    const named = key === "" ? "" : ` (${codeOf(key)} in nimbus.toml)`;
     out.push(`No personal documents are configured${named}.`);
   }
-  const recognised = strings(v.personalDocsRecognised).map((s) => inlineCode(oneLine(s)));
+  const recognised = strings(v.personalDocsRecognised).map(codeOf);
   if (recognised.length > 0) out.push(`Personal documents recognised: ${recognised.join(", ")}.`);
-  const unrecognised = strings(v.personalDocsUnrecognised).map((s) => inlineCode(oneLine(s)));
+  const unrecognised = strings(v.personalDocsUnrecognised).map(codeOf);
   if (unrecognised.length > 0)
     out.push(`Configured but matched nothing: ${unrecognised.join(", ")}.`);
   return out.flatMap((l) => [l, ""]);

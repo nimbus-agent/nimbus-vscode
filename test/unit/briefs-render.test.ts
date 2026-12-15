@@ -937,6 +937,20 @@ describe("withoutFlagAdvice", () => {
     expect(withoutFlagAdvice([gap("pass --person_id")]).redacted).toEqual(["pass --person_id"]);
   });
 
+  test.each(["pass --person=x", "use --team", "--service, then"])("matches %j", (d) => {
+    expect(withoutFlagAdvice([gap(d)]).redacted).toEqual([d]);
+  });
+
+  test.each([
+    "set --persona to taste",
+    "--teamwork matters",
+    "the --services list",
+  ])("a longer option name is not a flag: %j", (d) => {
+    const r = withoutFlagAdvice([gap(d)]);
+    expect(r.redacted).toEqual([]);
+    expect(r.gaps).toEqual([gap(d)]);
+  });
+
   test("keeps a gap that names a nimbus command, in place", () => {
     const keep = gap("Index is thin", "Run nimbus people list");
     const r = withoutFlagAdvice([gap("x --person"), keep]);

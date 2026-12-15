@@ -183,6 +183,34 @@ describe("renderStandup", () => {
     expect(out).toContain("Count unknown.");
   });
 
+  test("a missing count with rows listed says the total is unknown", () => {
+    const out = md({
+      ...brief(),
+      prsActive: [r("a"), r("b")],
+      messages: [r("m")],
+      counts: {},
+      threadCount: 2,
+    } as unknown as StandupBrief);
+    expect(out).toContain("Total unknown; showing 2.");
+    expect(out).toContain("Total unknown; showing 1, across 2 threads.");
+    expect(out).not.toContain("2 in the window");
+    expect(out).not.toContain("1 in the window");
+  });
+
+  test("a 1,000-character service is clamped in its code span", () => {
+    const long = "x".repeat(1_000);
+    const out = md(brief({ prsActive: [r("a", { service: long })] }));
+    expect(out).toContain(`\`${"x".repeat(200)}…\``);
+    expect(out).not.toContain("x".repeat(201));
+  });
+
+  test("a 1,000-character identity source is clamped in its code span", () => {
+    const long = "x".repeat(1_000);
+    const out = md(brief({ identity: { ...brief().identity, source: long as "git" } }));
+    expect(out).toContain(`Identified by: \`${"x".repeat(200)}…\`.`);
+    expect(out).not.toContain("x".repeat(201));
+  });
+
   test("a long gap is clamped at 500 and format characters are stripped", () => {
     const out = md(
       brief({

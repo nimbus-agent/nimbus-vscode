@@ -33,7 +33,7 @@ const SECTIONS: readonly { key: string; heading: string }[] = [
 function row(r: Rec, now: number, safe: Safe): string {
   const parts = [formatTabTime(now, num(r.atMs))];
   const svc = typeof r.service === "string" ? oneLine(r.service) : "";
-  if (svc !== "") parts.push(inlineCode(svc));
+  if (svc !== "") parts.push(inlineCode(plainLine(svc, 200)));
   const title = typeof r.title === "string" ? proseLine(r.title, 200) : "";
   parts.push(mdLink(title || "(untitled)", typeof r.url === "string" ? r.url : null, safe));
   const touch = r.timeBasis === "last_touch" ? " (when the index last touched it)" : "";
@@ -42,12 +42,13 @@ function row(r: Rec, now: number, safe: Safe): string {
 
 function status(listed: number, count: number | null, threads: number | null): string {
   if (count === null && listed === 0) return "Count unknown.";
-  const total = count ?? listed;
   const across = threads !== null && threads > 0 ? `, across ${threads} threads` : "";
-  if (total === 0) return "None in this window.";
-  if (listed === 0) return `${total} in the window, none listed${across}.`;
-  if (listed < total) return `Showing ${listed} of ${total}${across}.`;
-  return across === "" ? "" : `${total} in the window${across}.`;
+  // Rows listed with no count: the listed number is not the total.
+  if (count === null) return `Total unknown; showing ${listed}${across}.`;
+  if (count === 0) return "None in this window.";
+  if (listed === 0) return `${count} in the window, none listed${across}.`;
+  if (listed < count) return `Showing ${listed} of ${count}${across}.`;
+  return across === "" ? "" : `${count} in the window${across}.`;
 }
 
 /** Every section: its heading, its rows, and what the count says about them. */

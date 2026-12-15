@@ -1,5 +1,5 @@
 import { nameOr } from "../email-shaped.js";
-import { inlineCode, oneLine, proseLine } from "../markdown-text.js";
+import { inlineCode, oneLine, plainLine, proseLine } from "../markdown-text.js";
 
 // The *Who* section shared by the standup and the contribution-record tabs.
 // Pure. An e-mail-shaped name is never shown.
@@ -30,7 +30,7 @@ export function whoLines(
   const src = typeof source === "string" ? oneLine(source) : "";
   const sentence = SOURCE_SENTENCES.get(src);
   if (sentence !== undefined) out.push(sentence, "");
-  else if (src !== "") out.push(`Identified by: ${inlineCode(src)}.`, "");
+  else if (src !== "") out.push(`Identified by: ${inlineCode(plainLine(src, 200))}.`, "");
   if (opts.personRowExists === false) out.push(NO_PERSON_ROW, "");
   return out;
 }

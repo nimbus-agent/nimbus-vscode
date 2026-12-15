@@ -80,6 +80,30 @@ const sub = (over: Record<string, unknown>) => ({
 });
 
 describe("renderNegotiate", () => {
+  test("a 1,000-character service, directory or config name is clamped in its code span", () => {
+    const long = "x".repeat(1_000);
+    const out = md(
+      brief({
+        ownership: {
+          services: [long],
+          directories: [long, `/${long}`],
+          lastPassAt: NOW - DAY,
+          truncated: false,
+        },
+        sources: {
+          personalDocsConfigured: false,
+          personalDocsRecognised: [long],
+          personalDocsUnrecognised: [long],
+          personalDocsConfigKey: long,
+        },
+      }),
+    );
+    expect(out).toContain(`\`${"x".repeat(200)}…\``);
+    expect(out).not.toContain("x".repeat(201));
+    // The absolute-path test runs on the whole text, before the clamp.
+    expect(out).toContain("(a repository root)");
+  });
+
   test("a record about someone else yields nothing", () => {
     expect(OTHER_SUBJECT).toContain("someone other than you");
     expect(

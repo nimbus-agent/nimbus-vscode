@@ -74,7 +74,7 @@ export const FLAG_NOTE =
 /** What a tab renderer returns: the Markdown, and the Gateway notes it replaced, for the caller to log. */
 export type RenderedBrief = { markdown: string; redacted: string[] };
 
-const FLAG_ADVICE = /--(?:person|service|team)/;
+const FLAG_ADVICE = /--(?:person|service|team)(?![A-Za-z-])/;
 
 /**
  * A gap that tells the user to pass a terminal flag cannot be acted on in the editor.

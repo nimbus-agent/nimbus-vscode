@@ -26,10 +26,10 @@ const count = (v: unknown): string => {
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
 
-/** An id, service or key as inline code; a blank one is absent. */
+/** An id, service or key as inline code, clamped; a blank one is absent. */
 function code(v: unknown): string {
   if (typeof v !== "string" || v.trim() === "") return "";
-  return inlineCode(oneLine(v));
+  return inlineCode(plainLine(v, 200));
 }
 const codes = (v: unknown): string => strings(v).map(code).join(", ");
 const kindText = (v: unknown): string => {
@@ -175,14 +175,18 @@ function unsyncedSuffix(r: Rec): string {
   return unsynced === "" ? "" : ` (not synced: ${unsynced})`;
 }
 
+/** How many open incidents have an unknown status: a missing count is not zero. */
+function unknownStatusPart(unknown: number | null): string {
+  if (unknown === null) return " (unknown-status count not available)";
+  return unknown > 0 ? `, ${unknown} with unknown status` : "";
+}
+
 /** A `count` row's open count and its unknown-status part. */
 function incidentCount(r: Rec): string {
   const n = num(r.open);
   let open = "unknown open";
   if (n !== null) open = r.capped === true ? `at least ${n} open` : `${n} open`;
-  const unknown = num(r.unknown) ?? 0;
-  const unknownPart = unknown > 0 ? `, ${unknown} with unknown status` : "";
-  return `${open}${unknownPart}`;
+  return `${open}${unknownStatusPart(num(r.unknown))}`;
 }
 
 function incidentRow(r: Rec): string {
