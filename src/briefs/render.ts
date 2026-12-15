@@ -2,6 +2,7 @@ import type {
   ChangelogBrief,
   ConflictBrief,
   DecisionsBrief,
+  GapNote,
   GhostBrief,
   GlossaryBrief,
   HuddleBrief,
@@ -12,7 +13,7 @@ import type {
 } from "@nimbus-dev/client";
 
 import { safeExternalUrl } from "../branch/safety.js";
-import { escapeInline, inlineCode } from "../markdown-text.js";
+import { escapeInline, inlineCode, oneLine } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 
 // Pure brief → markdown. Sink-agnostic by design: the editor surfaces pipe these
@@ -39,6 +40,44 @@ export function gapsFooter(brief: {
     return `${escapeInline(g.detail)}${remediation.length > 0 ? ` (${remediation})` : ""}`;
   });
   return `\n\n_Data gaps: ${parts.join("; ")}_`;
+}
+
+export const FLAG_NOTE =
+  "The Gateway left a note that refers to a terminal option; it is in the Nimbus log.";
+
+/** What a tab renderer returns: the Markdown, and the Gateway notes it replaced, for the caller to log. */
+export type RenderedBrief = { markdown: string; redacted: string[] };
+
+const FLAG_ADVICE = /--(?:person|service|team)\b/;
+
+/**
+ * A gap that tells the user to pass a terminal flag cannot be acted on in the editor.
+ * The first such gap becomes `FLAG_NOTE`; later ones are dropped; every original is
+ * returned (one line each) so the caller can log it.
+ */
+export function withoutFlagAdvice(gaps: readonly GapNote[]): {
+  gaps: GapNote[];
+  redacted: string[];
+} {
+  const kept: GapNote[] = [];
+  const redacted: string[] = [];
+  let noted = false;
+  for (const g of gaps) {
+    const remediation = g.remediation;
+    const hit =
+      FLAG_ADVICE.test(g.detail) || (remediation !== undefined && FLAG_ADVICE.test(remediation));
+    if (!hit) {
+      kept.push(g);
+      continue;
+    }
+    const rem = remediation === undefined ? "" : ` (${oneLine(remediation)})`;
+    redacted.push(`${oneLine(g.detail)}${rem}`);
+    if (!noted) {
+      noted = true;
+      kept.push({ category: g.category, detail: FLAG_NOTE });
+    }
+  }
+  return { gaps: kept, redacted };
 }
 
 function plural(n: number, one: string): string {

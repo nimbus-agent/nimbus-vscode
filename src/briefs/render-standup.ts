@@ -1,0 +1,97 @@
+import type { GapNote, StandupBrief } from "@nimbus-dev/client";
+import { inlineCode, mdLink, oneLine, proseLine } from "../markdown-text.js";
+import { formatTabTime } from "../sidebar/relative-time.js";
+import { gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
+import { whoLines } from "./render-self.js";
+
+export const STANDUP_BRIEF_TITLE = "Nimbus — My standup.md";
+
+// `My standup.md`, from the structured `StandupBrief`. Pure. `identity.personId` is
+// never read into the output, and an e-mail-shaped name is never shown. Every field
+// is guarded, so an odd Gateway shape degrades to less text rather than a throw.
+
+type Safe = (u: string) => string | undefined;
+type Rec = Record<string, unknown>;
+
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+const list = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRec) : []);
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+const SECTIONS: readonly { key: string; heading: string }[] = [
+  { key: "prsActive", heading: "Pull requests in progress" },
+  { key: "prsMerged", heading: "Merged" },
+  { key: "reviews", heading: "Reviews" },
+  { key: "ticketsOpened", heading: "Tickets opened" },
+  { key: "incidents", heading: "Incidents" },
+  { key: "messages", heading: "Messages" },
+];
+
+function row(r: Rec, now: number, safe: Safe): string {
+  const parts = [formatTabTime(now, num(r.atMs))];
+  const svc = typeof r.service === "string" ? oneLine(r.service) : "";
+  if (svc !== "") parts.push(inlineCode(svc));
+  const title = typeof r.title === "string" ? proseLine(r.title, 200) : "";
+  parts.push(mdLink(title || "(untitled)", typeof r.url === "string" ? r.url : null, safe));
+  const touch = r.timeBasis === "last_touch" ? " (when the index last touched it)" : "";
+  return `- ${parts.join(" · ")}${touch}`;
+}
+
+function status(listed: number, count: number | null, threads: number | null): string {
+  const total = count ?? listed;
+  const across = threads !== null && threads > 0 ? `, across ${threads} threads` : "";
+  if (total === 0) return "None in this window.";
+  if (listed === 0) return `${total} in the window, none listed${across}.`;
+  if (listed < total) return `Showing ${listed} of ${total}${across}.`;
+  return across === "" ? "" : `${total} in the window${across}.`;
+}
+
+export function renderStandup(b: StandupBrief, now: number, safeUrl: Safe): RenderedBrief {
+  const brief = (isRec(b) ? b : {}) as Rec;
+  const query = isRec(brief.query) ? brief.query : {};
+  const identity = isRec(brief.identity) ? brief.identity : {};
+  const counts = isRec(brief.counts) ? brief.counts : {};
+  const out: string[] = [
+    "# My standup",
+    "",
+    `Since ${formatTabTime(now, num(query.sinceMs))}, up to ${formatTabTime(now, num(query.nowMs))}.`,
+    "",
+    ...whoLines(
+      typeof identity.displayName === "string" ? identity.displayName : null,
+      typeof identity.source === "string" ? identity.source : "",
+      typeof identity.personRowExists === "boolean"
+        ? { personRowExists: identity.personRowExists }
+        : {},
+    ),
+  ];
+  for (const { key, heading } of SECTIONS) {
+    const rows = list(brief[key]);
+    out.push(`## ${heading}`, "");
+    const threads = key === "messages" ? num(brief.threadCount) : null;
+    const line = status(rows.length, num(counts[key]), threads);
+    if (rows.length > 0) out.push(...rows.map((r) => row(r, now, safeUrl)), "");
+    if (line !== "") out.push(line, "");
+  }
+  const notes: string[] = [];
+  const approx = num(brief.approximateCount) ?? 0;
+  if (approx > 0) {
+    notes.push(
+      `${approx} entries are dated by when the index last touched them, so some may belong outside this window.`,
+    );
+  }
+  const nonGh = num(brief.nonGithubMergedPrs) ?? 0;
+  if (nonGh > 0) {
+    notes.push(
+      `${nonGh} pull requests merged on a forge that records no merge time are not counted here.`,
+    );
+  }
+  const cut = num(brief.truncatedCount) ?? 0;
+  if (cut > 0) notes.push(`${cut} more entries were cut for length.`);
+  if (notes.length > 0) out.push(...notes.flatMap((n) => [n, ""]));
+  const { gaps, redacted } = withoutFlagAdvice(
+    (Array.isArray(brief.gaps) ? brief.gaps : []).filter(
+      (g): g is GapNote => isRec(g) && typeof g.detail === "string",
+    ),
+  );
+  const footer = gapsFooter({ gaps });
+  return { markdown: `${out.join("\n").trimEnd()}${footer}\n`, redacted };
+}

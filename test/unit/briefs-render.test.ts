@@ -2,6 +2,7 @@ import type {
   ChangelogBrief,
   ConflictBrief,
   DecisionsBrief,
+  GapNote,
   GhostBrief,
   GlossaryBrief,
   HuddleBrief,
@@ -13,6 +14,7 @@ import type {
 import { describe, expect, test } from "vitest";
 
 import {
+  FLAG_NOTE,
   gapsFooter,
   renderChangelog,
   renderConflicts,
@@ -24,6 +26,7 @@ import {
   renderOwnership,
   renderPreflight,
   renderWhy,
+  withoutFlagAdvice,
 } from "../../src/briefs/render.js";
 
 // Typed rather than `as const`: AgentBriefBase.gaps is a mutable GapNote[], and
@@ -905,5 +908,34 @@ describe("renderGlossary", () => {
     );
     expect(out).toContain("glossary is empty");
     expect(out).toContain("glossary pass has not run");
+  });
+});
+
+describe("withoutFlagAdvice", () => {
+  const gap = (detail: string, remediation?: string): GapNote => ({
+    category: "empty_index",
+    detail,
+    ...(remediation === undefined ? {} : { remediation }),
+  });
+
+  test("replaces the first flag gap, drops the rest, logs every original in order", () => {
+    const r = withoutFlagAdvice([
+      gap("No match for the person", "Pass --person <id>"),
+      gap("ok", "Use --team\nplatform"),
+      gap("Scope is wide --service x"),
+    ]);
+    expect(r.gaps).toEqual([{ category: "empty_index", detail: FLAG_NOTE }]);
+    expect(r.redacted).toEqual([
+      "No match for the person (Pass --person <id>)",
+      "ok (Use --team platform)",
+      "Scope is wide --service x",
+    ]);
+  });
+
+  test("keeps a gap that names a nimbus command, in place", () => {
+    const keep = gap("Index is thin", "Run nimbus people list");
+    const r = withoutFlagAdvice([gap("x --person"), keep]);
+    expect(r.gaps).toEqual([{ category: "empty_index", detail: FLAG_NOTE }, keep]);
+    expect(r.redacted).toEqual(["x --person"]);
   });
 });
