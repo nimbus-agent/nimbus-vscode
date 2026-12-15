@@ -2,9 +2,9 @@ import type { TourPlanResult } from "@nimbus-dev/client";
 import { jsonRpcErrorCode } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
 import { errMsg } from "../logging.js";
-import { oneLine, plainLine } from "../markdown-text.js";
-import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
-import { TOUR_METHOD, TOUR_NO_INDEX, TOUR_UNSUPPORTED, type TourClientLike } from "./client.js";
+import { plainLine } from "../markdown-text.js";
+import type { UnsupportedLatch } from "../rpc-errors.js";
+import { classifyTourError, TOUR_METHOD, type TourClientLike } from "./client.js";
 import { renderTour, TOUR_TITLE } from "./render.js";
 
 // Show a Tour…, over injected deps. It reads the local index and reaches no
@@ -25,53 +25,63 @@ export interface TourCommandDeps extends CommandUi {
 }
 
 export function createTourCommands(deps: TourCommandDeps): { show(): Promise<void> } {
-  async function show(): Promise<void> {
-    let plan: TourPlanResult;
-    for (;;) {
-      const latched = deps.latch.get(TOUR_METHOD);
-      if (latched !== undefined) {
-        void deps.warn(latched);
-        return;
-      }
-      const c = deps.client();
-      if (c === undefined) {
-        void deps.info(NOT_CONNECTED);
-        return;
-      }
-      try {
-        plan = await deps.withProgress(TOUR_PROGRESS, () => c.tourPlan({}));
-        break;
-      } catch (e) {
-        // An answer from a connection since replaced says nothing about this one.
-        const current = deps.client();
-        if (current !== c) {
-          if (current === undefined) void deps.info(NOT_CONNECTED);
-          else void deps.warn(CONNECTION_CHANGED);
-          return;
-        }
-        const code = jsonRpcErrorCode(e);
-        deps.log.info(`${TOUR_METHOD} failed (code ${code === undefined ? "none" : code})`);
-        if (isMethodNotFound(e)) {
-          deps.latch.set(TOUR_METHOD, TOUR_UNSUPPORTED);
-          deps.log.info("tour: the Gateway has no such method");
-          void deps.warn(TOUR_UNSUPPORTED);
-          return;
-        }
-        if (code === -32603) {
-          deps.log.info(`tour: ${oneLine(errMsg(e))}`);
-          void deps.warn(TOUR_NO_INDEX);
-          return;
-        }
-        if (code === -32602) {
-          deps.log.info(`tour: ${oneLine(errMsg(e))}`);
-          void deps.error(plainLine(errMsg(e), NOTIFY_MAX));
-          return;
-        }
-        const message = `Nimbus could not plan a tour: ${plainLine(errMsg(e), NOTIFY_MAX)}`;
+  /** The client to plan through, or undefined once the reason there is none has been said. */
+  function ready(): TourClientLike | undefined {
+    const latched = deps.latch.get(TOUR_METHOD);
+    if (latched !== undefined) {
+      void deps.warn(latched);
+      return undefined;
+    }
+    const c = deps.client();
+    if (c === undefined) void deps.info(NOT_CONNECTED);
+    return c;
+  }
+
+  /** A failed read through `c`: say so, and decide whether to read again. */
+  async function onFailure(c: TourClientLike, e: unknown): Promise<boolean> {
+    // An answer from a connection since replaced says nothing about this one.
+    const current = deps.client();
+    if (current !== c) {
+      if (current === undefined) void deps.info(NOT_CONNECTED);
+      else void deps.warn(CONNECTION_CHANGED);
+      return false;
+    }
+    const code = jsonRpcErrorCode(e);
+    deps.log.info(`${TOUR_METHOD} failed (code ${code === undefined ? "none" : code})`);
+    const f = classifyTourError(e, deps.latch, deps.log);
+    switch (f.kind) {
+      case "unsupported":
+      case "noIndex":
+        void deps.warn(f.message);
+        return false;
+      case "invalid":
+        void deps.error(plainLine(f.message, NOTIFY_MAX));
+        return false;
+      case "failed": {
+        const message = `Nimbus could not plan a tour: ${plainLine(f.message, NOTIFY_MAX)}`;
         const choice = await deps.error(message, RETRY);
-        if (choice !== RETRY) return;
+        return choice === RETRY;
       }
     }
+  }
+
+  /** The plan, with the latch, the connection check and Retry; undefined once said why not. */
+  async function readPlan(): Promise<{ plan: TourPlanResult } | undefined> {
+    for (;;) {
+      const c = ready();
+      if (c === undefined) return undefined;
+      try {
+        return { plan: await deps.withProgress(TOUR_PROGRESS, () => c.tourPlan({})) };
+      } catch (e) {
+        if (!(await onFailure(c, e))) return undefined;
+      }
+    }
+  }
+
+  async function show(): Promise<void> {
+    const got = await readPlan();
+    if (got === undefined) return;
+    const { plan } = got;
     if (typeof plan !== "object" || plan === null) {
       void deps.error(BAD_SHAPE);
       return;

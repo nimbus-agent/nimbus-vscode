@@ -65,10 +65,59 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
   }
 
   /**
-   * One read, with the latch, the connection check and Retry. `origin` is the
-   * client a picked id came from: once it is replaced the id is not re-sent to
-   * another Gateway. Only the call sits in the try.
+   * The client to read through, or undefined once the reason there is none has
+   * been said: the latch, no connection, or `origin` (the client a picked id
+   * came from) replaced, so the id is not re-sent to another Gateway.
    */
+  function ready(origin: BriefingClientLike | undefined): BriefingClientLike | undefined {
+    const latched = latchedBriefing(deps.latch);
+    if (latched !== undefined) {
+      void deps.warn(latched);
+      return undefined;
+    }
+    const c = deps.client();
+    if (c === undefined) {
+      void deps.info(NOT_CONNECTED);
+      return undefined;
+    }
+    if (origin !== undefined && c !== origin) {
+      void deps.warn(CONNECTION_CHANGED);
+      return undefined;
+    }
+    return c;
+  }
+
+  /** A failed read through `c`: say so, and decide whether to read again. */
+  async function onFailure(
+    method: Method,
+    c: BriefingClientLike,
+    e: unknown,
+  ): Promise<{ kind: "notFound" } | { kind: "stop" } | { kind: "retry" }> {
+    // An answer from a connection that has since been replaced says
+    // nothing about this one: neither latch it nor re-send there.
+    const current = deps.client();
+    if (current !== c) {
+      if (current === undefined) void deps.info(NOT_CONNECTED);
+      else void deps.warn(CONNECTION_CHANGED);
+      return { kind: "stop" };
+    }
+    logFailure(method, e);
+    const f = classifyBriefingError(e, deps.latch, deps.log);
+    switch (f.kind) {
+      case "unsupported":
+        void deps.warn(f.message);
+        return { kind: "stop" };
+      case "notFound":
+        return { kind: "notFound" };
+      case "failed": {
+        const message = `Nimbus could not read the briefing: ${plainLine(f.message, NOTIFY_MAX)}`;
+        const choice = await deps.error(message, RETRY);
+        return choice === RETRY ? { kind: "retry" } : { kind: "stop" };
+      }
+    }
+  }
+
+  /** One read, with the latch, the connection check and Retry. Only the call sits in the try. */
   async function read<T>(
     method: Method,
     progress: string,
@@ -76,45 +125,13 @@ export function createBriefingCommands(deps: BriefingCommandDeps): {
     call: (c: BriefingClientLike) => Promise<T>,
   ): Promise<Read<T>> {
     for (;;) {
-      const latched = latchedBriefing(deps.latch);
-      if (latched !== undefined) {
-        void deps.warn(latched);
-        return { kind: "stop" };
-      }
-      const c = deps.client();
-      if (c === undefined) {
-        void deps.info(NOT_CONNECTED);
-        return { kind: "stop" };
-      }
-      if (origin !== undefined && c !== origin) {
-        void deps.warn(CONNECTION_CHANGED);
-        return { kind: "stop" };
-      }
+      const c = ready(origin);
+      if (c === undefined) return { kind: "stop" };
       try {
         return { kind: "ok", value: await deps.withProgress(progress, () => call(c)), client: c };
       } catch (e) {
-        // An answer from a connection that has since been replaced says
-        // nothing about this one: neither latch it nor re-send there.
-        const current = deps.client();
-        if (current !== c) {
-          if (current === undefined) void deps.info(NOT_CONNECTED);
-          else void deps.warn(CONNECTION_CHANGED);
-          return { kind: "stop" };
-        }
-        logFailure(method, e);
-        const f = classifyBriefingError(e, deps.latch, deps.log);
-        switch (f.kind) {
-          case "unsupported":
-            void deps.warn(f.message);
-            return { kind: "stop" };
-          case "notFound":
-            return { kind: "notFound" };
-          case "failed": {
-            const message = `Nimbus could not read the briefing: ${plainLine(f.message, NOTIFY_MAX)}`;
-            const choice = await deps.error(message, RETRY);
-            if (choice !== RETRY) return { kind: "stop" };
-          }
-        }
+        const f = await onFailure(method, c, e);
+        if (f.kind !== "retry") return f;
       }
     }
   }

@@ -14,29 +14,47 @@ const isRec = (v: unknown): v is Record<string, unknown> =>
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const shown = (s: string): string => noCodicons(plainLine(s, LINE_MAX));
 
+type BriefingItem = QuickPickItemLike & { runId: string };
+
+/** "run by hand", then a failed run's status. */
+function descriptionParts(r: Record<string, unknown>): string[] {
+  const status = text(r.status);
+  const parts: string[] = [];
+  if (r.firedBy === "manual") parts.push("run by hand");
+  if (status !== "ok" && status.trim() !== "") parts.push(status);
+  return parts;
+}
+
+/** A failed run's error when it has one, else the headline. */
+function detailText(r: Record<string, unknown>): string {
+  const errorMsg = text(r.errorMsg);
+  if (text(r.status) !== "ok" && errorMsg.trim() !== "") return errorMsg;
+  return text(r.headline);
+}
+
+function pickItem(r: unknown): BriefingItem | undefined {
+  if (!isRec(r)) return undefined;
+  const id = text(r.id);
+  if (id.trim() === "") return undefined;
+  const parts = descriptionParts(r);
+  const detail = detailText(r);
+  const firedAt = typeof r.firedAt === "number" ? r.firedAt : Number.NaN;
+  return {
+    label: shown(formatLocalDateTime(firedAt)),
+    ...(parts.length > 0 ? { description: shown(parts.join(" · ")) } : {}),
+    ...(detail.trim() !== "" ? { detail: shown(detail) } : {}),
+    runId: id,
+  };
+}
+
 export function briefingPickItems(
   runs: readonly BriefingRunSummary[],
-): ReadonlyArray<QuickPickItemLike & { runId: string }> {
-  const items: Array<QuickPickItemLike & { runId: string }> = [];
+): ReadonlyArray<BriefingItem> {
+  const items: BriefingItem[] = [];
   if (!Array.isArray(runs)) return items;
   for (const r of runs as readonly unknown[]) {
-    if (!isRec(r)) continue;
-    const id = text(r.id);
-    if (id.trim() === "") continue;
-    const failedStatus = text(r.status);
-    const notOk = failedStatus !== "ok";
-    const parts: string[] = [];
-    if (r.firedBy === "manual") parts.push("run by hand");
-    if (notOk && failedStatus.trim() !== "") parts.push(failedStatus);
-    const errorMsg = text(r.errorMsg);
-    const detail = notOk && errorMsg.trim() !== "" ? errorMsg : text(r.headline);
-    const firedAt = typeof r.firedAt === "number" ? r.firedAt : Number.NaN;
-    items.push({
-      label: shown(formatLocalDateTime(firedAt)),
-      ...(parts.length > 0 ? { description: shown(parts.join(" · ")) } : {}),
-      ...(detail.trim() !== "" ? { detail: shown(detail) } : {}),
-      runId: id,
-    });
+    const item = pickItem(r);
+    if (item !== undefined) items.push(item);
   }
   return items;
 }

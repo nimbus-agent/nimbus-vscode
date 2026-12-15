@@ -46,6 +46,37 @@ type PersonItem = QuickPickItemLike & { person?: KnownPerson };
 
 const shown = (s: string): string => noCodicons(plainLine(s, NOTIFY_MAX));
 
+type PersonFailure =
+  | { kind: "notConnected" }
+  | { kind: "unsupported" }
+  | { kind: "invalid"; message: string; logLine?: string }
+  | { kind: "failed"; message: string; logLine?: string };
+
+/**
+ * What a failed read says. Pure. A message that repeats the id, or holds an
+ * address, is never shown or logged: an id may itself be e-mail-shaped.
+ */
+function personFailure(e: unknown, personId: string): PersonFailure {
+  if (e instanceof PeopleNotConnected) return { kind: "notConnected" };
+  if (isMethodNotFound(e)) return { kind: "unsupported" };
+  const raw = errMsg(e);
+  if (isEmailShaped(raw) || raw.includes(personId)) {
+    const kind = jsonRpcErrorCode(e) === -32602 ? "invalid" : "failed";
+    return { kind, message: COULD_NOT_READ };
+  }
+  if (jsonRpcErrorCode(e) === -32602) {
+    return {
+      kind: "invalid",
+      message: plainLine(raw, NOTIFY_MAX),
+      logLine: `people: ${oneLine(raw)}`,
+    };
+  }
+  return {
+    kind: "failed",
+    message: `Nimbus could not read that person: ${plainLine(raw, NOTIFY_MAX)}`,
+  };
+}
+
 export function createPeopleCommands(deps: PeopleCommandDeps): {
   showPerson(arg?: unknown): Promise<void>;
 } {
@@ -75,6 +106,42 @@ export function createPeopleCommands(deps: PeopleCommandDeps): {
     return { personId: picked.person.personId, label: picked.person.label };
   }
 
+  /** A failed read: say so, and decide whether to read again. */
+  async function onFailure(e: unknown, target: { personId: string }): Promise<boolean> {
+    const f = personFailure(e, target.personId);
+    if (f.kind === "notConnected") {
+      void deps.info(NOT_CONNECTED);
+      return false;
+    }
+    const code = jsonRpcErrorCode(e);
+    deps.log.info(`${PEOPLE_METHOD} failed (code ${code === undefined ? "none" : code})`);
+    switch (f.kind) {
+      case "unsupported":
+        deps.latch.set(PEOPLE_METHOD, PEOPLE_UNSUPPORTED);
+        void deps.warn(PEOPLE_UNSUPPORTED);
+        return false;
+      case "invalid":
+        if (f.logLine !== undefined) deps.log.info(f.logLine);
+        void deps.error(f.message);
+        return false;
+      case "failed": {
+        const choice = await deps.error(f.message, RETRY);
+        return choice === RETRY;
+      }
+    }
+  }
+
+  /** The person, with Retry; undefined once said why not. Only the read sits in the try. */
+  async function readPerson(target: { personId: string }): Promise<PersonRead | undefined> {
+    for (;;) {
+      try {
+        return await deps.withProgress(PEOPLE_PROGRESS, () => deps.cache.get(target.personId));
+      } catch (e) {
+        if (!(await onFailure(e, target))) return undefined;
+      }
+    }
+  }
+
   async function showPerson(arg?: unknown): Promise<void> {
     const latched = deps.latch.get(PEOPLE_METHOD);
     if (latched !== undefined) {
@@ -87,39 +154,8 @@ export function createPeopleCommands(deps: PeopleCommandDeps): {
     }
     const target = await choose(arg);
     if (target === undefined) return;
-    let read: PersonRead;
-    for (;;) {
-      try {
-        read = await deps.withProgress(PEOPLE_PROGRESS, () => deps.cache.get(target.personId));
-        break;
-      } catch (e) {
-        if (e instanceof PeopleNotConnected) {
-          void deps.info(NOT_CONNECTED);
-          return;
-        }
-        const code = jsonRpcErrorCode(e);
-        deps.log.info(`${PEOPLE_METHOD} failed (code ${code === undefined ? "none" : code})`);
-        if (isMethodNotFound(e)) {
-          deps.latch.set(PEOPLE_METHOD, PEOPLE_UNSUPPORTED);
-          void deps.warn(PEOPLE_UNSUPPORTED);
-          return;
-        }
-        // A message that repeats the id, or holds an address, is never shown or
-        // logged: an id may itself be e-mail-shaped.
-        const raw = errMsg(e);
-        const leaks = isEmailShaped(raw) || raw.includes(target.personId);
-        if (code === -32602) {
-          if (!leaks) deps.log.info(`people: ${oneLine(raw)}`);
-          void deps.error(leaks ? COULD_NOT_READ : plainLine(raw, NOTIFY_MAX));
-          return;
-        }
-        const message = leaks
-          ? COULD_NOT_READ
-          : `Nimbus could not read that person: ${plainLine(raw, NOTIFY_MAX)}`;
-        const choice = await deps.error(message, RETRY);
-        if (choice !== RETRY) return;
-      }
-    }
+    const read = await readPerson(target);
+    if (read === undefined) return;
     if (read.kind === "none") {
       void deps.info(
         `Nimbus has no person record for ${plainLine(target.label, NOTIFY_MAX)} any more.`,

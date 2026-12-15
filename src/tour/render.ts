@@ -46,6 +46,47 @@ function startsWithDrivePath(s: string): boolean {
   return isLetter && s.charAt(1) === ":" && s.charAt(2) === "\\";
 }
 
+interface LineState {
+  quoted: boolean;
+  quoteBody: string;
+  wordStart: boolean;
+}
+
+/** One character inside double quotes; false refuses the line. */
+function stepQuoted(st: LineState, c: string, next: string): boolean {
+  if (c !== '"') {
+    if (c !== "\\" && !isAllowed(c)) return false;
+    st.quoteBody += c;
+    return true;
+  }
+  if (st.quoteBody.includes("\\") && !startsWithDrivePath(st.quoteBody)) return false;
+  if (st.quoteBody.endsWith("\\")) return false;
+  // A quote wraps a whole word: PowerShell starts a new token after a closing quote.
+  if (next !== "" && next !== " ") return false;
+  st.quoted = false;
+  st.wordStart = false;
+  return true;
+}
+
+/** One character outside double quotes; false refuses the line. */
+function stepUnquoted(st: LineState, c: string): boolean {
+  if (c === '"') {
+    if (!st.wordStart) return false;
+    st.quoted = true;
+    st.quoteBody = "";
+    st.wordStart = false;
+    return true;
+  }
+  if (!isAllowed(c)) return false;
+  if (c === " ") {
+    st.wordStart = true;
+    return true;
+  }
+  if (st.wordStart && (c === "@" || c === "=")) return false;
+  st.wordStart = false;
+  return true;
+}
+
 /**
  * An allowlist, in one linear pass. Outside double quotes every character is in
  * `[A-Za-z0-9._\-/:+@= ]` and no word starts with `@` (PowerShell splatting) or
@@ -55,40 +96,13 @@ function startsWithDrivePath(s: string): boolean {
  * (smart quotes, `;`, `$`, a backtick, `%`, `!`, any non-ASCII) is refused.
  */
 function isSafeLine(line: string): boolean {
-  let quoted = false;
-  let quoteBody = "";
-  let wordStart = true;
+  const st: LineState = { quoted: false, quoteBody: "", wordStart: true };
   for (let i = 0; i < line.length; i++) {
     const c = line.charAt(i);
-    if (quoted) {
-      if (c === '"') {
-        if (quoteBody.includes("\\") && !startsWithDrivePath(quoteBody)) return false;
-        if (quoteBody.endsWith("\\")) return false;
-        // A quote wraps a whole word: PowerShell starts a new token after a closing quote.
-        const next = line.charAt(i + 1);
-        if (next !== "" && next !== " ") return false;
-        quoted = false;
-        wordStart = false;
-      } else if (c === "\\" || isAllowed(c)) {
-        quoteBody += c;
-      } else {
-        return false;
-      }
-    } else if (c === '"') {
-      if (!wordStart) return false;
-      quoted = true;
-      quoteBody = "";
-      wordStart = false;
-    } else if (!isAllowed(c)) {
-      return false;
-    } else if (c === " ") {
-      wordStart = true;
-    } else {
-      if (wordStart && (c === "@" || c === "=")) return false;
-      wordStart = false;
-    }
+    const ok = st.quoted ? stepQuoted(st, c, line.charAt(i + 1)) : stepUnquoted(st, c);
+    if (!ok) return false;
   }
-  return !quoted;
+  return !st.quoted;
 }
 
 /** A step's command as a fenced `sh` block, or `COMMAND_HIDDEN` when it is not safe to show. */
