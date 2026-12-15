@@ -1,0 +1,256 @@
+import type { PersonView } from "@nimbus-dev/client";
+import { describe, expect, it } from "vitest";
+import type { CommandUi } from "../../src/command-ui.js";
+import {
+  createPeopleCommands,
+  NO_KNOWN_PEOPLE,
+  PEOPLE_METHOD,
+  PEOPLE_UNSUPPORTED,
+} from "../../src/people/commands.js";
+import type { KnownPerson } from "../../src/people/known-people.js";
+import { PeopleNotConnected, type PersonRead } from "../../src/people/person-cache.js";
+import { personTitle, renderPerson } from "../../src/people/render.js";
+import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+
+const SECRET = "SENTINEL_canon@example.com";
+const rpc = (code: number, message: string): Error => Object.assign(new Error(message), { code });
+const PERSON = {
+  id: "p1",
+  displayName: "Dana Lee",
+  canonicalEmail: SECRET,
+  githubLogin: "dana",
+  itemCount: 3,
+  linked: true,
+} as unknown as PersonView;
+
+type Step = PersonRead | Error;
+
+function setup(
+  o: {
+    steps?: Step[];
+    known?: KnownPerson[];
+    resolve?: (a: unknown) => { personId: string; label: string } | undefined;
+    connected?: boolean;
+    openFails?: boolean;
+    buttons?: string[];
+    picked?: (items: readonly { label: string }[]) => unknown;
+  } = {},
+) {
+  const steps = [...(o.steps ?? [{ kind: "person", person: PERSON } as PersonRead])];
+  const buttons = [...(o.buttons ?? [])];
+  const gets: string[] = [];
+  const msgs: { level: string; text: string; items: string[] }[] = [];
+  const opened: { title: string; body: string }[] = [];
+  const logs: string[] = [];
+  const progress: string[] = [];
+  const picks: { items: readonly { label: string; kind?: number; description?: string }[] }[] = [];
+  const latch = createUnsupportedLatch();
+  const msg =
+    (level: string) =>
+    (text: string, ...items: string[]) => {
+      msgs.push({ level, text, items });
+      return Promise.resolve(items.length > 0 ? buttons.shift() : undefined);
+    };
+  const ui: CommandUi = {
+    pick: ((items: readonly { label: string; kind?: number; description?: string }[]) => {
+      picks.push({ items });
+      return Promise.resolve(o.picked?.(items));
+    }) as CommandUi["pick"],
+    input: () => Promise.resolve(undefined),
+    withProgress: (t, b) => {
+      progress.push(t);
+      return b();
+    },
+    open: async (title, body) => {
+      if (o.openFails) throw new Error(`boom ${SECRET}`);
+      opened.push({ title, body });
+    },
+    info: msg("info"),
+    warn: msg("warn"),
+    error: msg("error"),
+    now: () => 0,
+    safeUrl: () => undefined,
+    log: {
+      info: (s: string) => logs.push(s),
+      error: (s: string) => logs.push(s),
+      debug: (s: string) => logs.push(s),
+      warn: (s: string) => logs.push(s),
+    } as unknown as CommandUi["log"],
+  };
+  const cmds = createPeopleCommands({
+    ...ui,
+    cache: {
+      get: async (id: string) => {
+        gets.push(id);
+        const s = steps.shift();
+        if (s instanceof Error) throw s;
+        if (s === undefined) throw new Error("no step");
+        return s;
+      },
+      clear: () => undefined,
+    },
+    known: () => o.known ?? [],
+    resolveReviewer: o.resolve ?? (() => undefined),
+    connected: () => o.connected !== false,
+    latch,
+  });
+  return { cmds, gets, msgs, opened, logs, progress, picks, latch };
+}
+
+const KNOWN: KnownPerson[] = [
+  { personId: "r1", label: "$(x) Dana", from: "reviewer" },
+  { personId: "o1", label: "Omar", from: "owner" },
+  { personId: "y1", label: "you", from: "you" },
+];
+
+describe("people commands", () => {
+  it("a resolved row reads that id with no pick and opens the card", async () => {
+    const t = setup({ resolve: () => ({ personId: "p1", label: "Dana" }) });
+    await t.cmds.showPerson({ any: "row" });
+    expect(t.picks).toEqual([]);
+    expect(t.gets).toEqual(["p1"]);
+    expect(t.progress).toEqual(["Reading the person from the index…"]);
+    expect(t.opened).toEqual([{ title: personTitle(PERSON, "Dana"), body: renderPerson(PERSON) }]);
+    expect(PEOPLE_METHOD).toBe("people.get");
+  });
+
+  it("an unresolved argument falls back to the pick, with groups and no icons", async () => {
+    const t = setup({
+      known: KNOWN,
+      picked: (items) => items.find((i) => i.label.includes("Omar")),
+    });
+    await t.cmds.showPerson({ nope: 1 });
+    const labels = t.picks[0]?.items.map((i) => i.label);
+    expect(labels).toEqual([
+      "Reviewers on this branch's pull request",
+      "\\$(x) Dana",
+      "Owners from your last Who owns this?",
+      "Omar",
+      "You",
+      "you",
+    ]);
+    expect(t.picks[0]?.items.filter((i) => i.kind === -1)).toHaveLength(3);
+    expect(t.picks[0]?.items[1]?.description).toBe("Reviewers on this branch's pull request");
+    expect(t.gets).toEqual(["o1"]);
+  });
+
+  it("an empty registry says so and picks nothing", async () => {
+    const t = setup();
+    await t.cmds.showPerson();
+    expect(t.picks).toEqual([]);
+    expect(t.msgs).toEqual([{ level: "info", text: NO_KNOWN_PEOPLE, items: [] }]);
+    expect(NO_KNOWN_PEOPLE).toBe(
+      "Nimbus can show a person it has met in this window: open Your Branch on a pull request with reviews, or run Who owns this? on a file.",
+    );
+  });
+
+  it("Escape reads nothing", async () => {
+    const t = setup({ known: KNOWN });
+    await t.cmds.showPerson();
+    expect(t.gets).toEqual([]);
+    expect(t.msgs).toEqual([]);
+  });
+
+  it("none says there is no record, naming the label", async () => {
+    const t = setup({
+      steps: [{ kind: "none" }],
+      resolve: () => ({ personId: "p1", label: "Dana" }),
+    });
+    await t.cmds.showPerson({});
+    expect(t.opened).toEqual([]);
+    expect(t.msgs).toEqual([
+      { level: "info", text: "Nimbus has no person record for Dana any more.", items: [] },
+    ]);
+  });
+
+  it("latched: says so before any pick", async () => {
+    const t = setup({ known: KNOWN });
+    t.latch.set(PEOPLE_METHOD, PEOPLE_UNSUPPORTED);
+    await t.cmds.showPerson();
+    expect(t.picks).toEqual([]);
+    expect(t.msgs[0]).toEqual({ level: "warn", text: PEOPLE_UNSUPPORTED, items: [] });
+    expect(PEOPLE_UNSUPPORTED).toBe(
+      "This Gateway has no people index \u2014 it was started without a local index.",
+    );
+  });
+
+  it("disconnected, or PeopleNotConnected, says not connected", async () => {
+    const a = setup({ known: KNOWN, connected: false });
+    await a.cmds.showPerson();
+    expect(a.picks).toEqual([]);
+    expect(a.msgs[0]?.text).toBe("Nimbus: not connected to the Gateway.");
+    const b = setup({
+      steps: [new PeopleNotConnected()],
+      resolve: () => ({ personId: "p1", label: "Dana" }),
+    });
+    await b.cmds.showPerson({});
+    expect(b.msgs[0]).toEqual({
+      level: "info",
+      text: "Nimbus: not connected to the Gateway.",
+      items: [],
+    });
+  });
+
+  it("-32601 latches and shows", async () => {
+    const t = setup({
+      steps: [rpc(-32601, "nope")],
+      resolve: () => ({ personId: "p1", label: "Dana" }),
+    });
+    await t.cmds.showPerson({});
+    expect(t.latch.get(PEOPLE_METHOD)).toBe(PEOPLE_UNSUPPORTED);
+    expect(t.msgs).toEqual([{ level: "warn", text: PEOPLE_UNSUPPORTED, items: [] }]);
+  });
+
+  it("-32602 shows the clamped message with no Retry", async () => {
+    const t = setup({
+      steps: [rpc(-32602, `bad ${"x".repeat(200)}`)],
+      resolve: () => ({ personId: "p1", label: "Dana" }),
+    });
+    await t.cmds.showPerson({});
+    expect(t.msgs).toHaveLength(1);
+    expect(t.msgs[0]?.items).toEqual([]);
+    expect(t.msgs[0]?.text.length).toBeLessThanOrEqual(81);
+  });
+
+  it("other errors offer Retry, which asks again for the same id", async () => {
+    const t = setup({
+      steps: [rpc(-32000, "busy"), { kind: "person", person: PERSON }],
+      resolve: () => ({ personId: "p1", label: "Dana" }),
+      buttons: ["Retry"],
+    });
+    await t.cmds.showPerson({});
+    expect(t.msgs[0]).toEqual({
+      level: "error",
+      text: "Nimbus could not read that person: busy",
+      items: ["Retry"],
+    });
+    expect(t.gets).toEqual(["p1", "p1"]);
+    expect(t.opened).toHaveLength(1);
+  });
+
+  it("a declined Retry stops", async () => {
+    const t = setup({
+      steps: [new Error("busy")],
+      resolve: () => ({ personId: "p1", label: "Dana" }),
+    });
+    await t.cmds.showPerson({});
+    expect(t.gets).toEqual(["p1"]);
+    expect(t.opened).toEqual([]);
+  });
+
+  it("a rejecting open gets no Retry and logs no exception text or e-mail", async () => {
+    const t = setup({ openFails: true, resolve: () => ({ personId: "p1", label: "Dana" }) });
+    await t.cmds.showPerson({});
+    expect(t.gets).toEqual(["p1"]);
+    const err = t.msgs.find((m) => m.level === "error");
+    expect(err?.items).toEqual([]);
+    expect(JSON.stringify([t.logs, t.msgs])).not.toContain(SECRET);
+    expect(JSON.stringify([t.logs, t.msgs])).not.toContain("boom");
+  });
+
+  it("no log, message or title carries the e-mail", async () => {
+    const t = setup({ resolve: () => ({ personId: "p1", label: "Dana" }) });
+    await t.cmds.showPerson({});
+    expect(JSON.stringify([t.logs, t.msgs, t.opened])).not.toContain(SECRET);
+  });
+});
