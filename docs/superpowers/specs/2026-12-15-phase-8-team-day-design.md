@@ -1,13 +1,13 @@
 # Phase 8 — Your team and your day: design
 
-Status: first draft, 2026-12-15, not yet reviewed. Implements
+Status: draft, 2026-12-15, reviewed once (findings applied 2026-12-15). Implements
 `docs/ROADMAP.md` → *Part 1* → *Phase 8* on `@nimbus-dev/client` 0.26.0
 against Gateway 12.7.4. Four owner rulings of 2026-12-15 bind it (the people
 card, the contribution brief, the tour, the briefing); they are recorded under
 *Owner rulings* and every call the owner did not make is marked **Design
 call** where it is made. Three corrections to the roadmap's wording, one to
 the recon it was planned from, and one to the shipped Phase 7 text are stated
-where they apply. Review findings not applied will be listed under *Review
+where they apply. Review findings not applied are listed under *Review
 findings not applied*.
 
 ## Intent
@@ -252,9 +252,29 @@ extension connects with `kind: "editor"` (`src/connection/open-client.ts:20`).
   a Backstage ref or an **e-mail address** (`params-people.ts:284`).
 - All three build their findings from the index, then pass through
   `emitBriefWithSynthesis`, which may rewrite with a configured model. None
-  writes. Standup and negotiate resolve "me" on every call — `[user]
-  me_person_id`, else `git config user.email` **run on the Gateway's
-  machine**, else the OS user name. No kind check on any of the three; the
+  writes. Standup and negotiate resolve "me" on every call, through the same
+  `resolveSelfPerson` (`G/agents/_lib/self-person.ts:63-76`: override, else
+  `git config user.email` **run on the Gateway's machine** matched against
+  indexed e-mails, else an OS user name matched against indexed GitHub
+  logins), but **their handlers feed it differently on 12.7.4**:
+  - **standup** — `[user] me_person_id`, else `git config user.email`. No OS
+    tier: `handleStandup` passes no OS user name
+    (`G/ipc/agents-rpc/handlers-core.ts:159-180`) and the resolver defaults
+    it to `""` (`self-person.ts:73`); `G/ipc/tour-rpc.ts:68-74` says so
+    outright. `identity.source` is therefore `override` or `git` in practice.
+  - **negotiate** — `git config user.email`, else the OS user name
+    (`G/agents/_lib/negotiate/subject.ts:71-75`). **It does not read `[user]
+    me_person_id`**: `handleNegotiate` never loads `[user]` and passes no
+    override (`G/ipc/agents-rpc/handlers-content.ts:119-132`), unlike
+    `handleStandup`. Its own unresolved gap (`category:
+    "missing_user_identity"`) nonetheless advises setting `[user]
+    me_person_id` (`subject-gaps.ts:5-13`) — advice that has no effect on
+    this agent.
+  - **on-call** (Phase 7, for the correction below) — as standup: `[user]
+    me_person_id`, else `git config user.email`, no OS tier
+    (`handlers-core.ts:105-123`).
+
+  No kind check on any of the three; the
   "external" exclusion of standup and negotiate
   (`G/ipc/agents-rpc.ts:148-165`) is MCP and chat-ops, not the local socket.
 - **The config key is `me_person_id`, not `mePersonId`.** The `[user]` parser
@@ -263,7 +283,14 @@ extension connects with `kind: "editor"` (`src/connection/open-client.ts:20`).
   `G/config/nimbus-toml/shared.ts:148-175`). The Gateway's own standup
   refusal names the wrong key; so does the extension's on-call text from
   Phase 7 (`src/briefs/oncall-command.ts:43`, `src/briefs/oncall-input.ts:28`)
-  — **a correction to Phase 7**, applied in PR 1.
+  — **a correction to Phase 7**, applied in PR 1. The on-call agent does read
+  the key (`handleOncall` loads `[user]` as `handleStandup` does), so for it
+  the key's spelling is the whole fix to `oncall-command.ts:43`; but
+  `oncall-input.ts:28` also promises *else your OS user name*, a tier the
+  on-call handler never feeds, so that clause is dropped too. The test that
+  pins the first (`test/unit/briefs-oncall-command.test.ts:347-357`) moves
+  with it; nothing pins the second yet, so PR 1 adds a test.
+  The standup refusal also claims it tried the OS user name, which it did not.
 
 **When each method arrived** (`git log -S` on `G/ipc`, then the first tag
 containing the commit): `agents.negotiate` 2.2.0 (fa807e303); `agents.standup`
@@ -274,9 +301,11 @@ verified only against 12.7.4.
 
 **Shared pieces, as they are on this branch:** `proseLine`, `plainLine`,
 `inlineCode`, `escapeInline`, `oneLine`, `clampText`, `fenceFor`,
-`stripLineControls`, `safeTitlePart`, `mdLink` (`src/markdown-text.ts`);
-`formatRelativeTime`, `formatWallTime`, `formatTabTime`
-(`src/sidebar/relative-time.ts`); `safeExternalUrl` (`src/branch/safety.ts`);
+`stripLineControls`, `safeTitlePart`, `mdLink`, `noCodicons`
+(`src/markdown-text.ts`); `formatRelativeTime`, `formatWallTime`,
+`formatTabTime` (`src/sidebar/relative-time.ts`; PR 2 adds
+`formatLocalDateTime` and exports `isValidInstant` there); `safeExternalUrl`
+(`src/branch/safety.ts`);
 `gapsFooter` (`src/briefs/render.ts:33`); `rpcErrorToken`,
 `isMethodNotFound`, the per-connection `UnsupportedLatch`
 (`src/rpc-errors.ts`); `gateOncallBrief`'s lazy-client shape
@@ -381,7 +410,13 @@ Phase 7's rules, unchanged, applied to every Gateway string in this phase:
   any other string (a gap, a reason, a headline, an `errorMsg`).
 - **Inline code** (person ids, service ids, team strings, logins, flag keys):
   `inlineCode(oneLine(s))`.
-- **Quick Pick labels, notifications, tree rows:** `plainLine(s, 80)`.
+- **Quick Pick items** (label, description, detail, separator):
+  `noCodicons(plainLine(s, 80))`, as Phase 7's picks — a Quick Pick draws
+  `$(name)` as an icon. **Tree rows:** `plainLine(s, 80)`.
+- **Notifications:** every Gateway string in one, a `message` included, is
+  `plainLine(s, NOTIFY_MAX)` with `NOTIFY_MAX = 80`, as Phase 7's
+  (`src/briefs/oncall-command.ts:45`); no notification below shows one
+  unclamped.
 - **Links** only through `safeExternalUrl`, written with `mdLink`; otherwise
   the text, unlinked.
 - **Tab titles** carry Gateway text only through `safeTitlePart` (40
@@ -392,9 +427,17 @@ Phase 7's rules, unchanged, applied to every Gateway string in this phase:
 - **Times:** in the past, `formatTabTime` (relative plus ISO) in a tab and
   `formatRelativeTime` in a row or pick; in the future, `formatWallTime`. A
   null time reads *unknown*.
-- **No e-mail address**, anywhere (*Anti-goals*). An owner string is
-  *e-mail-shaped* when it matches `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` — an
-  `@handle` has nothing before its `@`, so it does not match.
+- **No e-mail address**, anywhere (*Anti-goals*). A string is
+  *e-mail-shaped* when it **contains** a match of `/[^\s@]+@[^\s@]+\.[^\s@]+/`
+  (unanchored, so `Alice <alice@acme.com>` and ` alice@acme.com ` match) — an
+  `@handle` has nothing before its `@`, so it does not match. The test applies
+  to owner strings and to every person name this phase renders or registers
+  (`displayName`, `authorName`, `OwnershipOwner.label`): the Gateway stores a
+  bare mailbox's address as its display name (a Gmail sender,
+  `G/people/parse-from-header.ts:76-89` via
+  `G/connectors/_lib/gmail/api.ts:173-180`), so an e-mail-shaped name is
+  replaced by the surface's no-name text (*you*, *a reviewer*, *an owner*,
+  *A person with no name recorded*).
 - **Nothing personal in the log.** Log lines carry method names, statuses,
   counts and error codes; never a name, title, handle, headline or Markdown.
   The one exception is the Gateway message of a mapped error (below), logged
@@ -470,7 +513,9 @@ measuring your services…*.
 **A latched `-32601`** for the method is said **before** the pick and the
 gate, so no preview is shown for a call that cannot run.
 
-**Tabs:** `Nimbus — <label>.md`, as the other briefs (`show(id, …)`); a brief's
+**Tabs:** `` `Nimbus — ${briefSpec(id).label}.md` ``, built in
+`team-day-commands.ts` itself — the form of the other briefs, whose `show` is
+private to `createBriefCommands` (`src/briefs/commands.ts:228-230`); a brief's
 synthesis text is not used, as for every other brief.
 
 #### My standup
@@ -485,14 +530,16 @@ synthesis text is not used, as for every other brief.
 
 1. **Window:** *Since <`formatTabTime(query.sinceMs)`>, up to
    <`formatTabTime(query.nowMs)`>.* (`query.sinceMs` is absolute here.)
-2. **Who:** *About: <displayName, prose>*, or *About: you* when null. Then
-   one sentence by `identity.source`:
+2. **Who:** *About: <displayName, prose>*, or *About: you* when null or
+   e-mail-shaped. Then one sentence by `identity.source`:
    - `override` → *Who you are comes from `me_person_id` under `[user]` in
      the Gateway's nimbus.toml; the Gateway does not check it against the
      index.*
    - `git` → *Matched from `git config user.email` on the Gateway's machine.*
    - `os` → *Matched from your OS user name against indexed GitHub logins — a
-     guess. If a section below is empty, the guess may be why.*
+     guess. If a section below is empty, the guess may be why.* (12.7.4's
+     standup never produces `os` — *Facts* — but negotiate does, and the
+     renderer stays total for a Gateway that feeds the tier.)
    - anything else → *Identified by: <source, inline code>.*
 
    `personRowExists: false` adds *No person record carries this id, so a
@@ -546,11 +593,16 @@ summary*). The *About* meta input is the constant *you*.
 2. **Who:** as the standup's, from `subject.displayName` and `subject.source`
    (`explicit` cannot occur; an unknown source as its string).
    `subject.personId === null` → *Nimbus could not tell which indexed person
-   you are, so every section below is empty — not a record of nothing. Set
-   `me_person_id` under `[user]` in the Gateway's nimbus.toml (`nimbus people
-   list` shows your id), or make `git config user.email` on the Gateway's
-   machine the address your commits use.* — and the lane sections are not
-   rendered (they are all `null`).
+   you are, so no contribution could be counted — not a record of nothing.
+   The contribution record finds you only through `git config user.email` on
+   the Gateway's machine — make it the address your commits use — or through
+   an OS user name equal to your indexed GitHub login. It does not read
+   `me_person_id` under `[user]` yet, so setting that, which fixes your
+   standup, does not fix this.* — and the lane sections are not rendered
+   (they are all `null`). The Gateway's own `missing_user_identity` gap, whose
+   remediation advises `[user] me_person_id` (*Facts*), is dropped from the
+   gaps — the sentence above replaces it — and logged at `info` as the flag
+   rule's notes are.
 3. **Lanes**, each *Could not be measured — the data gaps below say why.* when
    `null`, and its value otherwise (a zero is a real zero):
    - *Pull requests authored:* `count`; *merged* `merged` with *(merge state
@@ -574,8 +626,9 @@ summary*). The *About* meta input is the constant *you*.
    - *Decisions:* *authored* N; `unattributable` → *N decisions in the window
      have no author*.
    - *Writing:* *docs* N, *notes* N, *messages* N.
-   - Each lane's `agentActions`, when present and non-zero: *N excluded as
-     made by an agent; N more may be.*
+   - Each lane's `agentActions` (on `tickets` and `writing`), each clause only
+     when its number is non-zero: *N excluded as made by an agent*
+     (`excluded`); *N more may be* (`unmatched`), `; `-joined.
    - Each lane's `evidence`: up to its `refs`, each a bullet with the title
      linked when safe; `total > refs.length` → *and N more*.
 4. **Sources:** `personalDocsConfigured` false → *No personal documents are
@@ -590,18 +643,28 @@ You (`subject.personId`, when not null) go to the known-people registry.
 **The pick** (`src/briefs/excellence-input.ts`, pure items + host wiring),
 two steps:
 
-1. **Scope.** From the Phase 5 catalog (`deps.services()`, the same read as
-   `pickService`):
+1. **Scope.** From the Phase 5 catalog, through a dep of
+   `team-day-commands.ts`'s own, `services(): Promise<{ ok: true; repo:
+   readonly ServiceView[]; all: readonly ServiceView[] } | { ok: false;
+   reason: string }>`, adapted in `extension.ts` from `CatalogCache.get()`
+   (`disconnected`, `unsupported` and `failed { message }` each become a
+   reason) — the shape of `OncallBriefDeps.listOpen()`. Not
+   `BriefCommandDeps.services()`, which `pickService` reads: it folds every
+   failure into `undefined` and carries no reason. Every label, description
+   and separator below goes through `noCodicons(plainLine(…, 80))`.
    - `$(list-flat) All declared services` → no scope.
    - A separator *Declared services in this repository*, then *Other declared
      services*: each `ServiceView` with `declared: true` that
      `parseServiceArg` accepts → `{ service: id }`.
    - A separator *Teams, from the service catalog's owners*: every distinct
-     owner `value` across the catalog's services that is a single line, 1–256
-     characters, and **not e-mail-shaped**, labelled with the string,
+     owner `value` across the catalog's services that is a single line
+     (`oneLine(value) === value`), 1–256 characters, equal to its own trim
+     (the Gateway trims `team` before its exact match, and refuses a blank
+     one, `G/ipc/agents-rpc/params-common.ts:53-63`), and **not
+     e-mail-shaped**, labelled with the string,
      description *owns N services* (N = services listing it); most services
      first, then code-unit order; at most 50 → `{ team: value }`.
-   - When the catalog read fails or is latched, the first separator reads
+   - When `services()` answers `ok: false`, the first separator reads
      *Services could not be listed — <reason>* and only *All declared
      services* follows. An empty catalog: only that item.
 2. **Window:** *Last 30 days* — *the Gateway's default* → no `windowDays`;
@@ -629,7 +692,11 @@ The two merge into one params object; `service` and `team` are never both set
    measured: <gaps, prose, `; `-joined>*; any other kind → its string. Then
    `top` non-empty → *Most active: …* in inline code.
 4. **DORA** (`dora`): per service, one line per metric: *<name>: <value>
-   <unit>*, or *<name>: unknown (<gap>)* when `value` is null.
+   <unit>*, or *<name>: unknown (<gap>)* when `value` is null. Without a
+   `service` scope (a team, or all) the Gateway measures only the *Most
+   active* services, at most three (`G/agents/excellence.ts:76-91`), and the
+   section says so; an empty `value` → *No service in scope was active in
+   this window, so DORA was not measured for any.*
 5. **Feature flags** (`flags`): `unbound` → *No service in scope binds
    feature flags.*; `counts` → *N stale · N fresh · N not judged · N archived
    · N not applicable*; `staleKeys` (up to 10, *oldest change first*) in
@@ -640,7 +707,8 @@ The two merge into one params object; `service` and `team` are never both set
    least N* when `capped`), *, N with unknown status* when `unknown > 0`,
    and *(not synced: …)* when `unsynced` is non-empty; `no_bindings` → *no
    incident source bound*; `no_data` → *no incident record yet — unknown,
-   not zero*; `unsynced` → *every bound source is unsynced (…), so no count is
+   not zero*, and *(not synced: …)* when its `unsynced` is non-empty;
+   `unsynced` → *every bound source is unsynced (…), so no count is
    honest*; any other kind → its string.
 7. **Gaps** through `gapsFooter`, with the flag rule.
 
@@ -650,10 +718,15 @@ Every `ok: false` lane renders its `reason` (prose, 500) and nothing else.
 
 `gapsFooter` escapes but does not reword. Before it runs, each renderer in
 this PR passes `gaps` through `withoutFlagAdvice(gaps)` (pure, in
-`src/briefs/render.ts`): a gap whose `detail` or `remediation` contains
-`--person`, `--service` or `--team` is replaced by `{ detail: "The Gateway
-left a note that refers to a terminal option; it is in the Nimbus log." }`
-and its original text is logged at `info`. Negotiate's `--person` notes are
+`src/briefs/render.ts`, which has no logger): it returns `{ gaps, redacted }`,
+where a gap whose `detail` or `remediation` contains `--person`, `--service`
+or `--team` is replaced in `gaps` by `{ detail: "The Gateway left a note that
+refers to a terminal option; it is in the Nimbus log." }` and its original
+text is pushed to `redacted`. Each renderer returns `{ markdown, redacted }`
+(negotiate's dropped `missing_user_identity` gap joins `redacted`), and
+`team-day-commands.ts` logs each `redacted` entry at `info` through its
+`log` dep — the one exception to *nothing personal in the log*, as for a
+mapped error. Negotiate's `--person` notes are
 unreachable without a `personId`; the rule makes that total rather than
 assumed. Gaps that name a `nimbus …` command or a config key are kept: they
 are how to fix the data, and Phase 7's own texts say the same.
@@ -661,19 +734,21 @@ are how to fix the data, and Phase 7's own texts say the same.
 #### Errors (all three)
 
 Each brief's own handler (`src/briefs/team-day-commands.ts`), not `contain`,
-which offers *Retry* on every error. Tokens via `rpcErrorToken` on a
-`-32000`; codes via `jsonRpcErrorCode`.
+which offers *Retry* on every error. Tokens via `rpcErrorToken`, which reads
+the message whatever the numeric code (standup's arrives on `-32000`, the
+briefing's `ERR_BRIEFING_NOT_FOUND` on `-32602`); codes via
+`jsonRpcErrorCode`. A token is matched before the code.
 
 | Outcome | Shown | Buttons |
 |---|---|---|
 | `EgressCancelled` | nothing | — |
 | `GatewayNotConnected` | *Nimbus: not connected to the Gateway.* | — |
 | standup `ERR_STANDUP_IDENTITY_UNRESOLVED` | warning: *Nimbus could not tell which indexed person you are, so it cannot build your standup. Set `me_person_id` under `[user]` in the Gateway's nimbus.toml (`nimbus people list` shows your id), or make `git config user.email` on the Gateway's machine the address your commits use.* — the Gateway's message (which names the wrong key) is logged, never shown | — |
-| excellence `-32602` whose message contains `is not a declared service` | information: *`<service>` is not declared in the Gateway's config, so Nimbus cannot measure it. Choose another service.* — message logged | *Choose a Service…* (reopens the pick) |
-| any other `-32602` | the Gateway's message, `plainLine(…, 200)` — not reachable with the picks above | — |
+| excellence `-32602` whose message contains `is not a declared service` | information: *<service, plainLine NOTIFY_MAX> is not declared in the Gateway's config, so Nimbus cannot measure it. Choose another service.* — message logged | *Choose a Service…* (reopens the pick) |
+| any other `-32602` | the Gateway's message, `plainLine(…, NOTIFY_MAX)` — not reachable with the picks above | — |
 | `-32601` | latched (below) and its message | — |
 | `AgentTimeoutError` | *<label> did not answer within 2 minutes.* | *Retry* |
-| anything else (`AgentBriefError` included) | *Nimbus <label> failed: <message, plainLine 200>* | *Retry* |
+| anything else (`AgentBriefError` included) | *Nimbus <label> failed: <message, plainLine NOTIFY_MAX>* | *Retry* |
 
 *Retry* re-sends the same params through the gate. Negotiate has no identity
 refusal: an unresolved owner is rendered (above).
@@ -693,7 +768,9 @@ latest read is the error (below).
 
 - `run` not null → the tab, `Morning briefing — <YYYY-MM-DD>.md` (the run's
   `firedAt` in the editor's local date; digits and dashes only, so a safe URI
-  segment).
+  segment), or `Morning briefing.md` when `firedAt` is not a valid instant
+  (the `isValidInstant` test of `src/sidebar/relative-time.ts:22`, exported
+  for it).
 - `run` null → no tab; an information message by status:
   - `status.demo` → *This Gateway runs a demo index, which has no briefing
     schedule.*
@@ -702,7 +779,7 @@ latest read is the error (below).
     its settings.*
   - `status.lastRun` with a status other than `ok` → *No briefing has
     succeeded yet. The last run, <relative>, <skipped | failed>: <errorMsg,
-    plainLine 200>.*
+    plainLine NOTIFY_MAX>.*
   - otherwise → *No briefing has run yet.* plus *The next is due
     <formatWallTime(nextFireMs)>.* when known.
   - status unread → *No briefing has run yet.*
@@ -731,19 +808,26 @@ latest read is the error (below).
 **`Nimbus: Show Earlier Briefings…`** (`nimbus.showEarlierBriefings`),
 palette-visible. `briefingList({ limit: 30 })` under *Reading the
 briefings…*, then a Quick Pick (`pick.ts`), newest first: label the run's
-local time (*Mon 14 Dec 07:30*, `formatWallTime`'s form for a past date —
-`formatRelativeTime` would read *2 days ago* for every Monday); description
+local time, *Mon 14 Dec 07:30*, from a new helper in
+`src/sidebar/relative-time.ts`, `formatLocalDateTime(ms)` — weekday, day,
+month and `HH:MM` in the editor's zone, `unknown` for an invalid instant —
+since `formatWallTime` falls back to `formatRelativeTime` for any past time
+(`relative-time.ts:29-31`), which would read *2d ago* for every Monday (an
+exception to the *Times* rule, for this pick only); description
 *run by hand* for `manual`, plus *skipped* / *failed* when not `ok`; detail
-the headline, `plainLine(…, 80)`, or the `errorMsg` for a run that is not
-`ok`. No runs → information *No briefing has run yet.* A pick → `briefingGet(id)`
-under *Reading the briefing…* → the same tab, with the freshness section
-computed against that run (and the *later run* line omitted: the list already
-showed it).
+the headline, or the `errorMsg` for a run that is not `ok` — label,
+description and detail each `noCodicons(plainLine(…, 80))`. No runs →
+information *No briefing has run yet.* A pick → `briefingGet(id)` and
+`briefingStatus()` in parallel, as *Show Morning Briefing* reads, under
+*Reading the briefing…* → the same tab, with the freshness section computed
+against that run (and the *later run* line omitted: the list already showed
+it); a failed status read is logged and the status lines dropped, as there.
 
-`ERR_BRIEFING_NOT_FOUND` (pruned between the list and the click) →
-information *That briefing is no longer stored; the Gateway keeps briefings
-for <retentionDays> days.* (the clause dropped when no status has been read),
-and the pick reopens.
+`ERR_BRIEFING_NOT_FOUND` (pruned between the list and the click; matched by
+`rpcErrorToken`, though it arrives on `-32602`, not `-32000`) → information
+*That briefing is no longer stored; the Gateway keeps briefings for
+<retentionDays> days.* (the clause dropped when the parallel status read
+failed), and the pick reopens.
 
 **Cadence:** none. Each command reads when run. No timer, no focus listener,
 no event.
@@ -776,8 +860,8 @@ small and fast, and may wait on `git config` on the Gateway's machine). Opens
    prose>*; kind labels *Why this code exists*, *Who owns this code*,
    *On-call triage*, *Your last 24 hours*, *Decisions*, *Glossary*, an unknown
    kind as inline code.
-5. No steps and no `more` → *Nimbus found nothing to tour yet — each skipped
-   step above says why.*
+5. No steps and no `more` → *Nimbus found nothing to tour yet.*, followed by
+   *Each skipped step above says why.* only when `skipped` is non-empty.
 6. Footer: *The whole tour, at the terminal:* and a fenced `sh` line `nimbus
    wow`.
 
@@ -794,9 +878,9 @@ the same machine, so it is shown — the tab says it is not this folder.
 **Errors:** `-32601` (latched) → *This Gateway has no tour — update the Nimbus
 Gateway (7.31 or later), or it was started without a local index.*; `-32603`
 → the same sentence's second half, *This Gateway was started without a local
-index, so it has nothing to tour.*; `-32602` → the message, `plainLine` (not
-reachable with `{}`); anything else → *Nimbus could not plan a tour: <message>*
-with *Retry*.
+index, so it has nothing to tour.*; `-32602` → the message, `plainLine(…,
+NOTIFY_MAX)` (not reachable with `{}`); anything else → *Nimbus could not plan
+a tour: <message, plainLine NOTIFY_MAX>* with *Retry*.
 
 **Ungated:** no model, no write.
 
@@ -819,9 +903,12 @@ never sent, never registered and never rendered.
 on every update — the reviewers of the newest *Your branch* load, the
 resolved owners of the newest *Who owns this?* brief, you from the newest
 standup or record — so the set is what the user last saw. Deduped by id,
-first label kept; at most 50; cleared on reconnect. `label` is the display
-name the source carried (`authorName`, `OwnershipOwner.label`, the identity's
-`displayName` or *you*), `plainLine(…, 80)`.
+first label kept; at most 50; cleared on reconnect. A *Your branch* state
+with no reviews — idle, no pull request, a failed or refused read — replaces
+the `reviewer` entries with none. `label` is the display name the source
+carried (`authorName`, `OwnershipOwner.label`, the identity's `displayName`
+or *you*), `plainLine(…, 80)`; a null or e-mail-shaped one is replaced by *a
+reviewer*, *an owner* or *you*.
 
 **The cache** (`person-cache.ts`), owner ruling 1:
 
@@ -843,20 +930,23 @@ name the source carried (`authorName`, `OwnershipOwner.label`, the identity's
   pick.
 - **From the palette**: a Quick Pick over the registry, grouped *Reviewers on
   this branch's pull request*, *Owners from your last Who owns this?*, *You*;
-  label the entry's label, description its group. Empty → information
+  label the entry's label, description its group, each
+  `noCodicons(plainLine(…, 80))`. Empty → information
   *Nimbus can show a person it has met in this window: open Your Branch on a
   pull request with reviews, or run Who owns this? on a file.*
 
 Then `cache.get(id)` under *Reading the person from the index…* (it can take
 seconds on a large index; the notification says nothing else), and:
 
-- a person → `Person — <safeTitlePart(displayName ?? label)>.md`;
+- a person → `Person — <safeTitlePart(name)>.md`, `name` the `displayName`
+  unless it is null or e-mail-shaped, else the entry's label;
 - `none` → information *Nimbus has no person record for <label> any more.*
   (cached, so a second click within 10 minutes reads nothing).
 
 **The card** (`src/people/render.ts`), from `PersonView`:
 
-1. `# <displayName, prose 200>`, or `# A person with no name recorded`.
+1. `# <displayName, prose 200>`, or `# A person with no name recorded` when
+   it is null or e-mail-shaped.
 2. **Accounts:** *GitHub* `githubLogin`, *GitLab* `gitlabLogin`, *Slack*
    `slackHandle` — each in inline code, each only when not null; none → *No
    account handle recorded.*
@@ -880,11 +970,16 @@ tab title.
 **Feeding the registry and the rows.**
 
 - *Your branch* (`src/branch/rows.ts`): `reviewRows` gives a reviewer row
-  `id: branch:reviewer:<n>` (stable per load order of `latestPerReviewer`) and
-  `contextValue: nimbus.branch.reviewer` **only when** its `authorId` passes
-  `isSendablePersonId`; the view keeps the `id → { personId, label }` map of
-  its last load and hands the reviewers to the registry. The row's click is
-  unchanged (it opens the review). A reviewer with no id gets neither.
+  `id: nimbus.branch.reviewer:<ReviewEntry.id>` — keyed on the review, as the
+  view's other rows are keyed on what they show (`nimbus.branch.thread:<key>`),
+  never on position, so a row from an earlier load cannot resolve to whoever
+  sits at its index now — and `contextValue: nimbus.branch.reviewer` **only
+  when** its `authorId` passes `isSendablePersonId`. The rows and the view's
+  `id → { personId, label }` map of its last load are built in the same pass
+  over `latestPerReviewer`, after `reviewRows`' own `verb === undefined`
+  skip, so a row and its map entry cannot disagree; the view hands the same
+  reviewers to the registry. The row's click is unchanged (it opens the
+  review). A reviewer with no id gets neither.
 - *Who owns this?* (`src/briefs/commands.ts`): after a successful render, the
   brief's owners with `resolved: true` and a sendable `externalId` — across
   `target`, `parentDirectory` and nothing else (the `service` and CODEOWNERS
@@ -893,9 +988,10 @@ tab title.
   the identity's id, when sendable, as *you*.
 
 **Errors:** `-32601` (latched) → *This Gateway has no people index — it was
-started without a local index.*; `-32602` → the message, `plainLine` (not
-reachable after `isSendablePersonId`); anything else → *Nimbus could not read
-that person: <message>* with *Retry*.
+started without a local index.*; `-32602` → the message, `plainLine(…,
+NOTIFY_MAX)` (not reachable after `isSendablePersonId`); anything else →
+*Nimbus could not read that person: <message, plainLine NOTIFY_MAX>* with
+*Retry*.
 
 **Ungated:** a local read, no model, no write.
 
@@ -940,7 +1036,11 @@ supports, so its `-32601` means only the missing index.
   "extension.ts never touches" checks); and *the contribution record is about
   you only*: no file under `src/` that contains `agentsNegotiate` contains
   `personId` — worded so it fails with owner ruling 2 in its message. (The
-  renderer reads `subject.personId`; it does not name the call.)
+  renderer reads `subject.personId`; it does not name the call.) The scan
+  reads comments too, as the existing call-shape scan does
+  (`egress-choke-point.test.ts:150-153`), so `gated-client.ts` — which names
+  the call — must not spell `personId` even in a comment; its doc comments
+  say *a person* instead.
 - **PR 2:** *`src/briefing/`, `src/tour/` and `src/people/` reach no gated
   call* — none imports `egress/gated-client`, contains a `CALLS` shape or a
   `.agents[A-Z]` call; *no terminal* — none of their files contains
@@ -984,16 +1084,16 @@ reviewers' questions about personal data and third-party text.
    members, `gateTeamDayBriefs`, the window and scope picks, the three
    renderers, `withoutFlagAdvice`, the error handler, the choke-point
    additions, and the `me_person_id` correction to Phase 7's two on-call
-   strings (and the tests that pin them).
+   strings (and the OS-user-name clause dropped from one; the tests that pin
+   them).
 2. **`feat(people): the morning briefing, a tour of the index, and the people
    card`** — `src/briefing/`, `src/tour/`, `src/people/`, the reviewer rows'
    id and context value, the registry hooks in *Who owns this?* and the PR 1
    briefs, the latch entries, and the remaining choke-point assertions.
 
-PR 1 is stacked on Phase 7 PR 2 (`feat/phase-7-incidents`, open when this was
-written), which owns `gated-client.ts`'s on-call seam, `catalog.ts`'s
-`"incident"` member and the two strings PR 1 corrects; it is rebased once
-that merges.
+PR 1 builds on Phase 7 PR 2 (#188, merged to `main` as e2cb27d, which this
+branch contains): it owns `gated-client.ts`'s on-call seam, `catalog.ts`'s
+`"incident"` member and the two strings PR 1 corrects.
 
 Docs as each lands: `CLAUDE.md`'s surface list (the three briefs in the gate
 paragraph's prompting briefs; the briefing, tour and people card among the
@@ -1004,8 +1104,25 @@ out* below recorded), and `README.md`'s feature list.
 
 ## Review findings not applied
 
-None yet: this spec has not been reviewed. A finding declined in review is
-recorded here with the reason.
+One review, 2026-12-15, twelve findings, each checked against the pinned
+client and SDK, the Gateway at 12.7.4 and this branch. All twelve held and
+are applied; none touched an owner ruling. Parts of them were applied
+narrower than proposed:
+
+- **Finding 2's rendering arm.** The `os` sentence stays in the shared *Who*
+  section rather than becoming standup-only dead code: negotiate does produce
+  `os` on 12.7.4.
+- **Finding 4's alternative id.** `nimbus.branch.reviewer:<loadSeq>:<n>` was
+  not taken: keyed on `ReviewEntry.id`, an earlier row still naming the same
+  review resolves to the same reviewer, which is right, and the id follows
+  the view's existing convention.
+- **Finding 7's choice of clamp.** Notifications take Phase 7's 80, not the
+  draft's 200, so the two phases' notifications read alike.
+- **Finding 10's e-mail-shaped names.** Replaced by each surface's no-name
+  text, rather than left for a later decision: the Gateway does store an
+  address as a display name (`G/people/parse-from-header.ts:76-89`), and
+  owner ruling 1 says the card never shows one. *Your branch*'s existing
+  reviewer row labels, which predate this phase, are not changed here.
 
 ## Left to the builder
 
@@ -1038,15 +1155,21 @@ Unit tests for every pure module, including:
   `15_552_000_000`, `31_536_000_000`, `{}`); the excellence scope list —
   declared services only, repository first, an id `parseServiceArg` refuses
   left out, teams deduped and counted, an e-mail-shaped owner never offered
-  while `@payments` and `group:default/payments` are, 50 at most, the
-  catalog failing or latched leaving *All declared services*; `service` and
-  `team` never both set; the window merged in.
+  while `@payments` and `group:default/payments` are, nor `Alice
+  <alice@acme.com>`, a blank, a padded (` @payments`) or a multi-line owner,
+  50 at most, each `ok: false` reason (disconnected, unsupported, failed)
+  leaving *All declared services* under the reason's separator, a `$(…)` in
+  an owner drawing no icon; `service` and `team` never both set; the window
+  merged in.
 - **Standup renderer:** each `identity.source` sentence and an unknown one;
-  `personRowExists: false`; `query.sinceMs` read as absolute; each section's
+  an e-mail-shaped `displayName` reading *About: you*; `personRowExists: false`; `query.sinceMs` read as absolute; each section's
   three count arms; `last_touch` wording; each note only when non-zero;
   `threadCount`; links only when safe.
 - **Negotiate renderer:** `isOther: true` opening no tab; `personId` null
-  rendering the unresolved sentence and no lane; each lane `null` versus a
+  rendering the unresolved sentence (naming `git config user.email` and the
+  GitHub login, and saying `me_person_id` is not read), no lane, and no
+  `missing_user_identity` gap, which goes to `redacted`; `agentActions` with
+  each half zero and both non-zero; each lane `null` versus a
   zero value; coverage shown only when partial; `stats` null; an absolute
   ownership directory (POSIX, UNC, `C:\`) written *(a repository root)*;
   `query.sinceMs` read as a duration (90 days → *the last 90 days*);
@@ -1054,17 +1177,18 @@ Unit tests for every pure module, including:
 - **Excellence renderer:** every lane arm, `ok: false` for each lane, an
   unknown `kind` in each union; owners with an address counted not shown;
   empty `services` for a team and for all; `capped`, `unknown` and
-  `unsynced` on an incident count.
+  `unsynced` on an incident count, and `unsynced` on `no_data`; an empty
+  `dora` value.
 - **Flag advice:** a gap naming `--person`, `--service` or `--team` in
-  `detail` or in `remediation` replaced and logged; a gap naming `nimbus
-  people list` kept.
+  `detail` or in `remediation` replaced and its original in `redacted`, which
+  the command logs; a gap naming `nimbus people list` kept.
 - **Brief errors:** every row of the table, including
   `ERR_STANDUP_IDENTITY_UNRESOLVED` never showing the Gateway's message (a
   sentinel `mePersonId` in it must not appear; `me_person_id` must); the
   undeclared-service `-32602` reopening the pick; no *Retry* for mapped
   errors or `-32602`; a latched `-32601` shown before the pick and the gate.
 - **Phase 7 correction:** the two on-call strings name `me_person_id` and not
-  `mePersonId`.
+  `mePersonId`, and `oncall-input.ts`'s no longer promises an OS user name.
 - **Briefing:** `run` null with each status arm (demo, disabled, a failed last
   run, never run with and without `nextFireMs`, status unread); the header
   from the typed run, `counts` null and with zeros; the local-date staleness
@@ -1072,28 +1196,33 @@ Unit tests for every pure module, including:
   with a fence longer than any backtick run in it, a bidi override and a NUL
   stripped, 70,000 characters cut with *… (cut)*; `markdown` null; the
   run-now block present and no call made; the list pick's labels for `manual`,
-  `skipped`, `failed`, a headline holding a newline and 300 characters;
-  `ERR_BRIEFING_NOT_FOUND` reopening the pick with and without
-  `retentionDays`; the tab title from `firedAt` only; one `-32601` latching
-  all four methods.
+  `skipped`, `failed`, a headline holding a newline, `$(…)` and 300
+  characters; `formatLocalDateTime` for a past instant (*Mon 14 Dec 07:30*,
+  not *2d ago*) and an invalid one; an earlier run read with its status in
+  parallel, and with the status read failing; `ERR_BRIEFING_NOT_FOUND` on
+  `-32602` reopening the pick with and without `retentionDays`; the tab title
+  from `firedAt` only, and `Morning briefing.md` for an invalid `firedAt`;
+  one `-32601` latching all four methods.
 - **Tour:** the header's plain statement always present; steps, `more` with
   numbering continued, `skipped` with each kind label and an unknown one; an
   `oncall` reason holding `[x](command:…)`, a backtick fence and a newline
   coming out as text; `commandBlock` accepting `nimbus why /a/b.ts --line 3`
   and refusing a command with `` ` ``, `$(`, `$HOME`, a newline, or not
-  starting `nimbus `; no `args` read; the empty-tour sentence; `-32603` and
-  `-32601` wording.
+  starting `nimbus `; no `args` read; the empty-tour sentence with and
+  without `skipped`; `-32603` and `-32601` wording.
 - **People:** `isSendablePersonId` refusing empty, 257 characters, a space, a
   bidi override, `git:a@b.c`; the registry replacing per source, deduping,
   capping at 50, clearing on reconnect; the cache's 10-minute positive and
   negative entries, an in-flight join, a failure not cached, the LRU at 200,
   the epoch; the card's every field arm, a sentinel `canonicalEmail` and a
   sentinel inside `metadata` absent from the output, the title and the log;
-  `none` as a message; reviewer rows carrying `id` and `contextValue` only
-  with a sendable `authorId`; the row map resolving a row of the last load and
-  a forged `{ id: "branch:reviewer:0" }` from an earlier load falling back to
-  the pick; *Who owns this?* registering only `resolved` owners with sendable
-  ids.
+  an e-mail-shaped `displayName` absent from the heading, the title and the
+  registry label; `none` as a message; reviewer rows carrying `id` and
+  `contextValue` only with a sendable `authorId`; the row map resolving a row
+  of the last load, and a row id from an earlier load whose review is not in
+  this one falling back to the pick even when this load has reviewers; a
+  load with no reviews emptying the registry's reviewers; *Who owns this?*
+  registering only `resolved` owners with sendable ids.
 - **Choke point:** the new assertions, each shown to fail on a planted
   offender.
 - **Manifest:** the seven commands palette-visible with no `*Focus` clause;
@@ -1107,10 +1236,13 @@ Unit tests for every pure module, including:
    the wire object by name and a test greps for it; reviewers should still
    read every negotiate call site.
 2. **"Nothing happened" printed over "Nimbus does not know who you are".** An
-   `os`-resolved identity, an override id with no person row, and a negotiate
-   subject that did not resolve each produce empty sections that look like a
-   quiet week. The sentences in the identity sections are what stops that;
-   check them on a real index where `git config user.email` matches nobody.
+   `os`-resolved contribution record (12.7.4's standup has no `os` tier, so
+   there it refuses instead), an override id with no person row, and a
+   negotiate subject that did not resolve each produce empty sections that
+   look like a quiet week. The sentences in the identity sections are what
+   stops that; check them on a real index where `git config user.email`
+   matches nobody — and with `me_person_id` set, where the standup resolves
+   and the contribution record, which ignores the key on 12.7.4, does not.
 3. **The two `sinceMs`.** Standup's result carries an absolute cutoff;
    negotiate's carries the duration. Rendering negotiate's as a date gives
    *since 1970*; rendering standup's as a duration gives a window of 56 years.
@@ -1128,8 +1260,11 @@ Unit tests for every pure module, including:
   user.email`, and with neither (the refusal's wording, and that the Gateway's
   own message is only in the log); the preview's text and omission; *Always
   send Agent Briefs here* covering all three briefs.
-- The contribution record, each window, resolved and unresolved; the
-  preview's JSON showing no `personId`; a lane that fails (a pass never run).
+- The contribution record, each window, resolved and unresolved (including
+  with only `me_person_id` set, which 12.7.4 ignores here — the unresolved
+  sentence must say so, and the Gateway's `me_person_id` gap must be only in
+  the log); the preview's JSON showing no `personId`; a lane that fails (a
+  pass never run).
 - Excellence for a repository service, another declared service, a team from
   the catalog, and all; a service removed from nimbus.toml since the catalog
   was read (the reopened pick); the teams list showing no address.
@@ -1157,7 +1292,15 @@ Unit tests for every pure module, including:
   tab or chip could learn of a new run without polling — a *client ask*.
 - **The standup refusal's config key**: `ERR_STANDUP_IDENTITY_UNRESOLVED`
   names `[user] mePersonId`, which the parser ignores; the key is
-  `me_person_id` — a *Gateway ask* (a wording fix).
+  `me_person_id` — a *Gateway ask* (a wording fix). The same message says it
+  tried the OS user name, a tier `handleStandup` never feeds; either feed it
+  or stop saying so (`tour.plan` must move with it, `G/ipc/tour-rpc.ts:68-74`).
+- **`agents.negotiate` reading `[user] me_person_id`**: `handleNegotiate`
+  passes no override, so the key that resolves your standup and on-call brief
+  does not resolve your contribution record, while its own
+  `missing_user_identity` gap advises setting it — a *Gateway ask*: load
+  `[user]` as `handleStandup` does. Until then the extension says the key is
+  not read and keeps the Gateway's advice in the log.
 - **A tour of one repository**: `tour.plan` with a root or repository
   parameter, so the tour can be about the open folder — a *Gateway ask*.
 - **`/standup` and `/excellence` in the `@nimbus` participant**, and streamed
