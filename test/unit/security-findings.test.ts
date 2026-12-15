@@ -130,6 +130,13 @@ describe("renderScan", () => {
     });
     expect(t).toContain("No likely secrets in mcp\\_my\\_server.");
   });
+  it("qualifies the empty state of a stopped scan", () => {
+    const t = render([], { ...outcome, findings_count: 0, cancelled: true });
+    expect(t).toContain(
+      "The scan was stopped before it finished. No likely secrets in the items it checked.",
+    );
+    expect(t).not.toContain("No likely secrets in code (filesystem).");
+  });
   it("strips format characters from titles", () => {
     const t = render([lf({ title: "ab\u202Ecd" })]);
     expect(t).not.toContain("\u202E");

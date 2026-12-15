@@ -2567,6 +2567,13 @@ export function activateWithDeps(
     now: () => Date.now(),
     log: (m) => log.debug(m),
     macrotask: () => new Promise((resolve) => setTimeout(resolve, 0)),
+    timer: (ms) => {
+      let handle: ReturnType<typeof setTimeout> | undefined;
+      const elapsed = new Promise<void>((resolve) => {
+        handle = setTimeout(resolve, ms);
+      });
+      return { elapsed, dispose: () => clearTimeout(handle) };
+    },
   });
   register("nimbus.scanSecrets", () => secretScan.scan());
   register("nimbus.goToSecretFinding", () => secretScan.goTo());

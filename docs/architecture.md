@@ -126,7 +126,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/scm/` | Dev-workflow trio (Generate Commit Message, Review Changes, Generate Tests, Generate Docstrings) and Draft Pull Request Description: pure diff/commit-message/review/generate modules plus `pr-description.ts`, `pr-url.ts`, `base-branch.ts`, `template.ts` and `contain-path.ts`, behind a `GitApiLike` seam, plus `commands.ts`, `pr-commands.ts`, `read-regular-file.ts` and `real-git.ts` (see below). |
 | `src/egress/` | The pre-flight gate: every agent-bound call routes through `gated-client.ts` (see below). Pure `leak-check.ts` / `preflight.ts`, the `gate.ts` decision table, and the `skip-store.ts` memento wrapper. |
 | `src/diagnostics/` | The lightbulb actions on an error or warning diagnostic. Pure core — `normalize.ts` (diagnostic message → index query: prepend the code, strip paths and positions, apply a per-`source` keep/drop policy to quoted tokens, reject anything too short to search on), `context.ts` (diagnostic + document → the payload, ±20 lines clamped by `clampContext`), `prompts.ts`, `actions.ts` (which actions to offer, and the single diagnostic they are offered for — one per lightbulb, by a total order, so several squiggles on a line cannot multiply the entries) — plus `commands.ts` over injected deps and `real-provider.ts`, the only file here touching `vscode`. Every action carries a `command` and no `edit`, and none sets `isPreferred`: selecting one must show a suggestion, and *Auto Fix* must never fire a model call. Explain and fix route through `gated-client.ts` under the `"diagnostic"` kind; prior-occurrences is a `searchRanked` read that reaches no model and is deliberately ungated. The fix reply is spliced back over **whole lines** — `context.ts` expands the diagnostic's range to line boundaries because `prompts.ts` asks the model for whole lines, and the two granularities must agree or a sub-token range (which is what tsserver and ESLint actually report) leaves the rest of the line behind. |
-| `src/briefs/` | The built-in agent briefs (`agentsWhy` / `agentsGhost` / `agentsConflicts` / `agentsHuddle` / `agentsJanitor` / `agentsPreflight`). Pure core — `catalog.ts` (the briefs as data), `render.ts` (brief → markdown, shared with the chat participant), `params.ts` (editor context → params, and the one place guaranteeing no **editor-derived** absolute path becomes a parameter — the prompted briefs pass user-typed refs verbatim and rely on the gate's leak warning), `namespace-store.ts` (per-workspace-folder memory of the last preflight namespace), `render-premortem.ts` and `premortem-command.ts` (the pre-mortem, under its own always-prompt kind) — plus `commands.ts`. Every call routes through `gated-client.ts` under the `"brief"` egress kind, which prompts and is skippable per workspace. The chat participant's three ops briefs (`agentsCatchup` / `agentsExpert` / `agentsImpact`) route through the same seam but under the `"participant"` kind, which records rather than prompts — a modal must not interrupt a chat turn. Also `peek.ts` / `peek-hover.ts` — the `whyPeek` hover: a pure renderer plus the settle/supersede controller — behind `real-hover.ts`, which alongside `commands.ts` is the only `vscode`-touching code here. `agentsWhyPeek` is deliberately **not** gated: it takes no `timeoutMs`, returns synchronously, and carries no `brief` string or `AgentBriefBase`, so it never reaches a model. `test/unit/egress-choke-point.test.ts` discovers every `agents*` call shape in `src/` and asserts this is the only such exemption. |
+| `src/briefs/` | The built-in agent briefs (`agentsWhy` / `agentsGhost` / `agentsConflicts` / `agentsHuddle` / `agentsJanitor` / `agentsPreflight`). Pure core — `catalog.ts` (the briefs as data), `render.ts` (brief → markdown, shared with the chat participant), `params.ts` (editor context → params, and the one place guaranteeing no **editor-derived** absolute path becomes a parameter — the prompted briefs pass user-typed refs verbatim and rely on the gate's leak warning), `namespace-store.ts` (per-workspace-folder memory of the last preflight namespace), `render-premortem.ts` and `premortem-command.ts` (the pre-mortem, under its own always-prompt kind) — plus `commands.ts`. The six built-in brief commands route through `gated-client.ts` under the `"brief"` egress kind, which prompts and is skippable per workspace; the pre-mortem routes through it under its own `"premortem"` kind, which always prompts. The chat participant's three ops briefs (`agentsCatchup` / `agentsExpert` / `agentsImpact`) route through the same seam but under the `"participant"` kind, which records rather than prompts — a modal must not interrupt a chat turn. Also `peek.ts` / `peek-hover.ts` — the `whyPeek` hover: a pure renderer plus the settle/supersede controller — behind `real-hover.ts`, which alongside `commands.ts` is the only `vscode`-touching code here. `agentsWhyPeek` is deliberately **not** gated: it takes no `timeoutMs`, returns synchronously, and carries no `brief` string or `AgentBriefBase`, so it never reaches a model. `test/unit/egress-choke-point.test.ts` discovers every `agents*` call shape in `src/` and asserts this is the only such exemption. |
 
 ## The `src/egress/` choke point
 
@@ -138,10 +138,10 @@ manifest (see the table). The gate is the point; the transparency is the payoff.
 **Eleven** outbound paths route through it — one per `EgressKind` in
 `src/egress/preflight.ts`. The **eight where the extension assembles the context**
 prompt (seven by default, plus the always-prompt `premortem`); the three where the payload is text the user just typed, or is
-confirmed by someone else's UI, route and record without a modal. The prompting
-set is exactly `skippableKind()` in `src/egress/gate.ts`, which is the
-authoritative list — this table is a description of it, not a second source of
-truth:
+confirmed by someone else's UI, route and record without a modal. The skippable
+prompting kinds are exactly `skippableKind()` in `src/egress/gate.ts`, which is
+the authoritative list — this table is a description of it, not a second source
+of truth — and `premortem` is the only prompting kind outside it:
 
 | Surface | Kind | Call | Gate behaviour |
 | --- | --- | --- | --- |
@@ -1528,7 +1528,14 @@ and reaches a model; the second reaches no model and writes nothing.
   whose `done` has not settled, and only then is a Cancel offered. That
   detection by *whether `done` already settled* was kept over a version check:
   it asks the Gateway what it did rather than guessing from a number. The
-  timeout is 10 minutes, since a large index is slow.
+  timeout is 10 minutes from the scan's start, since a large index is slow.
+  The client's `timeoutMs` bounds only the start reply; after acknowledgement
+  `done` waits on the job's terminal event, which an open connection may never
+  deliver, so the editor races `done` against what is left of those 10 minutes.
+  On expiry it sends a best-effort cancel, says it stopped waiting, releases
+  the one-scan lock and opens no tab. A Cancel's reply never extends the wait.
+  A stopped scan with no findings says it stopped and found nothing *in the
+  items it checked*, never that the scope is clean.
 - **Scope.** *Code only*, one source, or everything — never `extended`, which
   widens the scan beyond what the picker described.
 - **`context_snippet` is dropped at arrival.** The Gateway's snippet is
@@ -1542,11 +1549,15 @@ and reaches a model; the second reaches no model and writes nothing.
 - **Locating a code finding.** A finding names a service and an external id.
   `locate.ts` finds the item with a typed `queryItems` by service, type and the
   finding's modified time (verified on Gateway 12.7.4 on 2026-12-14: delta
-  0 ms), reading `rawMeta.file`, `repoRoot` and `excerptStartLine`. `rawMeta` is read through local structural types, as `src/branch/ci.ts` does.
+  0 ms), reading `rawMeta.file`, `repoRoot` and `excerptStartLine`. A finding is
+  called *changed* only when the lookup read every page without it; one the
+  five-page cap cut short stays *not looked up*. `rawMeta` is read through local structural types, as `src/branch/ci.ts` does.
 - **Opening is untrusted-data handling.** `rawMeta` is index data: the path
   goes through `safeRepoPath`, then `realpath` containment in a workspace
   folder, and the check runs again at the click, since a symlink can be
-  swapped between scan and click. A secret-named file **is** openable here:
+  swapped between scan and click. The scan-time answer only orders the picker:
+  every code finding is resolved again at the click, so a repository added to
+  the window since the scan opens without another scan. A secret-named file **is** openable here:
   most other surfaces refuse one because they would *send* it; this one only
   opens it in the user's own editor, and taking them to it is the point.
 - **The line is approximate.** `excerptStartLine` is where the indexed excerpt

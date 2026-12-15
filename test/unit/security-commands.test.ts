@@ -107,6 +107,22 @@ function make(over: Partial<SecretScanDeps> = {}) {
   const openExternal = vi.fn(async (_u: string) => {});
   const log = vi.fn((_m: string) => {});
   let realpathMap: (p: string) => string | undefined = (p) => p;
+  let folders: readonly string[] = [ROOT];
+  const timers: Array<{ ms: number; fire: () => void; disposed: boolean }> = [];
+  const timer = vi.fn((ms: number) => {
+    let fire: () => void = () => {};
+    const elapsed = new Promise<void>((r) => {
+      fire = r;
+    });
+    const entry = { ms, fire, disposed: false };
+    timers.push(entry);
+    return {
+      elapsed,
+      dispose: () => {
+        entry.disposed = true;
+      },
+    };
+  });
   const deps: SecretScanDeps = {
     client: () => client,
     latch: createUnsupportedLatch(),
@@ -143,12 +159,13 @@ function make(over: Partial<SecretScanDeps> = {}) {
     error,
     openFileAt,
     openExternal,
-    folders: () => [ROOT],
+    folders: () => folders,
     realpath: async (p) => realpathMap(p),
     safeUrl: (u) => (u.startsWith("https://") ? u : undefined),
     now: () => 2_000_000,
     log,
     macrotask: () => new Promise((r) => setTimeout(r, 0)),
+    timer,
     ...over,
   };
   return {
@@ -173,6 +190,11 @@ function make(over: Partial<SecretScanDeps> = {}) {
     setRealpath: (f: (p: string) => string | undefined) => {
       realpathMap = f;
     },
+    setFolders: (f: readonly string[]) => {
+      folders = f;
+    },
+    timer,
+    timers,
   };
 }
 
@@ -438,6 +460,120 @@ describe("scan: running", () => {
   });
 });
 
+describe("scan: the bounded wait after acknowledgement", () => {
+  const TIMEOUT_TEXT =
+    "The editor stopped waiting after 10 minutes. The Gateway may still be scanning; its result will not reach this window. Try a narrower source.";
+
+  test("the wait is bounded by what is left of 10 minutes from the scan's start", async () => {
+    let clock = 2_000_000;
+    const t = make({ now: () => clock });
+    t.securityScan.mockImplementationOnce(async () => {
+      clock += 4_000;
+      return { jobId: "j1", done: new Promise<SecurityScanOutcome>(() => {}), cancel: t.cancelFn };
+    });
+    const run = createSecretScan(t.deps).scan();
+    await vi.waitFor(() => expect(t.timers).toHaveLength(1));
+    expect(t.timers[0]?.ms).toBe(SCAN_TIMEOUT_MS - 4_000);
+    t.timers[0]?.fire();
+    await run;
+    expect(t.error).toHaveBeenCalledWith(TIMEOUT_TEXT);
+  });
+
+  test("on expiry: best-effort cancel, the timeout message, no tab, the lock released", async () => {
+    const t = make();
+    t.cancelFn.mockRejectedValueOnce(new Error("cancel failed"));
+    t.setDone(new Promise(() => {}));
+    const s = createSecretScan(t.deps);
+    const run = s.scan();
+    await vi.waitFor(() => expect(t.timers).toHaveLength(1));
+    t.timers[0]?.fire();
+    await run;
+    expect(t.cancelFn).toHaveBeenCalledTimes(1);
+    expect(t.error).toHaveBeenCalledWith(TIMEOUT_TEXT);
+    expect(t.open).not.toHaveBeenCalled();
+    t.setDone(Promise.resolve(outcome([])));
+    await s.scan();
+    expect(t.securityScan).toHaveBeenCalledTimes(2);
+    expect(allMessages(t.info)).not.toContain("A scan is already running.");
+  });
+
+  test("a Cancel whose reply never comes does not extend the wait", async () => {
+    const t = make();
+    t.cancelFn.mockImplementationOnce(() => new Promise<boolean>(() => {}));
+    t.setDone(new Promise(() => {}));
+    const run = createSecretScan(t.deps).scan();
+    await vi.waitFor(() => expect(t.progresses).toHaveLength(2));
+    t.progresses[1]?.cancel?.();
+    t.timers[0]?.fire();
+    await run;
+    expect(t.error).toHaveBeenCalledWith(TIMEOUT_TEXT);
+    expect(t.open).not.toHaveBeenCalled();
+  });
+
+  test("a result that arrived while the cancel reply hangs is shown at the deadline", async () => {
+    const t = make();
+    t.cancelFn.mockImplementationOnce(() => new Promise<boolean>(() => {}));
+    let resolve: (o: SecurityScanOutcome) => void = () => {};
+    t.setDone(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const run = createSecretScan(t.deps).scan();
+    await vi.waitFor(() => expect(t.progresses).toHaveLength(2));
+    t.progresses[1]?.cancel?.();
+    resolve(outcome([], { cancelled: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    t.timers[0]?.fire();
+    await run;
+    expect(t.open).toHaveBeenCalledTimes(1);
+    expect(t.error).not.toHaveBeenCalled();
+  });
+
+  test("a scan that finishes in time disposes its timer", async () => {
+    const t = make();
+    let resolve: (o: SecurityScanOutcome) => void = () => {};
+    t.setDone(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const run = createSecretScan(t.deps).scan();
+    await vi.waitFor(() => expect(t.timers).toHaveLength(1));
+    resolve(outcome([]));
+    await run;
+    expect(t.timers[0]?.disposed).toBe(true);
+    expect(t.open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("scan: the summary", () => {
+  test("a stopped scan with no findings says it stopped, and qualifies the result", async () => {
+    const t = make();
+    let resolve: (o: SecurityScanOutcome) => void = () => {};
+    t.setDone(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const run = createSecretScan(t.deps).scan();
+    await vi.waitFor(() => expect(t.progresses).toHaveLength(2));
+    t.progresses[1]?.cancel?.();
+    resolve(outcome([], { cancelled: true, items_scanned: 7 }));
+    await run;
+    expect(allMessages(t.info)).toContain(
+      "Secret scan of code (filesystem) was stopped before it finished: no likely secrets in the items it checked.",
+    );
+  });
+
+  test("a completed scan with no findings keeps today's wording", async () => {
+    const t = make();
+    t.setDone(Promise.resolve(outcome([])));
+    await createSecretScan(t.deps).scan();
+    expect(allMessages(t.info)).toContain("Secret scan of code (filesystem): no likely secrets.");
+  });
+});
+
 describe("scan: errors", () => {
   test("a timeout says the spec's 10-minute message", async () => {
     const t = make();
@@ -556,6 +692,23 @@ describe("goTo", () => {
     await s.goTo();
     expect(t.openFileAt).not.toHaveBeenCalled();
     expect(t.info).toHaveBeenCalledTimes(1);
+  });
+
+  test("a code finding outside the window at scan time opens once its repository is added", async () => {
+    const { t, s } = await scanned(MIXED);
+    t.setFolders([ROOT, resolve("/elsewhere")]);
+    t.pick.mockImplementationOnce(async (items) => items.find((i) => i.label === "outside"));
+    await s.goTo();
+    expect(t.openFileAt).toHaveBeenCalledWith(join(resolve("/elsewhere"), "a.ts"), 1);
+    expect(t.info).not.toHaveBeenCalled();
+  });
+
+  test("a code finding still outside the window says so and opens nothing", async () => {
+    const { t, s } = await scanned(MIXED);
+    t.pick.mockImplementationOnce(async (items) => items.find((i) => i.label === "outside"));
+    await s.goTo();
+    expect(t.info).toHaveBeenCalledWith("not in this window");
+    expect(t.openFileAt).not.toHaveBeenCalled();
   });
 
   test("a non-openable pick shows its reason and opens nothing", async () => {

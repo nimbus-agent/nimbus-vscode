@@ -94,12 +94,25 @@ describe("locateFindings", () => {
     ]);
   });
 
-  it("reports changed after five pages without a match", async () => {
+  it("leaves a finding not-looked-up when the page cap stops the lookup with more to read", async () => {
     let n = 0;
     const client: LocateClientLike = {
       queryItems: async () => {
         n++;
         return page([item("filesystem:other", GOOD)], true);
+      },
+    };
+    const out = await locateFindings([finding()], client);
+    expect(n).toBe(5);
+    expect(out).toEqual([{ kind: "unknown", reason: "not-looked-up" }]);
+  });
+
+  it("reports changed only once the results are exhausted", async () => {
+    let n = 0;
+    const client: LocateClientLike = {
+      queryItems: async () => {
+        n++;
+        return page([item("filesystem:other", GOOD)], n < 5);
       },
     };
     const out = await locateFindings([finding()], client);

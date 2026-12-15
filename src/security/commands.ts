@@ -72,6 +72,8 @@ export interface SecretScanDeps {
   log(msg: string): void;
   /** One macrotask: lets the client replay its buffered events before `done` is checked. */
   macrotask(): Promise<void>;
+  /** A one-shot timer: `elapsed` resolves after `ms`; `dispose` stops it. */
+  timer(ms: number): { elapsed: Promise<void>; dispose(): void };
 }
 
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
@@ -109,6 +111,20 @@ export async function doneAlreadySettled(
   ]);
 }
 
+/**
+ * The editor's own 10-minute bound ran out after the Gateway acknowledged the
+ * scan. `timeoutMs` bounds only the start reply; after it, `done` waits on the
+ * job's terminal event, which an open connection may never deliver.
+ */
+class ScanWaitTimeout extends Error {
+  constructor() {
+    super("the secret scan's 10-minute wait ran out");
+    this.name = "ScanWaitTimeout";
+  }
+}
+
+const EXPIRED = Symbol("expired");
+
 type ScanRecord = { scope: ScanScope; rows: LocatedFinding[] };
 
 type Ran = { outcome: SecurityScanOutcome; rows: LocatedFinding[] };
@@ -124,7 +140,13 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Why a row cannot be opened here; `undefined` when it can. */
+const NOT_IN_WINDOW = "not in this window";
+
+/**
+ * Why a row cannot be opened here; `undefined` when it can. For a code finding
+ * this is the scan-time answer and only orders the picker: the click resolves
+ * the file again.
+ */
 function reasonFor(
   row: LocatedFinding,
   safeUrl: (u: string) => string | undefined,
@@ -132,7 +154,7 @@ function reasonFor(
   const loc = row.location;
   switch (loc.kind) {
     case "code":
-      return row.openable ? undefined : "not in this window";
+      return row.openable ? undefined : NOT_IN_WINDOW;
     case "unknown":
       return unknownLocationText(loc.reason);
     case "none":
@@ -200,6 +222,7 @@ export function createSecretScan(deps: SecretScanDeps): {
 
   async function run(client: SecretScanClientLike, scope: ScanScope): Promise<Ran> {
     const label = scopeLabel(scope);
+    const started = deps.now();
     let report: (msg: string) => void = () => {};
     const first = await deps.withProgress(
       `Scanning ${oneLine(label)} for secrets — Nimbus is paused until this finishes`,
@@ -220,26 +243,39 @@ export function createSecretScan(deps: SecretScanDeps): {
     if (first.kind === "ran") return first.ran;
 
     // The job id arrived while the scan was still running: a cancel can work.
+    // Bounded by what is left of SCAN_TIMEOUT_MS from the scan's start; a
+    // Cancel's reply does not extend it.
     const { handle } = first;
-    const { outcome, cancelled } = await deps.withCancellableProgress(
+    let asked: Promise<CancelAnswer> | undefined;
+    const waited = await deps.withCancellableProgress(
       `Scanning ${oneLine(label)} for secrets — Cancel stops the scan.`,
       async (token, r) => {
         report = r;
-        let asked: Promise<CancelAnswer> | undefined;
         const sub = token.onCancellationRequested(() => {
           asked ??= handle.cancel().then(
             (stopped): CancelAnswer => (stopped ? "stopped" : "finished"),
             (): CancelAnswer => "failed",
           );
         });
+        const timer = deps.timer(Math.max(0, started + SCAN_TIMEOUT_MS - deps.now()));
+        const expired = timer.elapsed.then((): typeof EXPIRED => EXPIRED);
         try {
-          const o = await handle.done;
-          return { outcome: o, cancelled: asked === undefined ? undefined : await asked };
+          const o = await Promise.race([handle.done, expired]);
+          if (o === EXPIRED) return undefined;
+          const answer = asked === undefined ? undefined : await Promise.race([asked, expired]);
+          return { outcome: o, cancelled: answer === EXPIRED ? undefined : answer };
         } finally {
+          timer.dispose();
           sub.dispose();
         }
       },
     );
+    if (waited === undefined) {
+      // Best effort: the Gateway may stop the job; whether it does, nothing waits on it.
+      if (asked === undefined) void handle.cancel().catch(() => false);
+      throw new ScanWaitTimeout();
+    }
+    const { outcome, cancelled } = waited;
     if (cancelled === "finished") void deps.info(ALREADY_FINISHED);
     if (cancelled === "failed") void deps.info(COULD_NOT_STOP);
     // A notification cannot become non-cancellable, so the lookup gets its own.
@@ -256,6 +292,11 @@ export function createSecretScan(deps: SecretScanDeps): {
     if (e instanceof SecurityScanError) {
       deps.log(`secret scan: failed with code ${e.code}`);
       await deps.error(`The scan failed: ${oneLine(e.message)}`);
+      return;
+    }
+    if (e instanceof ScanWaitTimeout) {
+      deps.log("secret scan: gave up waiting after 10 minutes");
+      await deps.error(TIMEOUT);
       return;
     }
     const message = errText(e);
@@ -341,11 +382,16 @@ export function createSecretScan(deps: SecretScanDeps): {
       deps.log(`secret scan: opening the tab failed: ${oneLine(errText(e))}`);
     }
     const n = ran.rows.length;
-    const text = `Secret scan of ${oneLine(scopeLabel(scope))}: ${n === 0 ? "no likely secrets" : plural(n, "likely secret", "likely secrets")}.`;
+    const scopeText = oneLine(scopeLabel(scope));
     if (n === 0) {
-      void deps.info(text);
+      void deps.info(
+        o.cancelled === true
+          ? `Secret scan of ${scopeText} was stopped before it finished: no likely secrets in the items it checked.`
+          : `Secret scan of ${scopeText}: no likely secrets.`,
+      );
       return;
     }
+    const text = `Secret scan of ${scopeText}: ${plural(n, "likely secret", "likely secrets")}.`;
     const answer = await deps.info(text, GO_TO);
     if (answer === GO_TO) await goTo();
   }
@@ -378,20 +424,20 @@ export function createSecretScan(deps: SecretScanDeps): {
     });
     const row = picked?.value;
     if (row === undefined) return;
-    const reason = reasonFor(row, deps.safeUrl);
-    if (reason !== undefined) {
-      await deps.info(reason);
-      return;
-    }
     if (row.location.kind === "code") {
       // The scan-time check only ordered the list: resolve again, and open
-      // exactly what resolves now.
+      // exactly what resolves now — a repository added since then included.
       const resolved = await resolveFindingFile(row.location, deps.folders(), deps.realpath);
       if (resolved === undefined) {
-        await deps.info(MOVED);
+        await deps.info(row.openable ? MOVED : NOT_IN_WINDOW);
         return;
       }
       await deps.openFileAt(resolved.target, resolved.line);
+      return;
+    }
+    const reason = reasonFor(row, deps.safeUrl);
+    if (reason !== undefined) {
+      await deps.info(reason);
       return;
     }
     const url = row.finding.url === null ? undefined : deps.safeUrl(row.finding.url);

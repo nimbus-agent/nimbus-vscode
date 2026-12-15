@@ -134,7 +134,12 @@ export function renderScan(r: {
   const rows = sortFindings(r.rows);
   const shown = rows.slice(0, SCAN_SHOWN_MAX);
   if (rows.length === 0) {
-    out.push(`No likely secrets in ${escapeInline(oneLine(label))}.`, "");
+    out.push(
+      o.cancelled === true
+        ? "The scan was stopped before it finished. No likely secrets in the items it checked."
+        : `No likely secrets in ${escapeInline(oneLine(label))}.`,
+      "",
+    );
   } else {
     out.push(`## Findings (${rows.length})`, "");
     if (shown.some((s) => s.location.kind === "code")) {

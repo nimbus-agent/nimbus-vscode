@@ -78,6 +78,9 @@ async function resolveWindow(
   }
   let remaining = wanted.size;
   let cursor: QueryItemsParams["cursor"];
+  // Only a lookup that read every page may call a missing item changed; one
+  // the page cap stopped leaves it not-looked-up.
+  let exhausted = false;
   try {
     for (let page = 0; page < lim.maxPages && remaining > 0; page++) {
       if (budget.left <= 0) return; // out of calls: the rest stay not-looked-up
@@ -99,12 +102,16 @@ async function resolveWindow(
         wanted.delete(item.indexPrimaryKey);
         remaining--;
       }
-      if (res.hasMore !== true || !res.nextCursor) break;
+      if (res.hasMore !== true || !res.nextCursor) {
+        exhausted = true;
+        break;
+      }
       cursor = res.nextCursor;
     }
   } catch {
     return; // unresolved findings keep `not-looked-up`
   }
+  if (!exhausted) return;
   for (const idx of wanted.values()) {
     for (const i of idx) out[i] = { kind: "unknown", reason: "changed" };
   }
