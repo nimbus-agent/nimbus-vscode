@@ -41,21 +41,22 @@ export function classifyBriefingError(
   latch: UnsupportedLatch,
   log: Logger,
 ): BriefingFailure {
+  const token = rpcErrorToken(e);
+  if (token === "ERR_BRIEFING_NOT_FOUND") {
+    log.debug(`briefing: run not found: ${oneLine(errMsg(e))}`);
+    return { kind: "notFound" };
+  }
   if (isMethodNotFound(e)) {
     for (const m of BRIEFING_METHODS) latch.set(m, BRIEFING_UNSUPPORTED);
     log.info("briefing: the Gateway has no such method");
     return { kind: "unsupported", message: BRIEFING_UNSUPPORTED };
   }
-  const token = rpcErrorToken(e);
-  if (token === "ERR_BRIEFING_NOT_FOUND") {
-    log.debug(`briefing: run not found (${token})`);
-    return { kind: "notFound" };
-  }
   const message = oneLine(errMsg(e));
-  log.warn(`briefing failed: ${message}`);
+  log.info(`briefing failed: ${message}`);
   return { kind: "failed", message };
 }
 
+// All four keys are set together, so one key stands for all.
 /** The message if a `-32601` has latched the briefing off until reconnect. */
 export function latchedBriefing(latch: UnsupportedLatch): string | undefined {
   return latch.get(BRIEFING_METHODS[0]);

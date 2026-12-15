@@ -14,7 +14,9 @@ const rpc = (code: number, message: string): Error => Object.assign(new Error(me
 describe("classifyBriefingError", () => {
   it("latches all four methods on a single -32601", () => {
     const latch = createUnsupportedLatch();
-    const r = classifyBriefingError(rpc(-32601, "Method not found"), latch, log());
+    const l = log();
+    const r = classifyBriefingError(rpc(-32601, "Method not found"), latch, l);
+    expect(l.info).toHaveBeenCalledTimes(1);
     expect(r).toEqual({ kind: "unsupported", message: BRIEFING_UNSUPPORTED });
     for (const m of BRIEFING_METHODS) expect(latch.get(m)).toBe(BRIEFING_UNSUPPORTED);
     expect(latchedBriefing(latch)).toBe(BRIEFING_UNSUPPORTED);
@@ -29,7 +31,9 @@ describe("classifyBriefingError", () => {
     );
     expect(r).toEqual({ kind: "notFound" });
     expect(latchedBriefing(latch)).toBeUndefined();
-    expect(l.debug).toHaveBeenCalled();
+    expect(l.debug).toHaveBeenCalledWith(
+      'briefing: run not found: ERR_BRIEFING_NOT_FOUND: no briefing run "x"',
+    );
   });
   it("maps the token on any code", () => {
     const r = classifyBriefingError(
@@ -39,10 +43,19 @@ describe("classifyBriefingError", () => {
     );
     expect(r.kind).toBe("notFound");
   });
+  it("matches the token before the code: -32601 with the token is notFound, latching nothing", () => {
+    const latch = createUnsupportedLatch();
+    const r = classifyBriefingError(rpc(-32601, "ERR_BRIEFING_NOT_FOUND: x"), latch, log());
+    expect(r).toEqual({ kind: "notFound" });
+    expect(latchedBriefing(latch)).toBeUndefined();
+  });
   it("maps anything else to failed and latches nothing", () => {
     const latch = createUnsupportedLatch();
-    const r = classifyBriefingError(rpc(-32000, "boom"), latch, log());
+    const l = log();
+    const r = classifyBriefingError(rpc(-32000, "boom"), latch, l);
     expect(r).toEqual({ kind: "failed", message: "boom" });
+    expect(l.info).toHaveBeenCalledWith("briefing failed: boom");
+    expect(l.warn).not.toHaveBeenCalled();
     expect(latchedBriefing(latch)).toBeUndefined();
   });
 });
