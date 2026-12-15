@@ -82,22 +82,23 @@ function personFailure(e: unknown, personId: string): PersonFailure {
   };
 }
 
+/** The pick's items: the known people, grouped by where they were met. Pure. */
+function items(known: readonly KnownPerson[]): PersonItem[] {
+  const out: PersonItem[] = [];
+  for (const g of GROUPS) {
+    const members = known.filter((p) => p.from === g.from);
+    if (members.length === 0) continue;
+    out.push({ label: g.title, kind: -1 });
+    for (const person of members) {
+      out.push({ label: shown(person.label), description: g.title, person });
+    }
+  }
+  return out;
+}
+
 export function createPeopleCommands(deps: PeopleCommandDeps): {
   showPerson(arg?: unknown): Promise<void>;
 } {
-  function items(known: readonly KnownPerson[]): PersonItem[] {
-    const out: PersonItem[] = [];
-    for (const g of GROUPS) {
-      const members = known.filter((p) => p.from === g.from);
-      if (members.length === 0) continue;
-      out.push({ label: g.title, kind: -1 });
-      for (const person of members) {
-        out.push({ label: shown(person.label), description: g.title, person });
-      }
-    }
-    return out;
-  }
-
   async function choose(arg: unknown): Promise<{ personId: string; label: string } | undefined> {
     const row = deps.resolveReviewer(arg);
     if (row !== undefined) return row;
