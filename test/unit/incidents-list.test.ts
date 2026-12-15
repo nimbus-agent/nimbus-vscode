@@ -147,6 +147,30 @@ describe("incidentDescription", () => {
   });
 });
 
+describe("incidentDescription hostile text", () => {
+  it("one-lines and clamps service and severity to 40", () => {
+    const d = incidentDescription(
+      sum({ id: "a", service: `pay\n${"y".repeat(60)}`, severity: `hi\r\n${"z".repeat(60)}` }),
+      NOW,
+    );
+    expect(d).not.toMatch(/[\r\n]/);
+    const [sev, svc] = d.split(" · ");
+    expect(sev).toHaveLength(41);
+    expect(svc).toHaveLength(41);
+  });
+});
+
+describe("one read with open and unknown records", () => {
+  it("splits them into open rows and the recent group", () => {
+    const load = mergeIncidentReads(
+      ok("ok", [sum({ id: "o" }), sum({ id: "u", status: "weird", openedAtMs: NOW - 10 })]),
+      ok("none", []),
+    );
+    expect(load.kind === "rows" && load.open.map((s) => s.id)).toEqual(["o"]);
+    expect(load.kind === "rows" && load.recent.map((s) => s.id)).toEqual(["u"]);
+  });
+});
+
 describe("incident rows", () => {
   it("builds a row with id, icon, command, contextValue and tooltip", () => {
     const load = mergeIncidentReads(ok("ok", [sum({ id: "a" })]), ok("none", []));

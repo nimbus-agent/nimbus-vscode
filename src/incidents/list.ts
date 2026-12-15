@@ -38,13 +38,18 @@ function byNewest(a: IncidentSummary, b: IncidentSummary): number {
   return codeUnitCompare(a.id, b.id);
 }
 
-export function mergeIncidentReads(open: ReadOutcome, recent: ReadOutcome): IncidentLoad {
+function pickFailure(open: ReadOutcome, recent: ReadOutcome): IncidentFailure {
   const failures = [open, recent].flatMap((r) => (r.ok ? [] : [r.failure]));
-  if (failures.length > 0) {
-    const f = failures.find((x) => x.kind === "unsupported") ?? failures[0];
-    if (f) return { kind: f.kind === "unsupported" ? "unsupported" : "failed", message: f.message };
+  return (
+    failures.find((x) => x.kind === "unsupported") ?? failures[0] ?? { kind: "failed", message: "" }
+  );
+}
+
+export function mergeIncidentReads(open: ReadOutcome, recent: ReadOutcome): IncidentLoad {
+  if (!open.ok || !recent.ok) {
+    const f = pickFailure(open, recent);
+    return { kind: f.kind === "unsupported" ? "unsupported" : "failed", message: f.message };
   }
-  if (!open.ok || !recent.ok) return { kind: "failed", message: "" };
   if (open.result.status === "no_data" && recent.result.status === "no_data") {
     return { kind: "no_data" };
   }
@@ -63,7 +68,11 @@ export function mergeIncidentReads(open: ReadOutcome, recent: ReadOutcome): Inci
 
 export function incidentDescription(s: IncidentSummary, now: number): string {
   const age = s.openedAtMs === null ? "opened time unknown" : formatRelativeTime(now, s.openedAtMs);
-  const parts = [s.severity ?? "no severity", s.service ?? s.triggerService, age];
+  const parts = [
+    plainLine(s.severity ?? "no severity", 40),
+    plainLine(s.service ?? s.triggerService, 40),
+    age,
+  ];
   if (s.status === "closed") parts.push("closed");
   else if (s.status !== "open") parts.push("status unknown");
   return parts.join(" · ");
