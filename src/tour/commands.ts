@@ -38,15 +38,19 @@ export function createTourCommands(deps: TourCommandDeps): { show(): Promise<voi
     return c;
   }
 
+  /** Whether `c` is still the live client; when it is not, say why. */
+  function stillLive(c: TourClientLike): boolean {
+    const current = deps.client();
+    if (current === c) return true;
+    if (current === undefined) void deps.info(NOT_CONNECTED);
+    else void deps.warn(CONNECTION_CHANGED);
+    return false;
+  }
+
   /** A failed read through `c`: say so, and decide whether to read again. */
   async function onFailure(c: TourClientLike, e: unknown): Promise<boolean> {
     // An answer from a connection since replaced says nothing about this one.
-    const current = deps.client();
-    if (current !== c) {
-      if (current === undefined) void deps.info(NOT_CONNECTED);
-      else void deps.warn(CONNECTION_CHANGED);
-      return false;
-    }
+    if (!stillLive(c)) return false;
     const code = jsonRpcErrorCode(e);
     deps.log.info(`${TOUR_METHOD} failed (code ${code === undefined ? "none" : code})`);
     const f = classifyTourError(e, deps.latch, deps.log);
@@ -73,11 +77,16 @@ export function createTourCommands(deps: TourCommandDeps): { show(): Promise<voi
     for (;;) {
       const c = ready();
       if (c === undefined) return undefined;
+      let plan: TourPlanResult;
       try {
-        return { plan: await deps.withProgress(TOUR_PROGRESS, () => c.tourPlan({})) };
+        plan = await deps.withProgress(TOUR_PROGRESS, () => c.tourPlan({}));
       } catch (e) {
         if (!(await onFailure(c, e))) return undefined;
+        continue;
       }
+      // A plan from a connection replaced during the read is that Gateway's
+      // index, not this one's: not rendered.
+      return stillLive(c) ? { plan } : undefined;
     }
   }
 

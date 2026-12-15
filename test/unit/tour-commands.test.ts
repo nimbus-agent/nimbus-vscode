@@ -18,6 +18,8 @@ function setup(
     buttons?: string[];
     /** What the connection becomes when a read fails: a new client, or none. */
     replaceOnFailure?: "client" | "none";
+    /** What the connection becomes while a read succeeds: a new client, or none. */
+    replaceOnSuccess?: "client" | "none";
   } = {},
 ) {
   const steps = [...(o.steps ?? [PLAN])];
@@ -38,6 +40,8 @@ function setup(
         if (o.replaceOnFailure === "none") current = undefined;
         throw s;
       }
+      if (o.replaceOnSuccess === "client") current = { tourPlan: client.tourPlan };
+      if (o.replaceOnSuccess === "none") current = undefined;
       return s as TourPlanResult;
     },
   };
@@ -158,6 +162,29 @@ describe("tour commands", () => {
     ]);
     expect(t.logs.join("\n")).not.toContain("the old one");
     expect(t.opened).toEqual([]);
+  });
+
+  it("a plan from a replaced connection is not rendered, and says the connection changed", async () => {
+    const t = setup({ replaceOnSuccess: "client" });
+    await t.cmds.show();
+    expect(t.calls).toHaveLength(1);
+    expect(t.opened).toEqual([]);
+    expect(t.msgs).toEqual([
+      {
+        level: "warn",
+        text: "The Gateway connection changed; run the command again.",
+        items: [],
+      },
+    ]);
+  });
+
+  it("a plan that arrives after the connection dropped is not rendered either", async () => {
+    const t = setup({ replaceOnSuccess: "none" });
+    await t.cmds.show();
+    expect(t.opened).toEqual([]);
+    expect(t.msgs).toEqual([
+      { level: "info", text: "Nimbus: not connected to the Gateway.", items: [] },
+    ]);
   });
 
   it("a failure after the connection dropped says not connected", async () => {

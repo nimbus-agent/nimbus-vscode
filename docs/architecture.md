@@ -2321,8 +2321,9 @@ touches a terminal (`createTerminal`, `sendText`).
   or *Nimbus could not plan a tour.* when it is blank; anything else *Nimbus
   could not plan a tour: …* with *Retry*. A failure that arrives after the
   connection was replaced says *The Gateway connection changed; run the
-  command again.* and is neither latched, logged nor retried. The Gateway's
-  message reaches the log as one line of at most 500.
+  command again.* and is neither latched, logged nor retried; so does a plan
+  that arrives after it, which is not rendered. The Gateway's message reaches
+  the log as one line of at most 500.
 
 ### The people card
 
