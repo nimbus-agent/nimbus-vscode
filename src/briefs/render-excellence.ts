@@ -3,7 +3,7 @@ import { isEmailShaped } from "../email-shaped.js";
 import { inlineCode, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { gapNotes, gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
 
-// `How are our services doing?.md`, from the structured `ExcellenceBrief`. Pure. Every
+// `Nimbus — How are our services doing?.md`, from the structured `ExcellenceBrief`. Pure. Every
 // lane is measured or says why it was not; a missing or non-numeric count is unknown,
 // never zero. No e-mail address is shown, and every field is guarded, so an odd Gateway
 // shape degrades to less text rather than a throw.
@@ -26,6 +26,11 @@ function code(v: unknown): string {
   return inlineCode(oneLine(v));
 }
 const codes = (v: unknown): string => strings(v).map(code).join(", ");
+const kindText = (v: unknown): string => {
+  const k = prose(v, 200);
+  return k === "" ? "unknown" : k;
+};
+const inParens = (s: string): string => (s === "" ? "" : ` (${s})`);
 const prose = (v: unknown, max = 500): string => (typeof v === "string" ? proseLine(v, max) : "");
 
 const NOT_MEASURED = "Could not be measured — the Gateway sent no result for this part.";
@@ -64,7 +69,11 @@ function owners(v: unknown): string {
     named.push(source === "" ? name : `${name} (${source})`);
   }
   const parts = [...named];
-  if (addresses > 0) parts.push(`and ${addresses} owners listed by e-mail address`);
+  if (addresses > 0) {
+    const noun = addresses === 1 ? "owner" : "owners";
+    const lead = named.length > 0 ? "and " : "";
+    parts.push(`${lead}${addresses} ${noun} listed by e-mail address`);
+  }
   return parts.length === 0 ? "no owner recorded" : parts.join(", ");
 }
 
@@ -90,11 +99,11 @@ function changeRow(r: Rec): string {
   if (r.kind === "active") {
     const prs =
       num(r.prs) === null
-        ? `pull requests unknown (${prose(r.prGap)})`
+        ? `pull requests unknown${inParens(prose(r.prGap))}`
         : `${count(r.prs)} merged pull requests`;
     const deploys =
       num(r.deploys) === null
-        ? `deploys unknown (${prose(r.deployGap)})`
+        ? `deploys unknown${inParens(prose(r.deployGap))}`
         : `${count(r.deploys)} deploys`;
     return `- ${id} — ${prs}, ${deploys}`;
   }
@@ -103,21 +112,26 @@ function changeRow(r: Rec): string {
     const gaps = strings(r.gaps).map((g) => proseLine(g, 500));
     return `- ${id} — cannot be measured: ${gaps.join("; ")}`;
   }
-  return `- ${id} — ${prose(r.kind, 200)}`;
+  return `- ${id} — ${kindText(r.kind)}`;
 }
 
 function doraLines(value: unknown, scoped: boolean): string[] {
-  const services = list(value);
+  if (!Array.isArray(value)) return [NOT_MEASURED];
+  const services = list(value).filter((s) => code(s.id) !== "");
   if (services.length === 0) return [NO_DORA];
   const out: string[] = scoped ? [] : [DORA_SCOPE, ""];
   for (const s of services) {
     const id = code(s.id);
-    if (id === "") continue;
+    const metrics = list(s.metrics);
+    if (metrics.length === 0) {
+      out.push(`- ${id} — no metrics`);
+      continue;
+    }
     out.push(`- ${id}`);
-    for (const m of list(s.metrics)) {
+    for (const m of metrics) {
       const name = prose(m.name, 200);
       const v = num(m.value);
-      if (v === null) out.push(`  - ${name}: unknown (${prose(m.gap)})`);
+      if (v === null) out.push(`  - ${name}: unknown${inParens(prose(m.gap))}`);
       else out.push(`  - ${name}: ${v} ${prose(m.unit, 200)}`.trimEnd());
     }
   }
@@ -127,7 +141,7 @@ function doraLines(value: unknown, scoped: boolean): string[] {
 function flagLines(v: unknown): string[] {
   if (!isRec(v)) return [NOT_MEASURED];
   if (v.kind === "unbound") return ["No service in scope binds feature flags."];
-  if (v.kind !== "counts") return [prose(v.kind, 200)];
+  if (v.kind !== "counts") return [NOT_MEASURED];
   const counts = [
     `${count(v.stale)} stale`,
     `${count(v.fresh)} fresh`,
@@ -168,9 +182,9 @@ function incidentRow(r: Rec): string {
     return `- ${id} — no incident record yet — unknown, not zero${unsyncedPart}`;
   }
   if (r.kind === "unsynced") {
-    return `- ${id} — every bound source is unsynced (${codes(r.sources)}), so no count is honest`;
+    return `- ${id} — every bound source is unsynced${inParens(codes(r.sources))}, so no count is honest`;
   }
-  return `- ${id} — ${prose(r.kind, 200)}`;
+  return `- ${id} — ${kindText(r.kind)}`;
 }
 
 /** One lane: its heading and body, or why it could not be measured and nothing else. */
@@ -190,17 +204,18 @@ function changeLines(value: unknown): string[] {
   const rows = list(value.rows)
     .map(changeRow)
     .filter((l) => l !== "");
-  const out = rows.length > 0 ? rows : ["No service in scope was measured."];
+  const out = rows.length > 0 ? rows : ["No declared service in scope was measured."];
   const top = codes(value.top);
   if (top !== "") out.push("", `Most active: ${top}`);
   return out;
 }
 
 function incidentLines(value: unknown): string[] {
+  if (!Array.isArray(value)) return [NOT_MEASURED];
   const rows = list(value)
     .map(incidentRow)
     .filter((l) => l !== "");
-  return rows.length > 0 ? rows : ["No service in scope was measured."];
+  return rows.length > 0 ? rows : ["No declared service in scope was measured."];
 }
 
 export function renderExcellence(b: ExcellenceBrief): RenderedBrief {

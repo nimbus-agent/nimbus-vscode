@@ -59,7 +59,7 @@ describe("renderExcellence", () => {
     expect(out).toContain("from the catalog only");
     expect(out).toContain("Platform (codeowners)");
     expect(out).toContain("no owner recorded");
-    expect(out).toContain("and 2 owners listed by e-mail address");
+    expect(out).toContain("declared; 2 owners listed by e-mail address");
     expect(out).not.toContain("SENTINEL_");
   });
 
@@ -239,5 +239,66 @@ describe("renderExcellence", () => {
         brief({ services: "x", query: 4, gaps: "z", change: { ok: true, value: 7 } }),
       ),
     ).not.toThrow();
+  });
+
+  describe("fix round 1", () => {
+    const parts = (s: string) => s.split("Could not be measured — ").length - 1;
+
+    test("a non-array value in DORA or incidents is not measured", () => {
+      const out = md({ dora: { ok: true, value: 5 }, incidents: { ok: true, value: "x" } });
+      expect(out).not.toContain("No service in scope was active");
+      expect(parts(out)).toBeGreaterThanOrEqual(2);
+    });
+
+    test("empty gap text drops the parentheses", () => {
+      const rows = [
+        { id: "a", kind: "active", prs: null, prGap: null, deploys: null, deployGap: "", total: 0 },
+      ];
+      const dora = [{ id: "a", metrics: [{ name: "Lead", value: null, unit: "h", gap: null }] }];
+      const inc = [{ id: "b", kind: "unsynced", sources: [] }];
+      const out = md({
+        change: { ok: true, value: { rows, top: [] } },
+        dora: { ok: true, value: dora },
+        incidents: { ok: true, value: inc },
+      });
+      expect(out).toContain("pull requests unknown, deploys unknown");
+      expect(out).toContain("Lead: unknown");
+      expect(out).not.toContain("unknown (");
+      expect(out).toContain("every bound source is unsynced, so no count is honest");
+      expect(out).not.toContain("()");
+    });
+
+    test("a missing or non-string kind reads unknown", () => {
+      const out = md({
+        change: { ok: true, value: { rows: [{ id: "a" }], top: [] } },
+        incidents: { ok: true, value: [{ id: "b", kind: 3 }] },
+        flags: { ok: true, value: { kind: 3 } },
+      });
+      expect(out).toContain("- `a` — unknown");
+      expect(out).toContain("- `b` — unknown");
+      expect(parts(out)).toBe(1);
+    });
+
+    test("owner wording", () => {
+      const own = (owners: unknown[]) => md({ services: [{ id: "a", declared: true, owners }] });
+      const e1 = { value: "x@y.com", source: "c" };
+      const e2 = { value: "z@y.com", source: "c" };
+      expect(own([e1])).toContain("declared; 1 owner listed by e-mail address");
+      expect(own([e1, e2])).toContain("declared; 2 owners listed by e-mail address");
+      expect(own([{ value: "Ops", source: "c" }, e1])).toContain(
+        "Ops (c), and 1 owner listed by e-mail address",
+      );
+    });
+
+    test("DORA service without metrics, and all-blank ids", () => {
+      const out = md({ dora: { ok: true, value: [{ id: "a", metrics: [] }] } });
+      expect(out).toContain("- `a` — no metrics");
+      const blank = md({ dora: { ok: true, value: [{ id: " ", metrics: [] }] } });
+      expect(blank).toContain("No service in scope was active in this window");
+    });
+
+    test("empty change rows copy", () => {
+      expect(md()).toContain("No declared service in scope was measured.");
+    });
   });
 });
