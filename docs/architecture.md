@@ -115,6 +115,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
 | `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
+| `src/incidents/` | The Incidents view (`nimbus.incidentsView`, Phase 7, PR 2). Pure `client.ts` (the `IncidentsClientLike` seam: `incidentList` / `incidentGet` / `incidentTimeline` / `incidentFindings` and nothing else), `list.ts` (the two reads merged, one status, rows), `incidents-view.ts` (`createDataView`, the host-held row map, the visible-only refresh), `render-record.ts` / `render-timeline.ts` / `render-findings.ts`, `remediate.ts` (command text, never run) and `errors.ts`, plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. See *On call from the editor (PR 2)*. |
 | `src/security/` | The index secret scan (Phase 6, PR 2). Pure `scope.ts` (the scope pick, and `dropSnippets`, where `context_snippet` is dropped), `findings.ts` (sorting and the findings tab), `locate.ts` (a code finding → its file, via `queryItems`) and `open-finding.ts` (`safeRepoPath` + `realpath` containment); `commands.ts` holds the injected seams. No `vscode` import, no model: outside the pre-flight gate. See *Before you merge (PR 2)*. |
 | `src/services/` | The service catalog and deploy checks (Phase 5). Pure `repo-urn.ts` (forge repo → catalog URN, `servicesForRepo`), `owners.ts` (one service's ownership line), `client.ts` (the `ServicesClientLike` seam), `catalog-cache.ts` (one `servicesList({ limit: 1000 })`, 5-minute TTL, a `truncated` note) and `deploy-check.ts` (`DeployCheckCache`, 2-minute TTL, keyed service + branch). No `vscode` import and no model: outside the pre-flight gate. See *Services and the deploy check*. |
 | `src/flags/` | Feature flags from the local index. Pure `flags-cache.ts` (`flagsList({ service, limit: 500 })` per declared service, 5-minute TTL), `flag-hover.ts` (the hover's word and segment matching and its text), `render-list.ts` and `commands.ts` (*Show Feature Flags…*); `real-flags-hover.ts` is the only file here touching `vscode`. No model, so outside the pre-flight gate. See *Know the code you're reading*. |
@@ -127,7 +128,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/scm/` | Dev-workflow trio (Generate Commit Message, Review Changes, Generate Tests, Generate Docstrings) and Draft Pull Request Description: pure diff/commit-message/review/generate modules plus `pr-description.ts`, `pr-url.ts`, `base-branch.ts`, `template.ts` and `contain-path.ts`, behind a `GitApiLike` seam, plus `commands.ts`, `pr-commands.ts`, `read-regular-file.ts` and `real-git.ts` (see below). |
 | `src/egress/` | The pre-flight gate: every agent-bound call routes through `gated-client.ts` (see below). Pure `leak-check.ts` / `preflight.ts`, the `gate.ts` decision table, and the `skip-store.ts` memento wrapper. |
 | `src/diagnostics/` | The lightbulb actions on an error or warning diagnostic. Pure core — `normalize.ts` (diagnostic message → index query: prepend the code, strip paths and positions, apply a per-`source` keep/drop policy to quoted tokens, reject anything too short to search on), `context.ts` (diagnostic + document → the payload, ±20 lines clamped by `clampContext`), `prompts.ts`, `actions.ts` (which actions to offer, and the single diagnostic they are offered for — one per lightbulb, by a total order, so several squiggles on a line cannot multiply the entries) — plus `commands.ts` over injected deps and `real-provider.ts`, the only file here touching `vscode`. Every action carries a `command` and no `edit`, and none sets `isPreferred`: selecting one must show a suggestion, and *Auto Fix* must never fire a model call. Explain and fix route through `gated-client.ts` under the `"diagnostic"` kind; prior-occurrences is a `searchRanked` read that reaches no model and is deliberately ungated. The fix reply is spliced back over **whole lines** — `context.ts` expands the diagnostic's range to line boundaries because `prompts.ts` asks the model for whole lines, and the two granularities must agree or a sub-token range (which is what tsserver and ESLint actually report) leaves the rest of the line behind. |
-| `src/briefs/` | The built-in agent briefs (`agentsWhy` / `agentsGhost` / `agentsConflicts` / `agentsHuddle` / `agentsJanitor` / `agentsPreflight`). Pure core — `catalog.ts` (the briefs as data), `render.ts` (brief → markdown, shared with the chat participant), `params.ts` (editor context → params, and the one place guaranteeing no **editor-derived** absolute path becomes a parameter — the prompted briefs pass user-typed refs verbatim and rely on the gate's leak warning), `namespace-store.ts` (per-workspace-folder memory of the last preflight namespace), `render-premortem.ts` and `premortem-command.ts` (the pre-mortem, under its own always-prompt kind) — plus `commands.ts`. The six built-in brief commands route through `gated-client.ts` under the `"brief"` egress kind, which prompts and is skippable per workspace; the pre-mortem routes through it under its own `"premortem"` kind, which always prompts. The chat participant's three ops briefs (`agentsCatchup` / `agentsExpert` / `agentsImpact`) route through the same seam but under the `"participant"` kind, which records rather than prompts — a modal must not interrupt a chat turn. Also `peek.ts` / `peek-hover.ts` — the `whyPeek` hover: a pure renderer plus the settle/supersede controller — behind `real-hover.ts`, which alongside `commands.ts` is the only `vscode`-touching code here. `agentsWhyPeek` is deliberately **not** gated: it takes no `timeoutMs`, returns synchronously, and carries no `brief` string or `AgentBriefBase`, so it never reaches a model. `test/unit/egress-choke-point.test.ts` discovers every `agents*` call shape in `src/` and asserts this is the only such exemption. |
+| `src/briefs/` | The built-in agent briefs (`agentsWhy` / `agentsGhost` / `agentsConflicts` / `agentsHuddle` / `agentsJanitor` / `agentsPreflight`). Pure core — `catalog.ts` (the briefs as data), `render.ts` (brief → markdown, shared with the chat participant), `params.ts` (editor context → params, and the one place guaranteeing no **editor-derived** absolute path becomes a parameter — the prompted briefs pass user-typed refs verbatim and rely on the gate's leak warning), `namespace-store.ts` (per-workspace-folder memory of the last preflight namespace), `render-premortem.ts` and `premortem-command.ts` (the pre-mortem, under its own always-prompt kind), `render-oncall.ts` / `oncall-input.ts` / `oncall-command.ts` (the On-call brief: rendered from structure, the pick and the preview's meta, and the gated send with its refusals; it routes through `gateOncallBrief` under the `"brief"` kind) — plus `commands.ts`. The six built-in brief commands route through `gated-client.ts` under the `"brief"` egress kind, which prompts and is skippable per workspace; the pre-mortem routes through it under its own `"premortem"` kind, which always prompts. The chat participant's three ops briefs (`agentsCatchup` / `agentsExpert` / `agentsImpact`) route through the same seam but under the `"participant"` kind, which records rather than prompts — a modal must not interrupt a chat turn. Also `peek.ts` / `peek-hover.ts` — the `whyPeek` hover: a pure renderer plus the settle/supersede controller — behind `real-hover.ts`, which alongside `commands.ts` is the only `vscode`-touching code here. `agentsWhyPeek` is deliberately **not** gated: it takes no `timeoutMs`, returns synchronously, and carries no `brief` string or `AgentBriefBase`, so it never reaches a model. `test/unit/egress-choke-point.test.ts` discovers every `agents*` call shape in `src/` and asserts this is the only such exemption. |
 
 ## The `src/egress/` choke point
 
@@ -1878,7 +1879,10 @@ resume, configure, re-index, authenticate, add MCP connector, remove)
 normalised through one adapter into `applied` / `denied` / `failed` (plus
 `unreachable` / `abandoned` for the three consent-gated calls), so a consent
 denial is never reported as a failure; the **ambient context panel**
-(`nimbus.contextView`, see *The `src/context/` cadence* above); the six
+(`nimbus.contextView`, see *The `src/context/` cadence* above); an **Incidents** view
+(`nimbus.incidentsView`, the tenth, after *Your branch*) with record, timeline
+and findings tabs and the gated **On-call brief** (see *On call from the editor
+(PR 2)* below); the six
 **built-in briefs** and **blame on hover**; the **diagnostic actions** on the
 lightbulb; the **"Preview what leaves" pre-flight gate** in front of every
 agent-bound call among them (see *The `src/egress/` choke point* above); plus
@@ -1959,3 +1963,130 @@ logged beyond counts and error messages: a read names people.
   read — belongs to the Gateway that produced it, so a reconnect clears it, and
   *Nimbus: Refresh Services* clears it with the catalog, deploy-check, flags
   and IaC drift caches.
+
+## On call from the editor (PR 2)
+
+The Incidents view and its three tabs read `incident.list`, `incident.get`,
+`incident.timeline` and `incident.findings`, the Gateway's own records, which
+reach no model and write nothing, so they sit outside the pre-flight gate. The
+On-call brief is the one model-backed part, and it is gated. `src/incidents/`
+imports no `vscode`; the tree view is created in `extension.ts`.
+
+- **The record is our header over the Gateway's Markdown, fenced.** The tab opens
+  with a header built from `summary` (title, status, severity, source, times,
+  the record and trigger-item ids, and a line when the triggering item has left
+  the index), then the versions, then the command text, then the Gateway's
+  `markdown` inside a `fenceFor` fence with the info string `markdown`
+  (64,000 characters; the cascade's `markdown`, 8,000, under its own line).
+  Owner ruling: **not live Markdown.** A stored record quotes titles, URLs and
+  messages from PagerDuty, Sentry and chat, and rendered, its links and images
+  would be clickable and fetched; a fence shows exactly what the Gateway
+  stored. Rejected: rendering `record.record`, which the client types as
+  unknown, so there is nothing checked to render from (a client ask in
+  `docs/ROADMAP.md`). The cascade is read only as a string `markdown`; any
+  other shape, or `{ status: "unavailable" }`, shows nothing.
+- **Remediation is command text, and `incident.proposals` is never called.**
+  Owner ruling. The Gateway **stores** each proposal row as it lists them, so a
+  read that looked harmless would write on the Gateway from a tab opening. The
+  record and timeline tabs instead show `nimbus incident remediate <id>` and its
+  `--pick <n> --dry-run` form as two fenced `sh` lines (a fence, so a
+  triple-click copies one command), for an id of the form `inc_` plus 16 hex
+  digits; any other id shows a sentence and no command. The editor never runs
+  either. `egress-choke-point.test.ts` fails if the method's name appears in any
+  file under `src/`, and `IncidentsClientLike` simply lacks it.
+- **Two list reads, one status decided after the merge.** `incidentList({ open:
+  true, limit: 200 })` guarantees every open record appears however many closed
+  ones are newer; `incidentList({ limit: 50 })` supplies the recent closed
+  ones; they merge by id. The reads answer separately (with nothing open, the
+  first says `none` while the second says `ok`), so the load's status is
+  decided once: either read failed or latched, and the whole load fails rather
+  than half a list that looks complete; `no_data` only when both say it;
+  `none` when the merge is empty. A last row says when the open read returned
+  its 200. `unknown`-status records sit in *Recently closed* and read *status
+  unknown*, never counted as open or closed.
+- **The host holds the row map.** A row's command argument is only `{ id:
+  "incident:<id>" }`; the view keeps a map from that id to the summary of its
+  own last load, and `resolve` returns nothing for an id it did not produce, so
+  a forged or stale argument cannot name a record. With no usable row the
+  commands fall back to a Quick Pick over the last load (open first), loading
+  first when there is none; *Pick an incident* is its placeholder. Rows have
+  stable ids so a refresh does not collapse *Recently closed*.
+- **The 2 s reuse.** A command that loads rows (`ensureLoaded`) asks the tree to
+  render. For `RENDER_APPLIED_MS` (2 s) the tree shows that load instead of
+  reading again, so what is on screen and what the row map holds are the same
+  load; later, or after *Refresh*, it reads as usual. Loads take a sequence
+  number and an older one landing late is dropped.
+- **Refresh only while visible.** On connect, on *Refresh*, and every 5 minutes
+  while the view is visible, from `onDidChangeVisibility` on the view
+  `createTreeView` returns (a registered provider has no such event). Nothing
+  polls while it is hidden or collapsed. The record is assembled by the
+  Gateway's engine with no event, which is a Gateway ask in the roadmap.
+- **A replaced client is not asked again.** A command remembers the client its
+  incident came from. If the connection has been replaced by the time it reads,
+  or a failed read's client is no longer the current one, it says *The Gateway
+  connection changed while incidents were loading — try again.* and neither
+  latches the failure nor re-sends the id to another Gateway. Only the read
+  sits in the `try`, so a render or open failure is never offered *Retry* for a
+  request that already succeeded. An `-32601` latches that method; the
+  forbidden-client token (`ERR_INCIDENT_FORBIDDEN_CLIENT`) latches all four,
+  both until reconnect; `ERR_INCIDENT_NOT_FOUND` says the Gateway prunes old
+  records.
+- **Wording the code chose.** The progress titles are *Reading the incident
+  record…*, *…timeline…* and *…findings…*; a failed read is *Nimbus: could not
+  read the incident record: …* with *Retry*. The timeline puts the Gateway's
+  `notes` first, under *What this timeline may be missing:*, since they change
+  how the rest reads. Findings are the open radar, 500, filtered by the
+  extension case-insensitively on `service` when a row has one; a row without
+  a service lists every finding and says why.
+- **The brief's refusals, told apart.** Its own handler, not `contain`, which
+  offers *Retry* on everything. The three `ERR_ONCALL_*` tokens are matched on
+  the token alone, and the Gateway's message for them is logged and never
+  shown, because it tells the user to pass `--incident`, a CLI flag the editor
+  has not got. Each offers *Choose an Incident…*, which reopens the pick and
+  sends again through the gate. With an `incidentId` sent, a
+  `ERR_ONCALL_NO_ACTIVE_INCIDENT` reads *That incident is no longer in the
+  Nimbus index.* (the incident was chosen, so "no active incident" would
+  mislead); with a service, *No active incident on <service>…*; with `{}`, *No
+  active incident is assigned to you…*. The identity warning
+  names `[user] mePersonId` and `"nimbus people list"` in **plain text**: a
+  notification does not render Markdown, so backticks would show as backticks.
+  A `-32601` latches `agents.oncall` and is said **before** the pick and the
+  gate, so no preview is shown for a call that cannot run; a timeout says
+  *did not answer within 2 minutes* with *Retry*.
+- **The lazy client and the `"brief"` kind.** `gateOncallBrief` takes a
+  `getClient` rather than a client, awaits the gate's check, and only then
+  resolves the live one, as `gateCheckedAskStream` and the pre-mortem do, so a
+  reconnect during the pick or the preview sends through the new client and
+  `GatewayNotConnected` is reachable. Not an entry in `gateRawBriefs`, which
+  captures one client. It sends under the existing `"brief"` kind (its skip key
+  is the briefs'), with a 120 s timeout since the lanes plus a synthesis pass
+  can outlast the client's 30 s default. The preview is
+  `JSON.stringify(params, null, 2)`, exactly what is sent; `{}` adds an
+  omission saying the Gateway may run `git config user.email` on its machine.
+  `sinceMs` is never sent, and `incidentId` and `service` never together (each
+  pick builds one shape).
+- **The trigger item's id, not the record id.** `agents.oncall` takes the
+  PagerDuty *item* id (`triggerItemId`); `incident.get` takes the record id.
+  The row map therefore hands the brief `triggerItemId`, and only rows whose
+  `triggerService` is `pagerduty` with a non-empty item id are offered the
+  brief or listed in its pick (`contextValue` `nimbus.incident.pagerduty`). A
+  row the map does not know falls back to the pick.
+- **The brief renders from structure.** The Gateway's synthesis text is not
+  used, as for every other brief. Freshness leads, because it qualifies
+  everything below it, and always ends with *The incident's status is as
+  PagerDuty last reported it to the index.* Sections: *Incident* (and why this
+  one was chosen), *Who is on call*, the service-mapping line, *The last
+  deploy before it opened* (always *Timing only — not shown to have caused the
+  incident.*), *The change in it*, *Its CI run*, *Chat about the service*,
+  *Earlier incidents*, then a cut-for-length line and the gaps footer. The
+  on-call section reads `none_on_call` as *Nobody is on call for this service
+  now, by the indexed schedules.* and `no_match` as *No indexed schedule covers
+  this service.*; a shift has no start time or services in this shape, so a
+  shift line carries a name (*you* for `isMe`), schedule or policy, level and
+  *until* only. An unbound service says the deploy, change and CI lanes are
+  empty by construction. People are counted, never listed, and every link goes
+  through `safeExternalUrl`.
+- **Not offered on the context panel.** The brief's `BriefContext` is
+  `"incident"`: it needs an incident, a service or your identity, none of which
+  is an editor path, and `offerFor` returns nothing for it, so the panel never
+  offers it on every file.

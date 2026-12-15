@@ -112,8 +112,8 @@ otherwise switch to.
 | Deploy-risk block | `nimbus deploy preflight` | ✅ the deploy-check line and document |
 | DORA metrics | `nimbus metrics dora` | ✅ `@nimbus /deploys` |
 | Who is on call; the shift handoff | `nimbus oncall` | ✅ the status-bar chip, *Show Who Is On Call*, *Show On-call Handoff* |
-| The `oncall` agent's brief | `nimbus oncall` | [Phase 7](#phase-7--on-call-from-the-editor) |
-| Incident records and timelines | `nimbus incident` | [Phase 7](#phase-7--on-call-from-the-editor) read-only; remediation at the terminal |
+| The `oncall` agent's brief | `nimbus oncall` | ✅ *On-call brief* (palette, Agents view, a PagerDuty row of *Incidents*), behind the pre-flight gate |
+| Incident records and timelines | `nimbus incident` | ✅ the *Incidents* view and its record, timeline and findings tabs, read-only; remediation is the `nimbus incident remediate …` command to copy, never run (listing proposals without storing them is a [Gateway ask](#gateway-asks)) |
 
 ### Trust and activity
 
@@ -190,15 +190,6 @@ in the troubleshooter have all shipped.
 Nothing left here: the service catalog and deploy check, ownership, the decisions,
 glossary and changelog briefs, and feature flags in the editor have all shipped.
 
-### Phase 7 — On call from the editor
-
-- **The `oncall` agent's brief** · *reachable* — the brief itself; the chip, the
-  who-is-on-call tab and the handoff have shipped.
-- **Incidents, read-only** · *reachable* — the list and an incident's timeline and findings;
-  a remediation proposal shows the `nimbus incident remediate …` command to copy.
-  The gateway already serves the owner-only parts of a record to an `editor`
-  connection, which this extension declares.
-
 ### Phase 8 — Your team and your day
 
 - **Standup, contribution and excellence briefs** · *reachable* — the `standup`, `negotiate`
@@ -236,6 +227,13 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 - **Memory and tribal knowledge** · *reachable* — `memory.list`, `tribal.list`.
 - **Cost of a service** · *reachable* — `cost.why` beside the service in the panel; the
   cost-to-change join itself is [N7](#phase-n7--the-cost-pack).
+- **More of an incident, read-only** · *reachable* — `incident.debt` and the advisory
+  status, the cascade groups, cleared findings (`all`) and older versions of a
+  timeline (`version`). The Incidents tabs read none of them today; the cascade's
+  Markdown is shown when the record carries it.
+- **`/oncall` in the `@nimbus` participant, and a streamed on-call brief** · *reachable* —
+  the participant has no on-call command, and the brief is one gated call that
+  answers whole, as the other briefs do.
 - **Who is on call, by service** · *reachable* — `oncall.now({ service })` for one
   service's rotation, beside the service in the panel and in the Show Who Is On
   Call tab. The chip and the tab read every schedule today.
@@ -270,7 +268,9 @@ Each item also needs a client release once the gateway side ships.
 - **An on-call change event** — the chip polls every 5 minutes and on focus because
   the client has no `subscribe*` for a rotation changing, so a handover can show
   up to 5 minutes late. The ask: an event when `oncall.now` would answer
-  differently, which the chip would re-read on.
+  differently, which the chip would re-read on. The Incidents view has the same
+  problem: a record is assembled by the Gateway's engine with no event, so the
+  view re-reads every 5 minutes while visible.
 
 - **An MCP connector's command line** — a registered MCP connector's command
   line, in its Connectors row. `commandLine` is only an input to
@@ -306,7 +306,11 @@ Each item also needs a client release once the gateway side ships.
 Owned by [`nimbus-client/ROADMAP.md`](https://github.com/nimbus-agent/nimbus-client/blob/main/ROADMAP.md),
 which owns the width of the client surface.
 
-None open. `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every method this table
+| Ask | For |
+| --- | --- |
+| A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
+
+`@nimbus-dev/client` 0.26.0 (2026-12-14) typed every other method the earlier table
 listed, the per-call timeout on `agentInvoke` / `askStream` included.
 
 ## Gateway asks
@@ -319,6 +323,8 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | A secret scan scoped to a repository or path (today: a source, or everything) | *Scan the Index for Secrets…* |
 | A secret scan that acknowledges before it finishes, so it can be cancelled (12.7.4 runs it synchronously, and the Gateway serves nothing else meanwhile) | *Scan the Index for Secrets…* |
 | Each code finding's absolute line in the scan result (the editor can only land on the indexed excerpt's start) | *Go to Secret Finding…* |
+| A read that lists an incident's remediation proposals **without storing them** (`incident.proposals` stores each row as it lists it, so the editor does not call it) | *Incidents* record tab |
+| An event when an on-call rotation or an incident record changes, so the chip and the Incidents view need not poll (5 minutes today) | The chip, *Incidents* |
 | The filesystem connector removing an item when its file is deleted (seen 2026-12-14: a removed file's item stayed in the index) | *Scan the Index for Secrets…* |
 
 Every earlier ask — Nimbus

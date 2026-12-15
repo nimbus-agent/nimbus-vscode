@@ -391,6 +391,38 @@ item below says only "VS Code" is unchecked, that is why.
     stays; both handoff commands warn once, and after that warn before any
     pick or request until reconnect.
 
+- **Phase 7, PR 2 (the Incidents view, its tabs, the On-call brief).** Not yet
+  driven in a real editor. Check, against a live Gateway 12.7.4 or later with
+  PagerDuty connected and at least one assembled record:
+  - the view: open incidents first, newest first, then *Recently closed (N)*; a
+    refresh does not collapse that group; it re-reads about every 5 minutes
+    while visible and not while collapsed or hidden; each status row (no
+    incident source connected; connected but no records yet; the Gateway
+    stopped); a Gateway without `incident.list` shows its message once, until
+    reconnect;
+  - the record tab, in the editor and in the Markdown preview: the Gateway's
+    Markdown stays inside the fence, nothing in it is clickable or fetched; the
+    two remediation lines pasted into PowerShell, `cmd.exe` and a POSIX shell,
+    each one command, and the listing they run is what the tab promised; a
+    record whose trigger item has left the index; a record with no cascade;
+  - the timeline tab on a real record (the *may be missing* notes first), and
+    the findings tab from a row with a service, from a row without one, from the
+    title bar, and with 500 findings;
+  - a record the Gateway has pruned since the last load (the not-found message,
+    then *Refresh*), and the Gateway restarted between loading and clicking (the
+    *connection changed* message, nothing re-sent);
+  - the On-call brief from the palette, the Agents view and a PagerDuty row (a
+    non-PagerDuty row offers no brief): each pick shape, the preview's text
+    (and the `{}` omission), a cancel at the preview that sends nothing, and a
+    reconnect during the preview that sends through the new connection;
+  - a run with no active incident assigned (information, not an error), a
+    service with none, an identity the Gateway cannot resolve (the warning in
+    plain text, no CLI flag shown anywhere), a closed incident chosen
+    explicitly (accepted), and a slow synthesis completing inside 120 s;
+  - the brief tab: freshness first, the service-mapping line against an
+    unmapped PagerDuty service, no addresses anywhere, and every link opening
+    only if it is http(s).
+
 ## Conventions
 
 TypeScript **strict**, **no `any`** (use `unknown` for external data). Log via
