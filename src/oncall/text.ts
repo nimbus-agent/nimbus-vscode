@@ -1,4 +1,4 @@
-import { plainLine } from "../markdown-text.js";
+import { escapeInline, plainLine } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 
 // Shared on-call wording. Pure. Every Gateway string reaches the caller through
@@ -60,7 +60,8 @@ export function sourceAgeLine(
       ? `${label} schedules never fetched — may be out of date.`
       : `${label} schedules last fetched ${formatRelativeTime(now, src.oldestFetchedMs)} — may be out of date.`;
   }
-  if (src.oldestFetchedMs === null) return `${label} schedules never fetched`;
-  const base = `${label} schedules fetched ${formatRelativeTime(now, src.oldestFetchedMs)}`;
+  const tabLabel = escapeInline(label);
+  if (src.oldestFetchedMs === null) return `${tabLabel} schedules never fetched`;
+  const base = `${tabLabel} schedules fetched ${formatRelativeTime(now, src.oldestFetchedMs)}`;
   return src.stale ? `${base} — older than an hour, may be out of date` : base;
 }

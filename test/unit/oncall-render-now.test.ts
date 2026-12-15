@@ -1,6 +1,7 @@
 import type { OncallNowResult, OncallShiftView } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { renderOncallNow } from "../../src/oncall/render-now.js";
+import { sourceAgeLine } from "../../src/oncall/text.js";
 import { formatTabTime } from "../../src/sidebar/relative-time.js";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -135,5 +136,23 @@ describe("renderOncallNow", () => {
 
   it("never emits an email", () => {
     expect(renderOncallNow(result({ next: [shift()] }), NOW)).not.toContain("SENTINEL");
+  });
+
+  it("escapes an unknown source label in the tab", () => {
+    const out = renderOncallNow(
+      result({ sources: [{ source: "[a](b)", oldestFetchedMs: NOW, stale: false }] }),
+      NOW,
+    );
+    expect(out).toContain("\\[a\\](b) schedules fetched");
+    expect(out).not.toContain("[a](b)");
+  });
+
+  it("leaves the tooltip form unescaped", () => {
+    const line = sourceAgeLine(
+      { source: "*x*", oldestFetchedMs: null, stale: true },
+      NOW,
+      "tooltip",
+    );
+    expect(line).toBe("*x* schedules never fetched — may be out of date.");
   });
 });
