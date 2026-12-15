@@ -1,7 +1,7 @@
 import type { IncidentSummary, OncallParams } from "@nimbus-dev/client";
 import type { EgressMeta } from "../egress/preflight.js";
 import { incidentPickText } from "../incidents/list.js";
-import { oneLine, plainLine } from "../markdown-text.js";
+import { noCodicons, oneLine, plainLine } from "../markdown-text.js";
 import type { QuickPickItemLike } from "../vscode-shim.js";
 
 // Pure: what the user picks for the on-call brief, and what the pre-flight
@@ -53,7 +53,7 @@ export function oncallPickItems(
   ];
   if (!list.ok) {
     items.push({
-      label: `Open incidents could not be listed — ${plainLine(list.reason, 80)}`,
+      label: `Open incidents could not be listed — ${noCodicons(plainLine(list.reason, 80))}`,
       kind: SEPARATOR,
     });
   } else {

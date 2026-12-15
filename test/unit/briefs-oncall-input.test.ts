@@ -67,6 +67,8 @@ describe("oncallPickItems", () => {
     expect(choices(items).map((c) => c.kind)).toEqual(["me", "service"]);
     const long = oncallPickItems({ ok: false, reason: "r".repeat(300) }, NOW);
     expect(long[1]?.label).toBe(`Open incidents could not be listed — ${"r".repeat(80)}…`);
+    const icon = oncallPickItems({ ok: false, reason: "$(alert) down" }, NOW);
+    expect(icon[1]?.label).toBe("Open incidents could not be listed — \\$(alert) down");
   });
 
   test("a codicon in Gateway text is escaped", () => {
