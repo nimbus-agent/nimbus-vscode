@@ -1,10 +1,8 @@
 import type { GapNote, StandupBrief } from "@nimbus-dev/client";
-import { inlineCode, mdLink, oneLine, proseLine } from "../markdown-text.js";
+import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
 import { whoLines } from "./render-self.js";
-
-export const STANDUP_BRIEF_TITLE = "Nimbus — My standup.md";
 
 // `My standup.md`, from the structured `StandupBrief`. Pure. `identity.personId` is
 // never read into the output, and an e-mail-shaped name is never shown. Every field
@@ -37,6 +35,7 @@ function row(r: Rec, now: number, safe: Safe): string {
 }
 
 function status(listed: number, count: number | null, threads: number | null): string {
+  if (count === null && listed === 0) return "";
   const total = count ?? listed;
   const across = threads !== null && threads > 0 ? `, across ${threads} threads` : "";
   if (total === 0) return "None in this window.";
@@ -51,8 +50,6 @@ export function renderStandup(b: StandupBrief, now: number, safeUrl: Safe): Rend
   const identity = isRec(brief.identity) ? brief.identity : {};
   const counts = isRec(brief.counts) ? brief.counts : {};
   const out: string[] = [
-    "# My standup",
-    "",
     `Since ${formatTabTime(now, num(query.sinceMs))}, up to ${formatTabTime(now, num(query.nowMs))}.`,
     "",
     ...whoLines(
@@ -89,9 +86,15 @@ export function renderStandup(b: StandupBrief, now: number, safeUrl: Safe): Rend
   if (notes.length > 0) out.push(...notes.flatMap((n) => [n, ""]));
   const { gaps, redacted } = withoutFlagAdvice(
     (Array.isArray(brief.gaps) ? brief.gaps : []).filter(
-      (g): g is GapNote => isRec(g) && typeof g.detail === "string",
+      (g): g is GapNote =>
+        isRec(g) &&
+        typeof g.detail === "string" &&
+        (g.remediation === undefined || typeof g.remediation === "string"),
     ),
   );
   const footer = gapsFooter({ gaps });
-  return { markdown: `${out.join("\n").trimEnd()}${footer}\n`, redacted };
+  return {
+    markdown: `${out.join("\n").trimEnd()}${footer}\n`,
+    redacted: redacted.map((x) => plainLine(x, 500)),
+  };
 }

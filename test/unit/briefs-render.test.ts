@@ -932,6 +932,10 @@ describe("withoutFlagAdvice", () => {
     ]);
   });
 
+  test("matches the flag as plain text, so --person_id counts", () => {
+    expect(withoutFlagAdvice([gap("pass --person_id")]).redacted).toEqual(["pass --person_id"]);
+  });
+
   test("keeps a gap that names a nimbus command, in place", () => {
     const keep = gap("Index is thin", "Run nimbus people list");
     const r = withoutFlagAdvice([gap("x --person"), keep]);

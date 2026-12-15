@@ -166,6 +166,61 @@ describe("renderStandup", () => {
     expect(res.markdown).not.toContain("--person");
     expect(res.redacted).toEqual(["Unknown (pass --person x)"]);
   });
+  test("no title heading, tab starts with the window sentence", () => {
+    expect(md(brief()).startsWith("Since ")).toBe(true);
+    expect(md(brief())).not.toMatch(/^# /m);
+  });
+
+  test("a null displayName reads About: you", () => {
+    expect(md(brief({ identity: { ...brief().identity, displayName: null } }))).toContain(
+      "About: you",
+    );
+  });
+
+  test("a missing count with no rows is unknown, not zero", () => {
+    const out = md({ ...brief(), counts: {} } as unknown as StandupBrief);
+    expect(out).not.toContain("None in this window.");
+  });
+
+  test("a fully listed non-messages section has no status line", () => {
+    const out = md(
+      brief({ prsActive: [r("a"), r("b")], counts: { ...brief().counts, prsActive: 2 } }),
+    );
+    expect(out).not.toContain("Showing");
+    expect(out).not.toContain("2 in the window");
+  });
+
+  test("three flag gaps show FLAG_NOTE once; redacted entries are clamped", () => {
+    const long = `${"x".repeat(600)} --team`;
+    const res = renderStandup(
+      brief({
+        gaps: [
+          { category: "empty_index", detail: "a --person" },
+          { category: "empty_index", detail: "b", remediation: "--team t" },
+          { category: "empty_index", detail: long },
+        ],
+      }),
+      NOW,
+      safeExternalUrl,
+    );
+    expect(res.markdown.split(FLAG_NOTE).length - 1).toBe(1);
+    expect(res.redacted).toHaveLength(3);
+    expect(res.redacted[2]?.length).toBeLessThanOrEqual(501);
+  });
+
+  test("a non-string remediation is dropped, not thrown on", () => {
+    const g = [
+      { category: "empty_index", detail: "kept", remediation: 5 },
+      { category: "empty_index", detail: "fine" },
+    ];
+    const res = renderStandup(
+      brief({ gaps: g } as unknown as Partial<StandupBrief>),
+      NOW,
+      safeExternalUrl,
+    );
+    expect(res.markdown).toContain("fine");
+    expect(res.markdown).not.toContain("kept");
+  });
 
   test("odd shapes degrade rather than throw", () => {
     const odd = {
