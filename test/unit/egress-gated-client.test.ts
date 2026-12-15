@@ -13,13 +13,17 @@ import {
   gatePremortem,
   gateRawBriefs,
   gateRawParticipantBriefs,
+  gateTeamDayBriefs,
   isEgressCancelled,
+  type NegotiateSelfParams,
   ONCALL_TIMEOUT_MS,
   PREMORTEM_TIMEOUT_MS,
   type RawBriefClient,
   type RawOncallClient,
   type RawParticipantBriefClient,
   type RawPremortemClient,
+  type RawTeamDayClient,
+  TEAM_DAY_TIMEOUT_MS,
 } from "../../src/egress/gated-client.js";
 import type { EgressMeta, EgressPayload } from "../../src/egress/preflight.js";
 
@@ -686,5 +690,117 @@ describe("gateOncallBrief", () => {
     await expect(run(PARAMS, META_OC, "t")).rejects.toBeInstanceOf(EgressCancelled);
     expect(calls).toEqual([]);
     expect(asked).toBe(false);
+  });
+});
+
+describe("gateTeamDayBriefs", () => {
+  const META_TD: EgressMeta = { action: "Team day", files: [], omissions: [] };
+  type Member = "standup" | "negotiate" | "excellence";
+  const METHOD = {
+    standup: "agentsStandup",
+    negotiate: "agentsNegotiate",
+    excellence: "agentsExcellence",
+  } as const;
+
+  function fakeClient(label: string, calls: unknown[][]): RawTeamDayClient {
+    const rec = (m: string) => async (p: unknown, o: unknown) => {
+      calls.push([label, m, p, o]);
+      return { brief: m } as never;
+    };
+    return {
+      agentsStandup: rec("agentsStandup"),
+      agentsNegotiate: rec("agentsNegotiate"),
+      agentsExcellence: rec("agentsExcellence"),
+    };
+  }
+
+  const CASES: ReadonlyArray<readonly [Member, unknown, unknown]> = [
+    ["standup", { sinceMs: 259_200_000 }, { sinceMs: 259_200_000 }],
+    ["negotiate", { sinceMs: 1 }, { sinceMs: 1 }],
+    ["excellence", { team: "@payments", windowDays: 7 }, { team: "@payments", windowDays: 7 }],
+  ];
+
+  for (const [member, params, wire] of CASES) {
+    describe(member, () => {
+      const call = (g: ReturnType<typeof gateTeamDayBriefs>) =>
+        (g[member] as (p: unknown, m: EgressMeta, t: string) => Promise<unknown>)(
+          params,
+          META_TD,
+          "t",
+        );
+
+      test("previews exactly the wire object and sends it with the timeout", async () => {
+        const calls: unknown[][] = [];
+        const gate = fakeGate("send");
+        await call(gateTeamDayBriefs(() => fakeClient("A", calls), gate));
+        expect(gate.recorded[0]?.kind).toBe("brief");
+        expect(gate.recorded[0]?.prompt).toBe(JSON.stringify(wire, null, 2));
+        expect(calls).toEqual([["A", METHOD[member], wire, { timeoutMs: 120000 }]]);
+        expect(TEAM_DAY_TIMEOUT_MS).toBe(120_000);
+      });
+
+      test("getClient is called only after check resolves send", async () => {
+        const calls: unknown[][] = [];
+        let current = fakeClient("A", calls);
+        const gate: EgressGate = {
+          check: async () => {
+            current = fakeClient("B", calls);
+            return "send";
+          },
+          record: () => undefined,
+          lastPayload: () => undefined,
+        };
+        await call(gateTeamDayBriefs(() => current, gate));
+        expect(calls.map((c) => c[0])).toEqual(["B"]);
+      });
+
+      test("no client after Send throws GatewayNotConnected", async () => {
+        await expect(
+          call(gateTeamDayBriefs(() => undefined, fakeGate("send"))),
+        ).rejects.toBeInstanceOf(GatewayNotConnected);
+      });
+
+      test("cancel throws EgressCancelled and calls nothing", async () => {
+        const calls: unknown[][] = [];
+        let asked = false;
+        const g = gateTeamDayBriefs(() => {
+          asked = true;
+          return fakeClient("A", calls);
+        }, fakeGate("cancel"));
+        await expect(call(g)).rejects.toBeInstanceOf(EgressCancelled);
+        expect(calls).toEqual([]);
+        expect(asked).toBe(false);
+      });
+    });
+  }
+
+  test("negotiate drops a forged personId from the wire and the preview", async () => {
+    const calls: unknown[][] = [];
+    const gate = fakeGate("send");
+    const g = gateTeamDayBriefs(() => fakeClient("A", calls), gate);
+    await g.negotiate({ sinceMs: 1, personId: "x" } as NegotiateSelfParams, META_TD, "t");
+    expect(calls[0]?.[2]).toEqual({ sinceMs: 1 });
+    expect(gate.recorded[0]?.prompt).not.toContain("personId");
+  });
+
+  test("negotiate with no window sends {}", async () => {
+    const calls: unknown[][] = [];
+    const g = gateTeamDayBriefs(() => fakeClient("A", calls), fakeGate("send"));
+    await g.negotiate({}, META_TD, "t");
+    expect(calls[0]?.[2]).toEqual({});
+  });
+
+  test("standup drops an extra key", async () => {
+    const calls: unknown[][] = [];
+    const g = gateTeamDayBriefs(() => fakeClient("A", calls), fakeGate("send"));
+    await g.standup({ sinceMs: 259_200_000, extra: 1 } as never, META_TD, "t");
+    expect(calls[0]?.[2]).toEqual({ sinceMs: 259_200_000 });
+  });
+
+  test("excellence passes service as is and drops an extra key", async () => {
+    const calls: unknown[][] = [];
+    const g = gateTeamDayBriefs(() => fakeClient("A", calls), fakeGate("send"));
+    await g.excellence({ service: "pay", extra: 1 } as never, META_TD, "t");
+    expect(calls[0]?.[2]).toEqual({ service: "pay" });
   });
 });

@@ -7,6 +7,8 @@ import type {
   ConflictsParams,
   DecisionsBrief,
   DecisionsParams,
+  ExcellenceBrief,
+  ExcellenceParams,
   ExpertBrief,
   ExpertParams,
   GhostBrief,
@@ -19,6 +21,7 @@ import type {
   ImpactParams,
   JanitorBrief,
   JanitorParams,
+  NegotiateBrief,
   OncallBrief,
   OncallParams,
   OwnershipBrief,
@@ -27,6 +30,8 @@ import type {
   PreflightParams,
   PremortemBrief,
   PremortemParams,
+  StandupBrief,
+  StandupParams,
   WhyBrief,
   WhyParams,
 } from "@nimbus-dev/client";
@@ -446,5 +451,74 @@ export function gateOncallBrief(
     return withProgress(progressTitle, () =>
       client.agentsOncall(params, { timeoutMs: ONCALL_TIMEOUT_MS }),
     );
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Standup, the contribution record and service health.
+//
+// Three prompting briefs under the shared "brief" kind, resolved lazily like
+// the on-call brief. Each builds its wire object from NAMED fields only, never
+// a spread, so a caller's extra key cannot reach the Gateway and the preview is
+// exactly what is sent. The contribution record is about the owner only: its
+// params type has no subject field, and nothing here names one.
+
+export const TEAM_DAY_TIMEOUT_MS = 120_000;
+
+/** The contribution record's params as this extension may send them. */
+export type NegotiateSelfParams = { readonly sinceMs?: number };
+
+export interface RawTeamDayClient {
+  agentsStandup(p?: StandupParams, o?: { timeoutMs?: number }): Promise<StandupBrief>;
+  agentsNegotiate(p?: NegotiateSelfParams, o?: { timeoutMs?: number }): Promise<NegotiateBrief>;
+  agentsExcellence(p?: ExcellenceParams, o?: { timeoutMs?: number }): Promise<ExcellenceBrief>;
+}
+
+export interface GatedTeamDayBriefs {
+  standup: GatedBrief<StandupParams, StandupBrief>;
+  negotiate: GatedBrief<NegotiateSelfParams, NegotiateBrief>;
+  excellence: GatedBrief<ExcellenceParams, ExcellenceBrief>;
+}
+
+export function gateTeamDayBriefs(
+  getClient: () => RawTeamDayClient | undefined,
+  gate: EgressGate,
+  withProgress: ProgressRunner = (_title, body) => body(),
+): GatedTeamDayBriefs {
+  async function run<W, B>(
+    wire: W,
+    meta: EgressMeta,
+    progressTitle: string,
+    send: (client: RawTeamDayClient) => Promise<B>,
+  ): Promise<B> {
+    if ((await gate.check("brief", JSON.stringify(wire, null, 2), meta)) === "cancel") {
+      throw new EgressCancelled();
+    }
+    const client = getClient();
+    if (client === undefined) throw new GatewayNotConnected();
+    return withProgress(progressTitle, () => send(client));
+  }
+  const options = { timeoutMs: TEAM_DAY_TIMEOUT_MS };
+  return {
+    standup: (p, meta, title) => {
+      const wire: StandupParams = {
+        ...(p.sinceMs === undefined ? {} : { sinceMs: p.sinceMs }),
+      };
+      return run(wire, meta, title, (c) => c.agentsStandup(wire, options));
+    },
+    negotiate: (p, meta, title) => {
+      const wire: NegotiateSelfParams = {
+        ...(p.sinceMs === undefined ? {} : { sinceMs: p.sinceMs }),
+      };
+      return run(wire, meta, title, (c) => c.agentsNegotiate(wire, options));
+    },
+    excellence: (p, meta, title) => {
+      const wire: ExcellenceParams = {
+        ...(p.service === undefined ? {} : { service: p.service }),
+        ...(p.team === undefined ? {} : { team: p.team }),
+        ...(p.windowDays === undefined ? {} : { windowDays: p.windowDays }),
+      };
+      return run(wire, meta, title, (c) => c.agentsExcellence(wire, options));
+    },
   };
 }

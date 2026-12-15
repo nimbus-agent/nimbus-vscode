@@ -52,6 +52,9 @@ const GATED_BRIEF_CALLS = [
   ".agentsImpact(",
   ".agentsPremortem(",
   ".agentsOncall(",
+  ".agentsStandup(",
+  ".agentsNegotiate(",
+  ".agentsExcellence(",
 ];
 
 // agents* calls that are deliberately NOT gated.
@@ -241,5 +244,28 @@ describe("incidents reach no gated call", () => {
 
   test("the scan sees the incidents files", () => {
     expect(listTsFiles(INCIDENTS).length).toBeGreaterThan(0);
+  });
+});
+
+// agents.negotiate takes a person; this extension is for the owner only.
+describe("the contribution record is about you only", () => {
+  test("no file under src/ containing agentsNegotiate contains personId", () => {
+    const offenders = listTsFiles(SRC).filter((f) => {
+      const text = readFileSync(f, "utf8");
+      return text.includes("agentsNegotiate") && text.includes("personId");
+    });
+    expect(
+      offenders,
+      "owner ruling 2026-12-15: agents.negotiate is for you only; never send a person",
+    ).toEqual([]);
+  });
+
+  test("the scan sees gated-client.ts", () => {
+    const withNegotiate = listTsFiles(SRC).filter((f) =>
+      readFileSync(f, "utf8").includes("agentsNegotiate"),
+    );
+    expect(
+      withNegotiate.some((f) => f.replace(/\\/g, "/").endsWith("egress/gated-client.ts")),
+    ).toBe(true);
   });
 });
