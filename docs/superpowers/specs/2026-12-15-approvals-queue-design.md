@@ -54,8 +54,11 @@ in the editor knows, without having gone to look.
   often adds no rows. The CLI's own reads do the same.
 - An `editor` connection may read (`APPROVAL_READ_BY_KIND`); anything else gets
   `ERR_CAPTURE_FORBIDDEN_CLIENT`. The extension's connection declares `kind: "editor"`
-  (`src/connection/open-client.ts`). An unknown id, or a capture that is not an action, is an error
-  from `approvalsGet`.
+  (`src/connection/open-client.ts`). `approvalsGet` rejects only for an unknown id
+  (`ERR_CAPTURE_NOT_FOUND`) or a capture that is not an action (`ERR_CAPTURE_STATE`); a proposal
+  that is no longer waiting **resolves**, with its `state` (finished rows are kept 90 days).
+- A capture error reaches the client as `JsonRpcError` code `-32001` whose `ERR_*` token is in
+  `jsonRpcErrorData(e).code`, not in `e.code` or the message.
 - The Gateway sends **no event** when a proposal arrives or changes, so the editor can only re-read.
 - `label` and `summary` are agent-written. The Gateway escapes them (`escapeUnverifiedLine`), but
   they remain third-party text. `labelSource` says whether the agent declared the label or the
@@ -168,8 +171,10 @@ through existing seams.
     id matches `^cap_[0-9a-f]{32}$`**; otherwise a line saying the command is not shown because the
     id is not in the expected form.
 - The tab is a snapshot; its header says when it was read.
-- An error from `approvalsGet` because the proposal is gone (answered or expired since the list):
-  a message saying so, and the Quick Pick reopens on a fresh read.
+- A proposal no longer waiting — `approvalsGet` resolves with `state` other than `proposed`, or
+  rejects with `ERR_CAPTURE_NOT_FOUND` — opens no tab and offers no command: a message saying it
+  was answered or expired, and the Quick Pick reopens on a fresh read. Any other error is reported
+  as itself.
 - Tab actions, offered as a non-modal message when the tab opens: *Copy Approve Command* and *Open
   in Terminal*. *Open in Terminal* opens a `Nimbus` terminal and **types `nimbus approvals <id>`
   without running it** (the agent-kit hint's `openTerminalWithCommand`), so the person presses Enter
@@ -193,8 +198,9 @@ through existing seams.
 - `nimbus.approvals.showStatusBarItem` (boolean, default `true`).
 - `nimbus.approvals.notify` (boolean, default `true`).
 
-Both documented in `docs/settings.md` (the settings-docs check enforces it), and reachable from the
-status-bar quick menu as the on-call toggle is.
+Both documented in `docs/settings.md` (the settings-docs check enforces it). The status-bar quick
+menu (`nimbus.quickActions`) gains *Show Waiting Approvals* and a toggle for the notifications,
+as it has one for the lenses.
 
 ## Left to the builder
 
