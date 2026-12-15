@@ -1,7 +1,8 @@
 import type { OncallNowResult, OncallShiftView } from "@nimbus-dev/client";
 import { plainLine } from "../markdown-text.js";
 import { formatRelativeTime, formatWallTime } from "../sidebar/relative-time.js";
-import { ONCALL_STALE_MS, type OncallRead } from "./now-cache.js";
+import type { DisposableLike, StatusBarItemHandle } from "../vscode-shim.js";
+import { ONCALL_STALE_MS, type OncallNowCache, type OncallRead } from "./now-cache.js";
 import { shiftParts, sourceAgeLine } from "./text.js";
 
 // The on-call status-bar chip's text, tooltip and colour. Pure. Every Gateway
@@ -129,5 +130,117 @@ export function formatOncallChip(input: ChipInput, now: number): ChipView | unde
     tooltip: tooltipOf(result, now, refresh),
     command: "nimbus.showOncallHandoff",
     backgroundColor: b.red ? { id: "statusBarItem.warningBackground" } : undefined,
+  };
+}
+
+export const ONCALL_POLL_MS = 300_000;
+export const ONCALL_FOCUS_MAX_AGE_MS = 60_000;
+
+export interface OncallChipController {
+  connected(): void;
+  disconnected(): void;
+  focused(): void;
+  connectorConfigChanged(): void;
+  settingChanged(): void;
+  /** Never rejects; ignores the failure backoff, renders, and returns the read. */
+  readNow(): Promise<OncallRead>;
+  dispose(): void;
+}
+
+export interface OncallChipControllerDeps {
+  item: StatusBarItemHandle;
+  cache: OncallNowCache;
+  enabled(): boolean;
+  isConnected(): boolean;
+  now(): number;
+  every(ms: number, fn: () => void): DisposableLike;
+}
+
+export function createOncallChipController(deps: OncallChipControllerDeps): OncallChipController {
+  const { item, cache } = deps;
+  let timer: DisposableLike | undefined;
+  const active = (): boolean => deps.enabled() && deps.isConnected();
+
+  const stop = (): void => {
+    timer?.dispose();
+    timer = undefined;
+  };
+  const start = (): void => {
+    stop();
+    if (active()) timer = deps.every(ONCALL_POLL_MS, () => void read({ maxAgeMs: 0 }));
+  };
+  const hide = (): void => item.hide();
+
+  const render = (r: OncallRead): void => {
+    if (!active()) {
+      hide();
+      return;
+    }
+    const view = formatOncallChip(
+      { enabled: true, connected: true, read: r, lastGood: cache.lastGood() },
+      deps.now(),
+    );
+    if (view === undefined) {
+      hide();
+      return;
+    }
+    item.text = view.text;
+    item.tooltip = view.tooltip;
+    item.command = view.command;
+    item.backgroundColor = view.backgroundColor;
+    item.show();
+  };
+
+  const read = async (opts: { maxAgeMs: number; ignoreBackoff?: true }): Promise<OncallRead> => {
+    if (!active()) return { kind: "disconnected" };
+    const r = await cache.get(opts);
+    // The setting or the connection may have changed during the await.
+    if (!active()) {
+      hide();
+      return r;
+    }
+    if (r.kind === "unsupported") stop();
+    render(r);
+    return r;
+  };
+
+  return {
+    connected: () => {
+      cache.clear();
+      if (!active()) return;
+      void read({ maxAgeMs: 0 });
+      start();
+    },
+    disconnected: () => {
+      stop();
+      cache.clear();
+      hide();
+    },
+    focused: () => {
+      void read({ maxAgeMs: ONCALL_FOCUS_MAX_AGE_MS });
+    },
+    connectorConfigChanged: () => {
+      void read({ maxAgeMs: 0 });
+    },
+    settingChanged: () => {
+      if (!active()) {
+        stop();
+        hide();
+        return;
+      }
+      void read({ maxAgeMs: 0 });
+      start();
+    },
+    // The command works with the chip setting off; the chip only follows the setting.
+    readNow: async () => {
+      const r = await cache.get({ maxAgeMs: 0, ignoreBackoff: true });
+      if (r.kind === "unsupported") stop();
+      render(r);
+      return r;
+    },
+    dispose: () => {
+      stop();
+      item.dispose();
+    },
   };
 }
