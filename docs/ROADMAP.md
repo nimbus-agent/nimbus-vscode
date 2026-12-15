@@ -192,8 +192,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Phase 8 — Your team and your day
 
-- **Standup, contribution and excellence briefs** · *reachable* — the `standup`, `negotiate`
-  and `excellence` agents.
 - **People on hover** · *reachable* — `people.get` on an author: their indexed activity.
 - **Morning briefing tab** · *reachable* — `briefing.latest` / `list` / `get` / `status`.
   Running a briefing now stays at the terminal.
@@ -201,6 +199,9 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
+- **`/standup` and `/excellence` in the `@nimbus` participant**, and streamed briefs —
+  the three team-day briefs run from the palette and the Agents view only, as a
+  gated call whose reply arrives whole.
 - **Raw SQL query panel** — revisits the no-raw-SQL rule deliberately, with
   `no-raw-sql-guard.test.ts` changed on purpose, not worked around.
 - **A lens on arrow-function consts** — TypeScript reports
@@ -326,6 +327,8 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | A read that lists an incident's remediation proposals **without storing them** (`incident.proposals` stores each row as it lists it, so the editor does not call it) | *Incidents* record tab |
 | An event when an on-call rotation or an incident record changes, so the chip and the Incidents view need not poll (5 minutes today) | The chip, *Incidents* |
 | The filesystem connector removing an item when its file is deleted (seen 2026-12-14: a removed file's item stayed in the index) | *Scan the Index for Secrets…* |
+| `ERR_STANDUP_IDENTITY_UNRESOLVED` naming `[user] mePersonId`, which the parser ignores (the key is `me_person_id`), a wording fix; the same message says it tried the OS user name, a tier `handleStandup` never feeds, so feed it or stop saying so (`tour.plan` moves with it) | *My standup* |
+| `agents.negotiate` reading `[user] me_person_id` as `handleStandup` does: it passes no override, so the key that resolves your standup and On-call brief does not resolve your contribution record, while its own `missing_user_identity` gap advises setting it (until then the tab says the key is not read, and the Gateway's advice is in the log) | *My contribution record* |
 
 Every earlier ask — Nimbus
 [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual

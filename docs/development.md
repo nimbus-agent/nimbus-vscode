@@ -422,6 +422,24 @@ item below says only "VS Code" is unchecked, that is why.
   - the brief tab: freshness first, the service-mapping line against an
     unmapped PagerDuty service, no addresses anywhere, and every link opening
     only if it is http(s).
+- **Phase 8, PR 1 (My standup, My contribution record, How are our services
+  doing?).** Not yet driven in a real editor. Check, against a live Gateway
+  12.7.4 or later:
+  - the standup, each window, with `me_person_id` set, with only `git config
+    user.email`, and with neither (the refusal's wording, and that the
+    Gateway's own message is only in the log); the preview's text and
+    omission; *Always send Agent Briefs here* covering all three briefs;
+  - the contribution record, each window, resolved and unresolved (including
+    with only `me_person_id` set, which 12.7.4 ignores here: the unresolved
+    sentence must say so, and the Gateway's `me_person_id` gap must be only in
+    the log); the preview's JSON showing no `personId`; a lane that fails (a
+    pass never run) reading *could not be measured*, never zero;
+  - excellence for a repository service, another declared service, a team from
+    the catalog, and all; a service removed from `nimbus.toml` since the
+    catalog was read (the reopened pick, the service gone from it); the teams
+    list showing no address, and an owner listed only by e-mail counted;
+  - a Gateway note that names `--person`, `--service` or `--team` shown once as
+    the terminal-option sentence, with each original in the log.
 
 ## Conventions
 

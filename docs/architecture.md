@@ -128,7 +128,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/scm/` | Dev-workflow trio (Generate Commit Message, Review Changes, Generate Tests, Generate Docstrings) and Draft Pull Request Description: pure diff/commit-message/review/generate modules plus `pr-description.ts`, `pr-url.ts`, `base-branch.ts`, `template.ts` and `contain-path.ts`, behind a `GitApiLike` seam, plus `commands.ts`, `pr-commands.ts`, `read-regular-file.ts` and `real-git.ts` (see below). |
 | `src/egress/` | The pre-flight gate: every agent-bound call routes through `gated-client.ts` (see below). Pure `leak-check.ts` / `preflight.ts`, the `gate.ts` decision table, and the `skip-store.ts` memento wrapper. |
 | `src/diagnostics/` | The lightbulb actions on an error or warning diagnostic. Pure core — `normalize.ts` (diagnostic message → index query: prepend the code, strip paths and positions, apply a per-`source` keep/drop policy to quoted tokens, reject anything too short to search on), `context.ts` (diagnostic + document → the payload, ±20 lines clamped by `clampContext`), `prompts.ts`, `actions.ts` (which actions to offer, and the single diagnostic they are offered for — one per lightbulb, by a total order, so several squiggles on a line cannot multiply the entries) — plus `commands.ts` over injected deps and `real-provider.ts`, the only file here touching `vscode`. Every action carries a `command` and no `edit`, and none sets `isPreferred`: selecting one must show a suggestion, and *Auto Fix* must never fire a model call. Explain and fix route through `gated-client.ts` under the `"diagnostic"` kind; prior-occurrences is a `searchRanked` read that reaches no model and is deliberately ungated. The fix reply is spliced back over **whole lines** — `context.ts` expands the diagnostic's range to line boundaries because `prompts.ts` asks the model for whole lines, and the two granularities must agree or a sub-token range (which is what tsserver and ESLint actually report) leaves the rest of the line behind. |
-| `src/briefs/` | The built-in agent briefs (`agentsWhy` / `agentsGhost` / `agentsConflicts` / `agentsHuddle` / `agentsJanitor` / `agentsPreflight`). Pure core — `catalog.ts` (the briefs as data), `render.ts` (brief → markdown, shared with the chat participant), `params.ts` (editor context → params, and the one place guaranteeing no **editor-derived** absolute path becomes a parameter — the prompted briefs pass user-typed refs verbatim and rely on the gate's leak warning), `namespace-store.ts` (per-workspace-folder memory of the last preflight namespace), `render-premortem.ts` and `premortem-command.ts` (the pre-mortem, under its own always-prompt kind), `render-oncall.ts` / `oncall-input.ts` / `oncall-command.ts` (the On-call brief: rendered from structure, the pick and the preview's meta, and the gated send with its refusals; it routes through `gateOncallBrief` under the `"brief"` kind) — plus `commands.ts`. The six built-in brief commands route through `gated-client.ts` under the `"brief"` egress kind, which prompts and is skippable per workspace; the pre-mortem routes through it under its own `"premortem"` kind, which always prompts. The chat participant's three ops briefs (`agentsCatchup` / `agentsExpert` / `agentsImpact`) route through the same seam but under the `"participant"` kind, which records rather than prompts — a modal must not interrupt a chat turn. Also `peek.ts` / `peek-hover.ts` — the `whyPeek` hover: a pure renderer plus the settle/supersede controller — behind `real-hover.ts`, which alongside `commands.ts` is the only `vscode`-touching code here. `agentsWhyPeek` is deliberately **not** gated: it takes no `timeoutMs`, returns synchronously, and carries no `brief` string or `AgentBriefBase`, so it never reaches a model. `test/unit/egress-choke-point.test.ts` discovers every `agents*` call shape in `src/` and asserts this is the only such exemption. |
+| `src/briefs/` | The built-in agent briefs (`agentsWhy` / `agentsGhost` / `agentsConflicts` / `agentsHuddle` / `agentsJanitor` / `agentsPreflight`). Pure core — `catalog.ts` (the briefs as data), `render.ts` (brief → markdown, shared with the chat participant), `params.ts` (editor context → params, and the one place guaranteeing no **editor-derived** absolute path becomes a parameter — the prompted briefs pass user-typed refs verbatim and rely on the gate's leak warning), `namespace-store.ts` (per-workspace-folder memory of the last preflight namespace), `render-premortem.ts` and `premortem-command.ts` (the pre-mortem, under its own always-prompt kind), `render-oncall.ts` / `oncall-input.ts` / `oncall-command.ts` (the On-call brief: rendered from structure, the pick and the preview's meta, and the gated send with its refusals; it routes through `gateOncallBrief` under the `"brief"` kind), `self-window.ts` / `excellence-input.ts` (the window and scope picks and the preview's meta for the three team-day briefs), `render-standup.ts` / `render-negotiate.ts` / `render-excellence.ts` / `render-self.ts` (their tabs, from structure) and `team-day-commands.ts` (*My standup*, *My contribution record* and *How are our services doing?* over injected deps, through `gateTeamDayBriefs` under the `"brief"` kind) — plus `commands.ts`. The six built-in brief commands route through `gated-client.ts` under the `"brief"` egress kind, which prompts and is skippable per workspace; the pre-mortem routes through it under its own `"premortem"` kind, which always prompts. The chat participant's three ops briefs (`agentsCatchup` / `agentsExpert` / `agentsImpact`) route through the same seam but under the `"participant"` kind, which records rather than prompts — a modal must not interrupt a chat turn. Also `peek.ts` / `peek-hover.ts` — the `whyPeek` hover: a pure renderer plus the settle/supersede controller — behind `real-hover.ts`, which alongside `commands.ts` is the only `vscode`-touching code here. `agentsWhyPeek` is deliberately **not** gated: it takes no `timeoutMs`, returns synchronously, and carries no `brief` string or `AgentBriefBase`, so it never reaches a model. `test/unit/egress-choke-point.test.ts` discovers every `agents*` call shape in `src/` and asserts this is the only such exemption. |
 
 ## The `src/egress/` choke point
 
@@ -2051,7 +2051,7 @@ imports no `vscode`; the tree view is created in `extension.ts`.
   Nimbus index.* (the incident was chosen, so "no active incident" would
   mislead); with a service, *No active incident on <service>…*; with `{}`, *No
   active incident is assigned to you…*. The identity warning
-  names `[user] mePersonId` and `"nimbus people list"` in **plain text**: a
+  names `me_person_id` under `[user]` and `"nimbus people list"` in **plain text**: a
   notification does not render Markdown, so backticks would show as backticks.
   A `-32601` latches `agents.oncall` and is said **before** the pick and the
   gate, so no preview is shown for a call that cannot run; a timeout says
@@ -2093,3 +2093,111 @@ imports no `vscode`; the tree view is created in `extension.ts`.
   `"incident"`: it needs an incident, a service or your identity, none of which
   is an editor path, and `offerFor` returns nothing for it, so the panel never
   offers it on every file.
+
+## Your team and your day (PR 1)
+
+*My standup* (`agents.standup`), *My contribution record* (`agents.negotiate`)
+and *How are our services doing?* (`agents.excellence`) are three more gated
+briefs, from the palette and the Agents view. They reach a model, so each shows
+the pre-flight preview first. `src/briefs/team-day-commands.ts` holds the three
+flows over injected deps; the picks and the preview's meta are pure
+(`self-window.ts`, `excellence-input.ts`), and each tab is rendered from the
+structured brief, never the Gateway's prose.
+
+- **The `"brief"` kind, no kind of its own.** The three send under the existing
+  `"brief"` kind, so *Always send Agent Briefs here* covers them with the other
+  briefs. Rejected: a kind of their own, as the pre-mortem has. The pre-mortem
+  writes on the Gateway; these three only read, and the preview already says
+  what leaves, so a second skip key would only add a prompt for the same
+  decision.
+- **A lazy seam, not `gateRawBriefs`.** `gateTeamDayBriefs(getClient, gate,
+  withProgress)` has the shape of `gateOncallBrief`: the gate's check first,
+  then the live client, else `GatewayNotConnected`, with `timeoutMs: 120_000`
+  since synthesis can outlast the client's 30 s default. `gateRawBriefs`
+  captures one client, and every flow here opens a Quick Pick before the gate,
+  so a reconnect during the pick would send through a closed client.
+- **Wire objects built from named fields.** Each wire object is assembled key
+  by key, never spread, so a caller's extra key cannot reach the Gateway and the
+  preview is the exact bytes sent. The contribution record's params type
+  (`NegotiateSelfParams`) is `{ sinceMs? }` and nothing else: the client's type
+  also takes a `personId`, which would ask for a colleague's record, and the
+  extension never sends it. **A colleague's `personId` is never sent**, so the
+  record is only ever about you, and a result the Gateway marks `isOther` is
+  not opened (*Nimbus returned a contribution record about someone other than
+  you…*). A contribution record about a colleague stays at the terminal.
+- **The window picks.** Each flow asks for a window first, Enter on the first
+  item being the Gateway's default: the standup *Last 24 hours*, *Last 3 days*
+  (covers a weekend), *Last 7 days*; the contribution record *Last 90 days*,
+  *Last 6 months*, *Last 12 months* (the Gateway's 365-day ceiling); excellence
+  *Last 30 days*, *Last 7 days*, *Last 90 days* as `windowDays`. A custom
+  duration box was rejected: nobody types milliseconds.
+- **The two `sinceMs`.** The standup's result carries `query.sinceMs` as an
+  **absolute** cutoff; the contribution record's carries the **duration**.
+  Rendering the second as a date gives *since 1970*, the first as a duration a
+  window of 56 years, so each renderer reads its own.
+- **Excellence's scope comes from the catalog.** One pick over `servicesList`
+  (the shared 5-minute catalog): *All declared services*, the repository's
+  declared services, the other declared services, then **teams** derived from
+  the catalog's owners, most services first, at most 50. Only `declared`
+  services are offered, since the Gateway refuses any other. A team is a string
+  read from an owner's value, never typed by the user, and a value shaped like
+  an e-mail address is never listed as a team or shown anywhere. A catalog that
+  cannot be read still offers *All declared services*, with the reason.
+- **A refused service reopens the pick.** The catalog's `declared` can lag the
+  Gateway's `nimbus.toml`, so the Gateway may answer `-32602` *is not a declared
+  service*. The message offers *Choose a Service…*, which reopens the scope pick
+  (the catalog read again). The refused service is marked undeclared for the
+  rest of that run, so it is left out as a service while its owners still count
+  toward their teams.
+- **Gateway notes that name a terminal flag.** `withoutFlagAdvice` finds a gap
+  whose detail or remediation says to pass `--person`, `--service` or `--team`,
+  none of which the editor has. The first such note becomes `FLAG_NOTE` (*The
+  Gateway left a note that refers to a terminal option; it is in the Nimbus
+  log.*), later ones are dropped, and every original is logged at info, one line
+  each.
+- **Unknown is not zero.** A missing or non-numeric count reads *unknown*; a
+  lane that failed reads *could not be measured*, with the data gaps saying why.
+  Neither is ever drawn as `0`, which would read as a quiet week.
+- **No e-mail addresses.** A name, a display name or an owner shaped like an
+  e-mail address is never shown (`src/email-shaped.ts`; a person's name falls
+  back to *you*). An owner that is **only** an address is counted: *N owners
+  listed by e-mail address*, after any named owners.
+- **Who you are, and why the contribution record says `me_person_id` does not
+  apply.** The three briefs resolve you differently on Gateway 12.7.4, and the
+  tabs say so rather than printing *nothing happened* over *Nimbus does not know
+  who you are*. The **standup** uses `me_person_id` under `[user]`, then `git
+  config user.email` on the Gateway's machine, and never the OS user name. The
+  **contribution record** uses `git config user.email`, then the OS user name
+  matched against an indexed GitHub login, and passes no override, so it does
+  **not** read `me_person_id`. Its unresolved sentence says so (setting the key,
+  which fixes the standup, does not fix this), and the Gateway's own
+  `missing_user_identity` gap, which advises that key, is kept out of the tab
+  and logged. The **On-call brief** uses `me_person_id`, then `git config
+  user.email`. An `os` source is described as a guess, and an override id with
+  no person row says a section may be empty for that reason. Gateway asks for
+  both gaps are in `docs/ROADMAP.md`.
+- **The standup's own refusal.** `ERR_STANDUP_IDENTITY_UNRESOLVED` is matched on
+  the token alone, before any code; its message names `[user] mePersonId`, which
+  the Gateway's parser ignores (the key is `me_person_id`), so the extension's
+  warning replaces it and the Gateway's text is logged at info only.
+- **The Phase 7 correction.** The On-call brief's identity warning and its
+  *Incidents assigned to me* detail said `[user] mePersonId`, and the detail
+  offered an OS user name tier; both were wrong for 12.7.4. They now name
+  `me_person_id` under `[user]`, and the second drops the OS tier. The `{}`
+  omission (*The Gateway looks up who you are itself; it may run git config
+  user.email…*) is now the one `SELF_LOOKUP_OMISSION` the three new briefs
+  share.
+- **Tabs.** Each opens `Nimbus — <label>.md` (the catalog's label), read-only,
+  with no H1: the title is the tab's. Third-party text goes through the shared
+  escapers and every link through `safeExternalUrl`; no local directory path is
+  pasted.
+- **Errors and logs.** Only the gated call sits in the `try`, so a render or
+  open failure never offers *Retry*. A `-32601` latches that method until
+  reconnect and is said before the pick and the preview; a timeout reads *did
+  not answer within 2 minutes* with *Retry*. Every failure logs the method and
+  the JSON-RPC code; the Gateway's message is logged, at info, only for the
+  errors the extension maps (the standup refusal, the undeclared service, a
+  rejected request), since an unmapped message is third-party text.
+- **Not offered on the context panel.** The new `BriefContext` members `"self"`
+  and `"serviceScope"` return nothing from `offerFor`: nothing in the file being
+  read supplies them, and excellence's team arm and window cannot be asked there.
