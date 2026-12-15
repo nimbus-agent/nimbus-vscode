@@ -260,6 +260,78 @@ describe("oncall chip controller", () => {
     expect(held.s.shows).toBe(0);
   });
 
+  it("a read pending across a reconnect is dropped", async () => {
+    const st = { enabled: true, connected: true, shows: 0, timers: 0, live: 0 };
+    let release: (r: OncallRead) => void = () => {};
+    let first = true;
+    const item: StatusBarItemHandle = {
+      text: "",
+      tooltip: undefined,
+      command: undefined,
+      backgroundColor: undefined,
+      show: () => {
+        st.shows++;
+      },
+      hide: () => {},
+      dispose: () => {},
+    };
+    const cache: OncallNowCache = {
+      get: () => {
+        if (first) {
+          first = false;
+          return new Promise<OncallRead>((r) => {
+            release = r;
+          });
+        }
+        return Promise.resolve({ kind: "no_data" } as unknown as OncallRead);
+      },
+      lastGood: () => undefined,
+      clear: () => {},
+    };
+    const c = createOncallChipController({
+      item,
+      cache,
+      enabled: () => st.enabled,
+      isConnected: () => st.connected,
+      now: () => T0,
+      every: () => {
+        st.live++;
+        return {
+          dispose: () => {
+            st.live--;
+          },
+        };
+      },
+    });
+    c.connected();
+    c.disconnected();
+    c.connected();
+    release({ kind: "unsupported", message: "old" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(st.live).toBe(1);
+    expect(st.shows).toBe(0);
+  });
+
+  it("readNow while disconnected returns disconnected without a get; setting off still reads", async () => {
+    const { s, c } = setup({ connected: false });
+    expect(await c.readNow()).toEqual({ kind: "disconnected" });
+    expect(s.gets).toEqual([]);
+    s.connected = true;
+    s.enabled = false;
+    const r = await c.readNow();
+    expect(r.kind).toBe("ok");
+    expect(s.gets).toEqual([{ maxAgeMs: 0, ignoreBackoff: true }]);
+  });
+
+  it("connected() and focused() with the setting off read nothing and start no timer", async () => {
+    const { s, c, live, flush } = setup({ enabled: false });
+    c.connected();
+    c.focused();
+    await flush();
+    expect(s.gets).toEqual([]);
+    expect(live()).toHaveLength(0);
+  });
+
   it("dispose stops the timer and disposes the item", async () => {
     const { s, c, live, flush } = setup();
     c.connected();

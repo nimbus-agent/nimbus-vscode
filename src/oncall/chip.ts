@@ -159,6 +159,8 @@ export interface OncallChipControllerDeps {
 export function createOncallChipController(deps: OncallChipControllerDeps): OncallChipController {
   const { item, cache } = deps;
   let timer: DisposableLike | undefined;
+  // Bumped on connect and disconnect: a read begun on an older connection is dropped.
+  let generation = 0;
   const active = (): boolean => deps.enabled() && deps.isConnected();
 
   const stop = (): void => {
@@ -193,7 +195,9 @@ export function createOncallChipController(deps: OncallChipControllerDeps): Onca
 
   const read = async (opts: { maxAgeMs: number; ignoreBackoff?: true }): Promise<OncallRead> => {
     if (!active()) return { kind: "disconnected" };
+    const mine = generation;
     const r = await cache.get(opts);
+    if (mine !== generation) return r;
     // The setting or the connection may have changed during the await.
     if (!active()) {
       hide();
@@ -206,12 +210,14 @@ export function createOncallChipController(deps: OncallChipControllerDeps): Onca
 
   return {
     connected: () => {
+      generation++;
       cache.clear();
       if (!active()) return;
       void read({ maxAgeMs: 0 });
       start();
     },
     disconnected: () => {
+      generation++;
       stop();
       cache.clear();
       hide();
@@ -233,7 +239,10 @@ export function createOncallChipController(deps: OncallChipControllerDeps): Onca
     },
     // The command works with the chip setting off; the chip only follows the setting.
     readNow: async () => {
+      if (!deps.isConnected()) return { kind: "disconnected" };
+      const mine = generation;
       const r = await cache.get({ maxAgeMs: 0, ignoreBackoff: true });
+      if (mine !== generation) return r;
       if (r.kind === "unsupported") stop();
       render(r);
       return r;
