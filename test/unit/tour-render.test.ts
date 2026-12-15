@@ -197,7 +197,6 @@ describe("commandBlock", () => {
     "nimbus why @HOME",
     "nimbus why =ls",
     'nimbus why "\\\\server\\share\\a.ts"',
-    'nimbus why "\\\\server\\share\\a.ts"',
     'nimbus why "/tmp/a\\b.ts"',
     "nimbus why C:\\repo\\a.ts --line 3",
     'nimbus why a"b"c',
