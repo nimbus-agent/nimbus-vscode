@@ -11498,9 +11498,17 @@ describe("the team-day briefs", () => {
       await cmd(f, "nimbus.brief.negotiate")({ personId: "x" });
       expect(agentsNegotiate).toHaveBeenCalledTimes(1);
       expect(agentsNegotiate).toHaveBeenCalledWith({}, { timeoutMs: 120_000 });
-      // Through the gate: its preview was shown before the send.
+      // Through the gate: its preview, naming the call, was shown before the send.
       const warn = f.deps.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
-      expect(warn).toHaveBeenCalled();
+      const preview = warn.mock.calls.findIndex(
+        (c) =>
+          c[0] === "Send this to the Nimbus agent?" &&
+          JSON.stringify(c[1]).includes("agents.negotiate"),
+      );
+      expect(preview).toBeGreaterThanOrEqual(0);
+      const shownAt = warn.mock.invocationCallOrder[preview] ?? Number.POSITIVE_INFINITY;
+      const sentAt = agentsNegotiate.mock.invocationCallOrder[0] ?? Number.NEGATIVE_INFINITY;
+      expect(shownAt).toBeLessThan(sentAt);
     } finally {
       teardown(f);
     }

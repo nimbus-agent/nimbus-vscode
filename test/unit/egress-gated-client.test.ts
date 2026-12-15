@@ -739,6 +739,27 @@ describe("gateTeamDayBriefs", () => {
         expect(TEAM_DAY_TIMEOUT_MS).toBe(120_000);
       });
 
+      test("runs the send inside the progress body, under the given title", async () => {
+        const calls: unknown[][] = [];
+        const titles: string[] = [];
+        const seen: number[] = [];
+        const g = gateTeamDayBriefs(
+          () => fakeClient("A", calls),
+          fakeGate("send"),
+          async (title, body) => {
+            titles.push(title);
+            seen.push(calls.length);
+            const result = await body();
+            seen.push(calls.length);
+            return result;
+          },
+        );
+        await call(g);
+        expect(titles).toEqual(["t"]);
+        expect(seen).toEqual([0, 1]);
+        expect(calls.map((c) => c[1])).toEqual([METHOD[member]]);
+      });
+
       test("getClient is called only after check resolves send", async () => {
         const calls: unknown[][] = [];
         let current = fakeClient("A", calls);
