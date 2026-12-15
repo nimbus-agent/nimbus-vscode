@@ -1,7 +1,7 @@
 import type { IncidentSummary, OncallParams } from "@nimbus-dev/client";
 import type { EgressMeta } from "../egress/preflight.js";
 import { incidentDescription } from "../incidents/list.js";
-import { plainLine } from "../markdown-text.js";
+import { oneLine, plainLine } from "../markdown-text.js";
 import type { QuickPickItemLike } from "../vscode-shim.js";
 
 // Pure: what the user picks for the on-call brief, and what the pre-flight
@@ -76,11 +76,21 @@ export function oncallPickItems(
 }
 
 export function validateOncallService(v: string): string | undefined {
-  if (/[\r\n\u2028\u2029]/.test(v.trim())) return "One line only.";
   const t = v.trim();
+  if (oneLine(t) !== t) return "One line only.";
   if (t === "") return "Enter a service id.";
   if (t.length > SERVICE_MAX) return "At most 64 characters.";
   return undefined;
+}
+
+// The one place a service becomes what is sent and previewed. Callers validate
+// first; a value that slips past them is a bug, not user input.
+function normalisedService(v: string): string {
+  const t = v.trim();
+  if (t === "" || t.length > SERVICE_MAX || oneLine(t) !== t) {
+    throw new Error("oncall: the service id was not validated");
+  }
+  return t;
 }
 
 export function oncallParams(t: OncallTarget): OncallParams {
@@ -90,7 +100,7 @@ export function oncallParams(t: OncallTarget): OncallParams {
     case "incident":
       return { incidentId: t.incidentId };
     case "service":
-      return { service: t.service.trim() };
+      return { service: normalisedService(t.service) };
   }
 }
 
@@ -114,7 +124,7 @@ export function oncallMeta(t: OncallTarget): EgressMeta {
       return {
         action: "On-call brief",
         files: [],
-        inputs: [`service: ${t.service.trim()}`],
+        inputs: [`service: ${plainLine(normalisedService(t.service), SERVICE_MAX)}`],
         omissions: [],
       };
   }

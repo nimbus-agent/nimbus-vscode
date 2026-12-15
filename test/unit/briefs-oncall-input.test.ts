@@ -83,6 +83,20 @@ describe("oncallPickItems", () => {
   });
 });
 
+describe("separators", () => {
+  test("carry no choice", () => {
+    for (const list of [
+      { ok: true as const, records: [summary({})] },
+      { ok: true as const, records: [] },
+      { ok: false as const, reason: "x" },
+    ]) {
+      for (const i of oncallPickItems(list, NOW)) {
+        if (i.kind === -1) expect(i.choice).toBeUndefined();
+      }
+    }
+  });
+});
+
 describe("validateOncallService", () => {
   test("bounds", () => {
     expect(validateOncallService("   ")).toBe("Enter a service id.");
@@ -90,6 +104,9 @@ describe("validateOncallService", () => {
     expect(validateOncallService("a".repeat(65))).toBe("At most 64 characters.");
     expect(validateOncallService("  pay  ")).toBeUndefined();
     expect(validateOncallService("a\nb")).toBe("One line only.");
+    for (const c of ["\f", "\v", "\u0085", "\u2028"]) {
+      expect(validateOncallService(`a${c}b`)).toBe("One line only.");
+    }
   });
 });
 
@@ -108,6 +125,19 @@ describe("oncallParams", () => {
       const p = oncallParams(t);
       expect("incidentId" in p && "service" in p).toBe(false);
     }
+  });
+});
+
+describe("service normalisation", () => {
+  test("params and meta refuse what validation refuses", () => {
+    for (const bad of ["", "   ", "a".repeat(65), "a\nb", "a\fb"]) {
+      const t = { kind: "service" as const, service: bad };
+      expect(() => oncallParams(t)).toThrow(Error);
+      expect(() => oncallMeta(t)).toThrow(Error);
+    }
+    const ok = { kind: "service" as const, service: ` ${"a".repeat(64)} ` };
+    expect(oncallParams(ok)).toEqual({ service: "a".repeat(64) });
+    expect(oncallMeta(ok).inputs).toEqual([`service: ${"a".repeat(64)}`]);
   });
 });
 
