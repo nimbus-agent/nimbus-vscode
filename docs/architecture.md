@@ -2125,8 +2125,9 @@ structured brief, never the Gateway's prose.
   record is only ever about you, and a result the Gateway marks `isOther` is
   not opened (*Nimbus returned a contribution record about someone other than
   you…*). A contribution record about a colleague stays at the terminal.
-- **The window picks.** Each flow asks for a window first, Enter on the first
-  item being the Gateway's default: the standup *Last 24 hours*, *Last 3 days*
+- **The window picks.** Each flow asks for a window (service health asks for
+  its scope first and its window second), Enter on the first item being the
+  Gateway's default: the standup *Last 24 hours*, *Last 3 days*
   (covers a weekend), *Last 7 days*; the contribution record *Last 90 days*,
   *Last 6 months*, *Last 12 months* (the Gateway's 365-day ceiling); excellence
   *Last 30 days*, *Last 7 days*, *Last 90 days* as `windowDays`. A custom
@@ -2141,7 +2142,7 @@ structured brief, never the Gateway's prose.
   the catalog's owners, most services first, at most 50. Only `declared`
   services are offered, since the Gateway refuses any other. A team is a string
   read from an owner's value, never typed by the user, and a value shaped like
-  an e-mail address is never listed as a team or shown anywhere. A catalog that
+  an e-mail address is never listed as a team or shown as an owner. A catalog that
   cannot be read still offers *All declared services*, with the reason.
 - **A refused service reopens the pick.** The catalog's `declared` can lag the
   Gateway's `nimbus.toml`, so the Gateway may answer `-32602` *is not a declared
@@ -2185,8 +2186,9 @@ structured brief, never the Gateway's prose.
   offered an OS user name tier; both were wrong for 12.7.4. They now name
   `me_person_id` under `[user]`, and the second drops the OS tier. The `{}`
   omission (*The Gateway looks up who you are itself; it may run git config
-  user.email…*) is now the one `SELF_LOOKUP_OMISSION` the three new briefs
-  share.
+  user.email…*) is now the one `SELF_LOOKUP_OMISSION` shared by the standup,
+  the contribution record and the On-call brief's `{}` arm; service health
+  is not about you, so it has none.
 - **Tabs.** Each opens `Nimbus — <label>.md` (the catalog's label), read-only,
   with no H1: the title is the tab's. Third-party text goes through the shared
   escapers and every link through `safeExternalUrl`; no local directory path is
