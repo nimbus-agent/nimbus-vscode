@@ -440,6 +440,28 @@ item below says only "VS Code" is unchecked, that is why.
     list showing no address, and an owner listed only by e-mail counted;
   - a Gateway note that names `--person`, `--service` or `--team` shown once as
     the terminal-option sentence, with each original in the log.
+- **Phase 8, PR 2 (the morning briefing, a tour, the people card).** Not yet
+  driven in a real editor. Check, against a live Gateway 12.7.4 or later:
+  - *Show Morning Briefing* with a run today, a run from yesterday (the
+    not-today line), briefing disabled, a demo Gateway, and never run (each
+    message's wording); *Show Earlier Briefings…* including a failed run, and a
+    run pruned between the list and the click (the pick reopens); the tab in the
+    editor and in the Markdown preview — nothing fetched, nothing clickable
+    inside the fence;
+  - *Show a Tour…* on a Gateway with several roots (the statement holds), with
+    no incidents (`oncall` skipped), and each shown command pasted into
+    PowerShell, `cmd.exe` and a POSIX shell; on Windows, whether the `why`
+    step's command is shown or hidden (an unquoted path is hidden);
+  - *Show Person* from a *Your branch* reviewer row and from the palette after
+    *Who owns this?* and after a standup; a second click inside 10 minutes
+    making no call (the Gateway's log); the time a `people.get` takes on the
+    tester's index, recorded in `docs/architecture.md`'s *Your team and your
+    day (PR 2)*; no address anywhere on the card or in the log;
+  - a reviewer row clicked after a reconnect, before the view reloads, opening
+    the pick rather than sending the old id; and a **direct connected →
+    connected Gateway swap** (no disconnected state between the two), checking
+    whether the reviewer map briefly rebuilds from the old Gateway's reviews
+    before the watcher re-reads — unchecked so far.
 
 ## Conventions
 

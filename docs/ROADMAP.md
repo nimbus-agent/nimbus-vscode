@@ -33,6 +33,8 @@ three verdicts in the [coverage map](#the-coverage-map):
   a standing rule: the gateway's owner decision of 2026-11-26 is that the editor
   approves nothing, reconsidered in its Phase 19. (Approval prompts raised by the
   editor's *own* calls are different: those are answered in the editor today.)
+  Running a briefing now, a tour's steps and a colleague's contribution record
+  stay there too, by the owner rulings of 2026-12-15.
 - **Not for the editor** — with the reason: administration, one-time setup, or a
   surface that suits another client better.
 
@@ -137,13 +139,23 @@ otherwise switch to.
 | Index health | `nimbus status`, `nimbus diag` | ✅ the troubleshooter |
 | Set up a built-in connector the first time | `nimbus connector auth` | Not for the editor — one-time setup |
 
+### Your team and your day
+
+| Capability | CLI | Editor |
+| --- | --- | --- |
+| Your standup, your contribution record, how your services are doing | `nimbus standup` / `negotiate` / `excellence` | ✅ *My standup*, *My contribution record*, *How are our services doing?*, behind the pre-flight gate |
+| A colleague's contribution record | `nimbus negotiate --person` | Shown here, done at the terminal — the editor never sends a `personId` |
+| The morning briefing, and earlier ones | `nimbus briefing` | ✅ *Show Morning Briefing*, *Show Earlier Briefings…* |
+| A tour of what the index holds | `nimbus wow` | ✅ *Show a Tour…*, each command as text to copy; a tour of one repository is a [Gateway ask](#gateway-asks) |
+| Who a person is | `nimbus people` | ✅ *Show Person*, for a reviewer, an owner or you; on the blame hover, a [Gateway ask](#gateway-asks) |
+
 ### Outside the editor's job
 
 | Capability | Verdict |
 | --- | --- |
 | SCIM, policy, identity, team vault, federation, LAN pairing | Not for the editor — administration |
 | Model management, voice, media, the desktop's computer use | Not for the editor — not coding work |
-| Install an extension; create a standing rule; run a briefing now | Shown here, done at the terminal ([Phase 8](#phase-8--your-team-and-your-day), [Later](#later-part-1)) |
+| Install an extension; create a standing rule; run a briefing now | Shown here, done at the terminal (the morning briefing tab shows `nimbus briefing now`; [Later](#later-part-1) for the other two) |
 | A page you are looking at in the browser | The browser extension's job ([`nimbus-web-clipper`](https://github.com/nimbus-agent/nimbus-web-clipper)) |
 
 ---
@@ -189,13 +201,6 @@ in the troubleshooter have all shipped.
 
 Nothing left here: the service catalog and deploy check, ownership, the decisions,
 glossary and changelog briefs, and feature flags in the editor have all shipped.
-
-### Phase 8 — Your team and your day
-
-- **People on hover** · *reachable* — `people.get` on an author: their indexed activity.
-- **Morning briefing tab** · *reachable* — `briefing.latest` / `list` / `get` / `status`.
-  Running a briefing now stays at the terminal.
-- **Tour of a repository** · *reachable* — `tour.plan` for a repository you are new to.
 
 ### Later (Part 1)
 
@@ -310,6 +315,8 @@ which owns the width of the client surface.
 | Ask | For |
 | --- | --- |
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
+| A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
+| `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
 
 `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every other method the earlier table
 listed, the per-call timeout on `agentInvoke` / `askStream` included.
@@ -329,6 +336,10 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | The filesystem connector removing an item when its file is deleted (seen 2026-12-14: a removed file's item stayed in the index) | *Scan the Index for Secrets…* |
 | `ERR_STANDUP_IDENTITY_UNRESOLVED` naming `[user] mePersonId`, which the parser ignores (the key is `me_person_id`), a wording fix; the same message says it tried the OS user name, a tier `handleStandup` never feeds, so feed it or stop saying so (`tour.plan` moves with it) | *My standup* |
 | `agents.negotiate` reading `[user] me_person_id` as `handleStandup` does: it passes no override, so the key that resolves your standup and On-call brief does not resolve your contribution record, while its own `missing_user_identity` gap advises setting it (until then the tab says the key is not read, and the Gateway's advice is in the log) | *My contribution record* |
+| An author→person lookup, so the people card can sit on the blame hover: `agents.whyPeek` returning the blame author's person id, or a model-free lookup by name or e-mail (the hover holds a name and an address, never an id) | *Show Person*, the blame hover |
+| An index on `item(author_id)`, so `people.get`'s item count is not a full table scan (today each card costs one, which is why it is read only on a click and cached, misses included) | *Show Person* |
+| `tour.plan` with a root or repository parameter, so the tour can be about the folder open here (today its first step takes the first configured root with indexed code) | *Show a Tour…* |
+| `tour.plan` quoting every path that holds a backslash: an unquoted Windows path (`C:\repo\a.ts`) fails the editor's command allowlist, so on Windows that step's command is hidden | *Show a Tour…* |
 
 Every earlier ask — Nimbus
 [Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual

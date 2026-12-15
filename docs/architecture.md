@@ -116,10 +116,14 @@ code paths without a running editor — including, where it is worth it, a
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
 | `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
 | `src/incidents/` | The Incidents view (`nimbus.incidentsView`, Phase 7, PR 2). Pure `client.ts` (the `IncidentsClientLike` seam: `incidentList` / `incidentGet` / `incidentTimeline` / `incidentFindings` and nothing else), `list.ts` (the two reads merged, one status, rows), `incidents-view.ts` (`createDataView`, the host-held row map, the visible-only refresh), `render-record.ts` / `render-timeline.ts` / `render-findings.ts`, `remediate.ts` (command text, never run) and `errors.ts`, plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. See *On call from the editor (PR 2)*. |
+| `src/briefing/` | The morning briefing (Phase 8, PR 2). `client.ts` (the `BriefingClientLike` seam: `briefingLatest` / `briefingList` / `briefingGet` / `briefingStatus` and nothing else, the error classifier, and the one latch the four methods share), pure `render.ts` (the extension's header, the freshness lines, the Gateway's Markdown fenced, the no-run messages) and `pick.ts` (the earlier-briefings items), plus `commands.ts` over injected deps. No `vscode`, reaches no model, writes nothing, so outside the pre-flight gate. See *Your team and your day (PR 2)*. |
+| `src/tour/` | *Show a Tour…* (Phase 8, PR 2). `client.ts` (`TourClientLike`: `tourPlan` only, and the two refusal sentences), pure `render.ts` (the tab, and `commandBlock`, the allowlist a step's command must pass to be shown), plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. |
+| `src/people/` | The people card (Phase 8, PR 2). `client.ts` (`PeopleClientLike`: `peopleGet` only), pure `person-id.ts` (`isSendablePersonId`), `known-people.ts` (the registry of people met in this window, and `ownershipPeople`), `person-cache.ts` (the cache, misses included) and `render.ts` (the card and its title), plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. |
+| `src/email-shaped.ts` | `isEmailShaped` and `nameOr`: the one e-mail-shape test behind every name, owner and person id the Phase 8 surfaces render or register. See *Your team and your day (PR 2)*. |
 | `src/security/` | The index secret scan (Phase 6, PR 2). Pure `scope.ts` (the scope pick, and `dropSnippets`, where `context_snippet` is dropped), `findings.ts` (sorting and the findings tab), `locate.ts` (a code finding → its file, via `queryItems`) and `open-finding.ts` (`safeRepoPath` + `realpath` containment); `commands.ts` holds the injected seams. No `vscode` import, no model: outside the pre-flight gate. See *Before you merge (PR 2)*. |
 | `src/services/` | The service catalog and deploy checks (Phase 5). Pure `repo-urn.ts` (forge repo → catalog URN, `servicesForRepo`), `owners.ts` (one service's ownership line), `client.ts` (the `ServicesClientLike` seam), `catalog-cache.ts` (one `servicesList({ limit: 1000 })`, 5-minute TTL, a `truncated` note) and `deploy-check.ts` (`DeployCheckCache`, 2-minute TTL, keyed service + branch). No `vscode` import and no model: outside the pre-flight gate. See *Services and the deploy check*. |
 | `src/flags/` | Feature flags from the local index. Pure `flags-cache.ts` (`flagsList({ service, limit: 500 })` per declared service, 5-minute TTL), `flag-hover.ts` (the hover's word and segment matching and its text), `render-list.ts` and `commands.ts` (*Show Feature Flags…*); `real-flags-hover.ts` is the only file here touching `vscode`. No model, so outside the pre-flight gate. See *Know the code you're reading*. |
-| `src/branch/` | *Your branch* (`nimbus.branchView`, the build status-bar item and its notification). Pure throughout — `remote.ts` (git remote → forge service and repo, plus `nimbus.branch.forgeHosts`), `ci.ts` (a run's conclusion, read from the index), `threads.ts` (review comments → ordered threads), `watcher.ts` (one immutable `BranchState`, coalesced and fenced), `rows.ts` / `branch-view.ts`, `status-bar.ts`, `notify.ts` (when a finished build is news), `sync-now.ts` and `safety.ts` (only http(s) links, only paths inside the repository); and the review walkthrough — `handled.ts` (local *handled* marks), `walkthrough.ts` (order and stepping), `card.ts` (the hover card's text and links) and `walk-controller.ts` (the active step). `binary-file.ts` reads a file's first 8,000 bytes for a NUL, over node's `fs`, to tell a binary file from a missing one when VS Code refuses to open it. `real-branch.ts` is the only file here touching `vscode`: the step's line decoration, the two-part hover and the read-only thread documents. Every read is a local-index read that reaches no model, so the surface sits outside the pre-flight gate; see *Your branch* below. |
+| `src/branch/` | *Your branch* (`nimbus.branchView`, the build status-bar item and its notification). Pure throughout — `remote.ts` (git remote → forge service and repo, plus `nimbus.branch.forgeHosts`), `ci.ts` (a run's conclusion, read from the index), `threads.ts` (review comments → ordered threads), `watcher.ts` (one immutable `BranchState`, coalesced and fenced), `rows.ts` / `branch-view.ts` (with the reviewer rows' host-held person map, see *Your team and your day (PR 2)*), `status-bar.ts`, `notify.ts` (when a finished build is news), `sync-now.ts` and `safety.ts` (only http(s) links, only paths inside the repository); and the review walkthrough — `handled.ts` (local *handled* marks), `walkthrough.ts` (order and stepping), `card.ts` (the hover card's text and links) and `walk-controller.ts` (the active step). `binary-file.ts` reads a file's first 8,000 bytes for a NUL, over node's `fs`, to tell a binary file from a missing one when VS Code refuses to open it. `real-branch.ts` is the only file here touching `vscode`: the step's line decoration, the two-part hover and the read-only thread documents. Every read is a local-index read that reaches no model, so the surface sits outside the pre-flight gate; see *Your branch* below. |
 | `src/logging.ts` | Output-channel logger. **Never** `console` in `src/` (Biome's `noConsole`). |
 | `src/command-failure.ts` | `reportCommandFailure` — what a throw out of a command handler means, in one place: an `EgressCancelled` from the pre-flight preview is a normal outcome and stays silent; anything else is logged *and* surfaced. Shared by the SCM and diagnostics command families, which each held a byte-identical copy, so the two cannot drift into disagreeing about what a cancellation is. |
 | `src/html-escape.ts` | `escapeHtml`, the one HTML escaper behind every webview surface — the chat webview, the context panel and the consent-details page. It imports nothing, so all three bundles can inline it; the two webview renderers re-export it rather than keeping a copy each. |
@@ -1882,7 +1886,9 @@ denial is never reported as a failure; the **ambient context panel**
 (`nimbus.contextView`, see *The `src/context/` cadence* above); an **Incidents** view
 (`nimbus.incidentsView`, the tenth, after *Your branch*) with record, timeline
 and findings tabs and the gated **On-call brief** (see *On call from the editor
-(PR 2)* below); the six
+(PR 2)* below); the **morning briefing**, **a tour of the index** and the
+**people card**, three ungated local reads (see *Your team and your day (PR 2)*
+below); the six
 **built-in briefs** and **blame on hover**; the **diagnostic actions** on the
 lightbulb; the **"Preview what leaves" pre-flight gate** in front of every
 agent-bound call among them (see *The `src/egress/` choke point* above); plus
@@ -2205,3 +2211,186 @@ structured brief, never the Gateway's prose.
 - **Not offered on the context panel.** The new `BriefContext` members `"self"`
   and `"serviceScope"` return nothing from `offerFor`: nothing in the file being
   read supplies them, and excellence's team arm and window cannot be asked there.
+
+## Your team and your day (PR 2)
+
+*Show Morning Briefing*, *Show Earlier Briefings…*, *Show a Tour…* and *Show
+Person* are four commands over three reads of the local index:
+`briefing.latest` / `list` / `get` / `status`, `tour.plan` and `people.get`.
+None reaches a model or writes, so none is gated. `src/briefing/`, `src/tour/`
+and `src/people/` each hold a one-interface client seam, pure renderers and a
+`commands.ts` over injected deps, with no `vscode` import.
+`test/unit/egress-choke-point.test.ts` checks that no file under the three
+imports `egress/gated-client`, makes a gated call or an `agents*` call, or
+touches a terminal (`createTerminal`, `sendText`).
+
+### The morning briefing
+
+- **Read, never run.** The editor never calls `briefing.runNow` (owner ruling
+  2026-12-15): it composes and stores a new run and may raise a desktop
+  notification. The client does not type it, `BriefingClientLike` has no slot
+  for it, and the choke-point test fails if either spelling of the name
+  appears anywhere in `src/`. The tab ends with `nimbus briefing now` as text to
+  run at the terminal and says why the editor does not run it.
+- **Nothing polls.** Each command reads when run. There is no timer, focus
+  listener, chip or context-panel signal, and no `briefing.ready` listener:
+  the client types no subscriber for that event, a client ask in
+  `docs/ROADMAP.md`.
+- **Our header, the Gateway's Markdown fenced.** The briefing's Markdown
+  restates mail subjects, calendar entries and ticket titles. The Gateway
+  hardens them, but that is the Gateway's rule, not one this extension can
+  test. So the header is built from the typed run — `# Morning briefing`, when
+  it fired and whether by schedule or by hand, the headline, the eight counts
+  in a fixed order (a zero kept, a missing count *unknown*) and *Built from the
+  local index, as of each source's last sync, without a model.* — and the
+  Markdown follows under *As the Gateway composed it:*, through
+  `stripLineControls(…, 64_000)` in a `fenceFor` fence computed on its output.
+  Rejected: live Markdown, as Phase 7's incident record rejected it.
+- **Freshness.** A run from another local date says *This briefing is from
+  <weekday date time>, not today.*; *Show Morning Briefing* adds a later run
+  that did not succeed (*A later run, 2h ago, failed: …*), and both add when
+  the next is due. `briefingLatest` and `briefingStatus` are read in parallel;
+  a failed status read is logged and only drops these lines.
+- **No successful run is a message, not a tab.** By status: a demo Gateway, the
+  `[briefing]` section off (named in plain text, since a notification draws no
+  Markdown), the last run skipped or failed with its time and error, else *No
+  briefing has run yet.* with the next due time when known.
+- **Earlier briefings.** `briefingList({ limit: 30 })` into a Quick Pick,
+  newest first, labelled by `formatLocalDateTime` (*Mon 14 Dec 07:30*):
+  `formatWallTime` reads any past time relatively, which would label every
+  Monday *2d ago*. The pick's item carries the run id the list returned, and
+  `briefingGet` is sent only through the client that listed it: a reconnect
+  between the list and the click says *The Gateway connection changed* rather
+  than sending one Gateway's id to another. `ERR_BRIEFING_NOT_FOUND`, a run
+  pruned in between (matched by token before the code, though it arrives on
+  `-32602`), says how many days the Gateway keeps briefings and reopens the
+  pick, read again.
+- **One latch for the namespace.** A `-32601` on any `briefing.*` method
+  latches all four, since the namespace is present or absent as a whole.
+
+### The tour
+
+- **Not about this folder, and said so.** `tour.plan` takes no repository: its
+  first step picks code from the first of the Gateway's configured roots that
+  has indexed code, and the rest read the whole index. The tab says that
+  plainly under its header (owner ruling 3). A tour of one repository is a
+  Gateway ask.
+- **`{}` and everything it returns.** The Gateway's three steps, then `more`
+  under *More, if you want them:* and `skipped` under *Not in this tour:*,
+  numbered on, so every step the Gateway found is in the tab and there is no
+  size prompt. Each title and reason is escaped: the on-call step's reason is an
+  incident title from PagerDuty or Jira, others carry a symbol name. `args` is
+  never read; `command` is the Gateway's one rendering of it.
+- **The command rule is an allowlist.** Every command is text to copy, never
+  run, in a fenced `sh` block so a triple-click copies exactly the line. It is
+  shown only when, after `stripLineControls`, it is one line starting
+  `nimbus ` and:
+  - outside double quotes, every character is in `[A-Za-z0-9._\-/:+@= ]`
+    (ASCII space only), and no word starts with `@` (a PowerShell splat) or
+    `=` (zsh's EQUALS expansion);
+  - a quote wraps a whole word: an opening quote only starts a word, and a
+    closing quote is followed by a space or the end of the line, because
+    PowerShell starts a new token right after a closing quote, so `""@env:VAR`
+    would splat;
+  - a backslash appears only inside a quoted argument that starts with an
+    `X:\` drive path, so both the Gateway's doubled-backslash form and single
+    backslashes are accepted for `nimbus why "C:\Users\Dana Ruiz\a.ts" --line
+    3`, while a UNC path, a POSIX path with a backslash, a bare backslash and a
+    quoted argument ending in one are not.
+
+  Anything else reads *This step's command is not shown: it holds characters a
+  shell would expand. Run `nimbus wow` at the terminal to see it.* Rejected: a
+  denylist of `` ` ``, `$`, `%`, `!` and `\"`, the spec's first rule. It missed
+  PowerShell's smart quotes: U+201C, U+201D and U+201E close a `"…"` string
+  there, so a Gateway-quoted argument holding `“ ; hostname ; ”` ran
+  `hostname`. The cost of the allowlist: the Gateway leaves an argument inside
+  its own safe set unquoted, so an unquoted Windows path (`C:\repo\a.ts`) is
+  hidden, which on Windows is usually the `why` step. Always quoting a path
+  holding a backslash is a Gateway ask. The `why` step's absolute path is the
+  user's own, in a tab on the same machine, so it is shown.
+- **Errors.** `-32601` latches *no tour* (7.31 or later, or no local index);
+  `-32603` says the Gateway has no local index; `-32602` shows the message;
+  anything else *Nimbus could not plan a tour: …* with *Retry*.
+
+### The people card
+
+- **A tab, not a hover.** Rejected: a hover. A *Your branch* reviewer row's
+  tooltip is resolved when the tree renders, so it would cost a `people.get`
+  per row nobody hovers, and each `people.get` counts the person's items with
+  a full table scan (the `item` table has no index on `author_id`). A hover on
+  a brief tab would need a new hover provider, and so a new `vscode` importer.
+  The card is a read-only `Person — <name>.md` tab, opened by *Show Person*
+  from a reviewer row's context menu or the palette, one read per click. It is
+  not on the blame hover either: the hover holds a name and an address, never a
+  person id, and an author→person lookup is a Gateway ask (owner ruling 1).
+- **The registry is exactly owner ruling 1's set.** `known-people.ts` holds
+  the people the editor already has a person id for in this window, from three
+  sources, each replacing its own entries on every update so the set is what
+  the user last saw: the reviewers of the newest *Your branch* load (a load
+  with no reviews replaces them with none), the resolved owners of the newest
+  *Who owns this?* (`resolved: true`, of the target and its parent directory
+  only, handed on only after the tab opened), and *you* from the newest
+  standup or contribution record. Deduped by id, first label kept, at most 50.
+  The palette's *Show Person* is a Quick Pick over it, grouped by source; with
+  nobody in it, a message says how to meet someone. Rejected: an input box for
+  an id (nobody types an opaque hash).
+- **Which ids are sent.** `isSendablePersonId`: 1–256 characters, no
+  whitespace, control or format character, and not a `git:` alias, which
+  embeds an address and is not a person id. Anything else is never sent or
+  registered.
+- **The cache, misses included.** `person-cache.ts` keeps a person 10 minutes
+  and a `null` (no such person) 10 minutes too, since each miss is a full scan
+  and person rows change on sync and link, not by the minute. At most 200,
+  least recently used dropped first; a second read for an id in flight joins
+  it; failures are not cached. `clear()` unregisters in-flight reads, so one
+  that started before a reconnect still settles for its caller but is not
+  stored.
+- **What the card shows.** The display name (else *A person with no name
+  recorded*), the GitHub, GitLab and Slack handles in inline code, the other
+  six services by name only (their ids are opaque account numbers), whether
+  the accounts are linked, the item count, the person id and *Nimbus does not
+  show e-mail addresses.* `canonicalEmail` and `metadata` are never read; a
+  sentinel test asserts neither reaches the tab, its title or the log.
+- **E-mail-shaped ids and errors.** An e-mail-shaped person id is sent but
+  never shown: the card says *The person id is not shown: it looks like an
+  e-mail address.*, and an unsendable one is not shown at all. A Gateway error
+  message that is e-mail-shaped, or contains the id that was sent, is neither
+  shown nor logged; the user sees *Nimbus could not read that person.*
+- **The reviewer row map.** A reviewer row whose author has a sendable id gets
+  `contextValue: nimbus.branch.reviewer` and the id
+  `nimbus.branch.reviewer:<connection generation>:<reviewId>`, keyed on the
+  review as the view's other rows are keyed on what they show, never on
+  position. Its rows and the view's `row id → person` map for that load are
+  built in one pass, so the two cannot disagree. *Show Person* reads the
+  person only from that host-held map of the last load, looked up by the
+  argument's own `id` and never from a payload; a row the map does not know
+  opens the pick. The generation is bumped, and the map emptied, by the view's
+  `connection.onState` subscription, so a row from before a reconnect misses
+  the new map even when the new load holds the same review, and the previous
+  Gateway's person id is never sent to the new one. Rejected: a load
+  generation, which would change every reviewer row's `TreeItem.id` on each
+  refresh and collapse the group.
+- **Clearing.** The registry and the person cache are cleared in
+  `dropServiceCaches`, on every connect and by *Refresh Services*, which
+  therefore also forgets the owners and *you*. *Your branch* does not hand the
+  registry an empty list on reconnect; the clear covers it.
+- **Known gap.** On a direct connected → connected Gateway swap, with no
+  disconnected state between, the reviewer map could briefly rebuild from the
+  old Gateway's reviews before the watcher re-reads. Unchecked; it is on the
+  F5 list in `docs/development.md`.
+- **The time a `people.get` takes** on a real index is not measured yet; the
+  F5 pass records it here.
+
+### E-mail-shaped
+
+`isEmailShaped` is true when the text contains an address match
+(`/[^\s@]+@[^\s@]+\.[^\s@]+/`, run as one linear scan), either as written or
+once every whitespace, `\p{Cc}` and `\p{Cf}` character is deleted, so an
+address split by a zero-width, bidi, hair or ordinary space
+(`dana@\u200Bacme.com`, `dana@acme .com`) still counts. Callers check the raw
+value as well as the one-line form, since `oneLine` turns those characters into
+spaces first. A lone `@handle` has nothing before its `@` and does not match.
+The accepted cost: a handle after a word with a dot later, such as `Ping
+@dana.r`, matches and falls back to the surface's no-name text. Free Gateway
+text — gap notes, reasons, evidence titles, catalog errors, the briefing body —
+is not screened (owner ruling 2026-12-15).
