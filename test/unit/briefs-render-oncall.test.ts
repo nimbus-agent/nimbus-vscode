@@ -104,7 +104,11 @@ describe("renderOncall", () => {
   });
 
   it("explains a missing on-call answer", () => {
-    expect(render(brief())).toContain(
+    const base = brief();
+    const noService = brief({
+      incident: { ...base.incident, pagerdutyServiceId: null },
+    });
+    expect(render(noService)).toContain(
       "The incident carries no PagerDuty service id, so who is on call for it is unknown.",
     );
   });
