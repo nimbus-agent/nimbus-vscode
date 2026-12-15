@@ -30,7 +30,7 @@ describe("renderPerson", () => {
     expect(renderPerson(mk({ displayName: null }))).toContain("# A person with no name recorded");
     const out = renderPerson(mk({ displayName: "x@y.io" }));
     expect(out).toContain("# A person with no name recorded");
-    expect(out).not.toContain("x@y.io");
+    expect(out).not.toMatch(/x@y\.io/i);
   });
 
   it("lists only set handles, in inline code", () => {
@@ -48,7 +48,7 @@ describe("renderPerson", () => {
 
   it("treats an e-mail-shaped handle as absent", () => {
     const out = renderPerson(mk({ slackHandle: "dana@acme.com" }));
-    expect(out).not.toContain("dana@acme.com");
+    expect(out).not.toMatch(/acme/i);
     expect(out).toContain("No account handle recorded.");
   });
 
@@ -102,8 +102,8 @@ describe("renderPerson", () => {
     const p = mk({ id: "dana@acme.com" });
     const out = renderPerson(p);
     expect(out).toContain("The person id is not shown: it looks like an e-mail address.");
-    expect(out).not.toContain("dana@acme.com");
-    expect(personTitle(p, "a reviewer")).not.toContain("dana@acme.com");
+    expect(out).not.toMatch(/acme/i);
+    expect(personTitle(p, "a reviewer")).not.toMatch(/acme/i);
   });
 
   it("never reads canonicalEmail or metadata", () => {
@@ -157,8 +157,8 @@ describe("adversarial e-mail screening", () => {
     ["soft hyphen", "\u00ad"],
   ];
   const leaks = (p: PersonView, fallback = "a reviewer"): void => {
-    expect(renderPerson(p)).not.toContain("acme");
-    expect(personTitle(p, fallback)).not.toContain("acme");
+    expect(renderPerson(p)).not.toMatch(/acme/i);
+    expect(personTitle(p, fallback)).not.toMatch(/acme/i);
   };
   describe.each(chars)("%s inside an address", (_n, ch) => {
     const addr = `dana@${ch}acme.com`;
@@ -209,8 +209,8 @@ describe("whitespace-split addresses", () => {
   ])("%s inside an address", (_n, ch) => {
     const addr = `dana@acme${ch}.com`;
     const p = mk({ id: addr, githubLogin: addr, slackHandle: addr, displayName: addr });
-    expect(renderPerson(p)).not.toContain("acme");
-    expect(personTitle(p, "a reviewer")).not.toContain("acme");
-    expect(personTitle(mk({ displayName: null }), addr)).not.toContain("acme");
+    expect(renderPerson(p)).not.toMatch(/acme/i);
+    expect(personTitle(p, "a reviewer")).not.toMatch(/acme/i);
+    expect(personTitle(mk({ displayName: null }), addr)).not.toMatch(/acme/i);
   });
 });
