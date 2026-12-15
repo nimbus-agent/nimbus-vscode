@@ -1,7 +1,7 @@
 import type { GapNote, NegotiateBrief } from "@nimbus-dev/client";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
-import { gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
+import { gapNotes, gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
 import { whoLines } from "./render-self.js";
 
 // `My contribution record.md`, from the structured `NegotiateBrief`. Pure. The record
@@ -82,9 +82,9 @@ function authored(r: Rec): string[] {
   const s = r.stats;
   if (isRec(s)) {
     const size = `+${count(s.additions)} −${count(s.deletions)} across ${count(s.changedFiles)} files — a diffstat, not the diff`;
-    lines.push(`${size}${coverage(r.statsCoverage, "known")}.`);
+    lines.push(`${size}${coverage(r.statsCoverage, "size known")}.`);
   } else {
-    lines.push("Size: size unknown.");
+    lines.push("Size unknown.");
   }
   return lines;
 }
@@ -125,7 +125,7 @@ function writing(r: Rec): string[] {
 }
 
 function directoryLabel(d: string): string {
-  return isAbsoluteLabel(d) ? "(a repository root)" : inlineCode(oneLine(d));
+  return isAbsoluteLabel(oneLine(d)) ? "(a repository root)" : inlineCode(oneLine(d));
 }
 
 function ownership(r: Rec, now: number): string[] {
@@ -139,7 +139,7 @@ function ownership(r: Rec, now: number): string[] {
   lines.push(
     at === null
       ? "The ownership pass has never run."
-      : `as of the ownership pass ${formatTabTime(now, at)}`,
+      : `Ownership is as of the ownership pass ${formatTabTime(now, at)}.`,
   );
   return lines;
 }
@@ -171,17 +171,12 @@ function header(query: Rec, unavailable: string[]): string[] {
   ];
   if (unavailable.length > 0) {
     out.push(
-      `Not in the index at all: ${unavailable.map((s) => proseLine(s, 200)).join(", ")}.`,
+      `Not in the index at all: ${unavailable.map((s) => proseLine(s, 500)).join(", ")}.`,
       "",
     );
   }
   return out;
 }
-
-const withDetail = (g: unknown): g is GapNote =>
-  isRec(g) &&
-  typeof g.detail === "string" &&
-  (g.remediation === undefined || typeof g.remediation === "string");
 
 export function renderNegotiate(
   b: NegotiateBrief,
@@ -193,7 +188,7 @@ export function renderNegotiate(
   if (subject.isOther === true) return undefined;
   const unresolved = subject.personId === null;
   const out = header(isRec(brief.query) ? brief.query : {}, strings(brief.unavailableEvidence));
-  let gaps = (Array.isArray(brief.gaps) ? brief.gaps : []).filter(withDetail);
+  let gaps = gapNotes(brief.gaps);
   const redacted: string[] = [];
   if (unresolved) {
     out.push(UNRESOLVED_SELF, "");

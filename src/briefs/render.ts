@@ -42,6 +42,19 @@ export function gapsFooter(brief: {
   return `\n\n_Data gaps: ${parts.join("; ")}_`;
 }
 
+/** The gaps of a brief that are safe to read: a string `detail`, and a string or absent `remediation`. */
+export function gapNotes(v: unknown): GapNote[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter(
+    (g): g is GapNote =>
+      typeof g === "object" &&
+      g !== null &&
+      typeof (g as { detail?: unknown }).detail === "string" &&
+      ((g as { remediation?: unknown }).remediation === undefined ||
+        typeof (g as { remediation?: unknown }).remediation === "string"),
+  );
+}
+
 export const FLAG_NOTE =
   "The Gateway left a note that refers to a terminal option; it is in the Nimbus log.";
 

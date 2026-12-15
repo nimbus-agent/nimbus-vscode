@@ -140,10 +140,21 @@ describe("renderNegotiate", () => {
     expect(r?.redacted).toEqual([]);
   });
 
-  test("a null lane is not a zero; zeros render", () => {
-    const out = md(brief({ reviewedPrs: null }));
+  test.each([
+    ["authoredPrs", "Pull requests authored: "],
+    ["reviewedPrs", "Pull requests reviewed: "],
+    ["tickets", "Tickets: "],
+    ["incidents", "Incidents: "],
+    ["ownership", "Services: "],
+    ["decisions", "Decisions: "],
+    ["writing", "Writing: "],
+  ])("a null %s lane is not a zero", (lane, marker) => {
+    const out = md(brief({ [lane]: null }));
     expect(out).toContain("Could not be measured — the data gaps below say why.");
-    expect(out).not.toContain("approved");
+    expect(out).not.toContain(marker);
+  });
+
+  test("zeros render", () => {
     const zero = md(
       brief({
         decisions: { authored: 0, unattributable: 0, evidence: NONE },
@@ -167,10 +178,10 @@ describe("renderNegotiate", () => {
     );
     expect(partial).toContain("(merge state known for 3 of 5)");
     expect(partial).toContain("+120 −30 across 9 files — a diffstat, not the diff");
-    expect(partial).toContain("(known for 2 of 4)");
+    expect(partial).toContain("(size known for 2 of 4)");
     const full = md(brief());
     expect(full).not.toContain("merge state known");
-    expect(full).not.toContain("(known for");
+    expect(full).not.toContain("(size known for");
     expect(
       md(
         brief({
@@ -184,7 +195,7 @@ describe("renderNegotiate", () => {
           },
         }),
       ),
-    ).toContain("size unknown");
+    ).toContain("Size unknown.");
   });
 
   test("a missing count is unknown, not zero", () => {
@@ -271,7 +282,32 @@ describe("renderNegotiate", () => {
     expect(out).toContain("(the first 50)");
     expect(out).toContain("The ownership pass has never run.");
     expect(out).not.toContain("987");
-    expect(md(brief())).toContain(`as of the ownership pass ${formatTabTime(NOW, NOW - DAY)}`);
+    expect(md(brief())).toContain(
+      `Ownership is as of the ownership pass ${formatTabTime(NOW, NOW - DAY)}.`,
+    );
+  });
+
+  test("a path hidden behind a zero-width character or space is still a root", () => {
+    const out = md(
+      brief({
+        ownership: {
+          services: [],
+          directories: ["\u200b/home/secret/repo", " /home/other/repo"],
+          lastPassAt: null,
+          truncated: false,
+          unmappedIdentitiesInIndex: 0,
+        },
+      }),
+    );
+    expect(out.match(/\(a repository root\)/g)?.length).toBe(2);
+    expect(out).not.toContain("secret");
+    expect(out).not.toContain("/home/other");
+  });
+
+  test("unavailable evidence is clamped at 500", () => {
+    const out = md(brief({ unavailableEvidence: ["x".repeat(600)] }));
+    expect(out).toContain(`${"x".repeat(500)}…`);
+    expect(out).not.toContain("x".repeat(501));
   });
 
   test("evidence refs, links and the remainder", () => {
@@ -333,10 +369,6 @@ describe("renderNegotiate", () => {
       expect(out).not.toContain("p_SECRET_ID");
     }
     expect(md(brief())).toContain("About: Dana");
-  });
-
-  test("an e-mail in any Gateway string is not an issue for the Who line, but the person id is never shown", () => {
-    expect(md(brief())).not.toContain("p_SECRET_ID");
   });
 
   test("a flag-advising gap becomes the note and is returned", () => {

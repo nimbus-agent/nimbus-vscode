@@ -15,6 +15,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   FLAG_NOTE,
+  gapNotes,
   gapsFooter,
   renderChangelog,
   renderConflicts,
@@ -941,5 +942,17 @@ describe("withoutFlagAdvice", () => {
     const r = withoutFlagAdvice([gap("x --person"), keep]);
     expect(r.gaps).toEqual([{ category: "empty_index", detail: FLAG_NOTE }, keep]);
     expect(r.redacted).toEqual(["x --person"]);
+  });
+});
+
+describe("gapNotes", () => {
+  test("keeps only gaps with a string detail and a string or absent remediation", () => {
+    const ok = { category: "x", detail: "a" };
+    const withRem = { category: "x", detail: "b", remediation: "r" };
+    expect(
+      gapNotes([null, 3, { detail: 1 }, { detail: "c", remediation: 4 }, ok, withRem]),
+    ).toEqual([ok, withRem]);
+    expect(gapNotes("nope")).toEqual([]);
+    expect(gapNotes(undefined)).toEqual([]);
   });
 });

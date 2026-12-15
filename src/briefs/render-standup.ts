@@ -1,7 +1,7 @@
-import type { GapNote, StandupBrief } from "@nimbus-dev/client";
+import type { StandupBrief } from "@nimbus-dev/client";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
-import { gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
+import { gapNotes, gapsFooter, type RenderedBrief, withoutFlagAdvice } from "./render.js";
 import { whoLines } from "./render-self.js";
 
 // `My standup.md`, from the structured `StandupBrief`. Pure. `identity.personId` is
@@ -84,14 +84,7 @@ export function renderStandup(b: StandupBrief, now: number, safeUrl: Safe): Rend
   const cut = num(brief.truncatedCount) ?? 0;
   if (cut > 0) notes.push(`${cut} more entries were cut for length.`);
   if (notes.length > 0) out.push(...notes.flatMap((n) => [n, ""]));
-  const { gaps, redacted } = withoutFlagAdvice(
-    (Array.isArray(brief.gaps) ? brief.gaps : []).filter(
-      (g): g is GapNote =>
-        isRec(g) &&
-        typeof g.detail === "string" &&
-        (g.remediation === undefined || typeof g.remediation === "string"),
-    ),
-  );
+  const { gaps, redacted } = withoutFlagAdvice(gapNotes(brief.gaps));
   const footer = gapsFooter({ gaps });
   return {
     markdown: `${out.join("\n").trimEnd()}${footer}\n`,
