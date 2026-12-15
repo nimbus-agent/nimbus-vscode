@@ -339,7 +339,7 @@
 
 **Interfaces:**
 - Consumes: `stripLineControls`, `proseLine`, `inlineCode`, `formatTabTime`.
-- Produces: `TOUR_TITLE = "Nimbus tour.md"`; `COMMAND_HIDDEN` (the spec's *This step's command is not shown…* sentence); `commandBlock(command: string): string` — after `stripLineControls(command, 1_000)`, one line, starts `nimbus `, contains none of `` ` ``, `$`, `%`, `!`, `\"`, and has no backslash outside a double-quoted argument (a POSIX shell would eat it; inside quotes a backslash is kept, so both Windows-path forms below are shown) → a fenced `sh` block; else `COMMAND_HIDDEN`; `renderTour(r: TourPlanResult, now: number): string`.
+- Produces: `TOUR_TITLE = "Nimbus tour.md"`; `COMMAND_HIDDEN` (the spec's *This step's command is not shown…* sentence); `commandBlock(command: string): string` — after `stripLineControls(command, 1_000)`, one line, starts `nimbus `, passes the allowlist in the spec's *A step's command* (outside quotes only `[A-Za-z0-9._\-/:+@= ]`, no word starting `@` or `=`; inside quotes the same plus a backslash, only in a quoted `X:\` drive path; balanced quotes, no `\"`; smart quotes and any non-ASCII refused) → a fenced `sh` block; else `COMMAND_HIDDEN`; `renderTour(r: TourPlanResult, now: number): string`.
 
 - [ ] **Step 1: Write the failing tests.**
   - Header `# A tour of what Nimbus has indexed`, *Planned <formatTabTime(t0)>.*, and the owner's statement verbatim, present even with no steps.

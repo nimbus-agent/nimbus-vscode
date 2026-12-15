@@ -872,16 +872,23 @@ small and fast, and may wait on `git config` on the Gateway's machine). Opens
 6. Footer: *The whole tour, at the terminal:* and a fenced `sh` line `nimbus
    wow`.
 
-**A step's command** (`commandBlock(command)`, pure): after
-`stripLineControls(command, 1_000)` the text must be one line, start with
-`nimbus `, and contain none of `` ` ``, `$`, `%`, `!` and `\"` (*Anti-goals*:
-POSIX shells, interactive bash, `cmd.exe` and PowerShell between them expand
-or break out on each), and no backslash may appear outside a double-quoted
-argument — a POSIX shell would eat it, so `nimbus why /tmp/a\b.ts` is refused
-and shown as text. Inside a quoted argument a backslash is kept, so the two
-Windows-path forms stay accepted: the Gateway's `quoteForDisplay` form with
-backslashes doubled (`nimbus why "C:\\Users\\Dana Ruiz\\a.ts" --line 3`) and
-single backslashes (`nimbus why "C:\Users\Dana Ruiz\a.ts" --line 3`). Then it
+**A step's command** (`commandBlock(command)`, pure): an allowlist, not a
+denylist — a denylist missed PowerShell's smart quotes (U+201C, U+201D and
+U+201E close a `"…"` string, so a Gateway-quoted argument holding
+`“ ; hostname ; ”` ran `hostname`). After `stripLineControls(command, 1_000)`
+the text must be one line and start with `nimbus `. Outside double quotes
+every character is one of `[A-Za-z0-9._\-/:+@= ]` (ASCII space only) and no
+word starts with `@` (a PowerShell splat) or `=` (zsh's EQUALS). Inside
+double quotes the same set plus a backslash, and a quoted argument holding a
+backslash must start with a drive path `[A-Za-z]:\` — so the two Windows-path
+forms stay accepted, the Gateway's `quoteForDisplay` form with backslashes
+doubled (`nimbus why "C:\\Users\\Dana Ruiz\\a.ts" --line 3`) and single
+backslashes (`nimbus why "C:\Users\Dana Ruiz\a.ts" --line 3`), while a UNC
+path or a POSIX path with a backslash is refused. Quotes balance and `\"` is
+refused. Everything else — `` ` ``, `$`, `%`, `!`, `; & | < > ( ) * ? [ ] { } ~ # ' ^`,
+any non-ASCII character, a bare backslash (`nimbus why /tmp/a\b.ts`) and an
+unquoted Windows path (the Gateway leaves `C:\repo\a.ts` unquoted, so on
+Windows such a step is hidden; a Gateway ask) — is refused. Then it
 is a fenced `sh` block
 (a fence, so a triple-click copies exactly the line). Otherwise: *This step's
 command is not shown: it holds characters a shell would expand. Run `nimbus
@@ -1234,9 +1241,10 @@ Unit tests for every pure module, including:
   `oncall` reason holding `[x](command:…)`, a backtick fence and a newline
   coming out as text; `commandBlock` accepting `nimbus why /a/b.ts --line 3`
   and both quoted Windows-path forms, and refusing a command with `` ` ``,
-  `$(`, `$HOME`, `%`, `!`, `\"`, a newline, a backslash outside a quoted
-  argument (`nimbus why /tmp/a\b.ts`, shown as text), or not starting
-  `nimbus `; no `args` read; the empty-tour sentence with and
+  `$(`, `$HOME`, `%`, `!`, `\"`, a smart quote, `; & | < > ( )`, a glob, a
+  word starting `@` or `=`, a UNC path, an unquoted Windows path, a newline, a
+  backslash outside a quoted argument (`nimbus why /tmp/a\b.ts`, shown as
+  text), or not starting `nimbus `; no `args` read; the empty-tour sentence with and
   without `skipped`; `-32603` and `-32601` wording.
 - **People:** `isSendablePersonId` refusing empty, 257 characters, a space, a
   bidi override, `git:a@b.c`; the registry replacing per source, deduping,
