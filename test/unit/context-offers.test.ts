@@ -17,10 +17,13 @@ const withFile = buildSnapshot({
 });
 const withoutFile = buildSnapshot({ generation: 2 });
 
+// Contexts the panel never offers: an incident, you, or a service scope.
+const NEVER_OFFERED = new Set<string>(["incident", "self", "serviceScope"]);
+
 describe("offersFor", () => {
   test("offers every brief when a file and a cursor line are known", () => {
     expect(offersFor(withFile)).toHaveLength(
-      BRIEF_CATALOG.filter((b) => b.context !== "incident").length,
+      BRIEF_CATALOG.filter((b) => !NEVER_OFFERED.has(b.context)).length,
     );
   });
 
@@ -117,6 +120,29 @@ describe("offersFor", () => {
       expect(offersFor(s).some((o) => o.briefId === "oncall")).toBe(false);
   });
 
+  // Standup and the contribution record are about you, resolved by the Gateway;
+  // excellence needs a scope and a window the panel cannot supply.
+  test("never offers the team-day briefs", () => {
+    const withSelection = buildSnapshot({
+      generation: 6,
+      editor: {
+        path: "src/a.ts",
+        scheme: "file",
+        languageId: "typescript",
+        line: 1,
+        selection: "ledger",
+        isDirty: false,
+      },
+    });
+    const withBranch = buildSnapshot({
+      generation: 7,
+      git: { branch: "feat/x", changedPaths: [], repoRoot: "/w" },
+    });
+    for (const s of [withFile, withSelection, withBranch, withoutFile])
+      for (const o of offersFor(s))
+        expect(["standup", "negotiate", "excellence"]).not.toContain(o.briefId);
+  });
+
   test("never invents a command outside the catalog", () => {
     const known = new Set(BRIEF_CATALOG.map((b) => b.command));
     for (const offer of offersFor(withFile)) expect(known.has(offer.command)).toBe(true);
@@ -124,7 +150,7 @@ describe("offersFor", () => {
 
   test("preserves catalog order so the panel is stable between renders", () => {
     expect(offersFor(withFile).map((o) => o.briefId)).toEqual(
-      BRIEF_CATALOG.filter((b) => b.context !== "incident").map((b) => b.id),
+      BRIEF_CATALOG.filter((b) => !NEVER_OFFERED.has(b.context)).map((b) => b.id),
     );
   });
 });

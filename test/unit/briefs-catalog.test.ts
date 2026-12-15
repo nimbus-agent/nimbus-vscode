@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { BRIEF_CATALOG, type BriefId, briefSpec, needsEditor } from "../../src/briefs/catalog.js";
 
 describe("brief catalog", () => {
-  test("carries all eleven briefs", () => {
+  test("carries all fourteen briefs", () => {
     expect(BRIEF_CATALOG.map((b) => b.id)).toEqual([
       "why",
       "ghost",
@@ -16,6 +16,9 @@ describe("brief catalog", () => {
       "janitor",
       "preflight",
       "oncall",
+      "standup",
+      "negotiate",
+      "excellence",
     ]);
   });
 
@@ -79,6 +82,35 @@ describe("brief catalog", () => {
       gated: true,
     });
     expect(needsEditor(briefSpec("oncall"))).toBe(false);
+  });
+
+  test("the team-day briefs ask for a window or a scope, never an editor", () => {
+    expect(briefSpec("standup")).toEqual({
+      id: "standup",
+      label: "My standup",
+      iconId: "calendar",
+      command: "nimbus.brief.standup",
+      context: "self",
+      gated: true,
+    });
+    expect(briefSpec("negotiate")).toEqual({
+      id: "negotiate",
+      label: "My contribution record",
+      iconId: "graph",
+      command: "nimbus.brief.negotiate",
+      context: "self",
+      gated: true,
+    });
+    expect(briefSpec("excellence")).toEqual({
+      id: "excellence",
+      label: "How are our services doing?",
+      iconId: "pulse",
+      command: "nimbus.brief.excellence",
+      context: "serviceScope",
+      gated: true,
+    });
+    for (const id of ["standup", "negotiate", "excellence"] as const)
+      expect(needsEditor(briefSpec(id))).toBe(false);
   });
 
   test("briefSpec throws on an unknown id rather than returning undefined", () => {

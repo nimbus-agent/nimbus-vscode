@@ -205,6 +205,25 @@ describe("which commands may carry an editor target", () => {
     );
   });
 
+  test("the team-day briefs take nothing from the webview", () => {
+    for (const command of ["nimbus.brief.standup", "nimbus.brief.negotiate"])
+      expect(validateInbound({ type: "run", command })).toEqual({ kind: "run", command, args: [] });
+    expect(
+      validateInbound({
+        type: "run",
+        command: "nimbus.brief.excellence",
+        args: [{ service: "pay" }],
+      }).kind,
+    ).toBe("rejected");
+    expect(
+      validateInbound({
+        type: "run",
+        command: "nimbus.brief.negotiate",
+        args: [{ personId: "x" }],
+      }).kind,
+    ).toBe("rejected");
+  });
+
   test("that set is neither empty nor the whole catalog, so the test can fail", () => {
     const editorBacked = BRIEF_CATALOG.filter(takesTarget);
     expect(editorBacked.length).toBeGreaterThan(0);

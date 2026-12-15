@@ -72,6 +72,17 @@ describe("extension manifest: briefs", () => {
   });
 });
 
+describe("extension manifest: team-day briefs", () => {
+  test("are contributed, palette-visible and off the editor menu", () => {
+    for (const id of ["standup", "negotiate", "excellence"]) {
+      const command = `nimbus.brief.${id}`;
+      expect(commands.some((c) => c.command === command)).toBe(true);
+      expect(palette.find((e) => e.command === command)).toBeUndefined();
+      expect(editorContext.find((e) => e.command === command)).toBeUndefined();
+    }
+  });
+});
+
 describe("extension manifest: pre-mortem", () => {
   test("is contributed and palette-visible", () => {
     expect(commands.find((c) => c.command === "nimbus.premortem")?.title).toBe(

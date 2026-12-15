@@ -393,6 +393,21 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.brief.standup",
+        "title": "My standup",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.brief.negotiate",
+        "title": "My contribution record",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.brief.excellence",
+        "title": "How are our services doing?",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.brief.janitor",
         "title": "Is this idle?",
         "category": "Nimbus"

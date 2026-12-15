@@ -65,6 +65,12 @@ function offerFor(spec: BriefSpec, snapshot: ContextSnapshot): Offer | undefined
     // identity, none of which a file supplies.
     case "incident":
       return undefined;
+    // Your standup and contribution record are about you, resolved by the
+    // Gateway, and a service scope needs a team arm and a window: none of them
+    // is supplied by the file being read, and the panel cannot ask.
+    case "self":
+    case "serviceScope":
+      return undefined;
     default: {
       // A new BriefContext member fails the build here rather than silently
       // dropping that brief out of the panel: this repo has no

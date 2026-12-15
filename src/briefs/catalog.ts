@@ -17,7 +17,10 @@ export type BriefId =
   | "decisions"
   | "glossary"
   | "changelog"
-  | "oncall";
+  | "oncall"
+  | "standup"
+  | "negotiate"
+  | "excellence";
 
 /** What the caller must supply before the brief can run. */
 export type BriefContext =
@@ -55,7 +58,19 @@ export type BriefContext =
    * is an editor path, so the command asks (or takes the Incidents row). The
    * context panel never offers it: see `offerFor`.
    */
-  | "incident";
+  | "incident"
+  /**
+   * agentsStandup / agentsNegotiate — about you, resolved by the Gateway; the
+   * command asks only for a window. No editor, no person id.
+   */
+  | "self"
+  /**
+   * agentsExcellence — a declared service, a team, or all; the command asks.
+   * Not "service": that member's commands take a `{ service }` argument from
+   * the context panel, and excellence's scope has a team arm and a window the
+   * panel cannot supply.
+   */
+  | "serviceScope";
 
 export interface BriefSpec {
   readonly id: BriefId;
@@ -94,6 +109,9 @@ export const BRIEF_CATALOG: readonly BriefSpec[] = [
   gatedBrief("janitor", "Is this idle?", "trash", "prompted"),
   gatedBrief("preflight", "Safe to deploy?", "rocket", "prompted"),
   gatedBrief("oncall", "On-call brief", "flame", "incident"),
+  gatedBrief("standup", "My standup", "calendar", "self"),
+  gatedBrief("negotiate", "My contribution record", "graph", "self"),
+  gatedBrief("excellence", "How are our services doing?", "pulse", "serviceScope"),
 ];
 
 // Throws rather than returning undefined: every caller has a compile-time
