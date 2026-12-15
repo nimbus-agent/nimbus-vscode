@@ -2254,7 +2254,12 @@ touches a terminal (`createTerminal`, `sendText`).
 - **No successful run is a message, not a tab.** By status: a demo Gateway, the
   `[briefing]` section off (named in plain text, since a notification draws no
   Markdown), the last run skipped or failed with its time and error, else *No
-  briefing has run yet.* with the next due time when known.
+  briefing has run yet.* with the next due time when known. A run that
+  finishes between the two parallel reads leaves `briefingLatest` empty while
+  the status records a successful last run; then the latest is read once more,
+  through the same client, and opened if it is there now. If it is still empty
+  the message says the last run succeeded but the Gateway sent no briefing for
+  it, never *has run yet*. One re-read, no loop.
 - **Earlier briefings.** `briefingList({ limit: 30 })` into a Quick Pick,
   newest first, labelled by `formatLocalDateTime` (*Mon 14 Dec 07:30*):
   `formatWallTime` reads any past time relatively, which would label every
