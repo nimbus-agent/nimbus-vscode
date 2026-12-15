@@ -193,8 +193,8 @@ describe("createStepPresenter", () => {
     expect(scheme.startsWith("nimbus-review")).toBe(true);
     const uri = opened.mock.calls[0]?.[0] as { path: string; scheme: string };
     expect(uri.scheme).toBe(scheme);
-    // The stub's Uri.parse truncates at '?', as the real one does.
-    expect(uri.path).toBe("/1/Why");
+    // Uri.from keeps '?' and '#' in the path, so the tab keeps its whole name.
+    expect(uri.path).toBe("/1/Why? #42.md");
     expect(provider.provideTextDocumentContent(uri)).toBe("THREAD BODY");
     p.dispose();
   });

@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { chooseRemote, parseRemote } from "../../src/branch/remote.js";
+import { describe, expect, test } from "vitest";
+import { chooseRemote, forgeOfRepository, parseRemote } from "../../src/branch/remote.js";
 
 test.each([
   ["git@github.com:acme/api.git", { service: "github", repo: "acme/api", host: "github.com" }],
@@ -91,4 +91,39 @@ test("a very long run of slashes is trimmed in linear time", () => {
   const started = Date.now();
   expect(parseRemote(url, {})?.repo.startsWith("acme/api")).toBe(true);
   expect(Date.now() - started).toBeLessThan(1000);
+});
+
+describe("forgeOfRepository", () => {
+  const repo = (
+    remotes: Array<{ name: string; fetchUrl: string | undefined }>,
+    upstream?: string,
+  ) => ({
+    remotes: () => remotes,
+    upstreamRemote: () => upstream,
+  });
+
+  test("an SSH origin resolves to its GitHub repository", () => {
+    expect(
+      forgeOfRepository(
+        repo([{ name: "origin", fetchUrl: "git@github.com:nimbus-agent/nimbus-vscode.git" }]),
+        {},
+      ),
+    ).toEqual({ service: "github", repo: "nimbus-agent/nimbus-vscode", host: "github.com" });
+  });
+
+  test("no repository, or one with no usable remote, has no forge", () => {
+    expect(forgeOfRepository(undefined, {})).toBeUndefined();
+    expect(forgeOfRepository(repo([{ name: "origin", fetchUrl: undefined }]), {})).toBeUndefined();
+  });
+
+  test("the upstream remote wins over origin", () => {
+    const r = repo(
+      [
+        { name: "origin", fetchUrl: "https://github.com/me/fork.git" },
+        { name: "up", fetchUrl: "https://gitlab.com/team/proj.git" },
+      ],
+      "up",
+    );
+    expect(forgeOfRepository(r, {})?.repo).toBe("team/proj");
+  });
 });

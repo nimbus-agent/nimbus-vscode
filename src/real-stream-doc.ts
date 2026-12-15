@@ -48,7 +48,7 @@ export function createStreamDocs(): StreamDocs {
     }
     seq += 1;
     const key = String(seq);
-    const uri = vscode.Uri.parse(`${scheme}:/${key}/${title}`);
+    const uri = vscode.Uri.from({ scheme, path: `/${key}/${title}` });
     let text = "";
     let opening: Promise<void> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;

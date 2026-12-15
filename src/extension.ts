@@ -25,7 +25,7 @@ import { createHandledStore, type HandledMarks, markOf, prKeyOf } from "./branch
 import { createBuildNotifier } from "./branch/notify.js";
 import { runPreReview } from "./branch/prereview-commands.js";
 import { createStepPresenter, registerBranchHover } from "./branch/real-branch.js";
-import { chooseRemote, type ForgeRepo, parseRemote } from "./branch/remote.js";
+import { chooseRemote, type ForgeRepo, forgeOfRepository } from "./branch/remote.js";
 import { createReviewCommands } from "./branch/review-commands.js";
 import { safeExternalUrl } from "./branch/safety.js";
 import { markSource, newerShown, threadToMark } from "./branch/shown.js";
@@ -164,7 +164,7 @@ import type { GitApiLike, GitRepositoryLike } from "./scm/git-types.js";
 import { createPrCommands } from "./scm/pr-commands.js";
 import { readRegularFile } from "./scm/read-regular-file.js";
 import { createRealGitApi } from "./scm/real-git.js";
-import { repoContaining } from "./scm/repo-select.js";
+import { findRepoByRoot, repoContaining } from "./scm/repo-select.js";
 import {
   buildPicks,
   type HistoryPick,
@@ -1494,12 +1494,16 @@ export function activateWithDeps(
   const forgeInRepos = (
     repos: readonly GitRepositoryLike[],
     fileName: string,
-  ): ForgeRepo | undefined => {
-    const repo = repoContaining(repos, fileName);
-    if (repo === undefined) return undefined;
-    const remote = chooseRemote(repo.remotes(), repo.upstreamRemote());
-    if (remote?.fetchUrl === undefined) return undefined;
-    return parseRemote(remote.fetchUrl, settings.branchForgeHosts());
+  ): ForgeRepo | undefined =>
+    forgeOfRepository(repoContaining(repos, fileName), settings.branchForgeHosts());
+  // A repository ROOT is not inside itself, so it is matched exactly, never by
+  // the file-containment lookup above.
+  const forgeForRoot = async (repoRoot: string): Promise<ForgeRepo | undefined> => {
+    const api = await gitApi();
+    return forgeOfRepository(
+      findRepoByRoot(api?.repositories() ?? [], repoRoot),
+      settings.branchForgeHosts(),
+    );
   };
   const forgeForPath = async (fileName: string): Promise<ForgeRepo | undefined> => {
     const api = await gitApi();
@@ -1951,7 +1955,7 @@ export function activateWithDeps(
       catalog: catalogCache,
       deploy: deployCheckCache,
       repoUrn: async (repoRoot) => {
-        const forge = await forgeForPath(repoRoot);
+        const forge = await forgeForRoot(repoRoot);
         return forge === undefined ? undefined : repoUrn(forge);
       },
     },
@@ -4444,7 +4448,8 @@ export function createReadonlyJsonOpener(
     }
     seq += 1;
     // The title still rides in the URI so VS Code names the tab and infers the
-    // language from the `.md` suffix; only the lookup key is the sequence.
+    // language from the `.md` suffix; only the lookup key is the sequence, so a
+    // path that does reach the provider truncated still resolves.
     const path = `/${seq}/${title}`;
     docs.set(String(seq), content);
     while (docs.size > maxDocs) {
@@ -4452,7 +4457,10 @@ export function createReadonlyJsonOpener(
       if (oldest === undefined) break;
       docs.delete(oldest);
     }
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(`${scheme}:${path}`));
+    // Uri.from, never Uri.parse: parsing reads a "?" or "#" in the title as
+    // the query or fragment, which cut the tab's name there and dropped its
+    // `.md`, so every brief whose label ends in "?" opened as plain text.
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.from({ scheme, path }));
     await vscode.window.showTextDocument(doc, { preview: true });
   };
 }
@@ -4535,8 +4543,8 @@ export function createDiffOpener(ctx: {
       if (oldest === undefined) break;
       docs.delete(oldest);
     }
-    const leftUri = vscode.Uri.parse(`${scheme}:${leftPath}`);
-    const rightUri = vscode.Uri.parse(`${scheme}:${rightPath}`);
+    const leftUri = vscode.Uri.from({ scheme, path: leftPath });
+    const rightUri = vscode.Uri.from({ scheme, path: rightPath });
     await vscode.commands.executeCommand("vscode.diff", leftUri, rightUri, title);
   };
 }

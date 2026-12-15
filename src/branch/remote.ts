@@ -76,3 +76,19 @@ export function chooseRemote(
   }
   return usable.find((r) => r.name === "origin") ?? usable[0];
 }
+
+/**
+ * The forge of a repository: its chosen remote, parsed. Takes the repository
+ * itself, not a path, so a caller holding a repository root (the context
+ * panel's Service section) needs no path-containment lookup — a root is not
+ * inside itself, and looking it up as a file found nothing.
+ */
+export function forgeOfRepository(
+  repo: { remotes(): readonly RemoteLike[]; upstreamRemote(): string | undefined } | undefined,
+  forgeHosts: Readonly<Record<string, unknown>>,
+): ForgeRepo | undefined {
+  if (repo === undefined) return undefined;
+  const remote = chooseRemote(repo.remotes(), repo.upstreamRemote());
+  if (remote?.fetchUrl === undefined) return undefined;
+  return parseRemote(remote.fetchUrl, forgeHosts);
+}

@@ -304,6 +304,23 @@ describe("relatedSection row actions", () => {
     expect(s.rows.map((r) => r.label)).toEqual(["b"]);
   });
 
+  test("a file no longer on disk is not listed, and counts as not listed", async () => {
+    const s = await relatedSection(
+      snapIn("/repo"),
+      withFiles(
+        [code("gone", ".claude/worktrees/removed/src/a.ts"), code("b", "src/b.ts")],
+        files(["/repo", "/repo/src/b.ts"]),
+      ),
+    );
+    expect(s.rows.map((r) => r.label)).toEqual(["b"]);
+    const only = await relatedSection(
+      snapIn("/repo"),
+      withFiles([code("gone", "src/deleted.ts")], files(["/repo"])),
+    );
+    expect(only.rows).toEqual([]);
+    expect(only.empty).toContain("no longer on disk");
+  });
+
   test("a symlink into a nested checkout is not listed", async () => {
     const s = await relatedSection(
       snapIn("/repo"),
@@ -342,7 +359,7 @@ describe("relatedSection row actions", () => {
     );
     expect(s.rows).toEqual([]);
     expect(s.empty).toBe(
-      "The related items in the local index are in another checkout or repository, so they are not listed.",
+      "The related items in the local index are in another checkout or repository, or no longer on disk, so they are not listed.",
     );
   });
 

@@ -91,7 +91,7 @@ export function createStepPresenter(log: Logger): StepPresenter & { dispose(): v
       // A failure is logged, not thrown: the Quick Pick still follows.
       try {
         const doc = await vscode.workspace.openTextDocument(
-          vscode.Uri.parse(`${scheme}:/${seq}/${title}`),
+          vscode.Uri.from({ scheme, path: `/${seq}/${title}` }),
         );
         await vscode.window.showTextDocument(doc, { preview: true });
       } catch (e) {

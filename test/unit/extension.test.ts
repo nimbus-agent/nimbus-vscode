@@ -5210,6 +5210,20 @@ describe("createReadonlyJsonOpener", () => {
     spy.mockRestore();
   });
 
+  test("a title ending in '?' keeps its whole name and its .md in the opened Uri", async () => {
+    const spy = vi.spyOn(vscodeWorkspace, "openTextDocument");
+    const ctx: ExtensionContextLike = {
+      subscriptions: [],
+      workspaceState: new FakeMemento(),
+      globalState: new FakeMemento(),
+    };
+    await createReadonlyJsonOpener(ctx)("Nimbus — Who owns this?.md", "BODY");
+    const uri = spy.mock.calls.at(-1)?.[0] as { path: string; query: string };
+    expect(uri.path.endsWith("/Nimbus — Who owns this?.md")).toBe(true);
+    expect(uri.query).toBe("");
+    spy.mockRestore();
+  });
+
   // activate() builds TWO of these — the shared one (50) and the pre-flight
   // preview's own (5) — each with its own document map and its own sequence
   // counter. A scheme, though, resolves through ONE provider: register a second

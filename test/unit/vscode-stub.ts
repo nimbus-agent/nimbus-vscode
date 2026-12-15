@@ -456,6 +456,23 @@ export const Uri = {
     const fsPath = /^\/[A-Za-z]:/.test(decoded) ? decoded.slice(1) : decoded;
     return { toString: () => s, scheme, authority, path, fsPath, query, fragment };
   },
+  // Builds a Uri from its parts WITHOUT parsing, as the real vscode.Uri.from
+  // does: a "?" or "#" in `path` stays in the path.
+  from: (c: {
+    scheme: string;
+    path?: string;
+    authority?: string;
+    query?: string;
+    fragment?: string;
+  }) => ({
+    toString: () => `${c.scheme}:${c.path ?? ""}`,
+    scheme: c.scheme,
+    authority: c.authority ?? "",
+    path: c.path ?? "",
+    fsPath: c.path ?? "",
+    query: c.query ?? "",
+    fragment: c.fragment ?? "",
+  }),
   file: (p: string) => ({ toString: () => p, fsPath: p, scheme: "file" }),
   joinPath: (base: { toString(): string }, ...segments: string[]) => ({
     toString: () => [base.toString(), ...segments].join("/"),

@@ -1,6 +1,6 @@
 import { type FlagView, JsonRpcError } from "@nimbus-dev/client";
 import { describe, expect, it, vi } from "vitest";
-import { createFlagsCache } from "../../src/flags/flags-cache.js";
+import { createFlagsCache, flagName } from "../../src/flags/flags-cache.js";
 import type { ServicesClientLike } from "../../src/services/client.js";
 import { flag } from "./flags-fixtures.js";
 
@@ -63,6 +63,20 @@ describe("createFlagsCache", () => {
     expect(m.get("k")?.map((v) => v.service)).toEqual(["launchdarkly", "unleash"]);
   });
 
+  it("lists a provider-prefixed flag under its key and under its bare name", async () => {
+    // A real Unleash flag on Gateway 12.7.4: key "default:codeLens"; code names "codeLens".
+    const s = setup(() => ok([flag("default:codeLens", "unleash")]));
+    const m = await s.cache.forServices(["pay"]);
+    expect(m.get("default:codeLens")?.map((v) => v.key)).toEqual(["default:codeLens"]);
+    expect(m.get("codeLens")?.map((v) => v.key)).toEqual(["default:codeLens"]);
+  });
+
+  it("lists one name two projects share under both flags", async () => {
+    const s = setup(() => ok([flag("web:dark", "unleash"), flag("mobile:dark", "unleash")]));
+    const m = await s.cache.forServices(["pay", "web"]);
+    expect(m.get("dark")?.map((v) => v.key)).toEqual(["web:dark", "mobile:dark"]);
+  });
+
   it("does not duplicate a flag two services both list", async () => {
     const s = setup(() => ok([flag("k")]));
     const m = await s.cache.forServices(["pay", "web"]);
@@ -91,5 +105,14 @@ describe("createFlagsCache", () => {
     const cache = createFlagsCache({ client: () => undefined, now: () => 0, log });
     expect((await cache.forServices(["pay"])).size).toBe(0);
     expect((await cache.forServices([])).size).toBe(0);
+  });
+});
+
+describe("flagName", () => {
+  it("is the part after the last colon, else the key", () => {
+    expect(flagName("default:codeLens")).toBe("codeLens");
+    expect(flagName("proj:env:seg")).toBe("seg");
+    expect(flagName("bare")).toBe("bare");
+    expect(flagName("trailing:")).toBe("trailing:");
   });
 });

@@ -159,7 +159,7 @@ describe("createEgressView full load reads the newest rows", () => {
     const labels = (await view(l.client).getChildren()).map((r) => r.label);
     // ids 11..14 are the last-hour rows; id 11 is the newest (1 minute ago).
     expect(labels).toEqual(["gmail.m14", "gmail.m13", "gmail.m12"]);
-    expect(l.calls[0]).toEqual({ since: NOW - 5 * 60_000, limit: 5_000 });
+    expect(l.calls[0]).toEqual({ since: NOW - 5 * 60_000, limit: 1_000 });
   });
 
   test("a quiet ledger widens the window until it fills", async () => {
@@ -178,12 +178,12 @@ describe("createEgressView full load reads the newest rows", () => {
     const l = ledger([NOW - 380 * DAY, NOW - 1_000]);
     const labels = (await view(l.client).getChildren()).map((r) => r.label);
     expect(labels).toEqual(["gmail.m2", "gmail.m1"]);
-    expect(l.calls.at(-1)).toEqual({ limit: 5_000 });
+    expect(l.calls.at(-1)).toEqual({ limit: 1_000 });
   });
 
   test("a window past the read cap is narrowed, never shown cut off at its old end", async () => {
     // 6,000 rows spread over the last 6 days, one every ~86 s: the 7-day
-    // window overflows 5,000 and the 1-day one holds ~1,000.
+    // window overflows the 1,000-row read and the 1-day one holds ~1,000.
     const ts = Array.from({ length: 6_000 }, (_, i) => NOW - 6 * DAY + i * 86_000);
     const l = ledger(ts);
     const labels = (await view(l.client, 200).getChildren()).map((r) => r.label);
@@ -208,6 +208,14 @@ describe("createEgressView full load reads the newest rows", () => {
     const labels = (await view(l.client, 200).getChildren()).map((r) => r.label);
     expect(labels[0]).toBe("gmail.m6000");
     expect(labels).toHaveLength(200);
+  });
+
+  test("no read asks for more than 1,000 rows, so no reply nears the client's 1 MB line limit", async () => {
+    const ts = Array.from({ length: 7_000 }, (_, i) => NOW - 20 * DAY + i * 200_000);
+    const l = ledger(ts);
+    await view(l.client, 5_000).getChildren();
+    expect(l.calls.length).toBeGreaterThan(0);
+    for (const c of l.calls) expect(c?.limit).toBeLessThanOrEqual(1_000);
   });
 
   test("a limit at the read cap still reads a complete window", async () => {
@@ -323,7 +331,7 @@ describe("createEgressView appendLatest", () => {
     await view.appendLatest(5);
     p.next(async () => rowsOf(5));
     expect(await labels(view)).toEqual(["gmail.m5"]);
-    expect(p.calls).toEqual([{ limit: 5_000 }, { limit: 5_000 }]);
+    expect(p.calls).toEqual([{ limit: 1_000 }, { limit: 1_000 }]);
   });
 
   test("an append merges by id, newest id first, without a second fetch", async () => {
@@ -357,7 +365,7 @@ describe("createEgressView appendLatest", () => {
     await view.appendLatest(300);
     p.next(async () => rowsOf(9));
     expect(await labels(view)).toEqual(["gmail.m9"]);
-    expect(p.calls[2]).toEqual({ limit: 5_000 });
+    expect(p.calls[2]).toEqual({ limit: 1_000 });
   });
 
   test("a headId missing from the merged rows falls back to a full reload", async () => {
@@ -369,7 +377,7 @@ describe("createEgressView appendLatest", () => {
     p.next(async () => rowsOf(9, 4, 3));
     expect(await labels(view)).toEqual(["gmail.m9", "gmail.m4", "gmail.m3"]);
     expect(p.calls).toHaveLength(3);
-    expect(p.calls[2]).toEqual({ limit: 5_000 });
+    expect(p.calls[2]).toEqual({ limit: 1_000 });
   });
 
   test("a higher id sorts first even with an older timestamp", async () => {
@@ -429,7 +437,7 @@ describe("createEgressView appendLatest", () => {
     expect(changes()).toBe(before + 1);
     p.next(async () => rowsOf(2, 1));
     expect(await labels(view)).toEqual(["gmail.m2", "gmail.m1"]);
-    expect(p.calls).toEqual([{ limit: 5_000 }, { limit: 5_000 }]);
+    expect(p.calls).toEqual([{ limit: 1_000 }, { limit: 1_000 }]);
   });
 
   test("a connection change forces the next render to reload", async () => {

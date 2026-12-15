@@ -17,17 +17,32 @@ export interface FlagsCache {
 
 const EMPTY: ByKey = new Map();
 
+/** The flag's name in a key: the part after its last `:`, or the whole key when that part is empty. */
+export function flagName(key: string): string {
+  const name = key.slice(key.lastIndexOf(":") + 1);
+  return name === "" ? key : name;
+}
+
 export function createFlagsCache(deps: CacheDeps): FlagsCache {
   const done = new Map<string, { map: ByKey; at: number }>();
   const inflight = new Map<string, Promise<ByKey | undefined>>();
   let epoch = 0;
 
+  // Each flag under its key AND its bare name. Every provider keys a flag with
+  // a prefix (`<project>:<flag>` for LaunchDarkly, Flagsmith and Unleash,
+  // `<kind>:<id>` for Statsig) while code names only the flag, so a map of
+  // keys alone never matched a word in a real file.
   const group = (flags: readonly FlagView[]): ByKey => {
     const m = new Map<string, FlagView[]>();
-    for (const f of flags) {
-      const list = m.get(f.key);
-      if (list === undefined) m.set(f.key, [f]);
+    const add = (k: string, f: FlagView): void => {
+      const list = m.get(k);
+      if (list === undefined) m.set(k, [f]);
       else list.push(f);
+    };
+    for (const f of flags) {
+      add(f.key, f);
+      const name = flagName(f.key);
+      if (name !== f.key) add(name, f);
     }
     return m;
   };
@@ -77,8 +92,10 @@ export function createFlagsCache(deps: CacheDeps): FlagsCache {
         if (m === undefined) continue;
         for (const [key, views] of m) {
           for (const v of views) {
-            if (seen.has(v.id)) continue;
-            seen.add(v.id);
+            // Per key: one flag is listed under its key and under its name.
+            const seenKey = `${key}\u0000${v.id}`;
+            if (seen.has(seenKey)) continue;
+            seen.add(seenKey);
             const list = out.get(key);
             if (list === undefined) out.set(key, [v]);
             else list.push(v);

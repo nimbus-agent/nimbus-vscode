@@ -356,6 +356,10 @@ async function placeItem(
   if (abs === undefined) return "drop";
   const { where, target } = await resolveContained(fs.realpath, root, abs);
   if (where === "outside") return "drop";
+  // A file no longer on disk here (a worktree removed since it was indexed,
+  // a file deleted or moved) is dropped, not listed as a row that does
+  // nothing: on a real install, stale worktree copies filled the section.
+  if (where === "unresolved") return "drop";
   if (where !== "ok" || target === undefined) return {};
   // Checked on the resolved target, so a symlink into a nested checkout is
   // caught as surely as a direct path.
@@ -482,7 +486,7 @@ export async function relatedSection(
           ...base,
           rows,
           empty:
-            "The related items in the local index are in another checkout or repository, so they are not listed.",
+            "The related items in the local index are in another checkout or repository, or no longer on disk, so they are not listed.",
         };
       }
       // Says what is true after the exclusion above: the index may well hold

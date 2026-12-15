@@ -37,9 +37,13 @@ const EGRESS_LIMIT = 200;
 // Gateway clock step cannot hide a row between two reads.
 const APPEND_OVERLAP_MS = 5_000;
 
-// The most rows one egressList call returns: the Gateway clamps `limit` to
-// 1..5000.
-const READ_MAX = 5_000;
+// The most rows one egressList call asks for. The Gateway would return up to
+// 5,000, but the client refuses any reply line over 1 MB and then drops the
+// whole connection, failing every other call in flight. A row is about 220
+// bytes and its summary is capped at 256 bytes on the Gateway, so 5,000 rows
+// passed 1 MB on a real 12.7.4 ledger with a busy day of syncs; 1,000 rows
+// stay under it even at the summary cap.
+const READ_MAX = 1_000;
 
 // The windows a full load tries, newest first, widening until one holds at
 // least `limit` rows. The last is unbounded: the whole ledger.
@@ -67,7 +71,7 @@ const MAX_BISECT = 12;
 // If halving never finds a window that fits (thousands of rows inside one
 // step, or one millisecond), the result is the complete smaller window's rows
 // joined to the narrowest overflowing window's. The smaller window's are the
-// newest; the overflow's are only its OLDEST 5,000, so a burst too dense to
+// newest; the overflow's are only its OLDEST 1,000, so a burst too dense to
 // split shows its earliest rows, not its last. That is the best the
 // oldest-first read allows, and never nothing for a ledger that has rows. `stale` stops a scan a newer load has superseded.
 async function readNewest(
