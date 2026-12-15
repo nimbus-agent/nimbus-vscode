@@ -1,10 +1,13 @@
 # Phase 7 — On call from the editor: design
 
-Status: draft, 2026-12-15. Implements `docs/ROADMAP.md` → *Part 1* → *Phase 7*
-on `@nimbus-dev/client` 0.26.0 against Gateway 12.7.4. Two owner rulings of
-2026-12-15 bind it (remediation as command text only; incidents in a tenth
-sidebar view). One correction to the roadmap's wording, and one to the recon
-it was planned from, are stated where they apply.
+Status: revised after Antigravity's review, 2026-12-15. Implements
+`docs/ROADMAP.md` → *Part 1* → *Phase 7* on `@nimbus-dev/client` 0.26.0
+against Gateway 12.7.4. Four owner rulings of 2026-12-15 bind it: remediation
+as command text only; incidents in a tenth sidebar view; the chip always shown
+while there is schedule data; the incident record's Markdown kept in a code
+block. One correction to the roadmap's wording, and one to the recon it was
+planned from, are stated where they apply. Review findings not applied are
+listed under *Review findings not applied*.
 
 ## Intent
 
@@ -250,7 +253,7 @@ with nobody on it is the state worth seeing most, and a chip that appears and
 vanishes teaches nothing about whether it is working.
 (b) **Always while there is schedule data**: you, else who, else *nobody*,
 hidden only on `no_data`, disconnected, unsupported or the setting off.
-Chosen, following the recon. Someone who has no PagerDuty or JSM never sees
+**Owner ruling, 2026-12-15.** Someone who has no PagerDuty or JSM never sees
 it.
 
 **How the incident record is rendered.** *A departure from the recon, which
@@ -264,18 +267,20 @@ but that is the Gateway's rule, not one this extension can test.
 Rejected: the client does not type it, so every field would be guessed.
 (c) **A header the extension renders from the typed `summary` and `versions`,
 then the Gateway's `markdown` inside a fence**, with control and format
-characters stripped per line. Chosen. In the editor (where these tabs open)
-it reads exactly as the CLI's `incident show`; in the preview it is inert
-text. Links inside it are not clickable; the header carries the one link that
-matters, the trigger's URL, through `safeExternalUrl`. A typed record is a
-client ask (*Left out*).
+characters stripped per line. **Owner ruling, 2026-12-15.** In the editor
+(where these tabs open) it reads exactly as the CLI's `incident show`; in the
+preview it is inert text. Links inside it are not clickable, and the header
+has none to offer either: `IncidentSummary` carries no URL. A typed record is
+a client ask (*Left out*).
 
 **The brief's gate kind.**
 (a) A new kind. Rejected: unlike the pre-mortem, it writes nothing; the
 no-parameter shape runs `git config` on the Gateway's machine, which is a
 local read, not egress and not a write.
 (b) **`"brief"`, as the other catalog briefs.** Chosen. *Always send Agent
-Briefs here* covers it.
+Briefs here* covers it. Unlike the other briefs, the live client is resolved
+**after** the gate (below), because the pick and the preview can stay open
+across a reconnect.
 
 **How the brief's incident is chosen.**
 (a) An input box for an item id. Rejected: nobody knows `pagerduty:Q1X2…` by
@@ -290,31 +295,55 @@ pre-fills it.
 
 Phase 6's rules, unchanged, applied to every Gateway string here:
 
-- **Prose in a tab:** `escapeInline`, after `clampText` to **200** characters
-  for a title and **500** for any other single string (timeline `text`, watch
-  `detail`, gap `detail`, `window.reason`), with *…* when cut.
+- **Prose in a tab:** `escapeInline(oneLine(s))` — `escapeInline` alone strips
+  C0/C1 controls but not format characters such as a bidi override — with
+  `oneLine` applied **before** `clampText` (so stripped characters do not use
+  up the cap), clamped to **200** characters for a title and **500** for any
+  other single string (timeline `text`, watch `detail`, gap `detail`), with
+  *…* when cut. This is pre-review's `prose` (`src/branch/prereview.ts:56`).
 - **Inline code** (record ids, item ids, finding keys, service ids,
   `pagerdutyServiceId`, the copyable commands): `inlineCode(oneLine(s))`.
 - **Notifications, Quick Pick labels, tree rows, the status bar and its
   tooltip:** `oneLine(s)`, clamped to 80 characters for a name or title. The
   status-bar tooltip is a **plain string**, never a `MarkdownString`.
-- **Links** only through `safeExternalUrl`; otherwise the text, unlinked.
+- **Links** only through `safeExternalUrl`, and then with every `)` in the
+  accepted href written `%29`, so a URL cannot close the `[text](url)` early
+  (pre-review's `link`, `prereview.ts:58-65`, moved to `markdown-text.ts` as
+  `mdLink(text, url)` and shared); otherwise the text, unlinked.
+- **Tab titles** never carry Gateway text that could hold `#`, `?`, `/` or
+  `\`: the read-only opener parses the title into a URI, where `#` or `?`
+  would cut the name and its `.md` suffix (`prereview.ts:21-22`). A title built
+  from a Gateway string goes through `safeTitlePart(s)`: `oneLine`, those four
+  characters removed, clamped to 40 characters; empty → the title without it.
 - **Multi-line third-party blocks** (the record's Markdown, a cascade
-  Markdown, a finding's `detail` as JSON): per line, control, format and
-  line/paragraph-separator characters stripped (the `reviewBodyLines` rule,
-  generalised to a shared `stripLineControls(text)` in `markdown-text.ts`),
-  clamped (record 64,000 characters, cascade 8,000, detail 4,096) on a line
-  boundary with *… (cut)*, inside a `fenceFor` fence.
-- **Times:** relative (`formatRelativeTime`) plus ISO in the tab; relative only
-  in rows and the chip. A null time reads *unknown*, never epoch.
+  Markdown, a finding's `detail` as JSON) go through a new
+  `stripLineControls(text, max)` in `markdown-text.ts`: split on
+  `\r\n|\r|\n|\u2028|\u2029`; in each line every run of
+  `[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]` becomes a space; **no Markdown escaping** (it
+  would corrupt fenced Markdown and JSON — this is where it parts from
+  `reviewBodyLines`, which escapes each line for a block quote); cut on a line
+  boundary at `max` (record 64,000 characters, cascade 8,000, detail 4,096)
+  with a last line `… (cut)`. The fence is `fenceFor` computed on that
+  **output**, so no backtick run inside can close it.
+- **Times in the past** (opened, synced, fetched, assembled): relative
+  (`formatRelativeTime`) plus ISO in a tab; relative only in rows and the
+  tooltip.
+- **Times in the future** (a shift's `endMs` *until*, a `next` shift's
+  `startMs` *from*, a not-overdue `dueMs` *due*): `formatRelativeTime` reads
+  any future time as *just now*, so these use a new pure
+  `formatWallTime(now, ms)` in `src/sidebar/relative-time.ts`, in the editor's
+  local zone: *18:00* today, *tomorrow 09:00*, else *Mon 21 Dec 09:00*; a time
+  already past falls back to `formatRelativeTime`. In a tab the ISO follows.
+- A null time reads *unknown*, never epoch.
 - **People's e-mail addresses are not shown** — `userEmail`,
   `assigneeEmails`, `resolvedByEmail` — as Phase 6 dropped blame e-mail. Names
   are shown; an assignee list with no names reads *assigned to N people*.
 
 ### The on-call chip (PR 1)
 
-**Modules:** `src/oncall/now-cache.ts` (pure: the read, its TTL, backoff,
-latch and epoch, copying `src/iac/drift-cache.ts`), `src/oncall/chip.ts`
+**Modules:** `src/oncall/now-cache.ts` (pure: the read, its freshness rule,
+backoff, latch and epoch, in the shape of `src/iac/drift-cache.ts` but **not**
+its fixed TTL — below), `src/oncall/chip.ts`
 (pure: `formatOncallChip(read, now)` and a controller over
 `StatusBarItemHandle`, the `src/branch/status-bar.ts` shape). The item is
 created in `extension.ts` at `createStatusBarItem(2, 97)`.
@@ -323,17 +352,26 @@ created in `extension.ts` at `createStatusBarItem(2, 97)`.
 
 - One `oncallNow()` (no params) on connect, then every **5 minutes** while
   connected; on window focus (`onDidChangeWindowState`, focused) when the last
-  read is older than 60 s; and on `subscribeConnectorConfigChanged`. Reads are
-  coalesced; an epoch fence drops a read that started before a reconnect.
-- Nothing while disconnected; the cache is cleared on reconnect with the other
-  caches.
+  read is older than 60 s; and on `subscribeConnectorConfigChanged`.
+- **The cache takes `get({ maxAgeMs })`**, not drift-cache's fixed TTL plus
+  `fresh`. A stored read younger than `maxAgeMs` is returned; otherwise a read
+  starts. The 5-minute timer and a connector-config change pass `0` (so timer
+  jitter never makes a tick find a 299,998 ms-old entry and skip a cycle), and
+  focus passes `60_000`. Every background call still **joins an in-flight
+  read** and still **respects the 30 s failure backoff**. Only *Show Who Is On
+  Call* passes `{ maxAgeMs: 0, ignoreBackoff: true }`, and even it joins an
+  in-flight read rather than starting a second. An epoch fence drops a read
+  that started before a reconnect.
+- Nothing while disconnected. On disconnect and on reconnect the cache, the
+  backoff **and the last good read** are cleared, with the other caches.
 - `-32601` latches `oncall.now` for the connection: the chip hides and the poll
   stops until reconnect.
 - A failed read backs off 30 s and is not cached. The chip keeps the **last
   good read**, marked with a warning, for up to 1 hour (`ONCALL_STALE_MS`, the
   Gateway's own staleness line) after it was taken, then hides. A chip that
   vanished on one failed read would look exactly like "the rotation went
-  away".
+  away". The controller re-evaluates the chip on **every** tick, failed or
+  not, so the hour's expiry hides it on time rather than at the next success.
 - `no_data` keeps polling at the same cadence, so the chip appears once
   PagerDuty or JSM first syncs; a connector-config change shortens that wait.
 
@@ -346,12 +384,27 @@ characters):
 | `ok`, `youAreOnCall` | `$(bell) On call` | none |
 | `ok`, not you, one distinct `userName` in `shifts` | `$(bell) <userName>` | none |
 | `ok`, not you, N > 1 distinct names | `$(bell) N on call` | none |
+| `ok`, not you, `shifts` empty | `$(bell) On call: no shift listed $(warning)` | none |
 | `none_on_call` | `$(bell-slash) Nobody on call` | `statusBarItem.warningBackground` |
 | any other status string | `$(bell) On call: <status>` | none |
 
+The rows follow the owner's ruling: always shown while there is schedule
+data — *On call* when you are, else who (a name, or *N on call*), else
+*Nobody on call* on a warning background; hidden when disconnected, on
+`no_data`, or with the setting off (and when the method is latched
+unsupported, where there is no data to show). `ok` with an empty `shifts` is
+not something the Gateway sends — it answers `ok` only when `shifts` is
+non-empty (`oncall-now-query.ts:297`) — but the chip is total: it says it saw
+nothing rather than *Nobody*, which only `none_on_call` may say. Its tooltip:
+*The Gateway reported someone on call but listed no shift.*
+
 Any `sources[].stale`, or a last-good read shown after a failure, appends
 ` $(warning)`. `no_match` cannot occur without a `service` param and is hidden
-if it ever does.
+if it ever does. Every update sets `backgroundColor` explicitly — the warning
+colour for `none_on_call`, **`undefined` for every other row** — so leaving
+`none_on_call` clears it; the colour is the plain `{ id }` object
+`StatusBarItemHandle` already takes, as the main item's
+`statusBarItem.warningBackground` is today (`src/status-bar/status-bar-item.ts:20`).
 
 **Tooltip** (plain text, one item per line, at most 10 shifts):
 
@@ -364,7 +417,8 @@ PagerDuty schedules last fetched 2 h ago — may be out of date.
 Click for the shift handoff.
 ```
 
-`isMe` shifts read *You*. A JSM shift has no times and omits *until*. A stale
+`isMe` shifts read *You*. *until* and *from* use `formatWallTime` (*Shared
+rendering rules*). A JSM shift has no times and omits *until*. A stale
 source adds its line; a last-good read after a failure adds *Could not
 refresh: <message> — showing what was read <age> ago.* `gaps` follow, each
 through `oneLine`. `none_on_call` lists `next` (up to 3) under *Next on call*.
@@ -393,16 +447,19 @@ opens `On call now.md`, read-only (`src/oncall/render-now.ts`):
    PagerDuty or Jira Service Management live.*
 2. **Status:**
    - `ok` + `youAreOnCall`: *You are on call.*
-   - `ok`: *You are not on call* — only when no shift has `isMe`; this is
-     the Gateway's `youAreOnCall`, not an inference.
+   - `ok` + not `youAreOnCall`: *You are not on call.* This reads the
+     Gateway's `youAreOnCall`, which it computes over every current shift
+     before the 50-row cap; it is never inferred from the listed shifts.
    - `none_on_call`: *Nobody is on call now, by the indexed schedules.*
    - `no_data`: *No on-call schedule is indexed.* plus the gap, escaped.
    - any other string: *Status: <status>.*
 3. **On call now:** one line per shift: name (*you* for `isMe`), schedule or
    policy (escaped; *no schedule name* when both are null), *level N* when
-   not null, *until <time>* / *from <time>* when known, services
-   (`serviceNames`, escaped, comma-separated; *no service mapped* when empty).
-   Grouped by schedule or policy, in the Gateway's order.
+   not null, *until <time>* / *from <time>* (`formatWallTime`) when known,
+   services (`serviceNames`, escaped, comma-separated; *no service mapped*
+   when empty). Grouped by schedule or policy, in the Gateway's order. This is
+   the **full** shift line, for `OncallShiftView`; the handoff and the brief
+   carry smaller shift types and use reduced lines (below).
 4. **Next:** the same shape.
 5. **Gaps:** each string escaped.
 
@@ -425,9 +482,12 @@ Errors and latching: the table under *Errors and older Gateways*.
   - *Custom…* → an input box, *From — e.g. -36h, yesterday-09:00,
     2026-12-14T08:00 (Gateway time zone)*, then a second, *Until — leave
     empty for now*. Each trimmed, 1–64 characters, single line; the extension
-    checks only those (the Gateway owns the grammar and the 31-day rule, and
-    its `-32602` message — *Accepted forms: …* — reopens the box with that
-    message as the validation text).
+    checks only those (the Gateway owns the grammar and the 31-day rule). A
+    `-32602` reopens a box with the Gateway's message (`oneLine`) as the
+    validation text and the user's earlier entry prefilled: the *Until* box
+    when the message starts `oncall.handoff: until:`
+    (`G/ipc/oncall-handoff-rpc.ts:82`), else the *From* box (followed by
+    *Until* again, prefilled).
   - *For one service…* → an input box for a service id (1–128 characters,
     single line), prefilled with the active file's repository's first
     `declared` service when the Phase 5 catalog has one in hand (`peek()`,
@@ -437,8 +497,14 @@ Both run `oncallHandoff(params)` under a non-cancellable progress
 notification, *Reading the handoff from the index…*, and open `On-call
 handoff.md` (`src/oncall/render-handoff.ts`):
 
-1. **Header:** *From <from> to <to>* (relative and ISO); `window.reason`,
-   escaped; *Service: `<service>`* when scoped. Then **Freshness** — one line
+1. **Header:** *From <from> to <to>* (relative and ISO); then why this
+   window. For `basis` `own_shift` or `default`, `window.reason` (escaped). For
+   `explicit` the Gateway's reason names CLI flags (*You gave the window with
+   --since; it ends now.*, `G/index/oncall-handoff-query.ts:324-332`), so the
+   extension writes its own: *You chose this window; it ends now.* (no
+   `until` sent), *You chose this window.* (both sent). Any other `basis`:
+   `window.reason`, escaped. *Service: `<service>`* when scoped. Then
+   **Freshness** — one line
    per `freshness[]`: *pagerduty synced 12 min ago* / *never synced* — and the
    standing sentence *From the local index, as of each source's last sync.*
    `historyStartsMs` not null → *State changes are known from <date>; earlier
@@ -447,9 +513,15 @@ handoff.md` (`src/oncall/render-handoff.ts`):
    `known` is non-empty, *Configured services:* each in inline code. Then the
    shift section only (the Gateway answers it without the filter). Nothing
    else is rendered: the empty sections are not "nothing happened".
-3. **Your shift:** `shift.status` as in *Who is on call* (the same four
-   sentences); `mine` (your shifts in the window), `onCallNow`, `next`, each
-   as there. Stale `shift.sources` add the stale line.
+3. **Your shift:** `shift.status` drives the sentence, but `HandoffShiftSection`
+   has no `youAreOnCall`, so: `ok` with `mine` non-empty → *You were on call
+   in this window.*; `ok` with any `onCallNow` entry `isMe` → *You are on call
+   now.*; otherwise `ok` gets **no** you/not-you sentence (the `onCallNow` list
+   is capped at 10 and cannot prove a negative); `none_on_call`, `no_data` and
+   other statuses as in *Who is on call*. Then `mine`, `onCallNow`, `next` as
+   **reduced lines** — `HandoffShift` has no services: name (*you* for `isMe`),
+   schedule or policy, *level N*, *from*/*until* (`formatWallTime`) when known.
+   Stale `shift.sources` add the stale line.
 4. **What happened** (`events`): newest first as given; each *<time> ·
    <source> · <kind label>: <title>*, title linked when safe; `opened`,
    `resolved`, `removed` → *opened*, *resolved*, *removed from the source*;
@@ -467,7 +539,8 @@ handoff.md` (`src/oncall/render-handoff.ts`):
    - *Deploys followed by incidents*: the deployment, then each item, *still
      open* or *closed*. Always under the sentence *Timing only — a deploy
      before an incident is not shown to have caused it.*
-   - *Due in the next 24 hours*: title, service, *due <time>*, **overdue**
+   - *Due in the next 24 hours*: title, service, *due <time>*
+     (`formatWallTime`; an overdue item's past time reads relative), **overdue**
      when `overdue`.
 8. **Incident records** — the owner-only part (below).
 9. **Gaps:** each `{ code, detail }` as *<detail>* (escaped) with the code in
@@ -505,7 +578,8 @@ nothing else), `src/incidents/list.ts` (pure: merge, order, rows),
 **Manifest:** view `nimbus.incidentsView`, name *Incidents*, placed after
 `nimbus.branchView` in `contributes.views.nimbus` — the tenth view in the
 container. Title bar: *Refresh* (`nimbus.refreshIncidents`, `$(refresh)`) and
-*Show Incident Findings* (`$(radio-tower)`).
+*Show Incident Findings* (`$(radio-tower)`). A `viewsWelcome` entry on
+`!nimbus.connected`, the same text as the other eight tree views'.
 
 **Loading.** Two reads in parallel:
 `incidentList({ open: true, limit: 200 })` and `incidentList({ limit: 50 })`,
@@ -513,6 +587,17 @@ merged by `id`. The first guarantees every open record up to 200 appears
 however many closed ones are newer; the second supplies the recent closed
 ones. When the open read returns 200, a last row says *Showing the newest 200
 open incidents — `nimbus incident list` shows the rest.*
+
+The two reads answer separately, and with no open record the first says
+`none` while the second says `ok`. The load's status is therefore decided
+once, after the merge:
+
+- **Either read failed** (or is latched): the load fails as a whole — the
+  *Could not list* row, or the latched message — rather than showing half a
+  list that reads as complete.
+- **`no_data`** only when **both** reads say `no_data`.
+- **`none`** when the merged `records` is empty and not both say `no_data`.
+- Otherwise the rows, whatever either read's own status was.
 
 **Rows** (`list.ts`):
 
@@ -554,18 +639,24 @@ the last load.
 reads **only** the record id the view itself produced in its last load — a
 host-held map from the row's `id` — never a payload; a missing or unknown
 argument falls back to a Quick Pick over the last load, open first, labels as
-the rows; with no load yet it loads first):
+the rows; with no load yet it loads first). The view is created with
+`createTreeView` in `extension.ts`, which is what gives the visibility events
+the cadence needs:
 
 - `Nimbus: Show Incident Record` (`nimbus.showIncidentRecord`)
 - `Nimbus: Show Incident Timeline` (`nimbus.showIncidentTimeline`)
 - `Nimbus: Show Incident Findings` (`nimbus.showIncidentFindings`) — from a
-  row, filtered to that row's service; from the title bar or palette, all.
+  row with a `service`, filtered to that service; from a row whose `service`
+  is null, all findings, with the header *This incident has no mapped
+  service, so every finding is listed.*; from the title bar or palette, all.
 - `Nimbus: Refresh Incidents` (`nimbus.refreshIncidents`)
-- `Nimbus: On-call Brief for This Incident` — PR 2's brief command with a
-  row (below); context menu on `viewItem == nimbus.incident.pagerduty` only.
+- the brief's own command, `nimbus.brief.oncall`, with a row (below); context
+  menu on `viewItem == nimbus.incident.pagerduty` only.
 
-Context menu on `viewItem =~ /^nimbus\.incident/`: Show Record, Show Timeline,
-Show Findings for This Service; and the brief on PagerDuty rows.
+Context menu on `viewItem =~ /^nimbus\.incident/`: *Show Incident Record*,
+*Show Incident Timeline*, *Show Incident Findings*; and *On-call brief* on
+PagerDuty rows. A command has one title in every menu, so the context menu
+shows the same titles as the palette; no hidden per-menu duplicates are added.
 
 ### The incident record tab (PR 2)
 
@@ -616,7 +707,8 @@ other reason as its string. Each is a message, not a tab.
 
 ### The timeline tab (PR 2)
 
-`incidentTimeline({ id })` (never `version`), `Incident <id> — timeline.md`:
+`incidentTimeline({ id })` (never `version`), `Incident <id> — timeline.md`
+when the id matches `^inc_[0-9a-f]{16}$`, else `Incident timeline.md`:
 
 1. *Version N* (and *of M* when `currentVersion` differs, which cannot happen
    without `version`, but is said if it does).
@@ -634,7 +726,8 @@ other reason as its string. Each is a message, not a tab.
 ### The findings tab (PR 2)
 
 `incidentFindings({ limit: 500 })` (open findings; `all` is never sent),
-`Incident findings.md`, or `Incident findings — <service>.md` from a row:
+`Incident findings.md`, or `Incident findings — <safeTitlePart(service)>.md`
+from a row with a service (*Shared rendering rules*):
 
 1. *Open findings of the incident radar — what the Gateway noticed and
    recorded; it acts on none of them.* From a row: *For `<service>` only. The
@@ -664,8 +757,8 @@ offered on every file would be noise. (The `never` check in `offerFor` forces
 the decision.)
 
 **Entry points:** the palette and the Agents view (bare → the pick); an
-Incidents row on a PagerDuty record (*On-call Brief for This Incident* → the
-same command with the row, resolved through the view's host-held map to that
+Incidents row on a PagerDuty record (*On-call brief* → the same command with
+the row, resolved through the view's host-held map to that
 record's `triggerItemId`; a row the map does not know falls back to the
 pick).
 
@@ -687,12 +780,20 @@ pick).
 `sinceMs` is never sent (the Gateway's 24 h default). `incidentId` and
 `service` are never both sent (by construction: each item builds one shape).
 
-**The gate.** `gated-client.ts`: `RawBriefClient.agentsOncall`, and
-`GatedBriefs.oncall`, through `gateRawBriefs`' existing `run` under
-`"brief"`, calling `client.agentsOncall(q, { timeoutMs: 120_000 })` — the
-lanes plus a synthesis pass can outlast the client's 30 s default, as the
-pre-mortem's can. The previewed text is `JSON.stringify(params, null, 2)`,
-exactly what is sent. Meta:
+**The gate.** `gated-client.ts` gains `RawOncallClient.agentsOncall` and
+`gateOncallBrief(getClient, gate, withProgress)` → `(params, meta, title) =>
+Promise<OncallBrief>`, under the `"brief"` kind. Not an entry in
+`gateRawBriefs`: that constructor captures one concrete client, so a reconnect
+while the pick or the preview is open would send through a closed client and
+surface as a generic failure with *Retry*. Instead, as Phase 6's
+`gatePremortem` does (and `gateCheckedAskStream` before it), it takes a
+**lazy** `getClient: () => RawOncallClient | undefined`, awaits `gate.check`,
+then resolves the live client; none → `GatewayNotConnected`, which is why that
+row in the error table is reachable. It calls
+`client.agentsOncall(q, { timeoutMs: 120_000 })` — the lanes plus a synthesis
+pass can outlast the client's 30 s default, as the pre-mortem's can. The
+previewed text is `JSON.stringify(params, null, 2)`, exactly what is sent.
+Meta:
 
 - `action`: `On-call brief`; `files`: `[]`;
 - `inputs`: *incident: <title, oneLine> (`<triggerItemId>`)*, or *service:
@@ -723,10 +824,18 @@ structured brief, every arm rendered:
    instead.*
 3. **Who is on call** (`onCallNow`): null → *The incident carries no
    PagerDuty service id, so who is on call for it is unknown.* Otherwise the
-   *Who is on call* sentences and shift lines, its stale sources and `gaps`.
-4. **Service mapping** (`binding`): `nimbusServiceId` null → *No configured
+   status sentence (`ok` → *Someone is on call for this service.* or, with an
+   `isMe` shift, *You are on call for this service.* — `OncallOnCallNow` has no
+   `youAreOnCall`, so no *not on call* sentence; the other statuses as in *Who
+   is on call*), its stale sources and `gaps`. Shift lines are **reduced** —
+   `OncallNowShift` has no `startMs` and no services: name (*you* for `isMe`),
+   schedule or policy, *level N*, *until <time>* (`formatWallTime`) when
+   `endMs` is known. A `next` shift has no start time, so it shows no *from*.
+4. **Service mapping** (`binding`): `pagerdutyServiceId` null → *This incident
+   carries no PagerDuty service id, so the deploy, change and CI lanes below
+   are empty by construction.*; else `nimbusServiceId` null → *No configured
    Nimbus service claims PagerDuty service `<id>`, so the deploy, change and
-   CI lanes below are empty by construction.*
+   CI lanes below are empty by construction.*; both set → nothing.
 5. **The last deploy before it opened** (`deployment`): title linked when
    safe, *<environment> via <provider> · <conclusion>*, `sha` short and `ref`
    in inline code, started/finished. Under it, always: *Timing only — not
@@ -777,15 +886,17 @@ except where the table says the message is shown.
 
 | Method | `-32601` (latched) | `-32000` + token | `-32602` | other |
 |---|---|---|---|---|
-| `oncall.now` | chip hidden; command: *This Gateway has no on-call view — update the Nimbus Gateway (10.51 or later).* | — | logged; command: the message | chip: last good read + warning; command: message + *Retry* |
-| `oncall.handoff` | *This Gateway has no on-call handoff — update the Nimbus Gateway (10.65 or later).* | — | the message, `oneLine`; from *Custom…* it reopens the box with it | message + *Retry* |
+| `oncall.now` | chip hidden; command: the message below | — | logged; command: the message | chip: last good read + warning; command: message + *Retry* |
+| `oncall.handoff` | *This Gateway has no on-call handoff — update the Nimbus Gateway (10.65 or later), or it was started without a local index.* | — | the message, `oneLine`; from *Custom…* it reopens the *From* or *Until* box with it | message + *Retry* |
 | `incident.list` / `get` / `timeline` / `findings` | *This Gateway has no incident records — update the Nimbus Gateway (12.1 or later).* | `ERR_INCIDENT_FORBIDDEN_CLIENT` → *This Gateway does not serve incident records to the editor — update the Nimbus Gateway (12.1 or later).* (latched) | `ERR_INCIDENT_NOT_FOUND` → the timeline message above; `ERR_INCIDENT_AMBIGUOUS` / `NOT_A_TRIGGER` → the message (not reachable with a record id); else the message | message + *Retry* (view: the *Could not list* row) |
 | `agents.oncall` | see the brief's table | see the brief's table | | |
 
-A `-32601` on `oncall.now` can also mean a Gateway started without a local
-index (the dispatcher skips the method); the wording *update the Nimbus
-Gateway* would mislead there, so the command's message adds *(or it was
-started without a local index)*. The versions in the messages come from
+A `-32601` on `oncall.now` or `oncall.handoff` can also mean a Gateway started
+without a local index (the dispatcher skips both methods,
+`ops-rpcs.ts:35-40`); *update the Nimbus Gateway* alone would mislead there,
+so both messages add *, or it was started without a local index* (the
+`oncall.now` one reads *This Gateway has no on-call view — update the Nimbus
+Gateway (10.51 or later), or it was started without a local index.*). The versions in the messages come from
 `git log` (*Facts*); the extension is verified only against 12.7.4.
 
 ### Gate and trust summary
@@ -827,7 +938,9 @@ Trust boundaries:
 
 ### Manifest and settings
 
-- View `nimbus.incidentsView` (*Incidents*), after `nimbus.branchView`.
+- View `nimbus.incidentsView` (*Incidents*), after `nimbus.branchView`, with
+  a `viewsWelcome` entry on `!nimbus.connected` like the other eight tree
+  views.
 - Commands, all palette-visible, no `*Focus` clauses: `nimbus.showOncallNow`,
   `nimbus.showOncallHandoff`, `nimbus.showOncallHandoffFor` (PR 1);
   `nimbus.showIncidentRecord`, `nimbus.showIncidentTimeline`,
@@ -852,13 +965,15 @@ with the incidents because its picker is built on `incident.list`.
 
 1. **`feat(oncall): who is on call, and the shift handoff`** — the chip and its
    cache and controller, the setting, *Show Who Is On Call*, both handoff
-   commands and the handoff renderer, `stripLineControls` in
+   commands and the handoff renderer, `formatWallTime`, `mdLink` moved into
    `markdown-text.ts`, the latch entries for `oncall.*`, and the choke-point
    assertion for `src/oncall/`.
-2. **`feat(incidents): the Incidents view and the on-call brief`** — the view,
-   its three tabs and the remediation text, the `"incident"` brief context, the
-   `oncall` catalog row, its pick, renderer, error handler and gate seam, and
-   the remaining choke-point assertions.
+2. **`feat(incidents): the Incidents view and the on-call brief`** — the view
+   and its `viewsWelcome`, its three tabs and the remediation text,
+   `stripLineControls` and `safeTitlePart` in `markdown-text.ts` (all their
+   callers are here), the `"incident"` brief context, the `oncall` catalog
+   row, its pick, renderer, error handler and the lazy `gateOncallBrief` seam,
+   and the remaining choke-point assertions.
 
 PR 2 touches `gated-client.ts`, `catalog.ts`, the choke-point test and the
 manifest, as Phase 6 PR 2 (`feat/phase-6-premortem-scan`, unmerged when this
@@ -872,6 +987,21 @@ removed as it ships; the capability rows for on-call and incidents marked
 done; *Left out* below recorded), `docs/settings.md`, and `README.md`'s
 feature list.
 
+## Review findings not applied
+
+From Antigravity's review of 2026-12-15 (15 items; the rest are applied
+above):
+
+- **Item 14, in part — a `ThemeColor` instance for the chip's background.**
+  Not adopted: the main status-bar item already sets
+  `statusBarItem.warningBackground` as the plain `{ id }` object
+  `StatusBarItemHandle` takes (`src/status-bar/status-bar-item.ts:20`), and the
+  chip follows that precedent rather than adding a second way. The reset to
+  `undefined` from the same item is applied.
+- **Item 10, in part — separate context-menu titles.** Not adopted, on the
+  coordinator's call: the context menu shows the palette titles; no hidden
+  duplicate commands are added.
+
 ## Left to the builder
 
 - Row and tab icons beyond those named; the tooltip's exact layout.
@@ -884,26 +1014,39 @@ feature list.
 Unit tests for every pure module, including:
 
 - **Chip:** each row of the chip table, including `none_on_call`'s warning
-  background and an unknown status; `shifts: []` with `status: "ok"` never
-  rendering *Nobody*; one versus several distinct names; `youAreOnCall` true
+  background and an unknown status; `backgroundColor` reset to `undefined` on
+  the update after `none_on_call`; `shifts: []` with `status: "ok"` rendering
+  *no shift listed*, never *Nobody*; one versus several distinct names; `youAreOnCall` true
   while the first shift is someone else's (the cap); stale sources and the
   ` $(warning)`; a JSM shift with null times; a `userName` holding a newline,
   bidi override and 300 characters; the tooltip a plain string.
-- **Now cache:** the 5-minute cadence, the focus re-read only past 60 s,
-  coalescing, the epoch after a reconnect, the 30 s backoff, the last good read
-  kept with a warning and dropped after one hour, `-32601` latching and
+- **Time:** `formatWallTime` for a time later today, tomorrow, next week, and
+  one already past (relative); `formatRelativeTime` never used for `endMs`,
+  `next[].startMs` or a future `dueMs`.
+- **Now cache:** `maxAgeMs` — a timer tick at 299,998 ms after the last read
+  still reads; focus within 60 s does not; every background call joining an
+  in-flight read and honouring the 30 s backoff; *Show Who Is On Call*
+  ignoring the backoff but still joining an in-flight read; the epoch after a
+  reconnect; the last good read kept with a warning, hidden by a failed tick
+  once an hour old, and cleared on disconnect and reconnect; `-32601` latching and
   stopping the poll, `no_data` still polling, a connector-config change
   re-reading, nothing while disconnected.
 - **Handoff:** each window pick item's params (`-24h`, `-3d`, `-7d`, `{}`);
-  custom input validation (empty, 65 characters, a newline) and a `-32602`
-  reopening the box with its message; the service item and its catalog
+  custom input validation (empty, 65 characters, a newline); a `-32602`
+  starting `oncall.handoff: until:` reopening *Until*, any other reopening
+  *From*, each prefilled with the earlier entry; the `explicit` basis showing
+  the editor's own sentence and never `--since`; the shift section's
+  you-sentences from `mine` and `isMe` with no *not on call* claim on `ok`; the service item and its catalog
   prefill; every section's empty and capped arms (*Showing 50 of 73*);
   `no_match` rendering only the shift section and `known`; `records` absent
   with `ok` (the 12.1 sentence), absent with `no_match` (nothing),
   `no_records`, `ok` with each smouldering reason and an unknown one; an
   `observed` event; a `HandoffGap` with `[x](command:…)` in `detail` coming
   out as text; null times reading *unknown*.
-- **Incidents list:** the merge (an open record in both reads appears once),
+- **Incidents list:** the status precedence — open read `none` plus closed
+  read `ok` showing the closed group, `no_data` only when both say so, either
+  read failing failing the load; the merge (an open record in both reads
+  appears once),
   open first, an open record older than 50 closed ones still shown, the
   200-open note, `unknown` status in the closed group and worded as unknown,
   null `openedAtMs`, stable ids, `contextValue` by trigger service; each
@@ -920,11 +1063,24 @@ Unit tests for every pure module, including:
   `inc_XYZ`, an id with a space, a `;`, a backtick or a newline; the dry-run
   line carrying `--pick <n> --dry-run` in that order.
 - **Timeline:** notes first; `observed` wording; null `itemId` and `rule`;
-  `ERR_INCIDENT_NOT_FOUND`'s message; no `version` ever sent.
+  `ERR_INCIDENT_NOT_FOUND`'s message; no `version` ever sent; the title
+  falling back to `Incident timeline.md` for a non-`inc_` id.
 - **Findings:** grouping, ordering, the service filter (case-insensitive,
-  header sentence), `detail` of an unexpected shape (a string, `null`, a
+  header sentence), a row with a null `service` listing every finding with its
+  note, the title through `safeTitlePart` (a service holding `#`, `?`, `/`,
+  `\` and a newline), `detail` of an unexpected shape (a string, `null`, a
   nested object) rendered as JSON in a fence, 4,096-character cut, the 500
   note.
+- **Shared:** `mdLink` writing a `)` in an accepted URL as `%29`;
+  `escapeInline(oneLine(…))` removing a bidi override that `escapeInline`
+  alone keeps, and `oneLine` running before the clamp; `stripLineControls`
+  leaving `*`, `_`, `[`, `` ` `` and JSON punctuation untouched (no escaping)
+  while stripping controls, and the fence computed on its output.
+- **Catalog and offers:** `BRIEF_CATALOG` holding `oncall` with context
+  `"incident"` and `needsEditor` false; the Agents view's built-in rows
+  including it; `offersFor` never offering it, on any snapshot.
+- **View cadence:** the 5-minute refresh started when the view becomes
+  visible, stopped when hidden, and disposed with the view.
 - **Brief:** the pick's three shapes (`{}`, `{ incidentId: triggerItemId }` —
   never the `inc_` id — and `{ service }`); the list read failing and latched
   leaving the other two items; the service input's 64-character bound; never
@@ -936,7 +1092,10 @@ Unit tests for every pure module, including:
   test); every row of the error table, including the three `ERR_ONCALL_*`
   tokens never showing the Gateway's message (a sentinel `--incident` must
   not appear), no *Retry* for them or `-32602`, and a latched `-32601` shown
-  before the pick and the gate.
+  before the pick and the gate; a disconnect while the preview is open giving
+  `GatewayNotConnected` (the live client resolved after *Send*), and a
+  reconnect meanwhile sending through the new client; reduced shift lines
+  (no services, no *from*); `binding` with a null PagerDuty id.
 - **Errors:** each row of the older-Gateways table; `ERR_INCIDENT_FORBIDDEN_CLIENT`
   latching all four incident methods; an unrecognised `-32000` not latched.
 - **Choke point:** the four new assertions above, each shown to fail on a
