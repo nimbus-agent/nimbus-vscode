@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { clampText, escapeInline, fenceFor, inlineCode, oneLine } from "../../src/markdown-text.js";
+import {
+  clampText,
+  escapeInline,
+  fenceFor,
+  inlineCode,
+  mdLink,
+  oneLine,
+  plainLine,
+  proseLine,
+} from "../../src/markdown-text.js";
 
 describe("escapeInline", () => {
   it("collapses whitespace and escapes pipes", () => {
@@ -68,5 +77,43 @@ describe("oneLine", () => {
     const out = inlineCode(oneLine("ab`c\nd"));
     expect(out).not.toContain("\n");
     expect(out).toBe("``ab`c d``");
+  });
+});
+
+describe("proseLine", () => {
+  it("strips a bidi override that escapeInline alone keeps", () => {
+    expect(escapeInline("a\u202eb")).toContain("\u202e");
+    expect(proseLine("a\u202eb", 200)).not.toContain("\u202e");
+  });
+  it("does not let stripped characters use up the cap", () => {
+    expect(proseLine(`${"\u0000".repeat(300)}abc`, 200)).toBe("abc");
+  });
+  it("cuts at the cap and marks it", () => {
+    expect(proseLine("a".repeat(201), 200)).toBe(`${"a".repeat(200)}…`);
+  });
+  it("escapes Markdown", () => {
+    expect(proseLine("[x](command:nimbus.evil)", 500)).toContain("\\[x\\]");
+  });
+  it("never leaves a lone trailing backslash", () => {
+    expect(proseLine("[".repeat(201), 200)).toBe(`${"\\[".repeat(200)}…`);
+  });
+});
+
+describe("plainLine", () => {
+  it("joins lines", () => {
+    expect(plainLine("Dana\nRuiz", 80)).toBe("Dana Ruiz");
+  });
+  it("cuts at the cap and marks it", () => {
+    expect(plainLine("n".repeat(300), 40)).toBe(`${"n".repeat(40)}…`);
+  });
+});
+
+describe("mdLink", () => {
+  it("writes ) in the href as %29", () => {
+    expect(mdLink("t", "https://x.test/a)b", (u) => u)).toBe("[t](https://x.test/a%29b)");
+  });
+  it("returns the text alone when rejected or null", () => {
+    expect(mdLink("t", "javascript:x", () => undefined)).toBe("t");
+    expect(mdLink("t", null, (u) => u)).toBe("t");
   });
 });

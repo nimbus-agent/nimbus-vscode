@@ -48,3 +48,28 @@ export function clampText(text: string, max: number): { text: string; clamped: b
   if (text.length <= max) return { text, clamped: false };
   return { text: text.slice(0, max), clamped: true };
 }
+
+/** `[text](href)` with every `)` in the accepted href written `%29`; `text` alone when `url` is null or `safeUrl` rejects it. */
+export function mdLink(
+  text: string,
+  url: string | null,
+  safeUrl: (u: string) => string | undefined,
+): string {
+  const safe = url === null ? undefined : safeUrl(url);
+  return safe === undefined ? text : `[${text}](${safe.replace(/\)/g, "%29")})`;
+}
+
+/**
+ * Gateway prose on one line: `oneLine`, clamped to `max`, then escaped, with `…`
+ * when cut. Clamping before escaping keeps a cut from splitting an escape pair.
+ */
+export function proseLine(s: string, max: number): string {
+  const { text, clamped } = clampText(oneLine(s), max);
+  return `${escapeInline(text)}${clamped ? "…" : ""}`;
+}
+
+/** `oneLine(s)` clamped to `max`, with `…` when cut; no escaping. */
+export function plainLine(s: string, max: number): string {
+  const { text, clamped } = clampText(oneLine(s), max);
+  return `${text}${clamped ? "…" : ""}`;
+}

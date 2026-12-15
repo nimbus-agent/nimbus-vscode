@@ -4,7 +4,7 @@
 
 import type { PrereviewBrief, PrereviewPrRef, RefCandidate } from "@nimbus-dev/client";
 import { gapsFooter } from "../briefs/render.js";
-import { escapeInline, inlineCode, oneLine } from "../markdown-text.js";
+import { escapeInline, inlineCode, mdLink, oneLine, proseLine } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 
 export type PrereviewTarget = { kind: "ok"; url: string } | { kind: "no-pr" } | { kind: "no-url" };
@@ -53,16 +53,7 @@ export function reviewBodyLines(body: string, max: number = BODY_CAP): string[] 
 }
 
 /** Gateway prose on one line, with control, format and separator characters stripped, then escaped. */
-const prose = (s: string): string => escapeInline(oneLine(s));
-
-function link(
-  text: string,
-  url: string | null,
-  safeUrl: (u: string) => string | undefined,
-): string {
-  const safe = url === null ? undefined : safeUrl(url);
-  return safe === undefined ? text : `[${text}](${safe.replace(/\)/g, "%29")})`;
-}
+const prose = (s: string): string => proseLine(s, Number.POSITIVE_INFINITY);
 
 function plural(n: number, one: string): string {
   return `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -73,7 +64,7 @@ function prRef(
   now: number,
   safeUrl: (u: string) => string | undefined,
 ): string {
-  const title = link(prose(ref.title), ref.url, safeUrl);
+  const title = mdLink(prose(ref.title), ref.url, safeUrl);
   return ref.mergedAtMs === null ? title : `${title} · ${formatRelativeTime(now, ref.mergedAtMs)}`;
 }
 
@@ -95,7 +86,7 @@ export function renderPrereview(
 ): string {
   const t = brief.target;
   const num = t.number === null ? "" : `#${t.number} `;
-  const heading = link(`${num}${prose(t.title)}`.trim(), t.url, safeUrl);
+  const heading = mdLink(`${num}${prose(t.title)}`.trim(), t.url, safeUrl);
   const where = t.state === null ? prose(t.repo) : `${prose(t.repo)} · ${prose(t.state)}`;
   const parts: string[] = [`# ${heading}`, `${where}\n\n${filesLine(t)}`];
 
