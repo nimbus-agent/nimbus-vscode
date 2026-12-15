@@ -171,4 +171,35 @@ describe("renderFindings", () => {
       renderFindings({ findings: many.slice(1) }, { kind: "service", service: "pay" }, NOW),
     ).not.toContain("Showing the 500");
   });
+
+  it("orders unknown kinds by code unit, not locale", () => {
+    const out = renderFindings(
+      { findings: [f({ kind: "alpha", key: "a" }), f({ id: "z", kind: "Zeta", key: "z" })] },
+      ALL,
+      NOW,
+    );
+    expect(out.indexOf("Zeta")).toBeLessThan(out.indexOf("alpha"));
+  });
+
+  it("renders the service as inline code and clamps a long key", () => {
+    const out = renderFindings(
+      { findings: [f({ service: "a*b", key: "k".repeat(500) })] },
+      ALL,
+      NOW,
+    );
+    expect(out).toContain("`a*b`");
+    expect(out).toContain("…");
+    expect(out).not.toContain("k".repeat(300));
+  });
+
+  it("lists everything with no scope line for a blank service scope", () => {
+    const out = renderFindings(
+      { findings: [f({ key: "one" }), f({ id: "2", key: "two", service: "db" })] },
+      { kind: "service", service: "  " },
+      NOW,
+    );
+    expect(out).toContain("`one`");
+    expect(out).toContain("`two`");
+    expect(out).not.toContain("only.");
+  });
 });

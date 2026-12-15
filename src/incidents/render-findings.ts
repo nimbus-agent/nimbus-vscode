@@ -6,10 +6,12 @@ import {
   fenceFor,
   inlineCode,
   oneLine,
+  plainLine,
   proseLine,
   safeTitlePart,
   stripLineControls,
 } from "../markdown-text.js";
+import { codeUnitCompare } from "../services/repo-urn.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 
 /** How many findings the tab asks for; getting exactly this many means there may be more. */
@@ -55,10 +57,10 @@ function detailJson(detail: unknown): string {
 }
 
 function findingBlock(f: IncidentRadarFinding, now: number): string {
-  const key = oneLine(str(f.key));
+  const key = plainLine(str(f.key), FIELD_MAX);
   const keyText = key === "" ? "(no key)" : inlineCode(key);
   const service = oneLine(str(f.service));
-  const serviceText = service === "" ? "no service" : proseLine(service, FIELD_MAX);
+  const serviceText = service === "" ? "no service" : inlineCode(service);
   const head = `${keyText} · ${serviceText} · opened ${time(now, f.openedAtMs)} · last seen ${time(now, f.lastSeenAtMs)}`;
   const body = detailJson(f.detail);
   const fence = fenceFor(body);
@@ -109,7 +111,7 @@ export function renderFindings(
     else list.push(x);
   }
   const rank = (k: string): number => (k === "radar" ? 0 : k === "anomaly" ? 1 : 2);
-  const kinds = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const kinds = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || codeUnitCompare(a, b));
   for (const kind of kinds) {
     const list = [...(groups.get(kind) ?? [])].sort(
       (a, b) => stamp(b.lastSeenAtMs) - stamp(a.lastSeenAtMs),
