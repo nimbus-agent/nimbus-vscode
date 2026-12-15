@@ -1,0 +1,204 @@
+import type { BriefingRun, BriefingStatusResult } from "@nimbus-dev/client";
+import { jsonRpcErrorCode } from "@nimbus-dev/client";
+import type { CommandUi } from "../command-ui.js";
+import { errMsg } from "../logging.js";
+import { oneLine, plainLine } from "../markdown-text.js";
+import type { UnsupportedLatch } from "../rpc-errors.js";
+import { type BriefingClientLike, classifyBriefingError, latchedBriefing } from "./client.js";
+import { briefingPickItems } from "./pick.js";
+import { briefingTitle, noRunMessage, renderBriefing } from "./render.js";
+
+// Show Morning Briefing and Show Earlier Briefings…, over injected deps. Both
+// only read the Gateway's stored runs: nothing here runs a briefing, polls, or
+// reaches a model. Only the read sits in a try; render and open run after it, so
+// a render failure never offers Retry. No `vscode`.
+
+export const LATEST_PROGRESS = "Reading the briefing…";
+export const LIST_PROGRESS = "Reading the briefings…";
+export const LIST_LIMIT = 30;
+
+const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
+const CONNECTION_CHANGED =
+  "The Gateway connection changed. Run Show Earlier Briefings… again to pick from this one.";
+const NO_RUN = "No briefing has run yet.";
+const RETRY = "Retry";
+const NOTIFY_MAX = 80;
+
+type Method = "briefing.latest" | "briefing.list" | "briefing.get" | "briefing.status";
+
+export interface BriefingCommandDeps extends CommandUi {
+  client(): BriefingClientLike | undefined;
+  latch: UnsupportedLatch;
+}
+
+type Read<T> = { kind: "ok"; value: T } | { kind: "notFound" } | { kind: "stop" };
+
+function noLongerStored(status: BriefingStatusResult | undefined): string {
+  const days: unknown = status?.retentionDays;
+  if (typeof days !== "number" || !Number.isInteger(days) || days < 1) {
+    return "That briefing is no longer stored.";
+  }
+  const unit = days === 1 ? "day" : "days";
+  return `That briefing is no longer stored; the Gateway keeps briefings for ${days} ${unit}.`;
+}
+
+export function createBriefingCommands(deps: BriefingCommandDeps): {
+  showLatest(): Promise<void>;
+  showEarlier(): Promise<void>;
+} {
+  function logFailure(method: Method, e: unknown): void {
+    const code = jsonRpcErrorCode(e);
+    deps.log.info(`${method} failed (code ${code === undefined ? "none" : code})`);
+  }
+
+  /** The status read, whose failure only drops the status lines. */
+  async function readStatus(c: BriefingClientLike): Promise<BriefingStatusResult | undefined> {
+    try {
+      return await c.briefingStatus();
+    } catch (e) {
+      logFailure("briefing.status", e);
+      return undefined;
+    }
+  }
+
+  /**
+   * One read, with the latch, the connection check and Retry. `origin` is the
+   * client a picked id came from: once it is replaced the id is not re-sent to
+   * another Gateway. Only the call sits in the try.
+   */
+  async function read<T>(
+    method: Method,
+    progress: string,
+    origin: BriefingClientLike | undefined,
+    call: (c: BriefingClientLike) => Promise<T>,
+  ): Promise<Read<T>> {
+    for (;;) {
+      const latched = latchedBriefing(deps.latch);
+      if (latched !== undefined) {
+        void deps.warn(latched);
+        return { kind: "stop" };
+      }
+      const c = deps.client();
+      if (c === undefined) {
+        void deps.info(NOT_CONNECTED);
+        return { kind: "stop" };
+      }
+      if (origin !== undefined && c !== origin) {
+        void deps.warn(CONNECTION_CHANGED);
+        return { kind: "stop" };
+      }
+      try {
+        return { kind: "ok", value: await deps.withProgress(progress, () => call(c)) };
+      } catch (e) {
+        // An answer from a connection that has since been replaced says
+        // nothing about this one: neither latch it nor re-send there.
+        const current = deps.client();
+        if (current !== c) {
+          if (current === undefined) void deps.info(NOT_CONNECTED);
+          else void deps.warn(CONNECTION_CHANGED);
+          return { kind: "stop" };
+        }
+        logFailure(method, e);
+        const f = classifyBriefingError(e, deps.latch, deps.log);
+        switch (f.kind) {
+          case "unsupported":
+            void deps.warn(f.message);
+            return { kind: "stop" };
+          case "notFound":
+            return { kind: "notFound" };
+          case "failed": {
+            const message = `Nimbus could not read the briefing: ${plainLine(f.message, NOTIFY_MAX)}`;
+            const choice = await deps.error(message, RETRY);
+            if (choice !== RETRY) return { kind: "stop" };
+          }
+        }
+      }
+    }
+  }
+
+  /** Render and open, after the read: a failure here is not a failed read. */
+  async function present(
+    run: BriefingRun,
+    status: BriefingStatusResult | undefined,
+    laterRunLine: boolean,
+  ): Promise<void> {
+    try {
+      const body = renderBriefing(run, status, { now: deps.now(), laterRunLine });
+      await deps.open(briefingTitle(run.firedAt), body);
+    } catch (e) {
+      deps.log.error(`briefing arrived but the tab could not be shown: ${oneLine(errMsg(e))}`);
+      void deps.error(
+        `The briefing arrived but could not be shown: ${plainLine(errMsg(e), NOTIFY_MAX)}`,
+      );
+    }
+  }
+
+  async function showLatest(): Promise<void> {
+    const r = await read("briefing.latest", LATEST_PROGRESS, undefined, async (c) => {
+      const [latest, status] = await Promise.all([
+        c.briefingLatest().then(
+          (v) => ({ ok: true as const, v }),
+          (e: unknown) => ({ ok: false as const, e }),
+        ),
+        readStatus(c),
+      ]);
+      if (!latest.ok) throw latest.e;
+      return { run: latest.v.run, status };
+    });
+    if (r.kind === "notFound") {
+      void deps.warn(noLongerStored(undefined));
+      return;
+    }
+    if (r.kind !== "ok") return;
+    const { run, status } = r.value;
+    if (run === null || run === undefined) {
+      void deps.info(noRunMessage(status, deps.now()));
+      return;
+    }
+    await present(run, status, true);
+  }
+
+  async function showEarlier(): Promise<void> {
+    for (;;) {
+      const origin = deps.client();
+      const listed = await read("briefing.list", LIST_PROGRESS, undefined, (c) =>
+        c.briefingList({ limit: LIST_LIMIT }),
+      );
+      if (listed.kind === "notFound") {
+        void deps.warn(noLongerStored(undefined));
+        return;
+      }
+      if (listed.kind !== "ok") return;
+      const items = briefingPickItems(listed.value?.runs ?? []);
+      if (items.length === 0) {
+        void deps.info(NO_RUN);
+        return;
+      }
+      const picked = await deps.pick(items, { placeHolder: "Pick a briefing" });
+      if (picked === undefined) return;
+      let status: BriefingStatusResult | undefined;
+      const got = await read("briefing.get", LATEST_PROGRESS, origin, async (c) => {
+        const [run, s] = await Promise.all([
+          c.briefingGet(picked.runId).then(
+            (v) => ({ ok: true as const, v }),
+            (e: unknown) => ({ ok: false as const, e }),
+          ),
+          readStatus(c),
+        ]);
+        status = s;
+        if (!run.ok) throw run.e;
+        return run.v.run;
+      });
+      if (got.kind === "notFound") {
+        // Not awaited: the pick reopens now, not when the message is dismissed.
+        void deps.info(noLongerStored(status));
+        continue;
+      }
+      if (got.kind !== "ok") return;
+      await present(got.value, status, false);
+      return;
+    }
+  }
+
+  return { showLatest, showEarlier };
+}
