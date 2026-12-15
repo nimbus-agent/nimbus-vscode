@@ -4,7 +4,14 @@
 
 import type { PrereviewBrief, PrereviewPrRef, RefCandidate } from "@nimbus-dev/client";
 import { gapsFooter } from "../briefs/render.js";
-import { escapeInline, inlineCode, mdLink, oneLine, proseLine } from "../markdown-text.js";
+import {
+  escapeInline,
+  inlineCode,
+  mdLink,
+  oneLine,
+  proseLine,
+  splitStrippedLines,
+} from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 
 export type PrereviewTarget = { kind: "ok"; url: string } | { kind: "no-pr" } | { kind: "no-url" };
@@ -34,9 +41,7 @@ export function prereviewTitle(brief: PrereviewBrief): string {
  * on a line boundary at `max` characters, with a closing `… (cut)`.
  */
 export function reviewBodyLines(body: string, max: number = BODY_CAP): string[] {
-  const raw = body
-    .split(/\r\n|\r|\n|\u2028|\u2029/)
-    .map((l) => l.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " "));
+  const raw = splitStrippedLines(body);
   const out: string[] = [];
   let used = 0;
   for (const line of raw) {

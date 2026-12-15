@@ -9,6 +9,9 @@ import {
   oneLine,
   plainLine,
   proseLine,
+  safeTitlePart,
+  splitStrippedLines,
+  stripLineControls,
 } from "../../src/markdown-text.js";
 
 describe("escapeInline", () => {
@@ -124,5 +127,42 @@ describe("mdLink", () => {
   it("returns the text alone when rejected or null", () => {
     expect(mdLink("t", "javascript:x", () => undefined)).toBe("t");
     expect(mdLink("t", null, (u) => u)).toBe("t");
+  });
+});
+
+describe("splitStrippedLines / stripLineControls", () => {
+  it("leaves Markdown specials alone", () => {
+    const t = 'a*b_[c]`d` {"k":1}';
+    expect(stripLineControls(t, 100)).toBe(t);
+  });
+  it("turns controls and bidi marks into a space", () => {
+    expect(stripLineControls("x\u202ey\u0000z", 100)).toBe("x y z");
+  });
+  it("splits on every line break kind", () => {
+    expect(splitStrippedLines("a\u2028b\rc")).toEqual(["a", "b", "c"]);
+    expect(splitStrippedLines("a\r\nb\u2029c\nd")).toEqual(["a", "b", "c", "d"]);
+  });
+  it("cuts on a line boundary", () => {
+    const text = Array.from({ length: 700 }, () => "y".repeat(100)).join("\n");
+    const out = stripLineControls(text, 64000);
+    expect(out.endsWith("\n… (cut)")).toBe(true);
+    const lines = out.split("\n");
+    expect(lines.slice(0, -1).every((l) => l.length === 100)).toBe(true);
+  });
+  it("keeps a fence longer than any backtick run in the output", () => {
+    expect(fenceFor(stripLineControls("a `````  b", 100))).toBe("``````");
+  });
+});
+
+describe("safeTitlePart", () => {
+  it("removes #?/\\ and newlines", () => {
+    const r = safeTitlePart("pay#svc?/a\\b\nc");
+    expect(r).not.toMatch(/[#?/\\\n]/);
+  });
+  it("clamps to 40", () => {
+    expect(safeTitlePart("x".repeat(60))).toHaveLength(40);
+  });
+  it("is empty when nothing is left", () => {
+    expect(safeTitlePart("#?")).toBe("");
   });
 });

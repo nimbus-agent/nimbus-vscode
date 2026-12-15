@@ -84,3 +84,36 @@ export function plainLine(s: string, max: number): string {
   const { text, clamped } = clampText(oneLine(s), max);
   return `${text}${clamped ? "…" : ""}`;
 }
+
+/** `text` split on every line-break kind, each line with control, format and separator runs turned into one space. */
+export function splitStrippedLines(text: string): string[] {
+  return text
+    .split(/\r\n|\r|\n|\u2028|\u2029/)
+    .map((l) => l.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " "));
+}
+
+/**
+ * Multi-line third-party text for a code fence: `splitStrippedLines`, no
+ * Markdown escaping, cut on a line boundary at `max` characters with a last line
+ * `… (cut)`, joined with `\n`.
+ */
+export function stripLineControls(text: string, max: number): string {
+  const out: string[] = [];
+  let used = 0;
+  for (const line of splitStrippedLines(text)) {
+    if (used + line.length > max) {
+      // A first line that alone exceeds the cap is cut mid-line; otherwise stop at the boundary.
+      if (out.length === 0) out.push(clampText(line, max).text);
+      out.push("… (cut)");
+      return out.join("\n");
+    }
+    out.push(line);
+    used += line.length + 1;
+  }
+  return out.join("\n");
+}
+
+/** A Gateway string as part of a tab title: one line, `#`, `?`, `/` and `\` removed (they cut a URI), at most 40 characters. */
+export function safeTitlePart(s: string): string {
+  return clampText(oneLine(s).replace(/[#?/\\]/g, ""), 40).text.trim();
+}
