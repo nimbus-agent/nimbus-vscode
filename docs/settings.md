@@ -193,8 +193,10 @@ source is; clicking it opens the shift handoff. It is read once on connect,
 then every 5 minutes, when the window regains focus (if the last read is over
 a minute old) and when a connector's configuration changes. It is hidden when
 no schedule is indexed, while disconnected, and when the Gateway has no
-on-call view. A failed read keeps the last good one, marked with a warning,
-for up to an hour. It reads only the local index and reaches no model.
+on-call view. Only *Nobody on call* takes the warning background; a
+`$(warning)` icon on the text marks a schedule source that is out of date or a
+read that could not be refreshed. A failed read keeps the last good one, marked
+that way, for up to an hour. It reads only the local index and reaches no model.
 *Nimbus: Show Who Is On Call* works with this off.
 
 ### `nimbus.context.enabled`

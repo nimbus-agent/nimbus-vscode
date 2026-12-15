@@ -114,6 +114,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/markdown-text.ts` | The fence rule (`fenceFor`), inline code spans and the one inline Markdown escaper, shared by the session export and the audit documents. |
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
+| `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
 | `src/security/` | The index secret scan (Phase 6, PR 2). Pure `scope.ts` (the scope pick, and `dropSnippets`, where `context_snippet` is dropped), `findings.ts` (sorting and the findings tab), `locate.ts` (a code finding → its file, via `queryItems`) and `open-finding.ts` (`safeRepoPath` + `realpath` containment); `commands.ts` holds the injected seams. No `vscode` import, no model: outside the pre-flight gate. See *Before you merge (PR 2)*. |
 | `src/services/` | The service catalog and deploy checks (Phase 5). Pure `repo-urn.ts` (forge repo → catalog URN, `servicesForRepo`), `owners.ts` (one service's ownership line), `client.ts` (the `ServicesClientLike` seam), `catalog-cache.ts` (one `servicesList({ limit: 1000 })`, 5-minute TTL, a `truncated` note) and `deploy-check.ts` (`DeployCheckCache`, 2-minute TTL, keyed service + branch). No `vscode` import and no model: outside the pre-flight gate. See *Services and the deploy check*. |
 | `src/flags/` | Feature flags from the local index. Pure `flags-cache.ts` (`flagsList({ service, limit: 500 })` per declared service, 5-minute TTL), `flag-hover.ts` (the hover's word and segment matching and its text), `render-list.ts` and `commands.ts` (*Show Feature Flags…*); `real-flags-hover.ts` is the only file here touching `vscode`. No model, so outside the pre-flight gate. See *Know the code you're reading*. |
@@ -1904,3 +1905,57 @@ monitor + run + cancel (`src/workflows/`, above); only authoring
 (`workflowSave` / `workflowDelete`) is outstanding, deferred on purpose
 because `steps_json` is opaque at save time, so a malformed DAG saves cleanly
 and fails only at run time. See [ROADMAP.md](./ROADMAP.md).
+
+## On call from the editor (PR 1)
+
+The on-call chip, *Show Who Is On Call* and the shift handoff read `oncall.now`
+and `oncall.handoff`, both local-index reads that reach no model and write
+nothing, so they sit outside the pre-flight gate. Nothing in `src/oncall/` is
+logged beyond counts and error messages: a read names people.
+
+- **The chip is always shown while there is schedule data.** Owner ruling: it
+  reads *On call* when you are, else the person on call (or *N on call*), else
+  *Nobody on call* on a warning background; hidden when disconnected, on
+  `no_data` / `no_match`, with the setting off, or when the Gateway has no
+  `oncall.now`. Rejected: showing the chip only for your own shifts, which would
+  make a quiet rotation and a missing one look the same. Only `none_on_call` may
+  say *Nobody*; an `ok` result with no shifts reads *On call: no shift listed*.
+  The warning background belongs to `none_on_call` alone; staleness is the
+  `$(warning)` icon, so a stale source never looks like an empty rotation.
+- **`maxAgeMs` over a TTL.** The cache takes `get({ maxAgeMs })` rather than
+  `drift-cache`'s fixed TTL: the 5-minute timer and a connector-config change
+  pass `0`, so jitter never lets a tick find a 299,998 ms-old entry and skip a
+  cycle; focus passes 60 s; *Show Who Is On Call* passes `0` and ignores the
+  backoff. Every caller joins a read already in flight, and an epoch fence drops
+  a read that began before a reconnect.
+- **The last good read, for an hour.** A failed read backs off 30 s and is not
+  cached, but the chip keeps the last good read, marked with a warning and a
+  *Could not refresh* line, for up to an hour (`ONCALL_STALE_MS`, the Gateway's
+  own staleness line), then hides. A chip that vanished on one failure would
+  look exactly like the rotation having gone away. The chip is re-evaluated on
+  every tick, so the hour's end hides it on time.
+- **`formatWallTime`.** A shift end or start is in the future, where *in 3 h*
+  is worse than the clock time: later today reads `18:00`, tomorrow
+  `tomorrow 09:00`, further out `Mon 21 Dec 09:00`; a past time falls back to
+  the relative form. A tab adds the ISO instant (`formatTabTime`).
+- **The editor's own sentence for an `explicit` window.** The Gateway's reason
+  for a window the user chose names CLI flags, so for `basis: "explicit"` the
+  tab says *You chose this window* (and that it ends now when no `until` was
+  sent) instead of repeating it.
+- **Records absent versus `no_records`.** `records` is owner-only and the Gateway
+  omits it for a client without the right: absent reads *not part of this
+  handoff — update the Gateway*, whereas `no_records` is an answer and reads as
+  one. The two are never merged into "no incidents".
+- **Handoff windows.** *Show On-call Handoff* sends `{}` (your shift, else the
+  last 12 hours); *…for…* picks 24 h / 3 d / 7 d / *Custom…* / *For one
+  service…*. Custom asks *From* and *Until* (empty means now), sends them
+  trimmed, and on a `-32602` reopens the box the Gateway's message names with
+  that message as the validation error, rather than guessing a time zone. A
+  `-32601` latches `oncall.handoff` until reconnect.
+- **`mdLink` moved.** The link renderer that `src/branch/prereview.ts` kept
+  privately now lives in `src/markdown-text.ts` beside `proseLine` and
+  `plainLine`, since the handoff is its second consumer.
+- **Reconnect and refresh.** The on-call cache — read, latch, backoff, last good
+  read — belongs to the Gateway that produced it, so a reconnect clears it, and
+  *Nimbus: Refresh Services* clears it with the catalog, deploy-check, flags
+  and IaC drift caches.

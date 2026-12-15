@@ -362,6 +362,31 @@ item below says only "VS Code" is unchecked, that is why.
     scan, before the click, is refused** (the check runs again at the click);
     a secret-named file does open; nothing appears in the Problems panel.
 
+- **Phase 7, PR 1 (on-call chip, who is on call, shift handoff).** Not yet
+  driven in a real editor. Check, against a live Gateway with PagerDuty or JSM
+  indexed:
+  - the chip: *On call* when you are on call, a name or *N on call* otherwise,
+    and *Nobody on call* on a warning background when a schedule has nobody on
+    it (the background clears when the rotation fills); hidden while
+    disconnected, with no schedule indexed, and against a Gateway without
+    `oncall.now`; a `$(warning)` icon, not the background, on a stale source;
+    and, with the Gateway stopped, the last good read kept with a *Could not
+    refresh* line, then hiding after an hour;
+  - the chip's tooltip lists the shifts with wall-clock *until* / *from* times,
+    and clicking it opens the handoff;
+  - the chip re-reads when the window regains focus after a minute away, and
+    when a connector's configuration changes;
+  - turning `nimbus.oncall.showStatusBarItem` off hides the chip and stops the
+    poll at once, and *Show Who Is On Call* still works;
+  - *Show On-call Handoff*, and *Show On-call Handoff for…* with each window
+    (24 hours, 3 days, 7 days), *For one service…*, and *Custom…* — a valid
+    `-36h` / `yesterday-09:00`, an empty *Until*, and a window the Gateway
+    rejects (the box the message names reopens with the message and nothing is
+    sent twice); the tab shows incident records, or says they are not part of
+    the handoff on an older Gateway;
+  - against an older Gateway with no `oncall.now` or `oncall.handoff`: one
+    warning, no chip, and no further asks until reconnect.
+
 ## Conventions
 
 TypeScript **strict**, **no `any`** (use `unknown` for external data). Log via

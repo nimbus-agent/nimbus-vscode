@@ -111,7 +111,8 @@ otherwise switch to.
 | The fast deploy check (open incidents, failing CI, conflicts) | `nimbus deploy preflight` | ✅ *Your branch* *Deploy check* group, context panel |
 | Deploy-risk block | `nimbus deploy preflight` | ✅ the deploy-check line and document |
 | DORA metrics | `nimbus metrics dora` | ✅ `@nimbus /deploys` |
-| Who is on call; the handoff brief | `nimbus oncall` | [Phase 7](#phase-7--on-call-from-the-editor) |
+| Who is on call; the shift handoff | `nimbus oncall` | ✅ the status-bar chip, *Show Who Is On Call*, *Show On-call Handoff* |
+| The `oncall` agent's brief | `nimbus oncall` | [Phase 7](#phase-7--on-call-from-the-editor) |
 | Incident records and timelines | `nimbus incident` | [Phase 7](#phase-7--on-call-from-the-editor) read-only; remediation at the terminal |
 
 ### Trust and activity
@@ -191,8 +192,8 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Phase 7 — On call from the editor
 
-- **On-call chip and handoff** · *reachable* — `oncall.now` in the status bar, `oncall.handoff`
-  in a tab, and the `oncall` agent's brief.
+- **The `oncall` agent's brief** · *reachable* — the brief itself; the chip, the
+  who-is-on-call tab and the handoff have shipped.
 - **Incidents, read-only** · *reachable* — the list and an incident's timeline and findings;
   a remediation proposal shows the `nimbus incident remediate …` command to copy.
   The gateway already serves the owner-only parts of a record to an `editor`
@@ -235,6 +236,9 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 - **Memory and tribal knowledge** · *reachable* — `memory.list`, `tribal.list`.
 - **Cost of a service** · *reachable* — `cost.why` beside the service in the panel; the
   cost-to-change join itself is [N7](#phase-n7--the-cost-pack).
+- **Who is on call, by service** · *reachable* — `oncall.now({ service })` for one
+  service's rotation, beside the service in the panel and in the Show Who Is On
+  Call tab. The chip and the tab read every schedule today.
 - **Share a session or an answer** · *reachable* — `share.create` and its reads; sending it is
   an outbound action, so it goes through the pre-flight gate.
 
@@ -262,6 +266,11 @@ Each item also needs a client release once the gateway side ships.
   link or a selection) is the lens's second entry point once it exists. Pinning
   the gated brief inline instead was considered and dropped on 2026-12-11: it
   adds a surface without adding information.
+
+- **An on-call change event** — the chip polls every 5 minutes and on focus because
+  the client has no `subscribe*` for a rotation changing, so a handover can show
+  up to 5 minutes late. The ask: an event when `oncall.now` would answer
+  differently, which the chip would re-read on.
 
 - **An MCP connector's command line** — a registered MCP connector's command
   line, in its Connectors row. `commandLine` is only an input to
