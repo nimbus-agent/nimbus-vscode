@@ -29,8 +29,7 @@ const codes = (v: unknown): string => strings(v).map(code).join(", ");
 const prose = (v: unknown, max = 500): string => (typeof v === "string" ? proseLine(v, max) : "");
 
 const NOT_MEASURED = "Could not be measured — the Gateway sent no result for this part.";
-const NO_DORA =
-  "No service in scope was active in this window, so DORA was not measured for any.";
+const NO_DORA = "No service in scope was active in this window, so DORA was not measured for any.";
 const DORA_SCOPE =
   "Without a single service in scope, the Gateway measures only the most active services, at most three.";
 
@@ -74,7 +73,8 @@ function servicesSection(brief: Rec, query: Rec): string[] {
   const rows = list(brief.services).filter((s) => code(s.id) !== "");
   if (rows.length === 0) {
     const team = code(query.team);
-    const none = team === "" ? "No service is in scope." : `No service in the catalog is owned by ${team}.`;
+    const none =
+      team === "" ? "No service is in scope." : `No service in the catalog is owned by ${team}.`;
     return [...out, none, ""];
   }
   for (const s of rows) {
@@ -89,9 +89,13 @@ function changeRow(r: Rec): string {
   if (id === "") return "";
   if (r.kind === "active") {
     const prs =
-      num(r.prs) === null ? `pull requests unknown (${prose(r.prGap)})` : `${count(r.prs)} merged pull requests`;
+      num(r.prs) === null
+        ? `pull requests unknown (${prose(r.prGap)})`
+        : `${count(r.prs)} merged pull requests`;
     const deploys =
-      num(r.deploys) === null ? `deploys unknown (${prose(r.deployGap)})` : `${count(r.deploys)} deploys`;
+      num(r.deploys) === null
+        ? `deploys unknown (${prose(r.deployGap)})`
+        : `${count(r.deploys)} deploys`;
     return `- ${id} — ${prs}, ${deploys}`;
   }
   if (r.kind === "quiet") return `- ${id} — no merged pull request or deploy recorded`;

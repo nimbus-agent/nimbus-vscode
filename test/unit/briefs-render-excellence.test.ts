@@ -93,8 +93,24 @@ describe("renderExcellence", () => {
   test("change rows", () => {
     const rows = [
       { id: "a", kind: "active", prs: 3, prGap: null, deploys: 2, deployGap: null, total: 5 },
-      { id: "b", kind: "active", prs: null, prGap: "no PR data", deploys: 1, deployGap: null, total: 1 },
-      { id: "c", kind: "active", prs: 1, prGap: null, deploys: null, deployGap: "no deploys", total: 1 },
+      {
+        id: "b",
+        kind: "active",
+        prs: null,
+        prGap: "no PR data",
+        deploys: 1,
+        deployGap: null,
+        total: 1,
+      },
+      {
+        id: "c",
+        kind: "active",
+        prs: 1,
+        prGap: null,
+        deploys: null,
+        deployGap: "no deploys",
+        total: 1,
+      },
       { id: "d", kind: "quiet" },
       { id: "e", kind: "not_measurable", gaps: ["g1", "g2"] },
       { id: "f", kind: "weird" },
@@ -203,7 +219,10 @@ describe("renderExcellence", () => {
 
   test("escapes and clamps Gateway text, blank ids absent", () => {
     const out = md({
-      services: [{ id: "  ", declared: true, owners: [] }, { id: "ok", declared: true, owners: [] }],
+      services: [
+        { id: "  ", declared: true, owners: [] },
+        { id: "ok", declared: true, owners: [] },
+      ],
       change: { ok: false, reason: `*bold*${"y".repeat(900)}` },
     });
     expect(out).not.toContain("``");
@@ -216,7 +235,9 @@ describe("renderExcellence", () => {
       expect(() => renderExcellence(b as unknown as ExcellenceBrief)).not.toThrow();
     }
     expect(() =>
-      renderExcellence(brief({ services: "x", query: 4, gaps: "z", change: { ok: true, value: 7 } })),
+      renderExcellence(
+        brief({ services: "x", query: 4, gaps: "z", change: { ok: true, value: 7 } }),
+      ),
     ).not.toThrow();
   });
 });
