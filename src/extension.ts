@@ -37,6 +37,7 @@ import { createWalkController, type StepPresenter } from "./branch/walk-controll
 import { createBranchWatcher } from "./branch/watcher.js";
 import { createBriefCommands } from "./briefs/commands.js";
 import { createNamespaceStore } from "./briefs/namespace-store.js";
+import { type OncallBriefDeps, runOncallBrief } from "./briefs/oncall-command.js";
 import { sameFile, toRelativeRef, whyParams } from "./briefs/params.js";
 import { createPeekHover } from "./briefs/peek-hover.js";
 import { runPremortem } from "./briefs/premortem-command.js";
@@ -92,6 +93,7 @@ import {
   GatewayNotConnected,
   gateCheckedAskStream,
   gateLazyAskStream,
+  gateOncallBrief,
   gatePremortem,
   gateRawAgentInvoke,
   gateRawAskStream,
@@ -114,6 +116,9 @@ import { createToastSurface } from "./hitl/hitl-toast.js";
 import { createTypedConfirmSurface } from "./hitl/hitl-typed.js";
 import { showIacDrift } from "./iac/commands.js";
 import { createIacDriftCache } from "./iac/drift-cache.js";
+import { createIncidentCommands } from "./incidents/commands.js";
+import { classifyIncidentError, latchedIncident } from "./incidents/errors.js";
+import { createIncidentsView, createVisibilityRefresh } from "./incidents/incidents-view.js";
 import type { LmToolsDeps } from "./lm-tools/lm-tools.js";
 import { registerNimbusLmTools } from "./lm-tools/real-lm-tools.js";
 import { createLogger, errMsg, type Logger } from "./logging.js";
@@ -1854,6 +1859,39 @@ export function activateWithDeps(
     treeDataProvider: applyThemeIcons(connectorsView, (id) => new vscode.ThemeIcon(id)),
   });
   ctx.subscriptions.push(connectorsTree, { dispose: () => connectorsView.dispose() });
+
+  // Incidents: the Gateway's local incident records, read through the raw
+  // client — they reach no model, so the view and its commands are ungated.
+  // The client is the connection's own (the same object for its life), which
+  // is how the commands tell a reconnect from a retry. Its incident.* latches
+  // are cleared on reconnect with the other service caches.
+  const incidentsClient = () => (connection.current().kind === "connected" ? nimbus() : undefined);
+  const incidents = createIncidentsView({
+    connection,
+    client: incidentsClient,
+    latch: unsupportedLatch,
+    now: () => Date.now(),
+    log,
+  });
+  // Created rather than registered: its visibility events drive the 5-minute
+  // refresh, which runs only while the view is on screen.
+  const incidentsTree = deps.window.createTreeView("nimbus.incidentsView", {
+    treeDataProvider: applyThemeIcons(incidents.view, (id) => new vscode.ThemeIcon(id)),
+  });
+  const incidentsRefresh = createVisibilityRefresh({
+    refresh: () => incidents.refresh(),
+    every: (ms, fn) => {
+      const handle = setInterval(fn, ms);
+      return { dispose: () => clearInterval(handle) };
+    },
+  });
+  incidentsRefresh.visibilityChanged(incidentsTree.visible);
+  ctx.subscriptions.push(
+    incidentsTree,
+    incidentsTree.onDidChangeVisibility((e) => incidentsRefresh.visibilityChanged(e.visible)),
+    { dispose: () => incidentsRefresh.dispose() },
+    { dispose: () => incidents.dispose() },
+  );
   const revealConnector = createConnectorRevealer({
     executeCommand: (id) => Promise.resolve(deps.commands.executeCommand(id)),
     rowFor: (serviceId) => connectorsView.rowFor(serviceId),
@@ -2472,6 +2510,47 @@ export function activateWithDeps(
   register("nimbus.showOncallNow", () => oncallCommands.showNow());
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
+
+  // The incident commands: a row resolves only through the view's host-held
+  // map; anything else picks from the view's last load.
+  const incidentCommands = createIncidentCommands({
+    ...commandUi,
+    view: incidents,
+    client: incidentsClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showIncidentRecord", (arg) => incidentCommands.showRecord(arg));
+  register("nimbus.showIncidentTimeline", (arg) => incidentCommands.showTimeline(arg));
+  register("nimbus.showIncidentFindings", (arg) => incidentCommands.showFindings(arg));
+  register("nimbus.refreshIncidents", () => incidentCommands.refresh());
+
+  // The On-call brief: gated under "brief", with the client resolved only
+  // after the preview clears. The bare pick lists the open PagerDuty records,
+  // an ungated local read.
+  const oncallBriefDeps: OncallBriefDeps = {
+    ...commandUi,
+    gated: gateOncallBrief(incidentsClient, egressGate, runWithProgress),
+    connected: () => connection.current().kind === "connected",
+    listOpen: async () => {
+      const latched = latchedIncident("incident.list", unsupportedLatch);
+      if (latched !== undefined) return { ok: false, reason: latched };
+      const client = incidentsClient();
+      if (client === undefined) {
+        return { ok: false, reason: "Nimbus: not connected to the Gateway." };
+      }
+      try {
+        const r = await client.incidentList({ open: true, source: "pagerduty", limit: 50 });
+        return { ok: true, records: r.records };
+      } catch (e) {
+        const failure = classifyIncidentError(e, "incident.list", unsupportedLatch, log);
+        return { ok: false, reason: failure.message };
+      }
+    },
+    resolveRow: (arg) => incidents.resolve(arg),
+    firstDeclaredService,
+    latch: unsupportedLatch,
+  };
+  register("nimbus.brief.oncall", (arg) => runOncallBrief(oncallBriefDeps, arg));
 
   register("nimbus.refreshServices", () => {
     dropServiceCaches();

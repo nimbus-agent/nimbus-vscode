@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import { BRIEF_CATALOG, needsEditor } from "../../src/briefs/catalog.js";
-import { commands, editorContext, palette } from "./helpers/manifest.js";
+import { commands, editorContext, itemContext, palette } from "./helpers/manifest.js";
 
 describe("extension manifest: briefs", () => {
   test("every catalog brief is a contributed command under the Nimbus category", () => {
@@ -54,6 +54,20 @@ describe("extension manifest: briefs", () => {
   test("the prompted briefs are not palette-gated on an open editor", () => {
     for (const spec of BRIEF_CATALOG.filter((b) => b.context === "prompted")) {
       expect(palette.find((e) => e.command === spec.command)?.when).not.toBe("editorIsOpen");
+    }
+  });
+  // An incident brief takes a row, an incident, a service or you: never an
+  // editor, so it is palette-visible, off the editor menu, and on PagerDuty
+  // incident rows only.
+  test("the incident briefs are palette-visible and on PagerDuty incident rows only", () => {
+    const incident = BRIEF_CATALOG.filter((b) => b.context === "incident");
+    expect(incident.map((b) => b.command)).toEqual(["nimbus.brief.oncall"]);
+    for (const spec of incident) {
+      expect(palette.find((e) => e.command === spec.command)).toBeUndefined();
+      expect(editorContext.find((e) => e.command === spec.command)).toBeUndefined();
+      expect(itemContext.filter((e) => e.command === spec.command).map((e) => e.when)).toEqual([
+        "view == nimbus.incidentsView && viewItem == nimbus.incident.pagerduty",
+      ]);
     }
   });
 });

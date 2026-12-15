@@ -98,6 +98,10 @@ export interface TreeItemLike {
 
 export interface TreeViewLike<T> extends DisposableLike {
   reveal(element: T, options?: { select?: boolean; focus?: boolean }): Thenable<void>;
+  /** Whether the view is on screen now: expanded in a visible container. */
+  readonly visible: boolean;
+  /** Fires when the view is shown, or hidden or collapsed. */
+  onDidChangeVisibility(listener: (e: { visible: boolean }) => void): DisposableLike;
 }
 
 export interface TreeDataProviderLike<T> {

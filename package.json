@@ -558,6 +558,28 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showIncidentRecord",
+        "title": "Show Incident Record",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showIncidentTimeline",
+        "title": "Show Incident Timeline",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showIncidentFindings",
+        "title": "Show Incident Findings",
+        "category": "Nimbus",
+        "icon": "$(radio-tower)"
+      },
+      {
+        "command": "nimbus.refreshIncidents",
+        "title": "Refresh Incidents",
+        "category": "Nimbus",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "nimbus.refreshBranch",
         "title": "Refresh Your Branch",
         "category": "Nimbus",
@@ -790,6 +812,10 @@
           "name": "Your Branch"
         },
         {
+          "id": "nimbus.incidentsView",
+          "name": "Incidents"
+        },
+        {
           "id": "nimbus.sessionsView",
           "name": "Sessions"
         },
@@ -828,6 +854,11 @@
       {
         "view": "nimbus.branchView",
         "contents": "The Nimbus Gateway is not connected.\n[Start Gateway](command:nimbus.startGateway)\n[Troubleshoot](command:nimbus.troubleshootConnection)\nOnce connected, the pull request, review comments and latest CI run for the branch you are on appear here, read from your local index.",
+        "when": "!nimbus.connected"
+      },
+      {
+        "view": "nimbus.incidentsView",
+        "contents": "The Nimbus Gateway is not connected.\n[Start Gateway](command:nimbus.startGateway)\n[Troubleshoot](command:nimbus.troubleshootConnection)\nOnce connected, the incident records the Gateway has assembled appear here.",
         "when": "!nimbus.connected"
       },
       {
@@ -1096,6 +1127,16 @@
           "group": "navigation@3"
         },
         {
+          "command": "nimbus.refreshIncidents",
+          "when": "view == nimbus.incidentsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "nimbus.showIncidentFindings",
+          "when": "view == nimbus.incidentsView",
+          "group": "navigation@2"
+        },
+        {
           "command": "nimbus.verifyEgress",
           "when": "view == nimbus.egressView",
           "group": "1_egress"
@@ -1107,6 +1148,26 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "nimbus.showIncidentRecord",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident/",
+          "group": "1_incident@1"
+        },
+        {
+          "command": "nimbus.showIncidentTimeline",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident/",
+          "group": "1_incident@2"
+        },
+        {
+          "command": "nimbus.showIncidentFindings",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident/",
+          "group": "1_incident@3"
+        },
+        {
+          "command": "nimbus.brief.oncall",
+          "when": "view == nimbus.incidentsView && viewItem == nimbus.incident.pagerduty",
+          "group": "2_brief"
+        },
         {
           "command": "nimbus.preReview",
           "when": "view == nimbus.branchView && viewItem == nimbus.branch.pr",

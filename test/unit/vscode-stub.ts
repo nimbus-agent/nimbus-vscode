@@ -69,6 +69,10 @@ export const window = {
     reveal: async (element: unknown, options?: unknown) => {
       window.revealed.push({ viewId, element, options });
     },
+    visible: false,
+    onDidChangeVisibility: (_listener: (e: { visible: boolean }) => void) => ({
+      dispose: () => undefined,
+    }),
     dispose: () => undefined,
   }),
   // The last provider registered, so a test can resolve a WebviewView against
