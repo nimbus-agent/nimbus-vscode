@@ -7,12 +7,13 @@ import {
   type SidebarView,
 } from "../sidebar/tree-view.js";
 import {
-  branchRows,
+  branchRowsAndReviewers,
   type CommentView,
   DEPLOY_FAILED_ROW,
   DEPLOY_GROUP_ID,
   type DeployGroupPayload,
   deployCheckRow,
+  type ReviewerPerson,
 } from "./rows.js";
 import { type ShownThread, threadToMark } from "./shown.js";
 import type { BranchState } from "./state.js";
@@ -38,9 +39,26 @@ export function createBranchView(deps: {
   now?: () => number;
   commentView?: () => CommentView;
   deployCheck?: DeployCheckSource;
-}): SidebarView & { shown(key: string): ShownThread | undefined } {
+  /** The people behind the reviewer rows of each load, for the people registry. */
+  onReviewers?(people: readonly ReviewerPerson[]): void;
+}): SidebarView & {
+  shown(key: string): ShownThread | undefined;
+  reviewer(arg: unknown): { personId: string; label: string } | undefined;
+} {
   // The state the rows on screen were built from, for Mark handled (shown.ts).
   let rendered: BranchState | undefined;
+  // The reviewer rows of the last load, by row id: the only place a reviewer
+  // row's person is read from, never the row's own payload. A connection
+  // change empties it and bumps the generation every reviewer row id carries,
+  // so a row from before a reconnect misses the new map even when the new load
+  // holds the same review. Subscribed before createDataView, so the map is
+  // cleared before its refresh fires.
+  let generation = 0;
+  let reviewers = new Map<string, { personId: string; label: string }>();
+  const stateSub = deps.connection.onState(() => {
+    generation += 1;
+    reviewers = new Map();
+  });
   const declaredFor = (s: BranchState): readonly ServiceView[] => {
     if (s.kind !== "ready") return [];
     return (deps.deployCheck?.declaredServices(s) ?? []).filter((x) => x.declared);
@@ -56,7 +74,18 @@ export function createBranchView(deps: {
     loadData: () => {
       const s = deps.watcher.current();
       rendered = s;
-      return branchRows(s, (deps.now ?? Date.now)(), deps.commentView?.(), declaredFor(s));
+      const out = branchRowsAndReviewers(
+        s,
+        (deps.now ?? Date.now)(),
+        deps.commentView?.(),
+        declaredFor(s),
+        generation,
+      );
+      reviewers = new Map(
+        out.reviewers.map((p) => [p.rowId, { personId: p.personId, label: p.label }]),
+      );
+      deps.onReviewers?.(out.reviewers);
+      return out.rows;
     },
     // createDataView routes every non-root expansion through here, so every
     // element but the Deploy check group gets its eager children back.
@@ -79,8 +108,20 @@ export function createBranchView(deps: {
   });
   // Added to the view itself rather than spread into a copy, so the methods
   // keep whatever object they close over.
+  const disposeView = view.dispose;
   return Object.assign(view, {
     shown: (key: string): ShownThread | undefined =>
       rendered === undefined ? undefined : threadToMark(undefined, rendered, key),
+    reviewer: (arg: unknown): { personId: string; label: string } | undefined => {
+      if (typeof arg !== "object" || arg === null || !Object.hasOwn(arg, "id")) return undefined;
+      const id: unknown = (arg as { id: unknown }).id;
+      if (typeof id !== "string") return undefined;
+      const person = reviewers.get(id);
+      return person === undefined ? undefined : { ...person };
+    },
+    dispose: (): void => {
+      stateSub.dispose();
+      disposeView();
+    },
   });
 }

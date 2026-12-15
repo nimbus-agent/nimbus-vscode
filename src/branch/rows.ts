@@ -1,4 +1,7 @@
 import type { ReviewEntry, ServiceView } from "@nimbus-dev/client";
+import { nameOr } from "../email-shaped.js";
+import { plainLine } from "../markdown-text.js";
+import { isSendablePersonId } from "../people/person-id.js";
 import { type DeployCheck, deployVerdictLine } from "../services/deploy-check.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { SidebarItem } from "../sidebar/tree-view.js";
@@ -109,8 +112,44 @@ function latestPerReviewer(reviews: readonly ReviewEntry[]): ReviewEntry[] {
   return [...latest.values()];
 }
 
-function reviewRows(reviews: readonly ReviewEntry[]): SidebarItem[] {
+/** The context value of a reviewer row that carries a person, for its row menu. */
+export const REVIEWER_CONTEXT = "nimbus.branch.reviewer";
+
+/**
+ * A reviewer row's id: keyed on the review, never on position, and carrying
+ * the view's connection generation, so a row from before a reconnect misses
+ * the map of any later load, even one holding the same review.
+ */
+export function reviewerRowId(generation: number, reviewId: string): string {
+  return `${REVIEWER_CONTEXT}:${generation}:${reviewId}`;
+}
+
+/** The person behind a reviewer row, as the view records it for its last load. */
+export type ReviewerPerson = { rowId: string; personId: string; label: string };
+
+/** The row's person, or undefined when it has no sendable id or its row id is taken. */
+function reviewerPerson(
+  r: ReviewEntry,
+  generation: number,
+  used: Set<string>,
+): ReviewerPerson | undefined {
+  const personId = r.authorId;
+  if (typeof personId !== "string" || !isSendablePersonId(personId)) return undefined;
+  if (typeof r.id !== "string" || r.id.trim() === "") return undefined;
+  const rowId = reviewerRowId(generation, r.id);
+  if (used.has(rowId)) return undefined;
+  used.add(rowId);
+  return { rowId, personId, label: plainLine(nameOr(r.authorName, "a reviewer"), 80) };
+}
+
+/** The rows and their people in one pass, so a row and its map entry cannot disagree. */
+function reviewRows(
+  reviews: readonly ReviewEntry[],
+  generation: number,
+): { rows: SidebarItem[]; reviewers: ReviewerPerson[] } {
   const rows: SidebarItem[] = [];
+  const reviewers: ReviewerPerson[] = [];
+  const used = new Set<string>();
   for (const r of latestPerReviewer(reviews)) {
     const verb = r.state === null ? undefined : REVIEW_VERB[r.state];
     if (verb === undefined) continue;
@@ -119,9 +158,16 @@ function reviewRows(reviews: readonly ReviewEntry[]): SidebarItem[] {
       iconId: "account",
     };
     const url = safeExternalUrl(r.url);
-    rows.push(url === undefined ? item : { ...item, command: openUrl(url) });
+    const row = url === undefined ? item : { ...item, command: openUrl(url) };
+    const person = reviewerPerson(r, generation, used);
+    if (person === undefined) {
+      rows.push(row);
+      continue;
+    }
+    reviewers.push(person);
+    rows.push({ ...row, id: person.rowId, contextValue: REVIEWER_CONTEXT });
   }
-  return rows;
+  return { rows, reviewers };
 }
 
 function threadDescriptionParts(replies: number, state: ReturnType<typeof handledState>): string[] {
@@ -333,7 +379,46 @@ export function branchRows(
   view: CommentView = NO_COMMENT_VIEW,
   deployServices: readonly ServiceView[] = [],
 ): SidebarItem[] {
-  if (s.kind === "idle") return idleRows(s.reason);
+  return branchRowsAndReviewers(s, now, view, deployServices).rows;
+}
+
+type ReadyState = Extract<BranchState, { kind: "ready" }>;
+
+function reviewSection(
+  s: ReadyState,
+  view: CommentView,
+  generation: number,
+): { rows: SidebarItem[]; reviewers: ReviewerPerson[] } {
+  const rows: SidebarItem[] = [];
+  if (s.reviews === undefined) return { rows, reviewers: [] };
+  const { rows: children, reviewers } = reviewRows(s.reviews.reviews, generation);
+  if (children.length > 0) {
+    rows.push({
+      id: "nimbus.branch.reviews",
+      label: "Reviews",
+      iconId: "eye",
+      ...(s.reviews.reviewsTruncated ? { description: "(newest 100)" } : {}),
+      children,
+    });
+  }
+  if (s.reviews.threads.length > 0) {
+    rows.push(commentRows(s.repoRoot, s.reviews.threads, s.reviews.truncated, view));
+  }
+  return { rows, reviewers };
+}
+
+/**
+ * The rows, plus the person behind each reviewer row that carries one.
+ * `generation` is the view's connection generation (see `reviewerRowId`).
+ */
+export function branchRowsAndReviewers(
+  s: BranchState,
+  now: number,
+  view: CommentView = NO_COMMENT_VIEW,
+  deployServices: readonly ServiceView[] = [],
+  generation = 0,
+): { rows: SidebarItem[]; reviewers: ReviewerPerson[] } {
+  if (s.kind === "idle") return { rows: idleRows(s.reason), reviewers: [] };
 
   const rows: SidebarItem[] = [];
   const age = formatRelativeTime(now, s.checkedAt);
@@ -344,20 +429,7 @@ export function branchRows(
   rows.push(...prRows(s, age));
   if (s.run !== undefined) rows.push(runRow(s.run, now));
   if (deployServices.length > 0) rows.push(deployGroupRow(s.branch, deployServices));
-  if (s.reviews !== undefined) {
-    const children = reviewRows(s.reviews.reviews);
-    if (children.length > 0) {
-      rows.push({
-        id: "nimbus.branch.reviews",
-        label: "Reviews",
-        iconId: "eye",
-        ...(s.reviews.reviewsTruncated ? { description: "(newest 100)" } : {}),
-        children,
-      });
-    }
-    if (s.reviews.threads.length > 0) {
-      rows.push(commentRows(s.repoRoot, s.reviews.threads, s.reviews.truncated, view));
-    }
-  }
-  return rows;
+  const section = reviewSection(s, view, generation);
+  rows.push(...section.rows);
+  return { rows, reviewers: section.reviewers };
 }
