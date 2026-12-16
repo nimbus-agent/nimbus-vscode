@@ -420,6 +420,15 @@ function glossaryStats(brief: GlossaryBrief): string {
   return `_Glossary: ${parts.join(", ")}._`;
 }
 
+function renderGlossaryTerm(brief: GlossaryBrief, term: string | undefined): string {
+  if (brief.entries.length === 0) {
+    return `**${term ?? "That term"}** is not in the glossary.`;
+  }
+  const header = brief.matchedVia === "synonym" ? "Matched _(matched as a synonym)_.\n\n" : "";
+  const entriesText = brief.entries.map((e) => glossaryEntry(e, true)).join("\n");
+  return `${header}${entriesText}`;
+}
+
 export function renderGlossary(brief: GlossaryBrief): string {
   const stats = glossaryStats(brief);
   const term = brief.query.term === null ? undefined : escapeInline(brief.query.term);
@@ -430,19 +439,11 @@ export function renderGlossary(brief: GlossaryBrief): string {
       brief.suggestions.length === 0 ? "" : `\n\nDid you mean:\n${suggestionLines}`;
     body = `**${term ?? "That term"}** is not in the glossary.${suggestions}`;
   } else if (brief.mode === "term") {
-    const via = brief.matchedVia === "synonym" ? " _(matched as a synonym)_" : "";
-    if (brief.entries.length === 0) {
-      body = `**${term ?? "That term"}** is not in the glossary.`;
-    } else {
-      const header = via === "" ? "" : `Matched${via}.\n\n`;
-      const entriesText = brief.entries.map((e) => glossaryEntry(e, true)).join("\n");
-      body = `${header}${entriesText}`;
-    }
+    body = renderGlossaryTerm(brief, term);
+  } else if (brief.entries.length === 0) {
+    body = "The glossary is empty.";
   } else {
-    body =
-      brief.entries.length === 0
-        ? "The glossary is empty."
-        : `Glossary terms:\n\n${brief.entries.map((e) => glossaryEntry(e, false)).join("\n")}`;
+    body = `Glossary terms:\n\n${brief.entries.map((e) => glossaryEntry(e, false)).join("\n")}`;
   }
   return `${body}\n\n${stats}${gapsFooter(brief)}`;
 }

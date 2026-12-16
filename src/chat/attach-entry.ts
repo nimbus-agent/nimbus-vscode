@@ -126,6 +126,32 @@ function describeHit(hit: IndexHit): string {
   return present(hit.itemType) ? `${hit.service} · ${hit.itemType}` : hit.service;
 }
 
+function partitionDropEntries(
+  entries: readonly DropEntry[],
+  root: string | undefined,
+): { accepted: string[]; skips: DropSkip[] } {
+  const skips: DropSkip[] = [];
+  const accepted: string[] = [];
+  for (const entry of entries) {
+    if (entry === "invalid") {
+      skips.push("not-file");
+      continue;
+    }
+    const check = checkDropUri(entry, root);
+    if (check.ok) accepted.push(entry.fsPath);
+    else skips.push(check.reason);
+  }
+  return { accepted, skips };
+}
+
+function attachResultToSkip(result: AttachFileResult): DropSkip | undefined {
+  if (result === "outside" || result === "unresolved") return "outside";
+  if (result === "folder") return "folder";
+  if (result === "no-folder") return "no-folder";
+  // "secret-target" was already warned about; "duplicate" is not a skip.
+  return undefined;
+}
+
 export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
   let highestSeq = -1;
   let stored: { seq: number; rows: Map<string, StoredRow> } | undefined;
@@ -312,34 +338,6 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
     }
     if (tracked === undefined) return;
     await attachFilePath(tracked);
-  }
-
-  function partitionDropEntries(
-    entries: readonly DropEntry[],
-    root: string | undefined,
-  ): { accepted: string[]; skips: DropSkip[] } {
-    const skips: DropSkip[] = [];
-    const accepted: string[] = [];
-    for (const entry of entries) {
-      if (entry === "invalid") {
-        skips.push("not-file");
-        continue;
-      }
-      const check = checkDropUri(entry, root);
-      if (check.ok) accepted.push(entry.fsPath);
-      else skips.push(check.reason);
-    }
-    return { accepted, skips };
-  }
-
-  function attachResultToSkip(
-    result: Awaited<ReturnType<typeof attachFilePath>>,
-  ): DropSkip | undefined {
-    if (result === "outside" || result === "unresolved") return "outside";
-    if (result === "folder") return "folder";
-    if (result === "no-folder") return "no-folder";
-    // "secret-target" was already warned about; "duplicate" is not a skip.
-    return undefined;
   }
 
   async function dropFiles(entries: readonly DropEntry[]): Promise<void> {

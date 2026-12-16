@@ -42,22 +42,44 @@ interface StreamState {
   waiting: boolean;
 }
 
+async function handleTokenEvent(
+  text: string,
+  state: StreamState,
+  deps: QuickAskStreamDeps,
+): Promise<void> {
+  if (state.waiting) {
+    state.waiting = false;
+    deps.onHitlCleared?.();
+  }
+  state.streamed += text;
+  if (deps.writer.isOpen()) deps.writer.append(text);
+  else await deps.writer.open(text);
+}
+
+async function handleDoneEvent(
+  rawReply: string,
+  state: StreamState,
+  deps: QuickAskStreamDeps,
+  stopped: () => QuickAskStreamOutcome,
+): Promise<QuickAskStreamOutcome> {
+  const reply = (rawReply.trim().length > 0 ? rawReply : state.streamed).trim();
+  if (reply.length > 0 && !deps.writer.isOpen()) {
+    await deps.writer.open(reply);
+    // Cancel can land while the tab opens; it still wins over `done`.
+    if (deps.cancelled()) return stopped();
+  }
+  return { outcome: "done", reply };
+}
+
 async function handleStreamEvent(
   ev: StreamEvent,
   state: StreamState,
   deps: QuickAskStreamDeps,
   stopped: () => QuickAskStreamOutcome,
 ): Promise<QuickAskStreamOutcome | undefined> {
-  const { writer } = deps;
   switch (ev.type) {
     case "token":
-      if (state.waiting) {
-        state.waiting = false;
-        deps.onHitlCleared?.();
-      }
-      state.streamed += ev.text;
-      if (writer.isOpen()) writer.append(ev.text);
-      else await writer.open(ev.text);
+      await handleTokenEvent(ev.text, state, deps);
       return undefined;
     case "hitlBatch":
       state.waiting = true;
@@ -65,17 +87,10 @@ async function handleStreamEvent(
       return undefined;
     case "subTaskProgress":
       return undefined;
-    case "done": {
-      const reply = (ev.reply.trim().length > 0 ? ev.reply : state.streamed).trim();
-      if (reply.length > 0 && !writer.isOpen()) {
-        await writer.open(reply);
-        // Cancel can land while the tab opens; it still wins over `done`.
-        if (deps.cancelled()) return stopped();
-      }
-      return { outcome: "done", reply };
-    }
+    case "done":
+      return handleDoneEvent(ev.reply, state, deps, stopped);
     case "error":
-      if (writer.isOpen()) writer.append(errorLine(ev.message));
+      if (deps.writer.isOpen()) deps.writer.append(errorLine(ev.message));
       return { outcome: "error", code: ev.code, message: ev.message };
   }
 }

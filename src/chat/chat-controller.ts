@@ -88,6 +88,26 @@ function buildSubTaskMessage(ev: {
   return { type: "subTask", subTaskId: ev.subTaskId, status: ev.status };
 }
 
+function persistSessionId(
+  sessionStore: ChatControllerDeps["sessionStore"],
+  sessionId: string,
+  log: ChatControllerDeps["log"],
+): void {
+  const warn = (e: unknown): void => {
+    log.warn(`ask: couldn't store the session id: ${errMsg(e)}`);
+  };
+  // A store that throws rather than rejects must not skip the caller's try/finally,
+  // which is what releases `active`.
+  let pending: unknown;
+  try {
+    pending = sessionStore.set(sessionId);
+  } catch (e) {
+    warn(e);
+    return;
+  }
+  Promise.resolve(pending).catch(warn);
+}
+
 export function createChatController(deps: ChatControllerDeps): ChatController {
   let active: AskStreamHandle | undefined;
   // Bumped whenever the display intent changes (start / resume / newConversation
@@ -334,16 +354,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       // newConversation()/resume() is issued after it and wins. A failed write
       // costs only the session link, so it is logged, not shown.
       if (stored === undefined) {
-        const warn = (e: unknown): void => {
-          deps.log.warn(`ask: couldn't store the session id: ${errMsg(e)}`);
-        };
-        // A store that throws rather than rejects must not skip the try below,
-        // which is what releases `active`.
-        try {
-          Promise.resolve(deps.sessionStore.set(sessionId)).catch(warn);
-        } catch (e) {
-          warn(e);
-        }
+        persistSessionId(deps.sessionStore, sessionId, deps.log);
       }
       post({ type: "userMessage", text: input });
       try {

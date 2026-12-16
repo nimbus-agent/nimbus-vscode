@@ -4181,7 +4181,7 @@ export function activateWithDeps(
     const report = buildTroubleshooter(state, {
       autoStartGateway: settings.autoStartGateway(),
       platform: process.platform,
-      ...(probe ?? {}),
+      ...probe,
     });
     const choice = await showTroubleshootModal(report);
     const action = report.actions.find((a) => a.label === choice);
