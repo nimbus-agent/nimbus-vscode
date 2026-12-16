@@ -28,8 +28,9 @@ const COLOUR_LANGUAGES = new Set(["css", "scss", "less", "html", "svg"]);
 const PROSE_LANGUAGES = new Set(["markdown", "plaintext", "git-commit", "scminput"]);
 const COMMENT_START = /^\s*(?:\/\/|#|\*|--|<!--)/;
 const URL_RUN = /https?:\/\/[^\s\]>"'`]+/g;
-const REPO_HASH = /(?<![\w/])([\w.-]+\/[\w.-]+)#(\d+)(?!\w)/g;
-const REPO_BANG = /(?<![\w/])((?:[\w.-]+\/)+[\w.-]+)!(\d+)(?!\w)/g;
+const HASH_NUM = /#(\d+)(?!\w)/g;
+const BANG_NUM = /!(\d+)(?!\w)/g;
+const REPO_CHAR = /[\w./-]/;
 const BARE_HASH = /(?<![\w/.])#(\d+)(?!\w)/g;
 const BARE_GH = /(?<!\w)GH-(\d+)(?!\w)/g;
 const BARE_BANG = /(?<!\w)!(\d+)(?!\w)/g;
@@ -74,48 +75,83 @@ function allMatches(line: string, re: RegExp): RegExpExecArray[] {
   return [...line.matchAll(re)];
 }
 
-function scan(line: string, ctx: ReferenceContext): Found[] {
-  const found: Found[] = [];
+function findRepoPrefix(
+  line: string,
+  symIdx: number,
+  multiSegment: boolean,
+): { start: number; repo: string } | undefined {
+  let start = symIdx;
+  while (start > 0 && REPO_CHAR.test(line.charAt(start - 1))) start -= 1;
+  if (start === symIdx) return undefined;
+  const repo = line.slice(start, symIdx);
+  const parts = repo.split("/");
+  if (parts.length < 2) return undefined;
+  if (!multiSegment && parts.length !== 2) return undefined;
+  if (parts.some((p) => p.length === 0)) return undefined;
+  if (!isRepoPath(repo)) return undefined;
+  return { start, repo };
+}
+
+function pushNumberRef(
+  found: Found[],
+  start: number,
+  end: number,
+  digits: string | undefined,
+  style: ReferenceStyle,
+  repo?: string,
+): void {
+  const n = parseNumber(digits);
+  if (n === undefined) return;
+  const ref: Reference =
+    repo === undefined ? { kind: "number", n, style } : { kind: "number", n, repo, style };
+  found.push({ start, end, ref });
+}
+
+function scanUrls(line: string, found: Found[]): void {
   for (const m of allMatches(line, URL_RUN)) {
     const url = trimUrl(m[0]);
     if (url.length > "https://".length - 1) {
       found.push({ start: m.index, end: m.index + url.length, ref: { kind: "url", url } });
     }
   }
+}
+
+function scanHashRefs(line: string, colourLang: boolean, found: Found[]): void {
+  for (const m of allMatches(line, HASH_NUM)) {
+    const prefix = findRepoPrefix(line, m.index, false);
+    if (prefix !== undefined) {
+      pushNumberRef(found, prefix.start, m.index + m[0].length, m[1], "hash", prefix.repo);
+    }
+  }
+  for (const m of allMatches(line, BARE_HASH)) {
+    if (colourLang && isHexColour(m[1] ?? "")) continue;
+    pushNumberRef(found, m.index, m.index + m[0].length, m[1], "hash");
+  }
+  for (const m of allMatches(line, BARE_GH)) {
+    pushNumberRef(found, m.index, m.index + m[0].length, m[1], "gh");
+  }
+}
+
+function scanBangRefs(line: string, found: Found[]): void {
+  for (const m of allMatches(line, BANG_NUM)) {
+    const prefix = findRepoPrefix(line, m.index, true);
+    if (prefix !== undefined) {
+      pushNumberRef(found, prefix.start, m.index + m[0].length, m[1], "bang", prefix.repo);
+    }
+  }
+  for (const m of allMatches(line, BARE_BANG)) {
+    pushNumberRef(found, m.index, m.index + m[0].length, m[1], "bang");
+  }
+}
+
+function scan(line: string, ctx: ReferenceContext): Found[] {
+  const found: Found[] = [];
+  scanUrls(line, found);
   const hashOk = ctx.forge !== "gitlab";
   const bangOk =
     ctx.forge === "gitlab" && (PROSE_LANGUAGES.has(ctx.languageId) || COMMENT_START.test(line));
-  const colourLang = COLOUR_LANGUAGES.has(ctx.languageId);
-
-  const push = (
-    m: RegExpExecArray,
-    digits: string | undefined,
-    style: ReferenceStyle,
-    repo?: string,
-  ): void => {
-    const n = parseNumber(digits);
-    if (n === undefined) return;
-    const ref: Reference =
-      repo === undefined ? { kind: "number", n, style } : { kind: "number", n, repo, style };
-    found.push({ start: m.index, end: m.index + m[0].length, ref });
-  };
-
-  if (hashOk) {
-    for (const m of allMatches(line, REPO_HASH)) {
-      if (isRepoPath(m[1] ?? "")) push(m, m[2], "hash", m[1]);
-    }
-    for (const m of allMatches(line, BARE_HASH)) {
-      if (colourLang && isHexColour(m[1] ?? "")) continue;
-      push(m, m[1], "hash");
-    }
-    for (const m of allMatches(line, BARE_GH)) push(m, m[1], "gh");
-  }
-  if (bangOk) {
-    for (const m of allMatches(line, REPO_BANG)) {
-      if (isRepoPath(m[1] ?? "")) push(m, m[2], "bang", m[1]);
-    }
-    for (const m of allMatches(line, BARE_BANG)) push(m, m[1], "bang");
-  }
+  if (hashOk) scanHashRefs(line, COLOUR_LANGUAGES.has(ctx.languageId), found);
+  if (bangOk) scanBangRefs(line, found);
   return found;
 }
 

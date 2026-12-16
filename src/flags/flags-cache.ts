@@ -23,6 +23,35 @@ export function flagName(key: string): string {
   return name === "" ? key : name;
 }
 
+function addUniqueFlags(
+  out: Map<string, FlagView[]>,
+  seen: Set<string>,
+  key: string,
+  views: readonly FlagView[],
+): void {
+  for (const v of views) {
+    // Per key: one flag is listed under its key and under its name.
+    const seenKey = `${key}\u0000${v.id}`;
+    if (seen.has(seenKey)) continue;
+    seen.add(seenKey);
+    const list = out.get(key);
+    if (list === undefined) out.set(key, [v]);
+    else list.push(v);
+  }
+}
+
+function mergeFlagMaps(maps: readonly (ByKey | undefined)[]): ByKey {
+  const out = new Map<string, FlagView[]>();
+  const seen = new Set<string>();
+  for (const m of maps) {
+    if (m === undefined) continue;
+    for (const [key, views] of m) {
+      addUniqueFlags(out, seen, key, views);
+    }
+  }
+  return out;
+}
+
 export function createFlagsCache(deps: CacheDeps): FlagsCache {
   const done = new Map<string, { map: ByKey; at: number }>();
   const inflight = new Map<string, Promise<ByKey | undefined>>();
@@ -86,23 +115,7 @@ export function createFlagsCache(deps: CacheDeps): FlagsCache {
   return {
     forServices: async (ids) => {
       const maps = await Promise.all([...new Set(ids)].map(one));
-      const out = new Map<string, FlagView[]>();
-      const seen = new Set<string>();
-      for (const m of maps) {
-        if (m === undefined) continue;
-        for (const [key, views] of m) {
-          for (const v of views) {
-            // Per key: one flag is listed under its key and under its name.
-            const seenKey = `${key}\u0000${v.id}`;
-            if (seen.has(seenKey)) continue;
-            seen.add(seenKey);
-            const list = out.get(key);
-            if (list === undefined) out.set(key, [v]);
-            else list.push(v);
-          }
-        }
-      }
-      return out;
+      return mergeFlagMaps(maps);
     },
     clear: () => {
       epoch++;

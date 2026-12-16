@@ -36,6 +36,27 @@ interface Segment {
   value?: string;
 }
 
+function readTokenKey(text: string, start: number): { key: TokenKey; colon: number } | undefined {
+  const colon = text.indexOf(":", start);
+  if (colon <= start) return undefined;
+  const word = text.slice(start, colon);
+  if (/\s/.test(word)) return undefined;
+  const w = word.toLowerCase();
+  const key = Object.hasOwn(KEY_ALIASES, w) ? KEY_ALIASES[w] : undefined;
+  return key === undefined ? undefined : { key, colon };
+}
+
+function readTokenValue(text: string, start: number): { value: string; next: number } {
+  if (text.charAt(start) === '"') {
+    const close = text.indexOf('"', start + 1);
+    if (close === -1) return { value: text.slice(start + 1), next: text.length };
+    return { value: text.slice(start + 1, close), next: close + 1 };
+  }
+  let i = start;
+  while (i < text.length && !/\s/.test(text.charAt(i))) i++;
+  return { value: text.slice(start, i), next: i };
+}
+
 function tokenize(text: string): Segment[] {
   const out: Segment[] = [];
   let i = 0;
@@ -45,37 +66,15 @@ function tokenize(text: string): Segment[] {
       continue;
     }
     const start = i;
-    const colon = text.indexOf(":", i);
-    let key: TokenKey | undefined;
-    if (colon > i) {
-      const word = text.slice(i, colon);
-      if (!/\s/.test(word)) {
-        const w = word.toLowerCase();
-        key = Object.hasOwn(KEY_ALIASES, w) ? KEY_ALIASES[w] : undefined;
-      }
-    }
-    if (key === undefined) {
+    const foundKey = readTokenKey(text, i);
+    if (foundKey === undefined) {
       while (i < text.length && !/\s/.test(text.charAt(i))) i++;
       out.push({ raw: text.slice(start, i) });
       continue;
     }
-    i = colon + 1;
-    let value: string;
-    if (text.charAt(i) === '"') {
-      const close = text.indexOf('"', i + 1);
-      if (close === -1) {
-        value = text.slice(i + 1);
-        i = text.length;
-      } else {
-        value = text.slice(i + 1, close);
-        i = close + 1;
-      }
-    } else {
-      const vs = i;
-      while (i < text.length && !/\s/.test(text.charAt(i))) i++;
-      value = text.slice(vs, i);
-    }
-    out.push({ raw: text.slice(start, i), key, value });
+    const { value, next } = readTokenValue(text, foundKey.colon + 1);
+    i = next;
+    out.push({ raw: text.slice(start, i), key: foundKey.key, value });
   }
   return out;
 }
@@ -108,43 +107,55 @@ function parseSince(value: string, now: number): Since | undefined {
   return ms === undefined ? undefined : { kind: "date", text: value, ms };
 }
 
+function applySegment(
+  seg: Segment,
+  now: number,
+  result: ParsedQuery,
+  names: string[],
+  errors: string[],
+): void {
+  if (seg.key === undefined) {
+    names.push(seg.raw);
+    return;
+  }
+  const value = seg.value ?? "";
+  if (value === "") return;
+  switch (seg.key) {
+    case "service":
+      result.service = value;
+      return;
+    case "type":
+      result.itemType = value;
+      return;
+    case "since": {
+      const since = parseSince(value, now);
+      if (since) {
+        result.since = since;
+      } else {
+        delete result.since;
+        errors.push(`since: "${value}" is not a duration or date`);
+      }
+      return;
+    }
+    case "until": {
+      const ms = parseLocalDate(value, true);
+      if (ms !== undefined) {
+        result.until = { text: value, ms };
+      } else {
+        delete result.until;
+        errors.push(`until: "${value}" is not a date (YYYY-MM-DD)`);
+      }
+      return;
+    }
+  }
+}
+
 export function parseSearchQuery(text: string, now: number): ParsedQuery {
   const names: string[] = [];
   const errors: string[] = [];
   const result: ParsedQuery = { name: "", errors };
   for (const seg of tokenize(text)) {
-    if (seg.key === undefined) {
-      names.push(seg.raw);
-      continue;
-    }
-    const value = seg.value ?? "";
-    if (value === "") continue;
-    switch (seg.key) {
-      case "service":
-        result.service = value;
-        break;
-      case "type":
-        result.itemType = value;
-        break;
-      case "since": {
-        const since = parseSince(value, now);
-        if (since) result.since = since;
-        else {
-          delete result.since;
-          errors.push(`since: "${value}" is not a duration or date`);
-        }
-        break;
-      }
-      case "until": {
-        const ms = parseLocalDate(value, true);
-        if (ms !== undefined) result.until = { text: value, ms };
-        else {
-          delete result.until;
-          errors.push(`until: "${value}" is not a date (YYYY-MM-DD)`);
-        }
-        break;
-      }
-    }
+    applySegment(seg, now, result, names, errors);
   }
   if (result.since && result.until && result.until.ms < result.since.ms) {
     delete result.since;

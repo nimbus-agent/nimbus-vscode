@@ -94,7 +94,7 @@ describe("renderScan", () => {
     const t = render([lf({}, loc, true), lf({ title: "u" }, loc, false)]);
     expect(t).toContain("`src/a.ts` near line 12");
     expect(t).toContain("(not in this window)");
-    expect(t.split("the secret is within its next few lines").length).toBe(2);
+    expect(t.split("the secret is within its next few lines")).toHaveLength(2);
   });
   it("renders unknown locations", () => {
     const u = (reason: "not-looked-up" | "changed" | "no-metadata" | "unsupported") =>

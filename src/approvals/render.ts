@@ -64,15 +64,15 @@ function fenced(text: string): string {
   return `${fence}\n${text}\n${fence}`;
 }
 
+function detailLabelSource(d: ApprovalsGetResult): string {
+  if (d.label === null || d.label.trim() === "") return "no label";
+  if (d.labelSource === "kit") return "from the agent kit";
+  if (d.labelSource === "declared") return "from the agent";
+  return "source not stated";
+}
+
 export function renderDetail(d: ApprovalsGetResult, readAt: number): string {
-  const source =
-    d.label === null || d.label.trim() === ""
-      ? "no label"
-      : d.labelSource === "kit"
-        ? "from the agent kit"
-        : d.labelSource === "declared"
-          ? "from the agent"
-          : "source not stated";
+  const source = detailLabelSource(d);
   const facts = [
     `- Label: ${source}`,
     `- Action: ${inlineCode(oneLine(d.actionType))}`,
@@ -80,10 +80,11 @@ export function renderDetail(d: ApprovalsGetResult, readAt: number): string {
     `- Wave: ${d.wave === null ? "none" : String(d.wave)}`,
   ];
   if (d.typedConfirm) facts.push("- Approving asks you to type a confirmation.");
-  facts.push(`- Created: ${formatLocalDateTime(d.createdAt)}`);
-  facts.push(
-    `- Expires: ${d.expiresAt === null ? "no expiry" : `${formatLocalDateTime(d.expiresAt)} (${formatWallTime(readAt, d.expiresAt)})`}`,
-  );
+  const expires =
+    d.expiresAt === null
+      ? "no expiry"
+      : `${formatLocalDateTime(d.expiresAt)} (${formatWallTime(readAt, d.expiresAt)})`;
+  facts.push(`- Created: ${formatLocalDateTime(d.createdAt)}`, `- Expires: ${expires}`);
 
   const approve = approveCommand(d.id);
   const decline = declineCommand(d.id);

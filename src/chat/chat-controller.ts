@@ -338,9 +338,12 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
           deps.log.warn(`ask: couldn't store the session id: ${errMsg(e)}`);
         };
         // A store that throws rather than rejects must not skip the try below,
-        // which is what releases `active`: the executor runs synchronously, and
-        // a throw in it becomes this promise's rejection.
-        new Promise<unknown>((resolve) => resolve(deps.sessionStore.set(sessionId))).catch(warn);
+        // which is what releases `active`.
+        try {
+          Promise.resolve(deps.sessionStore.set(sessionId)).catch(warn);
+        } catch (e) {
+          warn(e);
+        }
       }
       post({ type: "userMessage", text: input });
       try {

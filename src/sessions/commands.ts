@@ -263,7 +263,8 @@ export function createSessionCommands(
         if (resetNeeded) await deps.resetConversation();
         const res = await client.sessionClear({});
         const kept = res.keptPinned ?? 0;
-        info(`Nimbus: sessions cleared${kept > 0 ? ` — kept ${kept} pinned` : ""}`);
+        const keptSuffix = kept > 0 ? ` — kept ${kept} pinned` : "";
+        info(`Nimbus: sessions cleared${keptSuffix}`);
         deps.refresh();
       } catch (e) {
         fail(e, "clearAll");

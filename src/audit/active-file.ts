@@ -15,7 +15,10 @@ export function activeFileIn(
   caseInsensitive: boolean,
 ): ActiveFile | undefined {
   if (root === undefined || doc.uri.scheme !== "file") return undefined;
-  const base = root.replaceAll("\\", "/").replace(/\/+$/, "");
+  const slashed = root.replaceAll("\\", "/");
+  let baseEnd = slashed.length;
+  while (baseEnd > 0 && slashed[baseEnd - 1] === "/") baseEnd -= 1;
+  const base = slashed.slice(0, baseEnd);
   const absolute = doc.fileName.replaceAll("\\", "/");
   const head = `${base}/`;
   const prefix = absolute.slice(0, head.length);

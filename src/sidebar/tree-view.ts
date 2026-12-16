@@ -124,7 +124,10 @@ export function toTreeItem(item: SidebarItem): TreeItemLike {
   // Collapsed (1); otherwise it's a leaf (None = 0).
   const hasChildren = item.children !== undefined && item.children.length > 0;
   const collapsible = item.collapsible ?? hasChildren;
-  const collapsibleState = !collapsible ? 0 : item.expanded === true ? 2 : 1;
+  let collapsibleState: 0 | 1 | 2 = 0;
+  if (collapsible) {
+    collapsibleState = item.expanded === true ? 2 : 1;
+  }
   const treeItem: TreeItemLike = { label: item.label, collapsibleState };
   if (item.id !== undefined) treeItem.id = item.id;
   if (item.description !== undefined) treeItem.description = item.description;

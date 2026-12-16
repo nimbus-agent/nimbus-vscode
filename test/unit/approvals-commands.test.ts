@@ -124,7 +124,7 @@ describe("approvals commands", () => {
     await cmds.showApprovals();
     expect(s.pickRows[0]?.map((r) => r.label)).toEqual(["label 1", "label 2"]);
     expect(s.getIds).toEqual([idOf(2)]);
-    expect(s.opened.length).toBe(1);
+    expect(s.opened).toHaveLength(1);
   });
 
   it("escape at the pick opens nothing", async () => {
@@ -226,7 +226,7 @@ describe("approvals commands", () => {
   it("a malformed id offers no command buttons", async () => {
     const { s, cmds } = setup({ gets: [detail(1, { id: "cap_bad" })] });
     await cmds.showOne("cap_bad");
-    expect(s.opened.length).toBe(1);
+    expect(s.opened).toHaveLength(1);
     expect(s.messages).toEqual([]);
   });
 
@@ -251,7 +251,7 @@ describe("approvals commands", () => {
     const { s, cmds } = setup({ reads: [ok(1, 2)], buttons: [SHOW_ALL], picks: ["ESC"] });
     await cmds.onNotice({ kind: "one", proposal: p(2), total: 2 });
     expect(s.messages[0]?.[2]).toEqual([SHOW, SHOW_ALL]);
-    expect(s.pickRows.length).toBe(1);
+    expect(s.pickRows).toHaveLength(1);
   });
 
   it("a summary notice's Show lists them", async () => {
@@ -262,7 +262,7 @@ describe("approvals commands", () => {
       "2 agent proposals are waiting for your approval.",
       [SHOW],
     ]);
-    expect(s.pickRows.length).toBe(1);
+    expect(s.pickRows).toHaveLength(1);
   });
 
   it("a dismissed notice does nothing", async () => {
@@ -281,7 +281,7 @@ describe("approvals commands", () => {
     });
     await cmds.showApprovals();
     expect(s.fresh).toEqual([false, true]);
-    expect(s.messages.filter((m) => m[1].startsWith("That proposal")).length).toBe(1);
+    expect(s.messages.filter((m) => m[1].startsWith("That proposal"))).toHaveLength(1);
     expect(s.opened.map((x) => x[0])).toEqual(["Approval — label 2.md"]);
   });
 });

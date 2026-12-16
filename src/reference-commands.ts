@@ -124,7 +124,10 @@ export function createOpenReference(deps: OpenReferenceDeps): () => Promise<void
         return undefined;
       }
       if (!isJsonRpcError(e)) deps.noteTransportFailure(e);
-      const message = errMsg(e).replace(/\.+$/, "");
+      const rawMessage = errMsg(e);
+      let end = rawMessage.length;
+      while (end > 0 && rawMessage[end - 1] === ".") end -= 1;
+      const message = rawMessage.slice(0, end);
       deps.log.warn(`openReference: couldn't ${verb}: ${message}`);
       void deps.window.showWarningMessage(`Nimbus: couldn't ${verb}: ${message}.`);
       return undefined;

@@ -66,7 +66,8 @@ export function renderFlag(
   const lines = [title.length > 0 && title !== key ? `**${key}** — ${title}` : `**${key}**`];
   const rules = view.rules.map(escapeInline).filter((r) => r.length > 0);
   const verdict = escapeInline(view.verdict);
-  lines.push(`Verdict: ${verdict}${rules.length > 0 ? ` (${rules.join(", ")})` : ""}`);
+  const rulesSuffix = rules.length > 0 ? ` (${rules.join(", ")})` : "";
+  lines.push(`Verdict: ${verdict}${rulesSuffix}`);
   const states = envStateParts(detail?.envStates);
   if (states !== undefined) lines.push(`Environments: ${states.join(" · ")}`);
   else if (view.environments.length > 0) {
@@ -74,7 +75,7 @@ export function renderFlag(
   }
   if (view.updatedAt !== null) lines.push(`Last changed: ${relative(now - view.updatedAt)}`);
   const safe = view.url === null ? undefined : safeUrl(view.url);
-  if (safe !== undefined) lines.push(`[Open in ${provider}](${safe.replace(/\)/g, "%29")})`);
+  if (safe !== undefined) lines.push(`[Open in ${provider}](${safe.replaceAll(")", "%29")})`);
   return lines.join("\n\n");
 }
 
@@ -102,8 +103,38 @@ export interface FlagHover {
   }): Promise<string | undefined>;
 }
 
+function segmentAtCursor(word: string, rel: number): string {
+  let segment = word;
+  for (const m of word.matchAll(/[^.:]+/g)) {
+    const at = m.index ?? 0;
+    if (rel >= at && rel < at + m[0].length) {
+      segment = m[0];
+    }
+  }
+  return segment;
+}
+
 export function createFlagHover(deps: FlagHoverDeps): FlagHover {
   const seqByDoc = new Map<string, number>();
+
+  async function renderMatchedViews(
+    views: readonly FlagView[],
+    stale: () => boolean,
+  ): Promise<string | undefined> {
+    const [only] = views;
+    if (views.length === 1 && only !== undefined) {
+      let detail: FlagDetail | undefined;
+      try {
+        detail = (await deps.show(`${only.service}:${only.key}`)).flag ?? undefined;
+      } catch (e) {
+        deps.log.debug(`flag show failed: ${errMsg(e)}`);
+      }
+      if (stale()) return undefined;
+      return renderFlag(detail ?? only, detail, deps.now(), deps.safeUrl);
+    }
+    return views.map((v) => renderFlag(v, undefined, deps.now(), deps.safeUrl)).join("\n\n---\n\n");
+  }
+
   return {
     provide: async ({ absPath, lineText, character, docKey, token }) => {
       if (!deps.enabled()) return undefined;
@@ -120,30 +151,10 @@ export function createFlagHover(deps: FlagHoverDeps): FlagHover {
         const map = await deps.flags.forServices(services);
         if (stale() || map.size === 0) return undefined;
         // The whole word, then ONLY the `.`/`:`-separated segment under the cursor.
-        const rel = character - w.start;
-        let segment = w.word;
-        for (const m of w.word.matchAll(/[^.:]+/g)) {
-          const at = m.index ?? 0;
-          if (rel >= at && rel < at + m[0].length) {
-            segment = m[0];
-          }
-        }
+        const segment = segmentAtCursor(w.word, character - w.start);
         const views = map.get(w.word) ?? map.get(segment);
         if (views === undefined || views.length === 0) return undefined;
-        const [only] = views;
-        if (views.length === 1 && only !== undefined) {
-          let detail: FlagDetail | undefined;
-          try {
-            detail = (await deps.show(`${only.service}:${only.key}`)).flag ?? undefined;
-          } catch (e) {
-            deps.log.debug(`flag show failed: ${errMsg(e)}`);
-          }
-          if (stale()) return undefined;
-          return renderFlag(detail ?? only, detail, deps.now(), deps.safeUrl);
-        }
-        return views
-          .map((v) => renderFlag(v, undefined, deps.now(), deps.safeUrl))
-          .join("\n\n---\n\n");
+        return await renderMatchedViews(views, stale);
       } catch (e) {
         deps.log.debug(`flag hover failed: ${errMsg(e)}`);
         return undefined;

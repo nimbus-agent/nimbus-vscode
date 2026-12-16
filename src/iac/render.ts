@@ -78,10 +78,13 @@ function starter(s: string): string {
 const count = (n: number | null): string => (n === null ? "unknown" : String(n));
 
 function section(f: IacDriftFinding, now: number): string {
-  const out: string[] = [`## ${inlineCode(oneLine(f.workdir))}`, ""];
-  out.push(`- Status: ${escapeInline(f.status)}`);
-  out.push(`- Objects changed outside Terraform: ${count(f.driftCount)}`);
-  out.push(`- Changes an apply would make: ${count(f.plannedChanges)}`);
+  const out: string[] = [
+    `## ${inlineCode(oneLine(f.workdir))}`,
+    "",
+    `- Status: ${escapeInline(f.status)}`,
+    `- Objects changed outside Terraform: ${count(f.driftCount)}`,
+    `- Changes an apply would make: ${count(f.plannedChanges)}`,
+  ];
   if (f.observedDriftCount !== undefined) out.push(`- Last seen drift: ${f.observedDriftCount}`);
   out.push(`- Started by: ${starter(f.startedBy)}`);
   const when = new Date(f.checkedAt);

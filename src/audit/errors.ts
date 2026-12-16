@@ -17,6 +17,9 @@ export function describeAuditError(
   if (isJsonRpcError(err) && err.code === METHOD_NOT_FOUND) {
     return { text: `Nimbus: this Gateway can't ${verb} — update Nimbus.`, transport: false };
   }
-  const message = errMsg(err).replace(/\.+$/, "");
+  const raw = errMsg(err);
+  let end = raw.length;
+  while (end > 0 && raw[end - 1] === ".") end -= 1;
+  const message = raw.slice(0, end);
   return { text: `Nimbus: couldn't ${verb}: ${message}.`, transport: !isJsonRpcError(err) };
 }

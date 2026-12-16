@@ -106,6 +106,58 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     return picked?.summary;
   }
 
+  function resolveClient(
+    method: IncidentMethod,
+    origin: IncidentsClientLike | undefined,
+  ): IncidentsClientLike | undefined {
+    const latched = latchedIncident(method, deps.latch);
+    if (latched !== undefined) {
+      void deps.warn(latched);
+      return undefined;
+    }
+    const c = deps.client();
+    if (c === undefined) {
+      void deps.info(NOT_CONNECTED);
+      return undefined;
+    }
+    if (origin !== undefined && c !== origin) {
+      void deps.warn(CONNECTION_CHANGED);
+      return undefined;
+    }
+    return c;
+  }
+
+  async function handleReadError(
+    e: unknown,
+    c: IncidentsClientLike,
+    method: IncidentMethod,
+    what: string,
+  ): Promise<boolean> {
+    // An answer from a connection that has since been replaced says
+    // nothing about this one: neither latch it nor re-send there.
+    const current = deps.client();
+    if (current !== c) {
+      if (current === undefined) void deps.info(NOT_CONNECTED);
+      else void deps.warn(CONNECTION_CHANGED);
+      return false;
+    }
+    const f = classifyIncidentError(e, method, deps.latch, deps.log);
+    switch (f.kind) {
+      case "unsupported":
+      case "notFound":
+        void deps.warn(f.message);
+        return false;
+      case "invalid":
+        void deps.error(plainLine(f.message, NOTIFY_MAX));
+        return false;
+      case "failed": {
+        const message = `Nimbus: could not read the incident ${what}: ${plainLine(f.message, NOTIFY_MAX)}`;
+        const choice = await deps.error(message, RETRY);
+        return choice === RETRY;
+      }
+    }
+  }
+
   /**
    * One read, with the latch, the connection check and Retry. Only the read
    * sits in the try: a render or open failure is not a failed read, and its
@@ -121,46 +173,13 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     call: (c: IncidentsClientLike) => Promise<T>,
   ): Promise<T | undefined> {
     for (;;) {
-      const latched = latchedIncident(method, deps.latch);
-      if (latched !== undefined) {
-        void deps.warn(latched);
-        return undefined;
-      }
-      const c = deps.client();
-      if (c === undefined) {
-        void deps.info(NOT_CONNECTED);
-        return undefined;
-      }
-      if (origin !== undefined && c !== origin) {
-        void deps.warn(CONNECTION_CHANGED);
-        return undefined;
-      }
+      const c = resolveClient(method, origin);
+      if (c === undefined) return undefined;
       try {
         return await deps.withProgress(progress, () => call(c));
       } catch (e) {
-        // An answer from a connection that has since been replaced says
-        // nothing about this one: neither latch it nor re-send there.
-        const current = deps.client();
-        if (current !== c) {
-          if (current === undefined) void deps.info(NOT_CONNECTED);
-          else void deps.warn(CONNECTION_CHANGED);
-          return undefined;
-        }
-        const f = classifyIncidentError(e, method, deps.latch, deps.log);
-        switch (f.kind) {
-          case "unsupported":
-          case "notFound":
-            void deps.warn(f.message);
-            return undefined;
-          case "invalid":
-            void deps.error(plainLine(f.message, NOTIFY_MAX));
-            return undefined;
-          case "failed": {
-            const message = `Nimbus: could not read the incident ${what}: ${plainLine(f.message, NOTIFY_MAX)}`;
-            const choice = await deps.error(message, RETRY);
-            if (choice !== RETRY) return undefined;
-          }
-        }
+        const shouldRetry = await handleReadError(e, c, method, what);
+        if (!shouldRetry) return undefined;
       }
     }
   }

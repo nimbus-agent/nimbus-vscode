@@ -50,7 +50,9 @@ export function renderTimeline(t: IncidentTimelineResult, now: number): string {
   const lines = events
     .filter((e): e is IncidentTimelineEvent => typeof e === "object" && e !== null)
     .map((e) => `- ${eventLine(e, now)}`);
-  parts.push(lines.length > 0 ? lines.join("\n") : "The record has no timeline events.");
-  parts.push(remediationMarkdown(str(t.recordId)));
+  parts.push(
+    lines.length > 0 ? lines.join("\n") : "The record has no timeline events.",
+    remediationMarkdown(str(t.recordId)),
+  );
   return `${parts.join("\n\n")}\n`;
 }

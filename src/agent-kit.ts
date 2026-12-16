@@ -10,6 +10,25 @@ export type AgentKitState = "absent" | "drifted" | "ok" | "unreadable";
 
 const EXPECTED_ARGS = ["mcp-server", "--stdio", "--agent", "vscode"];
 
+function scanStringEnd(text: string, start: number): number {
+  let j = start + 1;
+  while (j < text.length && text.charAt(j) !== '"') {
+    j += text.charAt(j) === "\\" ? 2 : 1;
+  }
+  return j;
+}
+
+function skipLineComment(text: string, start: number): number {
+  let i = start;
+  while (i < text.length && text.charAt(i) !== "\n") i++;
+  return i;
+}
+
+function stripTrailingComma(out: string): string {
+  const trimmed = out.trimEnd();
+  return trimmed.endsWith(",") ? trimmed.slice(0, -1) + out.slice(trimmed.length) : out;
+}
+
 /**
  * Strip `//` and `/* *\/` comments (outside strings) and trailing commas before
  * `}` or `]`, which VS Code's `mcp.json` allows. String contents are untouched.
@@ -21,21 +40,16 @@ export function stripJsonc(text: string): string {
     const ch = text.charAt(i);
     const next = text.charAt(i + 1);
     if (ch === '"') {
-      let j = i + 1;
-      while (j < text.length && text.charAt(j) !== '"') {
-        j += text.charAt(j) === "\\" ? 2 : 1;
-      }
-      out += text.slice(i, j + 1);
-      i = j + 1;
+      const end = scanStringEnd(text, i);
+      out += text.slice(i, end + 1);
+      i = end + 1;
     } else if (ch === "/" && next === "/") {
-      while (i < text.length && text.charAt(i) !== "\n") i++;
+      i = skipLineComment(text, i);
     } else if (ch === "/" && next === "*") {
       const end = text.indexOf("*/", i + 2);
       i = end === -1 ? text.length : end + 2;
     } else if (ch === "}" || ch === "]") {
-      const trimmed = out.trimEnd();
-      out = trimmed.endsWith(",") ? trimmed.slice(0, -1) + out.slice(trimmed.length) : out;
-      out += ch;
+      out = stripTrailingComma(out) + ch;
       i++;
     } else {
       out += ch;

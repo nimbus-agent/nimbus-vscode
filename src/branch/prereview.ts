@@ -84,6 +84,47 @@ function filesLine(t: PrereviewBrief["target"]): string {
     : `${base} (the list was cut at ${t.apiFileCount})`;
 }
 
+function renderCoChangesSection(
+  coChanges: PrereviewBrief["coChanges"],
+  now: number,
+  safeUrl: (u: string) => string | undefined,
+): string {
+  const co: string[] = ["## Usually changed together"];
+  if (coChanges.length === 0) {
+    co.push("No co-change pattern met the bar (at least 4 comparable PRs, 60% support).");
+    return co.join("\n");
+  }
+  for (const c of coChanges) {
+    co.push(
+      `- In ${c.count} of ${c.cohort} merged PRs that changed ${inlineCode(oneLine(c.area))}, ${inlineCode(oneLine(c.companion))} also changed`,
+    );
+    for (const e of c.examples.slice(0, MAX_EXAMPLES)) co.push(`  - ${prRef(e, now, safeUrl)}`);
+  }
+  co.push("_Co-change is correlation in merged history, never a rule._");
+  return co.join("\n");
+}
+
+function renderReviewNotesSection(
+  reviewNotes: PrereviewBrief["reviewNotes"],
+  now: number,
+  safeUrl: (u: string) => string | undefined,
+): string {
+  const rv: string[] = ["## What your past reviews said"];
+  if (reviewNotes === null) {
+    rv.push("This forge's reviews are not indexed (pre-review reads them on GitHub only).");
+  } else if (reviewNotes.length === 0) {
+    rv.push("None of your indexed reviews bear on this PR.");
+  } else {
+    for (const n of reviewNotes) {
+      rv.push(
+        `**${prose(n.state)}** · ${formatRelativeTime(now, n.reviewedAtMs)} · ${prRef(n.pr, now, safeUrl)}`,
+        ...reviewBodyLines(n.body).map((l) => `> ${l}`),
+      );
+    }
+  }
+  return rv.join("\n\n").replaceAll("\n\n> ", "\n> ");
+}
+
 export function renderPrereview(
   brief: PrereviewBrief,
   now: number,
@@ -102,34 +143,10 @@ export function renderPrereview(
     );
   }
 
-  const co: string[] = ["## Usually changed together"];
-  if (brief.coChanges.length === 0) {
-    co.push("No co-change pattern met the bar (at least 4 comparable PRs, 60% support).");
-  } else {
-    for (const c of brief.coChanges) {
-      co.push(
-        `- In ${c.count} of ${c.cohort} merged PRs that changed ${inlineCode(oneLine(c.area))}, ${inlineCode(oneLine(c.companion))} also changed`,
-      );
-      for (const e of c.examples.slice(0, MAX_EXAMPLES)) co.push(`  - ${prRef(e, now, safeUrl)}`);
-    }
-    co.push("_Co-change is correlation in merged history, never a rule._");
-  }
-  parts.push(co.join("\n"));
-
-  const rv: string[] = ["## What your past reviews said"];
-  if (brief.reviewNotes === null) {
-    rv.push("This forge's reviews are not indexed (pre-review reads them on GitHub only).");
-  } else if (brief.reviewNotes.length === 0) {
-    rv.push("None of your indexed reviews bear on this PR.");
-  } else {
-    for (const n of brief.reviewNotes) {
-      rv.push(
-        `**${prose(n.state)}** · ${formatRelativeTime(now, n.reviewedAtMs)} · ${prRef(n.pr, now, safeUrl)}`,
-        ...reviewBodyLines(n.body).map((l) => `> ${l}`),
-      );
-    }
-  }
-  parts.push(rv.join("\n\n").replace(/\n\n> /g, "\n> "));
+  parts.push(
+    renderCoChangesSection(brief.coChanges, now, safeUrl),
+    renderReviewNotesSection(brief.reviewNotes, now, safeUrl),
+  );
 
   if (brief.reviewTerms.length > 0) {
     parts.push(

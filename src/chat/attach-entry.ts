@@ -186,11 +186,7 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
 
   async function fileRels(root: string): Promise<string[]> {
     const now = deps.now();
-    if (
-      fileCache !== undefined &&
-      fileCache.root === root &&
-      now - fileCache.at < FILE_LIST_TTL_MS
-    ) {
+    if (fileCache?.root === root && now - fileCache.at < FILE_LIST_TTL_MS) {
       return fileCache.rels;
     }
     const all = await deps.listFiles();
@@ -201,6 +197,41 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
     }
     fileCache = { root, at: now, rels };
     return rels;
+  }
+
+  async function searchMentionIndex(
+    query: string,
+  ): Promise<{ indexState: IndexState; hits: readonly IndexHit[] }> {
+    if (query.length < MENTION_INDEX_MIN_QUERY) return { indexState: "skipped", hits: [] };
+    try {
+      const r = await deps.searchRanked(query, MENTION_INDEX_LIMIT);
+      if (r === undefined) return { indexState: "unavailable", hits: [] };
+      return { indexState: "ok", hits: r.slice(0, MENTION_INDEX_LIMIT) };
+    } catch (e) {
+      deps.log.warn(`mention: index search failed: ${errMsg(e)}`);
+      return { indexState: "unavailable", hits: [] };
+    }
+  }
+
+  function buildMentionResults(
+    seq: number,
+    files: readonly string[],
+    hits: readonly IndexHit[],
+  ): { rows: Map<string, StoredRow>; items: MentionItem[] } {
+    const rows = new Map<string, StoredRow>();
+    const items: MentionItem[] = [];
+    let n = 0;
+    for (const rel of files) {
+      const key = `m${seq}:${n++}`;
+      rows.set(key, { kind: "file", rel });
+      items.push({ key, kind: "file", label: rel, description: "" });
+    }
+    for (const hit of hits) {
+      const key = `m${seq}:${n++}`;
+      rows.set(key, { kind: "index", hit });
+      items.push({ key, kind: "index", label: hit.name, description: describeHit(hit) });
+    }
+    return { rows, items };
   }
 
   async function mentionQuery(seq: number, query: string): Promise<void> {
@@ -220,36 +251,9 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
       }
     }
 
-    let indexState: IndexState = "skipped";
-    let hits: readonly IndexHit[] = [];
-    if (query.length >= MENTION_INDEX_MIN_QUERY) {
-      try {
-        const r = await deps.searchRanked(query, MENTION_INDEX_LIMIT);
-        if (r === undefined) indexState = "unavailable";
-        else {
-          indexState = "ok";
-          hits = r.slice(0, MENTION_INDEX_LIMIT);
-        }
-      } catch (e) {
-        indexState = "unavailable";
-        deps.log.warn(`mention: index search failed: ${errMsg(e)}`);
-      }
-    }
-
+    const { indexState, hits } = await searchMentionIndex(query);
     if (at !== epoch || seq !== highestSeq) return;
-    const rows = new Map<string, StoredRow>();
-    const items: MentionItem[] = [];
-    let n = 0;
-    for (const rel of files) {
-      const key = `m${seq}:${n++}`;
-      rows.set(key, { kind: "file", rel });
-      items.push({ key, kind: "file", label: rel, description: "" });
-    }
-    for (const hit of hits) {
-      const key = `m${seq}:${n++}`;
-      rows.set(key, { kind: "index", hit });
-      items.push({ key, kind: "index", label: hit.name, description: describeHit(hit) });
-    }
+    const { rows, items } = buildMentionResults(seq, files, hits);
     stored = { seq, rows };
     deps.post({ type: "mentionResults", seq, items, indexState });
   }
@@ -310,10 +314,12 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
     await attachFilePath(tracked);
   }
 
-  async function dropFiles(entries: readonly DropEntry[]): Promise<void> {
+  function partitionDropEntries(
+    entries: readonly DropEntry[],
+    root: string | undefined,
+  ): { accepted: string[]; skips: DropSkip[] } {
     const skips: DropSkip[] = [];
     const accepted: string[] = [];
-    const root = deps.root();
     for (const entry of entries) {
       if (entry === "invalid") {
         skips.push("not-file");
@@ -323,17 +329,29 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
       if (check.ok) accepted.push(entry.fsPath);
       else skips.push(check.reason);
     }
+    return { accepted, skips };
+  }
+
+  function attachResultToSkip(
+    result: Awaited<ReturnType<typeof attachFilePath>>,
+  ): DropSkip | undefined {
+    if (result === "outside" || result === "unresolved") return "outside";
+    if (result === "folder") return "folder";
+    if (result === "no-folder") return "no-folder";
+    // "secret-target" was already warned about; "duplicate" is not a skip.
+    return undefined;
+  }
+
+  async function dropFiles(entries: readonly DropEntry[]): Promise<void> {
+    const { accepted, skips } = partitionDropEntries(entries, deps.root());
     if (accepted.length > 0) {
       const ctl = deps.controller();
       if (ctl === undefined) return;
       const at = epoch;
       for (const fsPath of accepted) {
         if (at !== epoch) return;
-        const result = await attachFilePath(fsPath, ctl);
-        if (result === "outside" || result === "unresolved") skips.push("outside");
-        else if (result === "folder") skips.push("folder");
-        else if (result === "no-folder") skips.push("no-folder");
-        // "secret-target" was already warned about; "duplicate" is not a skip.
+        const skip = attachResultToSkip(await attachFilePath(fsPath, ctl));
+        if (skip !== undefined) skips.push(skip);
       }
     }
     const summary = describeSkips(skips);

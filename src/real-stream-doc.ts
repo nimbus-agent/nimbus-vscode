@@ -43,9 +43,7 @@ export function createStreamDocs(): StreamDocs {
   };
 
   const writerFor = (title: string): StreamWriter => {
-    if (registration === undefined) {
-      registration = vscode.workspace.registerTextDocumentContentProvider(scheme, provider);
-    }
+    registration ??= vscode.workspace.registerTextDocumentContentProvider(scheme, provider);
     seq += 1;
     const key = String(seq);
     const uri = vscode.Uri.from({ scheme, path: `/${key}/${title}` });

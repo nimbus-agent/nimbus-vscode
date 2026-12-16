@@ -92,8 +92,10 @@ export function buildIndexHealth(input: {
   const pending = input.pendingConsent ?? 0;
   if (pending > 0) {
     warn = true;
+    const subject =
+      pending === 1 ? "1 consent request is" : `${count(pending)} consent requests are`;
     lines.push(
-      `${pending === 1 ? "1 consent request is" : `${count(pending)} consent requests are`} waiting on the Gateway — answer them where Nimbus asks: in the editor, or in the Nimbus CLI.`,
+      `${subject} waiting on the Gateway — answer them where Nimbus asks: in the editor, or in the Nimbus CLI.`,
     );
   }
   if (index.queryLatencyP95Ms > SLOW_P95_MS) {

@@ -396,25 +396,10 @@ export function createSecretScan(deps: SecretScanDeps): {
     if (answer === GO_TO) await goTo();
   }
 
-  async function goTo(): Promise<void> {
-    if (last === undefined) {
-      await deps.info(NO_RECORD);
-      return;
-    }
-    const record = last;
-    // An empty Quick Pick reads as broken: say the last scan found nothing.
-    if (record.rows.length === 0) {
-      const scopeText = oneLine(scopeLabel(record.scope));
-      await deps.info(
-        record.stopped
-          ? `The last scan of ${scopeText} was stopped before it finished: no likely secrets in the items it checked.`
-          : `The last scan of ${scopeText} found no likely secrets.`,
-      );
-      return;
-    }
+  function buildFindingPickItems(rows: readonly LocatedFinding[]): PickItem<LocatedFinding>[] {
     const openable: PickItem<LocatedFinding>[] = [];
     const rest: PickItem<LocatedFinding>[] = [];
-    for (const row of sortFindings(record.rows)) {
+    for (const row of sortFindings(rows)) {
       const f = row.finding;
       const reason = reasonFor(row, deps.safeUrl);
       const item: PickItem<LocatedFinding> = {
@@ -425,15 +410,13 @@ export function createSecretScan(deps: SecretScanDeps): {
       };
       (reason === undefined ? openable : rest).push(item);
     }
-    const items: PickItem<LocatedFinding>[] =
-      openable.length > 0 && rest.length > 0
-        ? [...openable, { label: "Cannot be opened here", kind: QUICK_PICK_SEPARATOR }, ...rest]
-        : [...openable, ...rest];
-    const picked = await deps.pick(items, {
-      placeHolder: `Go to a secret finding — ${oneLine(scopeLabel(record.scope))}`,
-    });
-    const row = picked?.value;
-    if (row === undefined) return;
+    if (openable.length > 0 && rest.length > 0) {
+      return [...openable, { label: "Cannot be opened here", kind: QUICK_PICK_SEPARATOR }, ...rest];
+    }
+    return [...openable, ...rest];
+  }
+
+  async function openFindingRow(row: LocatedFinding): Promise<void> {
     if (row.location.kind === "code") {
       // The scan-time check only ordered the list: resolve again, and open
       // exactly what resolves now — a repository added since then included.
@@ -456,6 +439,31 @@ export function createSecretScan(deps: SecretScanDeps): {
       return;
     }
     await deps.openExternal(url);
+  }
+
+  async function goTo(): Promise<void> {
+    if (last === undefined) {
+      await deps.info(NO_RECORD);
+      return;
+    }
+    const record = last;
+    // An empty Quick Pick reads as broken: say the last scan found nothing.
+    if (record.rows.length === 0) {
+      const scopeText = oneLine(scopeLabel(record.scope));
+      await deps.info(
+        record.stopped
+          ? `The last scan of ${scopeText} was stopped before it finished: no likely secrets in the items it checked.`
+          : `The last scan of ${scopeText} found no likely secrets.`,
+      );
+      return;
+    }
+    const items = buildFindingPickItems(record.rows);
+    const picked = await deps.pick(items, {
+      placeHolder: `Go to a secret finding — ${oneLine(scopeLabel(record.scope))}`,
+    });
+    const row = picked?.value;
+    if (row === undefined) return;
+    await openFindingRow(row);
   }
 
   return { scan, goTo };

@@ -67,7 +67,7 @@ describe("approvals item", () => {
     const many = Array.from({ length: 12 }, (_, i) => p(`p${i}`));
     const tip = formatApprovalsItem(ok(many), undefined, NOW)?.tooltip ?? "";
     const lines = tip.split("\n");
-    expect(lines.filter((l) => l.startsWith("label p")).length).toBe(10);
+    expect(lines.filter((l) => l.startsWith("label p"))).toHaveLength(10);
     expect(tip).toContain("and 2 more");
     expect(lines.at(-1)).toBe("Click to see them.");
     expect(lines[0]).toMatch(/^label p0 — expires /);

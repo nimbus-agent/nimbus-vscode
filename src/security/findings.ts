@@ -105,6 +105,52 @@ function locationText(f: LocatedFinding, safeUrl: (u: string) => string | undefi
   }
 }
 
+function renderBlameLine(blame: NonNullable<ScanFinding["blame"]>): string {
+  const parts: string[] = [];
+  if (blame.author_name !== null && oneLine(blame.author_name) !== "") {
+    parts.push(escapeInline(oneLine(blame.author_name)));
+  }
+  parts.push(inlineCode(oneLine(blame.commit_sha.slice(0, 7))));
+  const d = isoDate(blame.author_time_ms);
+  if (d !== undefined) parts.push(d.slice(0, 10));
+  return `- Blame: ${parts.join(" · ")}`;
+}
+
+function renderFindingSection(
+  row: LocatedFinding,
+  safeUrl: (u: string) => string | undefined,
+): string[] {
+  const f = row.finding;
+  const lines = [
+    `### ${escapeInline(oneLine(f.title)) || "(untitled)"} · ${escapeInline(oneLine(f.service))} · ${escapeInline(oneLine(f.type))}`,
+    `- Pattern: ${escapeInline(oneLine(f.pattern_name))} (${escapeInline(oneLine(f.pattern_category))})`,
+    `- Match: ${inlineCode(oneLine(f.match_redacted))}`,
+    `- Where: ${locationText(row, safeUrl)}`,
+  ];
+  if (f.blame !== null) lines.push(renderBlameLine(f.blame));
+  lines.push(
+    `- Fingerprint: ${inlineCode(oneLine(f.fingerprint))} — to mute it, add it to \`[security] allowlist_fingerprints\` in nimbus.toml`,
+    "",
+  );
+  return lines;
+}
+
+function renderScanFooter(o: Omit<SecurityScanOutcome, "findings">): string[] {
+  const foot: string[] = [];
+  if (o.muted_count > 0) {
+    foot.push(`- ${plural(o.muted_count, "finding", "findings")} allowlisted in nimbus.toml`);
+  }
+  for (const c of o.skipped_connectors) {
+    foot.push(
+      `- ${escapeInline(oneLine(c.service))} indexes metadata only, so its content was not scanned`,
+    );
+  }
+  if (o.items_skipped_depth > 0) {
+    foot.push(`- ${plural(o.items_skipped_depth, "item", "items")} skipped (metadata-only depth)`);
+  }
+  return foot.length > 0 ? ["---", "", ...foot, ""] : [];
+}
+
 export function renderScan(r: {
   scope: ScanScope;
   outcome: Omit<SecurityScanOutcome, "findings">;
@@ -114,22 +160,25 @@ export function renderScan(r: {
 }): string {
   const o = r.outcome;
   const label = scopeLabel(r.scope);
-  const out: string[] = [`# Secret scan — ${escapeInline(oneLine(label))}`, ""];
   const iso = isoDate(o.scanned_at_ms);
   const when = iso === undefined ? "unknown time" : `${relative(o.scanned_at_ms, r.now)} (${iso})`;
-  out.push(`- Scope: ${escapeInline(oneLine(label))}`);
-  out.push(`- Scanned at: ${when}`);
-  out.push(`- Items scanned: ${o.items_scanned}`);
-  out.push(`- Findings: ${o.findings_count}`);
-  out.push(`- Duration: ${(o.durationMs / 1000).toFixed(1)} s`);
+  const out: string[] = [
+    `# Secret scan — ${escapeInline(oneLine(label))}`,
+    "",
+    `- Scope: ${escapeInline(oneLine(label))}`,
+    `- Scanned at: ${when}`,
+    `- Items scanned: ${o.items_scanned}`,
+    `- Findings: ${o.findings_count}`,
+    `- Duration: ${(o.durationMs / 1000).toFixed(1)} s`,
+  ];
   if (o.cancelled === true) out.push("- Result: partial — the scan was stopped before it finished");
-  out.push("");
   out.push(
+    "",
     "From the local index, as of each source's last sync — not your working tree. Unsaved edits, files the index does not hold, and anything changed since the last sync are not reflected.",
+    "",
+    "Nimbus recorded this scan in its audit log.",
+    "",
   );
-  out.push("");
-  out.push("Nimbus recorded this scan in its audit log.");
-  out.push("");
 
   const rows = sortFindings(r.rows);
   const shown = rows.slice(0, SCAN_SHOWN_MAX);
@@ -149,47 +198,13 @@ export function renderScan(r: {
       );
     }
     for (const row of shown) {
-      const f = row.finding;
-      out.push(
-        `### ${escapeInline(oneLine(f.title)) || "(untitled)"} · ${escapeInline(oneLine(f.service))} · ${escapeInline(oneLine(f.type))}`,
-      );
-      out.push(
-        `- Pattern: ${escapeInline(oneLine(f.pattern_name))} (${escapeInline(oneLine(f.pattern_category))})`,
-      );
-      out.push(`- Match: ${inlineCode(oneLine(f.match_redacted))}`);
-      out.push(`- Where: ${locationText(row, r.safeUrl)}`);
-      if (f.blame !== null) {
-        const parts: string[] = [];
-        if (f.blame.author_name !== null && oneLine(f.blame.author_name) !== "") {
-          parts.push(escapeInline(oneLine(f.blame.author_name)));
-        }
-        parts.push(inlineCode(oneLine(f.blame.commit_sha.slice(0, 7))));
-        const d = isoDate(f.blame.author_time_ms);
-        if (d !== undefined) parts.push(d.slice(0, 10));
-        out.push(`- Blame: ${parts.join(" · ")}`);
-      }
-      out.push(
-        `- Fingerprint: ${inlineCode(oneLine(f.fingerprint))} — to mute it, add it to \`[security] allowlist_fingerprints\` in nimbus.toml`,
-      );
-      out.push("");
+      out.push(...renderFindingSection(row, r.safeUrl));
     }
     if (rows.length > shown.length) {
       out.push(`${rows.length - shown.length} more not shown — scan a narrower source`, "");
     }
   }
 
-  const foot: string[] = [];
-  if (o.muted_count > 0) {
-    foot.push(`- ${plural(o.muted_count, "finding", "findings")} allowlisted in nimbus.toml`);
-  }
-  for (const c of o.skipped_connectors) {
-    foot.push(
-      `- ${escapeInline(oneLine(c.service))} indexes metadata only, so its content was not scanned`,
-    );
-  }
-  if (o.items_skipped_depth > 0) {
-    foot.push(`- ${plural(o.items_skipped_depth, "item", "items")} skipped (metadata-only depth)`);
-  }
-  if (foot.length > 0) out.push("---", "", ...foot, "");
+  out.push(...renderScanFooter(o));
   return out.join("\n");
 }

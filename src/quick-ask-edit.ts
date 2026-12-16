@@ -91,18 +91,7 @@ export function splitFirstFence(reply: string): { code: string; prose: string } 
  * when the code was clamped: a clamped selection's reply would be spliced over
  * an un-sent tail.
  */
-export function captureQuickAsk(input: {
-  fullText: string;
-  scheme: string;
-  path: string;
-  selection: {
-    isEmpty: boolean;
-    start: SelectionPoint;
-    end: SelectionPoint;
-  };
-  max: number;
-}): QuickAskCapture {
-  const { fullText, selection } = input;
+function createLineIndex(fullText: string) {
   const starts = lineStartOffsets(fullText);
   const lastIndex = starts.length - 1;
   const clampLine = (line: number): number => Math.min(Math.max(line, 0), lastIndex);
@@ -122,34 +111,61 @@ export function captureQuickAsk(input: {
     while (line < lastIndex && (starts[line + 1] ?? Number.POSITIVE_INFINITY) <= offset) line++;
     return line;
   };
+  return { clampLine, lineStart, contentEnd, offsetOf, lineOf };
+}
 
-  const raw = fullText.slice(offsetOf(selection.start), offsetOf(selection.end));
+function wholeFileEnd(fullText: string): number {
+  if (fullText.endsWith("\r\n")) return fullText.length - 2;
+  if (fullText.endsWith("\n")) return fullText.length - 1;
+  return fullText.length;
+}
+
+function formatCaptureNote(wholeFile: boolean, firstLine: number, lastLine: number): string {
+  if (wholeFile) return "whole file";
+  return firstLine === lastLine ? `line ${firstLine}` : `lines ${firstLine}–${lastLine}`;
+}
+
+function detectNoTarget(scheme: string, source: string, truncated: boolean): NoTarget | undefined {
+  if (scheme !== "file") return "not-file";
+  if (source.trim().length === 0) return "blank";
+  if (truncated) return "truncated";
+  return undefined;
+}
+
+export function captureQuickAsk(input: {
+  fullText: string;
+  scheme: string;
+  path: string;
+  selection: {
+    isEmpty: boolean;
+    start: SelectionPoint;
+    end: SelectionPoint;
+  };
+  max: number;
+}): QuickAskCapture {
+  const { fullText, selection } = input;
+  const idx = createLineIndex(fullText);
+
+  const raw = fullText.slice(idx.offsetOf(selection.start), idx.offsetOf(selection.end));
   const wholeFile = selection.isEmpty || raw.trim().length === 0;
 
   let start: number;
   let end: number;
   let firstLine: number;
-  let lastLine: number;
   let source: string;
   if (wholeFile) {
     start = 0;
-    end = fullText.endsWith("\r\n")
-      ? fullText.length - 2
-      : fullText.endsWith("\n")
-        ? fullText.length - 1
-        : fullText.length;
+    end = wholeFileEnd(fullText);
     firstLine = 1;
-    lastLine = lineOf(end) + 1;
     source = fullText;
   } else {
-    const first = clampLine(selection.start.line);
+    const first = idx.clampLine(selection.start.line);
     const endsAtLineStart =
       selection.end.character === 0 && selection.end.line > selection.start.line;
-    const last = clampLine(endsAtLineStart ? selection.end.line - 1 : selection.end.line);
-    start = lineStart(first);
-    end = contentEnd(last);
+    const last = idx.clampLine(endsAtLineStart ? selection.end.line - 1 : selection.end.line);
+    start = idx.lineStart(first);
+    end = idx.contentEnd(last);
     firstLine = first + 1;
-    lastLine = last + 1;
     source = fullText.slice(start, end);
   }
 
@@ -160,26 +176,15 @@ export function captureQuickAsk(input: {
   while (end > start && fullText[end - 1] === "\n") {
     end -= fullText[end - 2] === "\r" ? 2 : 1;
   }
-  lastLine = Math.max(firstLine, lineOf(end) + 1);
+  const lastLine = Math.max(firstLine, idx.lineOf(end) + 1);
   if (!wholeFile) source = fullText.slice(start, end);
 
   const { code, truncated } = clampContext(source, input.max);
   const scope = wholeFile ? "file" : "selection";
-  const note = wholeFile
-    ? "whole file"
-    : firstLine === lastLine
-      ? `line ${firstLine}`
-      : `lines ${firstLine}–${lastLine}`;
+  const note = formatCaptureNote(wholeFile, firstLine, lastLine);
   const base: CaptureBase = { code, truncated, scope, note };
 
-  const noTarget: NoTarget | undefined =
-    input.scheme !== "file"
-      ? "not-file"
-      : source.trim().length === 0
-        ? "blank"
-        : truncated
-          ? "truncated"
-          : undefined;
+  const noTarget = detectNoTarget(input.scheme, source, truncated);
   if (noTarget !== undefined) return { ...base, target: undefined, noTarget };
   const eol = fullText.includes("\r\n") ? "\r\n" : "\n";
   return {
@@ -258,11 +263,12 @@ export function planEditReply(input: {
   }
   const code = eol === "\r\n" ? split.code.replaceAll("\n", "\r\n") : split.code;
   const rewrite = target.scope === "selection" && isWholeFileRewrite(code, fullText, start, end);
-  const right = rewrite
-    ? fullText.endsWith(eol) && !code.endsWith(eol)
-      ? code + eol
-      : code
-    : spliceSelection(fullText, start, end, code);
+  let right: string;
+  if (rewrite) {
+    right = fullText.endsWith(eol) && !code.endsWith(eol) ? code + eol : code;
+  } else {
+    right = spliceSelection(fullText, start, end, code);
+  }
   if (right === fullText) {
     return { kind: "text", note: "Nimbus: the reply's code matches the file — nothing to change." };
   }

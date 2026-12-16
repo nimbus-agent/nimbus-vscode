@@ -39,6 +39,41 @@ export type PingOutcome =
   | { ok: true; version: string; uptime: number }
   | { ok: false; error: string };
 
+function buildConnectedReport(
+  socketPath: string,
+  opts: {
+    ping?: PingOutcome;
+    health?: IndexHealth;
+    commit?: string;
+  },
+): TroubleshootReport {
+  const ping = opts.ping;
+  if (ping === undefined) {
+    return {
+      level: "info",
+      message: `Connected to the Gateway at ${socketPath}.`,
+      actions: [OPEN_LOGS],
+    };
+  }
+  if (!ping.ok) {
+    return {
+      level: "warn",
+      message: `Socket ${socketPath} is connected, but the Gateway is not responding to ping: ${ping.error}.`,
+      actions: [RECONNECT, OPEN_LOGS],
+    };
+  }
+  const min = Math.round(ping.uptime / 60_000);
+  const commit = opts.commit?.trim() ?? "";
+  const build = commit === "" ? "" : ` (${commit.slice(0, 7)})`;
+  const health = opts.health;
+  return {
+    level: health?.level === "warn" ? "warn" : "info",
+    message: `Connected to the Gateway at ${socketPath} — v${ping.version}${build}, up ${min} min.`,
+    ...(health !== undefined && health.lines.length > 0 ? { detail: health.lines.join("\n") } : {}),
+    actions: health?.suggestConnectors === true ? [SHOW_CONNECTORS, OPEN_LOGS] : [OPEN_LOGS],
+  };
+}
+
 // Pure diagnosis: maps a ConnectionState to a user-facing report + fix actions.
 // `platform` is injected so permission-denied guidance can differ (Unix socket
 // modes vs Windows named-pipe access) without touching process in this module.
@@ -56,35 +91,8 @@ export function buildTroubleshooter(
   },
 ): TroubleshootReport {
   switch (state.kind) {
-    case "connected": {
-      const ping = opts.ping;
-      if (ping !== undefined && !ping.ok) {
-        return {
-          level: "warn",
-          message: `Socket ${state.socketPath} is connected, but the Gateway is not responding to ping: ${ping.error}.`,
-          actions: [RECONNECT, OPEN_LOGS],
-        };
-      }
-      if (ping !== undefined) {
-        const min = Math.round(ping.uptime / 60_000);
-        const commit = opts.commit?.trim() ?? "";
-        const build = commit === "" ? "" : ` (${commit.slice(0, 7)})`;
-        const health = opts.health;
-        return {
-          level: health?.level === "warn" ? "warn" : "info",
-          message: `Connected to the Gateway at ${state.socketPath} — v${ping.version}${build}, up ${min} min.`,
-          ...(health !== undefined && health.lines.length > 0
-            ? { detail: health.lines.join("\n") }
-            : {}),
-          actions: health?.suggestConnectors === true ? [SHOW_CONNECTORS, OPEN_LOGS] : [OPEN_LOGS],
-        };
-      }
-      return {
-        level: "info",
-        message: `Connected to the Gateway at ${state.socketPath}.`,
-        actions: [OPEN_LOGS],
-      };
-    }
+    case "connected":
+      return buildConnectedReport(state.socketPath, opts);
     case "disconnected":
       if (opts.autoStartGateway) {
         return {

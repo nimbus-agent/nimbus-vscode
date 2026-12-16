@@ -74,6 +74,17 @@ function base(r: OncallNowResult): { text: string; warn: boolean; red: boolean }
   }
 }
 
+function appendNextShifts(lines: string[], r: OncallNowResult, now: number): void {
+  if (r.status === "none_on_call") {
+    if (r.next.length > 0) lines.push("Next on call:");
+    for (const s of r.next.slice(0, MAX_NEXT_ON_NONE)) lines.push(`  ${shiftLine(s, now, "from")}`);
+    return;
+  }
+  if (r.next[0] !== undefined) {
+    lines.push(`Next: ${shiftLine(r.next[0], now, "from")}`);
+  }
+}
+
 function tooltipOf(r: OncallNowResult, now: number, refresh: string | undefined): string {
   const asOf = formatRelativeTime(now, r.asOfMs);
   const lines: string[] = [
@@ -91,12 +102,7 @@ function tooltipOf(r: OncallNowResult, now: number, refresh: string | undefined)
   if (r.status === "ok" && r.shifts.length === 0) {
     lines.push("The Gateway reported someone on call but listed no shift.");
   }
-  if (r.status === "none_on_call") {
-    if (r.next.length > 0) lines.push("Next on call:");
-    for (const s of r.next.slice(0, MAX_NEXT_ON_NONE)) lines.push(`  ${shiftLine(s, now, "from")}`);
-  } else if (r.next[0] !== undefined) {
-    lines.push(`Next: ${shiftLine(r.next[0], now, "from")}`);
-  }
+  appendNextShifts(lines, r, now);
   for (const src of r.sources) {
     const l = sourceAgeLine(src, now, "tooltip");
     if (l !== undefined) lines.push(l);

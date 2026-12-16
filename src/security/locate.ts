@@ -61,6 +61,43 @@ function codeLocation(rawMeta: unknown): FindingLocation {
   return { kind: "unknown", reason: "no-metadata" };
 }
 
+function buildWantedMap(
+  indexes: readonly number[],
+  findings: readonly ScanFinding[],
+): Map<string, number[]> {
+  const wanted = new Map<string, number[]>();
+  for (const i of indexes) {
+    const f = findings[i];
+    if (!f) continue;
+    const key = `${f.service}:${f.external_id}`;
+    wanted.set(key, [...(wanted.get(key) ?? []), i]);
+  }
+  return wanted;
+}
+
+function applyPageItems(
+  items: readonly IndexedItem[],
+  wanted: Map<string, number[]>,
+  out: FindingLocation[],
+): number {
+  let matched = 0;
+  for (const item of items) {
+    const idx = wanted.get(item.indexPrimaryKey);
+    if (!idx) continue;
+    const loc = codeLocation((item as { rawMeta?: unknown }).rawMeta);
+    for (const i of idx) out[i] = loc;
+    wanted.delete(item.indexPrimaryKey);
+    matched++;
+  }
+  return matched;
+}
+
+function markChanged(wanted: Map<string, number[]>, out: FindingLocation[]): void {
+  for (const idx of wanted.values()) {
+    for (const i of idx) out[i] = { kind: "unknown", reason: "changed" };
+  }
+}
+
 async function resolveWindow(
   w: Window,
   findings: readonly ScanFinding[],
@@ -69,13 +106,7 @@ async function resolveWindow(
   out: FindingLocation[],
   budget: { left: number },
 ): Promise<void> {
-  const wanted = new Map<string, number[]>();
-  for (const i of w.indexes) {
-    const f = findings[i];
-    if (!f) continue;
-    const key = `${f.service}:${f.external_id}`;
-    wanted.set(key, [...(wanted.get(key) ?? []), i]);
-  }
+  const wanted = buildWantedMap(w.indexes, findings);
   let remaining = wanted.size;
   let cursor: QueryItemsParams["cursor"];
   // Only a lookup that read every page may call a missing item changed; one
@@ -94,14 +125,7 @@ async function resolveWindow(
         ...(cursor ? { cursor } : {}),
       };
       const res = await client.queryItems(params);
-      for (const item of res.items) {
-        const idx = wanted.get(item.indexPrimaryKey);
-        if (!idx) continue;
-        const loc = codeLocation((item as { rawMeta?: unknown }).rawMeta);
-        for (const i of idx) out[i] = loc;
-        wanted.delete(item.indexPrimaryKey);
-        remaining--;
-      }
+      remaining -= applyPageItems(res.items, wanted, out);
       if (res.hasMore !== true || !res.nextCursor) {
         exhausted = true;
         break;
@@ -111,10 +135,7 @@ async function resolveWindow(
   } catch {
     return; // unresolved findings keep `not-looked-up`
   }
-  if (!exhausted) return;
-  for (const idx of wanted.values()) {
-    for (const i of idx) out[i] = { kind: "unknown", reason: "changed" };
-  }
+  if (exhausted) markChanged(wanted, out);
 }
 
 export async function locateFindings(

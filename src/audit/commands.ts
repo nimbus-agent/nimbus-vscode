@@ -161,6 +161,38 @@ export function createAuditCommands(
       ),
     );
 
+  const fetchPagedToolCalls = async (
+    client: AuditClientLike,
+    base: { sessionId: string; limit: number } | { since: number; limit: number },
+    cap: number,
+    cancelled: () => boolean,
+  ): Promise<{ calls: ToolCallLogEntry[]; capHit: boolean; partial: boolean } | undefined> => {
+    const calls: ToolCallLogEntry[] = [];
+    // The client documents no page order, so paging takes no
+    // direction: it follows any cursor it has not sent before.
+    const seen = new Set<string>();
+    let cursor: Cursor | undefined;
+    const done = (capHit: boolean, partial: boolean) => ({
+      calls: calls.slice(0, cap),
+      capHit,
+      partial,
+    });
+    for (;;) {
+      if (cancelled()) return undefined;
+      const page = await client.auditToolCalls(cursor === undefined ? base : { ...base, cursor });
+      if (cancelled()) return undefined;
+      calls.push(...page.toolCalls);
+      if (!page.hasMore) return done(false, false);
+      if (calls.length >= cap) return done(true, false);
+      const next = page.nextCursor;
+      if (next === null || page.toolCalls.length === 0) return done(false, true);
+      const key = `${next.calledAt}:${next.id}`;
+      if (seen.has(key)) return done(false, true);
+      seen.add(key);
+      cursor = next;
+    }
+  };
+
   const readToolCalls = (
     client: AuditClientLike,
     scope: ToolCallScope,
@@ -186,32 +218,7 @@ export function createAuditCommands(
                 ? { sessionId: scope.sessionId, limit: SESSION_PAGE }
                 : { since: deps.now() - FILE_WINDOW_MS, limit: FILE_PAGE };
             const cap = scope.kind === "session" ? SESSION_CAP : FILE_CAP;
-            const calls: ToolCallLogEntry[] = [];
-            // The client documents no page order, so paging takes no
-            // direction: it follows any cursor it has not sent before.
-            const seen = new Set<string>();
-            let cursor: Cursor | undefined;
-            const done = (capHit: boolean, partial: boolean) => ({
-              calls: calls.slice(0, cap),
-              capHit,
-              partial,
-            });
-            for (;;) {
-              if (cancelled()) return undefined;
-              const page = await client.auditToolCalls(
-                cursor === undefined ? base : { ...base, cursor },
-              );
-              if (cancelled()) return undefined;
-              calls.push(...page.toolCalls);
-              if (!page.hasMore) return done(false, false);
-              if (calls.length >= cap) return done(true, false);
-              const next = page.nextCursor;
-              if (next === null || page.toolCalls.length === 0) return done(false, true);
-              const key = `${next.calledAt}:${next.id}`;
-              if (seen.has(key)) return done(false, true);
-              seen.add(key);
-              cursor = next;
-            }
+            return await fetchPagedToolCalls(client, base, cap, cancelled);
           }),
       ),
     );

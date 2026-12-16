@@ -174,7 +174,7 @@ describe("approvals controller", () => {
     c.settingChanged();
     expect(s.visible).toBe(false);
     await flush();
-    expect(live().length).toBe(1);
+    expect(live()).toHaveLength(1);
     s.queue.push(ok("a", "b"));
     live()[0]?.fn();
     await flush();

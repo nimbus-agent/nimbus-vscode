@@ -142,6 +142,66 @@ function applyCancelled(r: Refs): void {
   setStreaming(r, false);
 }
 
+function applyHydrate(r: Refs, msg: Extract<ExtensionToWebview, { type: "hydrate" }>): void {
+  r.transcript.replaceChildren();
+  r.emptyMount.replaceChildren();
+  if (msg.turns.length === 0) {
+    r.emptyMount.insertAdjacentHTML("beforeend", renderEmptyState({ sub: "empty-session" }));
+  }
+  for (const t of msg.turns) {
+    r.transcript.insertAdjacentHTML("beforeend", renderTurn(t));
+  }
+  scrollToBottom(r);
+}
+
+function applyUserMessage(
+  r: Refs,
+  msg: Extract<ExtensionToWebview, { type: "userMessage" }>,
+): void {
+  r.emptyMount.replaceChildren();
+  r.transcript.insertAdjacentHTML(
+    "beforeend",
+    renderTurn({ role: "user", text: msg.text, timestamp: Date.now() }),
+  );
+  // Splice the buffered turn manifest, if any, into the bubble just
+  // created — the manifest belongs to THIS turn, not the general
+  // transcript, and never to a turn that failed to start (see
+  // "turnAttachmentsFailed").
+  if (state.pendingTurnChipsHtml !== undefined) {
+    r.transcript.lastElementChild?.insertAdjacentHTML("beforeend", state.pendingTurnChipsHtml);
+    state.pendingTurnChipsHtml = undefined;
+  }
+  state.streamingText = "";
+  r.transcript.insertAdjacentHTML(
+    "beforeend",
+    '<article class="turn turn-assistant turn-streaming"><header class="turn-header">Nimbus</header><div class="markdown" data-streaming="1"></div></article>',
+  );
+  setStreaming(r, true);
+  scrollToBottom(r);
+}
+
+function applySubTask(r: Refs, msg: Extract<ExtensionToWebview, { type: "subTask" }>): void {
+  const row = renderSubTaskRow(msg);
+  const existing = r.subTaskList.querySelector(
+    `li.subtask-row[data-subtask-id="${cssEscape(msg.subTaskId)}"]`,
+  );
+  if (existing === null) {
+    r.subTaskList.insertAdjacentHTML("beforeend", row);
+  } else {
+    existing.outerHTML = row;
+  }
+}
+
+function applyError(r: Refs, message: string): void {
+  finalizeStreamingTurn(r);
+  const article = document.createElement("article");
+  article.className = "turn turn-error";
+  article.setAttribute("role", "alert");
+  article.textContent = `Error: ${message}`;
+  r.transcript.append(article);
+  setStreaming(r, false);
+}
+
 function applyMessage(r: Refs, msg: ExtensionToWebview): void {
   switch (msg.type) {
     case "reset":
@@ -169,60 +229,23 @@ function applyMessage(r: Refs, msg: ExtensionToWebview): void {
       suggestionGen = msg.chip === undefined ? undefined : msg.gen;
       return;
     case "hydrate":
-      r.transcript.replaceChildren();
-      r.emptyMount.replaceChildren();
-      if (msg.turns.length === 0) {
-        r.emptyMount.insertAdjacentHTML("beforeend", renderEmptyState({ sub: "empty-session" }));
-      }
-      for (const t of msg.turns) {
-        r.transcript.insertAdjacentHTML("beforeend", renderTurn(t));
-      }
-      scrollToBottom(r);
+      applyHydrate(r, msg);
       return;
     case "userMessage":
-      r.emptyMount.replaceChildren();
-      r.transcript.insertAdjacentHTML(
-        "beforeend",
-        renderTurn({ role: "user", text: msg.text, timestamp: Date.now() }),
-      );
-      // Splice the buffered turn manifest, if any, into the bubble just
-      // created — the manifest belongs to THIS turn, not the general
-      // transcript, and never to a turn that failed to start (see
-      // "turnAttachmentsFailed").
-      if (state.pendingTurnChipsHtml !== undefined) {
-        r.transcript.lastElementChild?.insertAdjacentHTML("beforeend", state.pendingTurnChipsHtml);
-        state.pendingTurnChipsHtml = undefined;
-      }
-      state.streamingText = "";
-      r.transcript.insertAdjacentHTML(
-        "beforeend",
-        '<article class="turn turn-assistant turn-streaming"><header class="turn-header">Nimbus</header><div class="markdown" data-streaming="1"></div></article>',
-      );
-      setStreaming(r, true);
-      scrollToBottom(r);
+      applyUserMessage(r, msg);
       return;
-    case "token":
+    case "token": {
       state.streamingText += msg.text;
-      {
-        const target = r.transcript.querySelector('div.markdown[data-streaming="1"]');
-        if (target !== null) {
-          target.innerHTML = renderTurnBodyHtml(state.streamingText);
-        }
+      const target = r.transcript.querySelector('div.markdown[data-streaming="1"]');
+      if (target !== null) {
+        target.innerHTML = renderTurnBodyHtml(state.streamingText);
       }
       scrollToBottom(r);
-      return;
-    case "subTask": {
-      const row = renderSubTaskRow(msg);
-      const existing = r.subTaskList.querySelector(
-        `li.subtask-row[data-subtask-id="${cssEscape(msg.subTaskId)}"]`,
-      );
-      if (existing === null) {
-        r.subTaskList.insertAdjacentHTML("beforeend", row);
-      } else {
-        existing.outerHTML = row;
-      }
       return;
     }
+    case "subTask":
+      applySubTask(r, msg);
+      return;
     case "hitlInline":
       r.hitlMount.replaceChildren();
       r.hitlMount.insertAdjacentHTML(
@@ -243,15 +266,7 @@ function applyMessage(r: Refs, msg: ExtensionToWebview): void {
       applyCancelled(r);
       return;
     case "error":
-      finalizeStreamingTurn(r);
-      {
-        const article = document.createElement("article");
-        article.className = "turn turn-error";
-        article.setAttribute("role", "alert");
-        article.textContent = `Error: ${msg.message}`;
-        r.transcript.append(article);
-      }
-      setStreaming(r, false);
+      applyError(r, msg.message);
       return;
     case "emptyState":
       r.transcript.replaceChildren();

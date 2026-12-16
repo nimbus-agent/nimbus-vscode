@@ -34,6 +34,14 @@ export interface OncallCommandDeps extends CommandUi {
   firstDeclaredService(): string | undefined;
 }
 
+function customParams(c: { since: string; until: string; service?: string }): OncallHandoffParams {
+  return {
+    since: c.since,
+    ...(c.until !== "" ? { until: c.until } : {}),
+    ...(c.service !== undefined ? { service: c.service } : {}),
+  };
+}
+
 export function createOncallCommands(deps: OncallCommandDeps): {
   showNow(): Promise<void>;
   showHandoff(): Promise<void>;
@@ -66,6 +74,46 @@ export function createOncallCommands(deps: OncallCommandDeps): {
     }
   }
 
+  function resolveHandoffClient() {
+    const latched = deps.latch.get(ONCALL_HANDOFF_METHOD);
+    if (latched !== undefined) {
+      void deps.warn(latched);
+      return undefined;
+    }
+    const client = deps.client();
+    if (client === undefined) {
+      void deps.info(NOT_CONNECTED);
+      return undefined;
+    }
+    return client;
+  }
+
+  async function handleHandoffError(
+    e: unknown,
+    client: NonNullable<ReturnType<OncallCommandDeps["client"]>>,
+    hasCustomEntry: boolean,
+  ): Promise<{ action: "retry" } | { action: "reopen"; complaint: string } | { action: "stop" }> {
+    if (isMethodNotFound(e)) {
+      // An answer from a connection that has since been replaced says
+      // nothing about this one: ask the current Gateway instead.
+      if (deps.client() !== client) return { action: "retry" };
+      deps.latch.set(ONCALL_HANDOFF_METHOD, ONCALL_HANDOFF_UNSUPPORTED);
+      void deps.warn(ONCALL_HANDOFF_UNSUPPORTED);
+      return { action: "stop" };
+    }
+    const msg = oneLine(errMsg(e));
+    if (jsonRpcErrorCode(e) === -32602) {
+      deps.log.warn(`oncall.handoff rejected the window: ${msg}`);
+      if (!hasCustomEntry) {
+        void deps.error(msg);
+        return { action: "stop" };
+      }
+      return { action: "reopen", complaint: msg };
+    }
+    const choice = await deps.error(`Nimbus: could not read the handoff: ${msg}`, RETRY);
+    return choice === RETRY ? { action: "retry" } : { action: "stop" };
+  }
+
   /** Sends one handoff. `reopen` is set for a custom window: a -32602 asks again. */
   async function send(
     initial: OncallHandoffParams,
@@ -82,16 +130,8 @@ export function createOncallCommands(deps: OncallCommandDeps): {
         params = customParams(reopened);
         complaint = undefined;
       }
-      const latched = deps.latch.get(ONCALL_HANDOFF_METHOD);
-      if (latched !== undefined) {
-        void deps.warn(latched);
-        return;
-      }
-      const client = deps.client();
-      if (client === undefined) {
-        void deps.info(NOT_CONNECTED);
-        return;
-      }
+      const client = resolveHandoffClient();
+      if (client === undefined) return;
       const sent = params;
       // Only the read sits in the try: a render or open failure is not a failed
       // read, and its Retry would re-send a request that already succeeded.
@@ -99,26 +139,9 @@ export function createOncallCommands(deps: OncallCommandDeps): {
       try {
         result = await deps.withProgress(HANDOFF_PROGRESS, () => client.oncallHandoff(sent));
       } catch (e) {
-        if (isMethodNotFound(e)) {
-          // An answer from a connection that has since been replaced says
-          // nothing about this one: ask the current Gateway instead.
-          if (deps.client() !== client) continue;
-          deps.latch.set(ONCALL_HANDOFF_METHOD, ONCALL_HANDOFF_UNSUPPORTED);
-          void deps.warn(ONCALL_HANDOFF_UNSUPPORTED);
-          return;
-        }
-        const msg = oneLine(errMsg(e));
-        if (jsonRpcErrorCode(e) === -32602) {
-          deps.log.warn(`oncall.handoff rejected the window: ${msg}`);
-          if (entry === undefined) {
-            void deps.error(msg);
-            return;
-          }
-          complaint = msg;
-          continue;
-        }
-        const choice = await deps.error(`Nimbus: could not read the handoff: ${msg}`, RETRY);
-        if (choice !== RETRY) return;
+        const outcome = await handleHandoffError(e, client, entry !== undefined);
+        if (outcome.action === "stop") return;
+        if (outcome.action === "reopen") complaint = outcome.complaint;
         continue;
       }
       await deps.open(HANDOFF_TITLE, renderHandoff(result, sent, deps.now(), deps.safeUrl));
@@ -174,18 +197,6 @@ export function createOncallCommands(deps: OncallCommandDeps): {
     });
     return v?.trim();
   };
-
-  function customParams(c: {
-    since: string;
-    until: string;
-    service?: string;
-  }): OncallHandoffParams {
-    return {
-      since: c.since,
-      ...(c.until !== "" ? { until: c.until } : {}),
-      ...(c.service !== undefined ? { service: c.service } : {}),
-    };
-  }
 
   /** Before any pick: a latched or disconnected Gateway is told, not asked. */
   function unavailable(): boolean {

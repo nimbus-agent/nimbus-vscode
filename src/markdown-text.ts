@@ -32,9 +32,9 @@ export function escapeInline(text: string): string {
       // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping controls is the point
       .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
       .trim()
-      .replace(/[\\`*_[\]<>!#|]/g, "\\$&")
-      .replace(/^[-+]/, "\\$&")
-      .replace(/^(\d+)([.)])/, "$1\\$2")
+      .replace(/[\\`*_[\]<>!#|]/g, String.raw`\$&`)
+      .replace(/^[-+]/, String.raw`\$&`)
+      .replace(/^(\d+)([.)])/, String.raw`$1\$2`)
   );
 }
 
@@ -49,8 +49,10 @@ export function oneLine(text: string): string {
  */
 export function clampText(text: string, max: number): { text: string; clamped: boolean } {
   if (text.length <= max) return { text, clamped: false };
-  const last = text.charCodeAt(max - 1);
-  const end = last >= 0xd800 && last <= 0xdbff ? max - 1 : max;
+  const last = text.codePointAt(max - 1);
+  const isHighSurrogate =
+    last !== undefined && (last > 0xffff || (last >= 0xd800 && last <= 0xdbff));
+  const end = isHighSurrogate ? max - 1 : max;
   return { text: text.slice(0, end), clamped: true };
 }
 
@@ -67,7 +69,7 @@ export function mdLink(
   const safe = url === null ? undefined : safeUrl(url);
   return safe === undefined
     ? text
-    : `[${text}](${safe.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
+    : `[${text}](${safe.replaceAll("(", "%28").replaceAll(")", "%29")})`;
 }
 
 /**
@@ -90,7 +92,7 @@ export function plainLine(s: string, max: number): string {
  * the status bar): every `$(` written `\$(`, so Gateway text cannot draw an icon.
  */
 export function noCodicons(text: string): string {
-  return text.replaceAll("$(", "\\$(");
+  return text.replaceAll("$(", String.raw`\$(`);
 }
 
 /** `text` split on every line-break kind, each line with control, format and separator runs turned into one space. */

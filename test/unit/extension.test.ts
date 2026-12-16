@@ -2024,7 +2024,7 @@ describe("activateWithDeps", () => {
       scriptIndexPicks(f, [undefined]);
       await cmd(f, "nimbus.filterIndex")();
       await rootRows(f);
-      expect(queryItems.mock.calls.length).toBe(calls);
+      expect(queryItems.mock.calls).toHaveLength(calls);
       teardown(f);
     });
 
@@ -7836,7 +7836,7 @@ describe("search mode filters", () => {
     await flush();
     expect(next.value).toBe("");
     expect(next.items).toEqual([]);
-    expect(calls.length).toBe(before);
+    expect(calls).toHaveLength(before);
   });
 
   test.each([
@@ -7879,7 +7879,7 @@ describe("search mode filters", () => {
     }) as unknown as typeof f.deps.window.showQuickPick;
     qp.triggerTitleButton(buttonOf(qp, "filter"));
     await flush();
-    expect(f.quickPicks.length).toBe(before);
+    expect(f.quickPicks).toHaveLength(before);
     expect(f.errorMessages).toContain("Nimbus: not connected to Gateway.");
     expect(f.preview.closes).toBe(1);
     teardown(f);

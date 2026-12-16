@@ -161,7 +161,7 @@ function finding(
 ): string {
   const text = escapeInline(title);
   const safe = url === null ? undefined : safeUrl(url);
-  return safe === undefined ? `- ${text}` : `- [${text}](${safe.replace(/\)/g, "%29")})`;
+  return safe === undefined ? `- ${text}` : `- [${text}](${safe.replaceAll(")", "%29")})`;
 }
 
 /** Untrusted-safe Markdown for the full check; every title is escaped, links only via `safeUrl`. */

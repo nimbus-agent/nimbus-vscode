@@ -76,6 +76,32 @@ const MAX_BISECT = 12;
 // newest; the overflow's are only its OLDEST 500, so a burst too dense to
 // split shows its earliest rows, not its last. That is the best the
 // oldest-first read allows, and never nothing for a ledger that has rows. `stale` stops a scan a newer load has superseded.
+async function bisectWindow(
+  read: (since: number | undefined) => Promise<unknown[]>,
+  now: number,
+  want: number,
+  stale: () => boolean,
+  bounds: { lo: number; hi: number; small: unknown[]; overflow: unknown[] },
+): Promise<unknown[]> {
+  let { lo, hi, small, overflow } = bounds;
+  for (let i = 0; i < MAX_BISECT; i++) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (mid <= lo || mid >= hi) break;
+    const rowsMid = await read(now - mid);
+    if (stale()) return [];
+    if (rowsMid.length >= READ_MAX) {
+      hi = mid;
+      overflow = rowsMid;
+    } else if (rowsMid.length >= want) {
+      return rowsMid;
+    } else {
+      lo = mid;
+      small = rowsMid;
+    }
+  }
+  return [...small, ...overflow];
+}
+
 async function readNewest(
   client: EgressClientLike,
   now: number,
@@ -106,24 +132,12 @@ async function readNewest(
     }
     // Overflow: some window between smallSpan and span holds at least `want`
     // rows but fewer than READ_MAX.
-    let lo = smallSpan;
-    let hi = whole ? now : span;
-    let overflow = got;
-    for (let i = 0; i < MAX_BISECT; i++) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (mid <= lo || mid >= hi) break;
-      const rowsMid = await read(now - mid);
-      if (stale()) return [];
-      if (rowsMid.length >= READ_MAX) {
-        hi = mid;
-        overflow = rowsMid;
-      } else if (rowsMid.length >= want) return rowsMid;
-      else {
-        lo = mid;
-        small = rowsMid;
-      }
-    }
-    return [...small, ...overflow];
+    return await bisectWindow(read, now, want, stale, {
+      lo: smallSpan,
+      hi: whole ? now : span,
+      small,
+      overflow: got,
+    });
   }
   return small;
 }

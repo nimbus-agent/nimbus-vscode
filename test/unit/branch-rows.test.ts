@@ -682,8 +682,8 @@ describe("Deploy check group", () => {
     const root = await v.getChildren(undefined);
     const reviewsRow = root.find((r) => r.id === "nimbus.branch.reviews");
     const comments = root.find((r) => r.id === "nimbus.branch.comments");
-    expect((await v.getChildren(reviewsRow as never)).length).toBe(1);
-    expect((await v.getChildren(comments as never)).length).toBe(1);
+    expect(await v.getChildren(reviewsRow as never)).toHaveLength(1);
+    expect(await v.getChildren(comments as never)).toHaveLength(1);
     v.dispose();
   });
 

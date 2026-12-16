@@ -65,10 +65,11 @@ export function renderOncallNow(r: OncallNowResult, now: number): string {
   out.push(
     "From the local index, as of the last sync — not PagerDuty or Jira Service Management live.",
     "",
+    ...statusLines(r),
+    "",
+    ...shiftSection("On call now", r.shifts, now, "until"),
+    ...shiftSection("Next", r.next, now, "from"),
   );
-  out.push(...statusLines(r), "");
-  out.push(...shiftSection("On call now", r.shifts, now, "until"));
-  out.push(...shiftSection("Next", r.next, now, "from"));
   if (r.status !== "no_data" && r.gaps.length > 0) {
     out.push("## Gaps", "", ...r.gaps.map((g) => `- ${proseLine(g, 500)}`), "");
   }

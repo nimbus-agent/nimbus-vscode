@@ -28,7 +28,7 @@ export function isTruncatedSentinel(params: unknown): boolean {
 }
 
 function normalise(s: string, lower: boolean): string {
-  const slashed = s.replace(/\\/g, "/");
+  const slashed = s.replaceAll("\\", "/");
   return lower ? slashed.toLowerCase() : slashed;
 }
 

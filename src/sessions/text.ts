@@ -63,7 +63,10 @@ function isControl(code: number): boolean {
 }
 
 function hasControl(s: string): boolean {
-  for (let i = 0; i < s.length; i++) if (isControl(s.charCodeAt(i))) return true;
+  for (const ch of s) {
+    const cp = ch.codePointAt(0);
+    if (cp !== undefined && isControl(cp)) return true;
+  }
   return false;
 }
 
@@ -83,7 +86,8 @@ export function titleToSend(input: string): string | null {
 export function cleanForPick(text: string, max: number): string {
   let out = "";
   for (const ch of text.replace(/\s+/g, " ")) {
-    if (!isControl(ch.charCodeAt(0))) out += ch;
+    const cp = ch.codePointAt(0);
+    if (cp !== undefined && !isControl(cp)) out += ch;
   }
   out = out.trim().replaceAll("$(", "$\u200b(");
   return out.length > max ? `${out.slice(0, max - 1)}…` : out;
@@ -132,8 +136,9 @@ export function renderTranscriptMarkdown(t: TranscriptForExport, exportedAt: num
   const title = escapeInline(t.title ?? "");
   const n = t.turns.length;
   const turns = `${n} ${n === 1 ? "turn" : "turns"}`;
+  const heading = title === "" ? `Session ${shortId(t.sessionId)}` : title;
   const out: string[] = [
-    `# ${title === "" ? `Session ${shortId(t.sessionId)}` : title}`,
+    `# ${heading}`,
     "",
     `Exported ${new Date(exportedAt).toISOString()} · ${turns}`,
     "",

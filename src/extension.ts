@@ -919,7 +919,7 @@ export function activateWithDeps(
   // leave the last file in place.
   const trackActiveEditor = (): void => {
     const editor = deps.window.activeTextEditor;
-    if (editor === undefined || editor.document.uri.scheme !== "file") return;
+    if (editor?.document.uri.scheme !== "file") return;
     attachEntry.setActiveEditor(editor.document.fileName);
   };
   trackActiveEditor();
@@ -1675,6 +1675,11 @@ export function activateWithDeps(
     return { prKey: prKeyOf(s.forge.service, s.pr.id), thread, prUrl: s.pr.url };
   };
   const NO_THREAD = "Nimbus: no review thread selected — step to one with Next Review Comment.";
+  const shownThreadFor = (key: string, source: "walk" | "view" | "either") => {
+    if (source === "walk") return walk.shown(key);
+    if (source === "view") return branchView.shown(key);
+    return newerShown(walk.shown(key), branchView.shown(key));
+  };
   const setThreadHandled = async (
     key: string,
     handled: boolean,
@@ -1686,15 +1691,7 @@ export function activateWithDeps(
     // reply that landed after the render still re-opens it (shown.ts). A
     // snapshot from a PR that is no longer current marks nothing.
     const found = handled
-      ? threadToMark(
-          source === "walk"
-            ? walk.shown(key)
-            : source === "view"
-              ? branchView.shown(key)
-              : newerShown(walk.shown(key), branchView.shown(key)),
-          branchWatcher.current(),
-          key,
-        )
+      ? threadToMark(shownThreadFor(key, source), branchWatcher.current(), key)
       : current;
     if (current === undefined || found === undefined) {
       const s = branchWatcher.current();
@@ -2957,6 +2954,96 @@ export function activateWithDeps(
   // (VS Code shows one quick input at a time) and returns the query to re-open
   // with — the same text on Esc anywhere, since nothing was chosen.
   //
+  const listConfiguredServices = async (logPrefix: string): Promise<string[]> => {
+    // connectorListStatus returns every service the Gateway knows; only the
+    // configured ones are worth offering.
+    // Nothing is on screen while it loads, so the wait is capped: past
+    // SERVICE_LIST_WAIT_MS the offer falls back to the services seen.
+    let waited: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timedOut = Symbol("timed out");
+      const listed = await Promise.race([
+        connectorOps.list(),
+        new Promise<typeof timedOut>((resolve) => {
+          waited = setTimeout(() => resolve(timedOut), SERVICE_LIST_WAIT_MS);
+        }),
+      ]);
+      if (listed === timedOut) {
+        log.debug(
+          `${logPrefix}: connectorListStatus took over ${SERVICE_LIST_WAIT_MS} ms; offering the seen services`,
+        );
+        return [];
+      }
+      return listed.filter((c) => !isUnconfigured(c)).map((c) => c.serviceId);
+    } catch (e) {
+      log.warn(`${logPrefix}: connectorListStatus failed: ${errMsg(e)}`);
+      return [];
+    } finally {
+      if (waited !== undefined) clearTimeout(waited);
+    }
+  };
+
+  type FilterChoice = { label: string; value: string | undefined };
+
+  const chooseServiceFilter = async (
+    value: string,
+    seenServices: readonly string[],
+    logPrefix: string,
+    things: string,
+  ): Promise<string> => {
+    const configured = await listConfiguredServices(logPrefix);
+    const services = [...new Set([...configured, ...seenServices])].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    const pick = await deps.window.showQuickPick<FilterChoice>(
+      [
+        ...services.map((s) => ({ label: s, value: s })),
+        { label: "Any service", value: undefined },
+      ],
+      { placeHolder: `Only ${things} from this service` },
+    );
+    return pick === undefined ? value : withToken(value, "service", pick.value);
+  };
+
+  const chooseTypeFilter = async (
+    value: string,
+    seenTypes: readonly string[],
+    index: boolean,
+    things: string,
+  ): Promise<string> => {
+    const pick = await deps.window.showQuickPick<FilterChoice & { other?: true }>(
+      [
+        ...seenTypes.map((t) => ({ label: t, value: t })),
+        { label: "Other…", value: undefined, other: true },
+        { label: "Any type", value: undefined },
+      ],
+      { placeHolder: `Only ${things} of this type` },
+    );
+    if (pick === undefined) return value;
+    if (pick.other !== true) return withToken(value, "type", pick.value);
+    const typed = await deps.window.showInputBox({
+      prompt: index ? "Item type to filter the index by" : "Item type to search for",
+      placeHolder: "e.g. pr, issue, file, email",
+    });
+    const t = typed?.trim() ?? "";
+    return t === "" ? value : withToken(value, "type", t);
+  };
+
+  const chooseModifiedFilter = async (value: string, things: string): Promise<string> => {
+    const pick = await deps.window.showQuickPick<FilterChoice>(
+      [
+        { label: "Last 24 hours", value: "24h" },
+        { label: "Last 7 days", value: "7d" },
+        { label: "Last 30 days", value: "30d" },
+        { label: "Any time", value: undefined },
+      ],
+      { placeHolder: `Only ${things} modified within` },
+    );
+    if (pick === undefined) return value;
+    // withToken touches one key, so the window's other end goes separately.
+    return withToken(withToken(value, "since", pick.value), "until", undefined);
+  };
+
   // `noun` words the pickers for the surface asking: Search (the default) or
   // the Index view's Filter command. Only the wording differs.
   const chooseFilter = async (
@@ -2978,7 +3065,6 @@ export function activateWithDeps(
       { placeHolder: index ? "Filter the index by…" : "Filter the search by…" },
     );
     if (facet === undefined) return value;
-    type Choice = { label: string; value: string | undefined };
     switch (facet.facet) {
       case "clear":
         return withToken(
@@ -2990,77 +3076,12 @@ export function activateWithDeps(
           "until",
           undefined,
         );
-      case "service": {
-        // connectorListStatus returns every service the Gateway knows; only the
-        // configured ones are worth offering.
-        // Nothing is on screen while it loads, so the wait is capped: past
-        // SERVICE_LIST_WAIT_MS the offer falls back to the services seen.
-        let configured: string[] = [];
-        let waited: ReturnType<typeof setTimeout> | undefined;
-        try {
-          const timedOut = Symbol("timed out");
-          const listed = await Promise.race([
-            connectorOps.list(),
-            new Promise<typeof timedOut>((resolve) => {
-              waited = setTimeout(() => resolve(timedOut), SERVICE_LIST_WAIT_MS);
-            }),
-          ]);
-          if (listed === timedOut) {
-            log.debug(
-              `${logPrefix}: connectorListStatus took over ${SERVICE_LIST_WAIT_MS} ms; offering the seen services`,
-            );
-          } else {
-            configured = listed.filter((c) => !isUnconfigured(c)).map((c) => c.serviceId);
-          }
-        } catch (e) {
-          log.warn(`${logPrefix}: connectorListStatus failed: ${errMsg(e)}`);
-        } finally {
-          if (waited !== undefined) clearTimeout(waited);
-        }
-        const services = [...new Set([...configured, ...seen.services])].sort((a, b) =>
-          a.localeCompare(b),
-        );
-        const pick = await deps.window.showQuickPick<Choice>(
-          [
-            ...services.map((s) => ({ label: s, value: s })),
-            { label: "Any service", value: undefined },
-          ],
-          { placeHolder: `Only ${things} from this service` },
-        );
-        return pick === undefined ? value : withToken(value, "service", pick.value);
-      }
-      case "type": {
-        const pick = await deps.window.showQuickPick<Choice & { other?: true }>(
-          [
-            ...seen.types.map((t) => ({ label: t, value: t })),
-            { label: "Other…", value: undefined, other: true },
-            { label: "Any type", value: undefined },
-          ],
-          { placeHolder: `Only ${things} of this type` },
-        );
-        if (pick === undefined) return value;
-        if (pick.other !== true) return withToken(value, "type", pick.value);
-        const typed = await deps.window.showInputBox({
-          prompt: index ? "Item type to filter the index by" : "Item type to search for",
-          placeHolder: "e.g. pr, issue, file, email",
-        });
-        const t = typed?.trim() ?? "";
-        return t === "" ? value : withToken(value, "type", t);
-      }
-      case "modified": {
-        const pick = await deps.window.showQuickPick<Choice>(
-          [
-            { label: "Last 24 hours", value: "24h" },
-            { label: "Last 7 days", value: "7d" },
-            { label: "Last 30 days", value: "30d" },
-            { label: "Any time", value: undefined },
-          ],
-          { placeHolder: `Only ${things} modified within` },
-        );
-        if (pick === undefined) return value;
-        // withToken touches one key, so the window's other end goes separately.
-        return withToken(withToken(value, "since", pick.value), "until", undefined);
-      }
+      case "service":
+        return await chooseServiceFilter(value, seen.services, logPrefix, things);
+      case "type":
+        return await chooseTypeFilter(value, seen.types, index, things);
+      case "modified":
+        return await chooseModifiedFilter(value, things);
     }
   };
 
@@ -3198,12 +3219,10 @@ export function activateWithDeps(
       }
       try {
         const result = await searchHistory.save(q);
-        const message =
-          result === "saved"
-            ? `Nimbus: saved the search "${q}".`
-            : result === "already-saved"
-              ? `Nimbus: "${q}" is already saved.`
-              : "Nimbus: 50 saved searches is the limit — remove one first.";
+        let message: string;
+        if (result === "saved") message = `Nimbus: saved the search "${q}".`;
+        else if (result === "already-saved") message = `Nimbus: "${q}" is already saved.`;
+        else message = "Nimbus: 50 saved searches is the limit — remove one first.";
         void deps.window.showInformationMessage(message, {});
       } catch (e) {
         log.warn(`search: could not save "${q}": ${errMsg(e)}`);
@@ -3290,6 +3309,37 @@ export function activateWithDeps(
       }, SEARCH_PREVIEW_DEBOUNCE_MS);
     });
 
+    const prepareQuery = (value: string, q: string) => {
+      if (mode !== "search") {
+        return { params: { name: q }, filters: "", parsedCleanly: true, lead: [] as SearchPick[] };
+      }
+      const parsed = parseSearchQuery(value, Date.now());
+      const params = toSearchParams(parsed);
+      const filters = describeFilters(parsed);
+      qp.title = filters === "" ? "Nimbus Search" : `Nimbus Search — ${filters}`;
+      const parsedCleanly = parsed.errors.length === 0;
+      const lead: SearchPick[] = parsedCleanly
+        ? []
+        : [statusPick(`$(warning) ${parsed.errors.join(" · ")}`)];
+      return { params, filters, parsedCleanly, lead };
+    };
+
+    const decoratePicks = (picks: ResultPick[]): void => {
+      for (const p of picks) {
+        if (p.result.service !== "") seenServices.add(p.result.service);
+        if (p.result.itemType !== undefined) seenTypes.add(p.result.itemType);
+        if (p.canAttach === true) {
+          p.buttons = [{ iconPath: new vscode.ThemeIcon("add"), tooltip: "Attach to Ask" }];
+        }
+      }
+    };
+
+    const emptySearchLabel = (filters: string, plainEmpty: boolean): string => {
+      if (filters !== "") return `No matching index records — filters: ${filters}`;
+      if (plainEmpty) return SEARCH_EMPTY_HINT;
+      return opts?.emptyText ?? "No matching index records";
+    };
+
     const runQuery = async (value: string): Promise<void> => {
       const mine = ++seq;
       const q = value.trim();
@@ -3303,44 +3353,19 @@ export function activateWithDeps(
       }
       // Search mode reads filter tokens out of the box; plain mode sends it as
       // words, whatever it holds.
-      let params: {
-        name?: string;
-        service?: string;
-        itemType?: string;
-        sinceMs?: number;
-        untilMs?: number;
-      } = {
-        name: q,
-      };
-      let filters = "";
-      let parsedCleanly = true;
-      const lead: SearchPick[] = [];
-      if (mode === "search") {
-        const parsed = parseSearchQuery(value, Date.now());
-        params = toSearchParams(parsed);
-        filters = describeFilters(parsed);
-        qp.title = filters === "" ? "Nimbus Search" : `Nimbus Search — ${filters}`;
-        parsedCleanly = parsed.errors.length === 0;
-        if (!parsedCleanly) lead.push(statusPick(`$(warning) ${parsed.errors.join(" · ")}`));
-        // Nothing left to search by (a lone malformed token): say why, run nothing.
-        if (Object.keys(params).length === 0) {
-          qp.items = lead;
-          qp.busy = false;
-          return;
-        }
+      const { params, filters, parsedCleanly, lead } = prepareQuery(value, q);
+      // Nothing left to search by (a lone malformed token): say why, run nothing.
+      if (Object.keys(params).length === 0) {
+        qp.items = lead;
+        qp.busy = false;
+        return;
       }
       qp.busy = true;
       try {
         const rows = await client.searchRanked({ ...params, limit: settings.searchLimit() });
         if (disposed || mine !== seq) return; // pick closed, or a newer keystroke won
         const picks = buildPicks(rows, opts?.exclude);
-        for (const p of picks) {
-          if (p.result.service !== "") seenServices.add(p.result.service);
-          if (p.result.itemType !== undefined) seenTypes.add(p.result.itemType);
-          if (p.canAttach === true) {
-            p.buttons = [{ iconPath: new vscode.ThemeIcon("add"), tooltip: "Attach to Ask" }];
-          }
-        }
+        decoratePicks(picks);
         // Nothing at all came back for a plain search (not rows a caller's
         // `exclude` removed): point at the troubleshooter's index health.
         const plainEmpty =
@@ -3349,12 +3374,7 @@ export function activateWithDeps(
           filters === "" &&
           opts?.emptyText === undefined &&
           rows.length === 0;
-        const empty =
-          filters !== ""
-            ? `No matching index records — filters: ${filters}`
-            : plainEmpty
-              ? SEARCH_EMPTY_HINT
-              : (opts?.emptyText ?? "No matching index records");
+        const empty = emptySearchLabel(filters, plainEmpty);
         qp.items = [...lead, ...(picks.length > 0 ? picks : [statusPick(empty)])];
       } catch (e) {
         if (disposed || mine !== seq) return;
@@ -3393,7 +3413,7 @@ export function activateWithDeps(
         void runQuery(pick.query);
         return;
       }
-      if (pick === undefined || pick.pickKind !== "result") return;
+      if (pick?.pickKind !== "result") return;
       recordQuery();
       if (pick.canOpen && pick.url !== undefined) {
         const url = pick.url;
@@ -3667,9 +3687,218 @@ export function activateWithDeps(
     return realStreamDocs;
   };
   const couldNotAnswer = (message: string): void => {
-    const trimmed = message.replace(/\.+$/, "");
+    let end = message.length;
+    while (end > 0 && message[end - 1] === ".") end -= 1;
+    const trimmed = message.slice(0, end);
     log.warn(`nimbus.quickAsk: couldn't answer: ${trimmed}`);
     void deps.window.showWarningMessage(`Nimbus: couldn't answer: ${trimmed}.`);
+  };
+
+  const pickQuickAskQuestion = async (
+    doc: { fileName: string; languageId: string; getText(): string },
+    scope: string,
+  ): Promise<{ pick: QuickAskPick; question: string } | undefined> => {
+    // Infra files (terraform, k8s/helm YAML, Dockerfile, workflow YAML) get the
+    // ops presets prepended — the user's configured/default presets follow.
+    // Classification reads the DOCUMENT head, not the selection: a selected
+    // manifest subsection without apiVersion/kind must not suppress the presets.
+    const opsPresets = filePresetsFor(doc.fileName, doc.languageId, doc.getText().slice(0, 2000));
+    const presets = [...opsPresets, ...resolvePresets(settings.quickAskPresets())];
+    const items: QuickAskPick[] = [
+      ...presets.map(
+        (preset): QuickAskPick => ({
+          label: preset.label,
+          ...(preset.description !== undefined ? { detail: preset.description } : {}),
+          preset,
+        }),
+      ),
+      { label: "Custom question…" },
+    ];
+    const pick = await deps.window.showQuickPick(items, {
+      placeHolder: `Pick a quick-ask action for the ${scope}`,
+      matchOnDetail: true,
+    });
+    if (pick === undefined) return undefined;
+    const question = await deps.window.showInputBox({
+      prompt: `Ask a question about the ${scope}`,
+      placeHolder: "e.g. What does this do? How can I simplify it?",
+      value: pick.preset?.prompt ?? "",
+      validateInput: validateQuestion,
+    });
+    if (question === undefined || validateQuestion(question) !== undefined) return undefined;
+    return { pick, question };
+  };
+
+  const runQuickAskStream = async (
+    handle: AskStreamHandle,
+    ac: AbortController,
+    writer: StreamWriter,
+  ) => {
+    let cancelled = false;
+    const result = await deps.window.withProgress(
+      {
+        location: PROGRESS_LOCATION_NOTIFICATION,
+        title: "Nimbus is answering…",
+        cancellable: true,
+      },
+      async (progress, token) => {
+        const onCancel = token.onCancellationRequested(() => {
+          cancelled = true;
+          ac.abort();
+          // As well as the abort: the client listens on the signal only once
+          // the Gateway has named the stream, and cancel() ends it before then.
+          void handle
+            .cancel()
+            .then(undefined, (e: unknown) =>
+              log.debug(`nimbus.quickAsk: cancel failed: ${errMsg(e)}`),
+            );
+        });
+        try {
+          return await consumeQuickAskStream(handle, {
+            writer,
+            cancelled: () => cancelled,
+            onHitl: () => progress.report({ message: "Waiting for your approval…" }),
+            onHitlCleared: () => progress.report({ message: "" }),
+          });
+        } finally {
+          onCancel.dispose();
+        }
+      },
+    );
+    return { cancelled, result };
+  };
+
+  const handleQuickAskErrorResult = (result: { code: string; message: string }): void => {
+    if (result.code === "transport_closed") {
+      // Phrased so the connection manager's dead-transport test matches.
+      connection.noteTransportFailure(new Error(`socket closed: ${result.message}`));
+    }
+    if (result.code === "stream_start_failed" && /method not found|-32601/i.test(result.message)) {
+      void deps.window.showInformationMessage(QUICK_ASK_UPDATE, {});
+      return;
+    }
+    // A failed start may be a dead socket; the manager's own test decides.
+    if (result.code === "stream_start_failed") {
+      connection.noteTransportFailure(new Error(result.message));
+    }
+    couldNotAnswer(result.message);
+  };
+
+  const openQuickAskDiff = async (
+    t: QuickAskTarget,
+    plan: { left: string; right: string },
+    writer: StreamWriter,
+    reply: string,
+  ): Promise<boolean> => {
+    // A diff that cannot open must not lose the reply's code: the whole reply
+    // goes back into the tab instead, as Quick Ask always did. True when the
+    // diff opened.
+    try {
+      await openDiff({
+        title: `${redactPath(t.path)} ↔ Nimbus quick ask`,
+        left: plan.left,
+        right: plan.right,
+        fileName: redactPath(t.path),
+      });
+      return true;
+    } catch (e) {
+      log.error(`nimbus.quickAsk: could not open the diff: ${errMsg(e)}`);
+      await writer.replace(reply);
+      void deps.window.showErrorMessage(`Nimbus: could not open the diff: ${errMsg(e)}`);
+      return false;
+    }
+  };
+
+  const applyQuickAskEditReply = async (
+    reply: string,
+    writer: StreamWriter,
+    editTarget: QuickAskTarget,
+  ): Promise<void> => {
+    // The file is re-read by path, never through the focused editor, and only
+    // now: an edit made while the reply was in flight must refuse the diff.
+    const planFor = () =>
+      planEditReply({
+        reply,
+        target: editTarget,
+        live: liveTextOf(deps.workspace.textDocuments, editTarget.path),
+      });
+    const refuse = async (note: string): Promise<void> => {
+      await writer.replace(reply);
+      void deps.window.showWarningMessage(note);
+    };
+    const plan = planFor();
+    if (plan.kind === "text") {
+      await refuse(plan.note);
+      return;
+    }
+    if (plan.prose.length === 0) {
+      // The tab holds the bare code block the diff now shows; say so instead.
+      if ((await openQuickAskDiff(editTarget, plan, writer, reply)) && writer.isOpen()) {
+        await writer.replace(DIFF_IS_OPEN);
+      }
+      return;
+    }
+    // Prose first, so the diff is the tab left in focus — and the file is
+    // checked again after that write, which the user can edit through.
+    await writer.replace(plan.prose);
+    const again = planFor();
+    if (again.kind === "text") await refuse(again.note);
+    else await openQuickAskDiff(editTarget, again, writer, reply);
+  };
+
+  const offerQuickAskDiff = (
+    reply: string,
+    writer: StreamWriter,
+    offerTarget: QuickAskTarget,
+  ): void => {
+    const planFor = () =>
+      planEditReply({
+        reply,
+        target: offerTarget,
+        live: liveTextOf(deps.workspace.textDocuments, offerTarget.path),
+      });
+    // Checked now as well as at the click: no offer over a file that already
+    // changed while Nimbus was answering, or code that would change nothing.
+    const offered = planFor();
+    if (offered.kind === "text") {
+      void deps.window.showWarningMessage(offered.note);
+      return;
+    }
+    // Never awaited: an unanswered offer must not hold the command open. The
+    // file is re-checked at the click, against the text captured at send.
+    void deps.window
+      .showInformationMessage(showAsDiffPrompt(offerTarget), {}, SHOW_AS_DIFF)
+      .then(async (clicked) => {
+        if (clicked !== SHOW_AS_DIFF) return;
+        const plan = planFor();
+        if (plan.kind === "text") {
+          void deps.window.showWarningMessage(plan.note);
+          return;
+        }
+        await openQuickAskDiff(offerTarget, plan, writer, reply);
+      })
+      .then(undefined, (e: unknown) =>
+        log.error(`nimbus.quickAsk: Show as diff failed: ${errMsg(e)}`),
+      );
+  };
+
+  const handleQuickAskException = (e: unknown): void => {
+    // Cancelling at the preview is a normal outcome, like dismissing the
+    // Quick Pick above — say nothing.
+    if (isEgressCancelled(e)) {
+      log.debug("nimbus.quickAsk cancelled at the pre-flight preview");
+      return;
+    }
+    if (e instanceof GatewayNotConnected) {
+      void deps.window.showErrorMessage(QUICK_ASK_NOT_CONNECTED);
+      return;
+    }
+    if (isJsonRpcError(e) && e.code === METHOD_NOT_FOUND) {
+      void deps.window.showInformationMessage(QUICK_ASK_UPDATE, {});
+      return;
+    }
+    if (!isJsonRpcError(e)) connection.noteTransportFailure(e);
+    couldNotAnswer(errMsg(e));
   };
 
   register("nimbus.quickAsk", async () => {
@@ -3690,38 +3919,9 @@ export function activateWithDeps(
       void deps.window.showErrorMessage(QUICK_ASK_NOT_CONNECTED);
       return;
     }
-    // Infra files (terraform, k8s/helm YAML, Dockerfile, workflow YAML) get the
-    // ops presets prepended — the user's configured/default presets follow.
-    // Classification reads the DOCUMENT head, not the selection: a selected
-    // manifest subsection without apiVersion/kind must not suppress the presets.
-    const opsPresets = filePresetsFor(
-      editor.document.fileName,
-      editor.document.languageId,
-      editor.document.getText().slice(0, 2000),
-    );
-    const presets = [...opsPresets, ...resolvePresets(settings.quickAskPresets())];
-    const items: QuickAskPick[] = [
-      ...presets.map(
-        (preset): QuickAskPick => ({
-          label: preset.label,
-          ...(preset.description !== undefined ? { detail: preset.description } : {}),
-          preset,
-        }),
-      ),
-      { label: "Custom question…" },
-    ];
-    const pick = await deps.window.showQuickPick(items, {
-      placeHolder: `Pick a quick-ask action for the ${scope}`,
-      matchOnDetail: true,
-    });
-    if (pick === undefined) return;
-    const question = await deps.window.showInputBox({
-      prompt: `Ask a question about the ${scope}`,
-      placeHolder: "e.g. What does this do? How can I simplify it?",
-      value: pick.preset?.prompt ?? "",
-      validateInput: validateQuestion,
-    });
-    if (question === undefined || validateQuestion(question) !== undefined) return;
+    const chosen = await pickQuickAskQuestion(doc, scope);
+    if (chosen === undefined) return;
+    const { pick, question } = chosen;
     const capture = captureQuickAsk({
       fullText: doc.getText(),
       scheme: doc.uri.scheme,
@@ -3777,57 +3977,12 @@ export function activateWithDeps(
       });
       // Only now, past the gate: a "Nimbus is answering…" notification must
       // never sit over a preview that is still asking whether to send.
-      let cancelled = false;
-      const result = await deps.window.withProgress(
-        {
-          location: PROGRESS_LOCATION_NOTIFICATION,
-          title: "Nimbus is answering…",
-          cancellable: true,
-        },
-        async (progress, token) => {
-          const onCancel = token.onCancellationRequested(() => {
-            cancelled = true;
-            ac.abort();
-            // As well as the abort: the client listens on the signal only once
-            // the Gateway has named the stream, and cancel() ends it before then.
-            void handle
-              .cancel()
-              .then(undefined, (e: unknown) =>
-                log.debug(`nimbus.quickAsk: cancel failed: ${errMsg(e)}`),
-              );
-          });
-          try {
-            return await consumeQuickAskStream(handle, {
-              writer,
-              cancelled: () => cancelled,
-              onHitl: () => progress.report({ message: "Waiting for your approval…" }),
-              onHitlCleared: () => progress.report({ message: "" }),
-            });
-          } finally {
-            onCancel.dispose();
-          }
-        },
-      );
+      const { cancelled, result } = await runQuickAskStream(handle, ac, writer);
       // `cancelled` as well: a Cancel landing after `done` arrived — while the
       // tab opened or flushed — must still stop every diff and offer below.
       if (cancelled || result.outcome === "cancelled") return;
       if (result.outcome === "error") {
-        if (result.code === "transport_closed") {
-          // Phrased so the connection manager's dead-transport test matches.
-          connection.noteTransportFailure(new Error(`socket closed: ${result.message}`));
-        }
-        if (
-          result.code === "stream_start_failed" &&
-          /method not found|-32601/i.test(result.message)
-        ) {
-          void deps.window.showInformationMessage(QUICK_ASK_UPDATE, {});
-          return;
-        }
-        // A failed start may be a dead socket; the manager's own test decides.
-        if (result.code === "stream_start_failed") {
-          connection.noteTransportFailure(new Error(result.message));
-        }
-        couldNotAnswer(result.message);
+        handleQuickAskErrorResult(result);
         return;
       }
       const reply = result.reply;
@@ -3835,104 +3990,19 @@ export function activateWithDeps(
         void deps.window.showInformationMessage(NO_REPLY_NOTICE, {});
         return;
       }
-      // The file is re-read by path, never through the focused editor, and only
-      // now: an edit made while the reply was in flight must refuse the diff.
-      const planFor = (t: QuickAskTarget) =>
-        planEditReply({ reply, target: t, live: liveTextOf(deps.workspace.textDocuments, t.path) });
-      const diffTitle = (t: QuickAskTarget) => `${redactPath(t.path)} ↔ Nimbus quick ask`;
-      const refuse = async (note: string): Promise<void> => {
-        await writer.replace(reply);
-        void deps.window.showWarningMessage(note);
-      };
-      // A diff that cannot open must not lose the reply's code: the whole reply
-      // goes back into the tab instead, as Quick Ask always did. True when the
-      // diff opened.
-      const showDiff = async (
-        t: QuickAskTarget,
-        plan: { left: string; right: string },
-      ): Promise<boolean> => {
-        try {
-          await openDiff({
-            title: diffTitle(t),
-            left: plan.left,
-            right: plan.right,
-            fileName: redactPath(t.path),
-          });
-          return true;
-        } catch (e) {
-          log.error(`nimbus.quickAsk: could not open the diff: ${errMsg(e)}`);
-          await writer.replace(reply);
-          void deps.window.showErrorMessage(`Nimbus: could not open the diff: ${errMsg(e)}`);
-          return false;
-        }
-      };
       if (editTarget !== undefined) {
-        const plan = planFor(editTarget);
-        if (plan.kind === "text") {
-          await refuse(plan.note);
-          return;
-        }
-        if (plan.prose.length === 0) {
-          // The tab holds the bare code block the diff now shows; say so instead.
-          if ((await showDiff(editTarget, plan)) && writer.isOpen()) {
-            await writer.replace(DIFF_IS_OPEN);
-          }
-          return;
-        }
-        // Prose first, so the diff is the tab left in focus — and the file is
-        // checked again after that write, which the user can edit through.
-        await writer.replace(plan.prose);
-        const again = planFor(editTarget);
-        if (again.kind === "text") await refuse(again.note);
-        else await showDiff(editTarget, again);
+        await applyQuickAskEditReply(reply, writer, editTarget);
         return;
       }
       if (pick.preset?.edit === true && capture.target === undefined) {
         void deps.window.showWarningMessage(noTargetNote(capture.noTarget));
         return;
       }
-      const offerTarget = capture.target;
-      if (offerTarget === undefined || splitFirstFence(reply) === undefined) return;
-      // Checked now as well as at the click: no offer over a file that already
-      // changed while Nimbus was answering, or code that would change nothing.
-      const offered = planFor(offerTarget);
-      if (offered.kind === "text") {
-        void deps.window.showWarningMessage(offered.note);
-        return;
+      if (capture.target !== undefined && splitFirstFence(reply) !== undefined) {
+        offerQuickAskDiff(reply, writer, capture.target);
       }
-      // Never awaited: an unanswered offer must not hold the command open. The
-      // file is re-checked at the click, against the text captured at send.
-      void deps.window
-        .showInformationMessage(showAsDiffPrompt(offerTarget), {}, SHOW_AS_DIFF)
-        .then(async (clicked) => {
-          if (clicked !== SHOW_AS_DIFF) return;
-          const plan = planFor(offerTarget);
-          if (plan.kind === "text") {
-            void deps.window.showWarningMessage(plan.note);
-            return;
-          }
-          await showDiff(offerTarget, plan);
-        })
-        .then(undefined, (e: unknown) =>
-          log.error(`nimbus.quickAsk: Show as diff failed: ${errMsg(e)}`),
-        );
     } catch (e) {
-      // Cancelling at the preview is a normal outcome, like dismissing the
-      // Quick Pick above — say nothing.
-      if (isEgressCancelled(e)) {
-        log.debug("nimbus.quickAsk cancelled at the pre-flight preview");
-        return;
-      }
-      if (e instanceof GatewayNotConnected) {
-        void deps.window.showErrorMessage(QUICK_ASK_NOT_CONNECTED);
-        return;
-      }
-      if (isJsonRpcError(e) && e.code === METHOD_NOT_FOUND) {
-        void deps.window.showInformationMessage(QUICK_ASK_UPDATE, {});
-        return;
-      }
-      if (!isJsonRpcError(e)) connection.noteTransportFailure(e);
-      couldNotAnswer(errMsg(e));
+      handleQuickAskException(e);
     }
   });
 
@@ -4032,71 +4102,88 @@ export function activateWithDeps(
     }
   };
 
-  register("nimbus.troubleshootConnection", async () => {
-    const state = connection.current();
-    let ping: PingOutcome | undefined;
-    let health: IndexHealth | undefined;
-    let commit: string | undefined;
-    const pingClient = nimbus();
-    if (state.kind === "connected" && pingClient !== undefined) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const timedOut = Symbol("timed out");
-        const p = await Promise.race([
-          pingClient.gatewayPing(),
-          new Promise<typeof timedOut>((resolve) => {
-            timer = setTimeout(() => resolve(timedOut), TROUBLESHOOT_READ_MS);
-          }),
-        ]);
-        ping =
-          p === timedOut
-            ? { ok: false, error: "timed out after 3 s" }
-            : { ok: true, version: p.version, uptime: p.uptime };
-      } catch (e) {
-        ping = { ok: false, error: errMsg(e) };
-      } finally {
-        if (timer !== undefined) clearTimeout(timer);
-      }
-      if (ping.ok) {
-        // Every read is optional: an older Gateway, a client without the
-        // method, or a slow answer only drops its lines.
-        const [snapshot, version] = await Promise.all([
-          raceOptional("diagSnapshot", () => pingClient.diagSnapshot()),
-          raceOptional("diagGetVersion", () => pingClient.diagGetVersion()),
-        ]);
-        const index =
-          snapshot?.index ?? (await raceOptional("indexMetrics", () => pingClient.indexMetrics()));
-        if (index !== undefined) {
-          const pending = snapshot?.hitl?.pendingConsentRequests;
-          health = buildIndexHealth({
-            index,
-            ...(pending !== undefined ? { pendingConsent: pending } : {}),
-            now: Date.now(),
-          });
-        }
-        if (typeof version?.commit === "string") commit = version.commit;
-      }
+  const pingGateway = async (
+    pingClient: NonNullable<ReturnType<typeof nimbus>>,
+  ): Promise<PingOutcome> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timedOut = Symbol("timed out");
+      const p = await Promise.race([
+        pingClient.gatewayPing(),
+        new Promise<typeof timedOut>((resolve) => {
+          timer = setTimeout(() => resolve(timedOut), TROUBLESHOOT_READ_MS);
+        }),
+      ]);
+      return p === timedOut
+        ? { ok: false, error: "timed out after 3 s" }
+        : { ok: true, version: p.version, uptime: p.uptime };
+    } catch (e) {
+      return { ok: false, error: errMsg(e) };
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
-    const report = buildTroubleshooter(state, {
-      autoStartGateway: settings.autoStartGateway(),
-      platform: process.platform,
-      ...(ping !== undefined ? { ping } : {}),
+  };
+
+  const probeTroubleshootGateway = async (
+    pingClient: NonNullable<ReturnType<typeof nimbus>>,
+  ): Promise<{ ping: PingOutcome; health?: IndexHealth; commit?: string }> => {
+    const ping = await pingGateway(pingClient);
+    if (!ping.ok) return { ping };
+    // Every read is optional: an older Gateway, a client without the
+    // method, or a slow answer only drops its lines.
+    const [snapshot, version] = await Promise.all([
+      raceOptional("diagSnapshot", () => pingClient.diagSnapshot()),
+      raceOptional("diagGetVersion", () => pingClient.diagGetVersion()),
+    ]);
+    const index =
+      snapshot?.index ?? (await raceOptional("indexMetrics", () => pingClient.indexMetrics()));
+    let health: IndexHealth | undefined;
+    if (index !== undefined) {
+      const pending = snapshot?.hitl?.pendingConsentRequests;
+      health = buildIndexHealth({
+        index,
+        ...(pending !== undefined ? { pendingConsent: pending } : {}),
+        now: Date.now(),
+      });
+    }
+    const commit = typeof version?.commit === "string" ? version.commit : undefined;
+    return {
+      ping,
       ...(health !== undefined ? { health } : {}),
       ...(commit !== undefined ? { commit } : {}),
-    });
+    };
+  };
+
+  const showTroubleshootModal = async (
+    report: ReturnType<typeof buildTroubleshooter>,
+  ): Promise<string | undefined> => {
     const labels = report.actions.map((a) => a.label);
     const opts = {
       modal: true,
       ...(report.detail !== undefined ? { detail: report.detail } : {}),
     };
-    let choice: string | undefined;
     if (report.level === "error") {
-      choice = await deps.window.showErrorMessage(report.message, opts, ...labels);
-    } else if (report.level === "warn") {
-      choice = await deps.window.showWarningMessage(report.message, opts, ...labels);
-    } else {
-      choice = await deps.window.showInformationMessage(report.message, opts, ...labels);
+      return await deps.window.showErrorMessage(report.message, opts, ...labels);
     }
+    if (report.level === "warn") {
+      return await deps.window.showWarningMessage(report.message, opts, ...labels);
+    }
+    return await deps.window.showInformationMessage(report.message, opts, ...labels);
+  };
+
+  register("nimbus.troubleshootConnection", async () => {
+    const state = connection.current();
+    const pingClient = nimbus();
+    const probe =
+      state.kind === "connected" && pingClient !== undefined
+        ? await probeTroubleshootGateway(pingClient)
+        : undefined;
+    const report = buildTroubleshooter(state, {
+      autoStartGateway: settings.autoStartGateway(),
+      platform: process.platform,
+      ...(probe ?? {}),
+    });
+    const choice = await showTroubleshootModal(report);
     const action = report.actions.find((a) => a.label === choice);
     if (action === undefined) return;
     await deps.commands.executeCommand(action.command, ...(action.args ?? []));

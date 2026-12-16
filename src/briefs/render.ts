@@ -37,7 +37,8 @@ export function gapsFooter(brief: {
   if (brief.gaps.length === 0) return "";
   const parts = brief.gaps.map((g) => {
     const remediation = g.remediation === undefined ? "" : escapeInline(g.remediation);
-    return `${escapeInline(g.detail)}${remediation.length > 0 ? ` (${remediation})` : ""}`;
+    const suffix = remediation.length > 0 ? ` (${remediation})` : "";
+    return `${escapeInline(g.detail)}${suffix}`;
   });
   return `\n\n_Data gaps: ${parts.join("; ")}_`;
 }
@@ -265,12 +266,9 @@ function ownershipTarget(view: OwnershipTarget): string {
           const share = `${Math.round(o.share * 100)}%`;
           return `- **${escapeInline(o.label)}** — ${share}${o.resolved ? "" : " (not matched to a person)"}`;
         });
+  const ofTotal = view.ownerCount === null ? "" : ` of ${view.ownerCount}`;
   const more =
-    view.truncated === true
-      ? [
-          `_Showing the top ${view.owners.length}${view.ownerCount === null ? "" : ` of ${view.ownerCount}`}._`,
-        ]
-      : [];
+    view.truncated === true ? [`_Showing the top ${view.owners.length}${ofTotal}._`] : [];
   return [codeValue(view.displayPath), ...owners, ...more].join("\n");
 }
 
@@ -384,11 +382,13 @@ type GlossaryEntryRow = GlossaryBrief["entries"][number];
 function glossaryEntry(e: GlossaryEntryRow, full: boolean): string {
   const head = `- **${escapeInline(e.term)}** — in ${plural(e.docFreq, "document")}, across ${plural(e.serviceSpread, "service")}`;
   const lines = [head];
-  lines.push(
-    e.definition === null || e.definition.length === 0
-      ? "  - No definition yet."
-      : `  - ${escapeInline(e.definition)}${e.definitionSource === null ? "" : ` _(${escapeInline(e.definitionSource)})_`}`,
-  );
+  if (e.definition === null || e.definition.length === 0) {
+    lines.push("  - No definition yet.");
+  } else {
+    const sourceSuffix =
+      e.definitionSource === null ? "" : ` _(${escapeInline(e.definitionSource)})_`;
+    lines.push(`  - ${escapeInline(e.definition)}${sourceSuffix}`);
+  }
   if (full) {
     if (e.synonyms.length > 0) {
       lines.push(`  - Also called: ${e.synonyms.map((s) => escapeInline(s)).join(", ")}`);
@@ -425,17 +425,19 @@ export function renderGlossary(brief: GlossaryBrief): string {
   const term = brief.query.term === null ? undefined : escapeInline(brief.query.term);
   let body: string;
   if (brief.mode === "miss") {
+    const suggestionLines = brief.suggestions.map((s) => `- ${escapeInline(s)}`).join("\n");
     const suggestions =
-      brief.suggestions.length === 0
-        ? ""
-        : `\n\nDid you mean:\n${brief.suggestions.map((s) => `- ${escapeInline(s)}`).join("\n")}`;
+      brief.suggestions.length === 0 ? "" : `\n\nDid you mean:\n${suggestionLines}`;
     body = `**${term ?? "That term"}** is not in the glossary.${suggestions}`;
   } else if (brief.mode === "term") {
     const via = brief.matchedVia === "synonym" ? " _(matched as a synonym)_" : "";
-    body =
-      brief.entries.length === 0
-        ? `**${term ?? "That term"}** is not in the glossary.`
-        : `${via === "" ? "" : `Matched${via}.\n\n`}${brief.entries.map((e) => glossaryEntry(e, true)).join("\n")}`;
+    if (brief.entries.length === 0) {
+      body = `**${term ?? "That term"}** is not in the glossary.`;
+    } else {
+      const header = via === "" ? "" : `Matched${via}.\n\n`;
+      const entriesText = brief.entries.map((e) => glossaryEntry(e, true)).join("\n");
+      body = `${header}${entriesText}`;
+    }
   } else {
     body =
       brief.entries.length === 0

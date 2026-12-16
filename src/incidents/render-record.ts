@@ -44,11 +44,7 @@ export function renderRecord(d: IncidentRecordDetail, now: number): string {
   const service = proseLine(s.service ?? s.triggerService, 200);
   parts.push(
     `${proseLine(s.status, 200)} · ${severity} · ${service} · ${proseLine(s.triggerService, 200)}`,
-  );
-  parts.push(
     `Opened ${formatTabTime(now, s.openedAtMs)} · assembled ${formatTabTime(now, s.assembledAtMs)} · checked ${formatTabTime(now, s.checkedAtMs)}.`,
-  );
-  parts.push(
     `Record ${inlineCode(oneLine(s.id))} · trigger item ${inlineCode(oneLine(s.triggerItemId))}`,
   );
   if (!d.triggerStillIndexed) {
@@ -56,14 +52,15 @@ export function renderRecord(d: IncidentRecordDetail, now: number): string {
       "The item that triggered this incident is no longer in the index; the record is what was assembled before it went.",
     );
   }
-  parts.push(versionLines(d.versions, now).join("\n"));
-  parts.push(remediationMarkdown(s.id));
-  parts.push("As the Gateway assembled it:");
-  parts.push(fenced(d.markdown, RECORD_MAX));
+  parts.push(
+    versionLines(d.versions, now).join("\n"),
+    remediationMarkdown(s.id),
+    "As the Gateway assembled it:",
+    fenced(d.markdown, RECORD_MAX),
+  );
   const c: unknown = d.cascade;
   if (typeof c === "object" && c !== null && "markdown" in c && typeof c.markdown === "string") {
-    parts.push("Where it sits among open incidents (live):");
-    parts.push(fenced(c.markdown, CASCADE_MAX));
+    parts.push("Where it sits among open incidents (live):", fenced(c.markdown, CASCADE_MAX));
   }
   return `${parts.filter((p) => p !== "").join("\n\n")}\n`;
 }

@@ -40,8 +40,10 @@ export function sessionToItem(summary: SessionSummary, now: number): SidebarItem
   const msgs = `${summary.chunkCount} msg${summary.chunkCount === 1 ? "" : "s"}`;
   const lines: string[] = [];
   if (typeof summary.title === "string" && summary.title !== "") lines.push(summary.title);
-  lines.push(summary.sessionId);
-  lines.push(`Last active ${new Date(summary.lastWriteAt).toISOString()} · ${msgs}`);
+  lines.push(
+    summary.sessionId,
+    `Last active ${new Date(summary.lastWriteAt).toISOString()} · ${msgs}`,
+  );
   if (summary.pinned) {
     lines.push(
       summary.pinnedAt === null ? "Pinned" : `Pinned ${new Date(summary.pinnedAt).toISOString()}`,

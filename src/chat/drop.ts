@@ -26,8 +26,11 @@ export function parseDroppedUris(uriList: string): string[] {
 }
 
 function lexicallyWithin(path: string, root: string): boolean {
-  const p = path.replace(/\\/g, "/");
-  const r = root.replace(/\\/g, "/").replace(/\/+$/, "");
+  const p = path.replaceAll("\\", "/");
+  const rSlashed = root.replaceAll("\\", "/");
+  let rEnd = rSlashed.length;
+  while (rEnd > 0 && rSlashed[rEnd - 1] === "/") rEnd -= 1;
+  const r = rSlashed.slice(0, rEnd);
   const ci = /^[A-Za-z]:/.test(r);
   const pp = ci ? p.toLowerCase() : p;
   const rr = ci ? r.toLowerCase() : r;

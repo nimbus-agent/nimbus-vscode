@@ -153,7 +153,7 @@ describe("showNow", () => {
   it("-32602 is logged and shown on one line, no Retry", async () => {
     const t = setup({ read: { kind: "failed", message: "bad\nthing", code: -32602 } });
     await t.cmds.showNow();
-    expect(t.logs.length).toBe(1);
+    expect(t.logs).toHaveLength(1);
     expect(t.messages).toEqual([["error", "bad thing", []]]);
   });
   it("another failure offers Retry, which reads again", async () => {
@@ -351,7 +351,7 @@ describe("errors", () => {
     const picksBefore = t.pickItems.length;
     await t.cmds.showHandoffFor();
     await t.cmds.showHandoff();
-    expect(t.pickItems.length).toBe(picksBefore);
+    expect(t.pickItems).toHaveLength(picksBefore);
     expect(t.calls).toHaveLength(1);
     expect(t.messages.filter((m) => m[1] === ONCALL_HANDOFF_UNSUPPORTED)).toHaveLength(3);
   });

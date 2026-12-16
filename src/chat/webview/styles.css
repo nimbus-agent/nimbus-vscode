@@ -285,6 +285,7 @@ main#root {
 /* Sub-task strip + status row + input box ------------------------------ */
 
 #footer {
+  position: relative;
   border-top: var(--nimbus-border);
   background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
 }
@@ -458,7 +459,6 @@ main#root {
 
 /* Drop from the Explorer --------------------------------------------------- */
 
-#footer { position: relative; }
 #footer.drop-hover { outline: 2px dashed var(--vscode-focusBorder); outline-offset: -2px; }
 #footer.drop-hover::after { content: "Drop to attach"; position: absolute; inset: 0;
                             display: flex; align-items: center; justify-content: center;
