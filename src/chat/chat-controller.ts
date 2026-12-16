@@ -88,24 +88,18 @@ function buildSubTaskMessage(ev: {
   return { type: "subTask", subTaskId: ev.subTaskId, status: ev.status };
 }
 
-function persistSessionId(
+async function persistSessionId(
   sessionStore: ChatControllerDeps["sessionStore"],
   sessionId: string,
   log: ChatControllerDeps["log"],
-): void {
-  const warn = (e: unknown): void => {
-    log.warn(`ask: couldn't store the session id: ${errMsg(e)}`);
-  };
-  // A store that throws rather than rejects must not skip the caller's try/finally,
-  // which is what releases `active`.
-  let pending: unknown;
+): Promise<void> {
+  // Runs synchronously up to `await`, so sessionStore.set() is issued in the
+  // same tick as start(), and catches both synchronous throws and rejections.
   try {
-    pending = sessionStore.set(sessionId);
+    await sessionStore.set(sessionId);
   } catch (e) {
-    warn(e);
-    return;
+    log.warn(`ask: couldn't store the session id: ${errMsg(e)}`);
   }
-  Promise.resolve(pending).catch(warn);
 }
 
 export function createChatController(deps: ChatControllerDeps): ChatController {
@@ -354,7 +348,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       // newConversation()/resume() is issued after it and wins. A failed write
       // costs only the session link, so it is logged, not shown.
       if (stored === undefined) {
-        persistSessionId(deps.sessionStore, sessionId, deps.log);
+        void persistSessionId(deps.sessionStore, sessionId, deps.log);
       }
       post({ type: "userMessage", text: input });
       try {
