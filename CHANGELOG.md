@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.32.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.31.0...v0.32.0) (2026-12-16)
+
+
+### Features
+
+* agent-kit hint, Open Referenced Item, streaming Quick Ask ([#179](https://github.com/nimbus-agent/nimbus-vscode/issues/179)) ([a0651e6](https://github.com/nimbus-agent/nimbus-vscode/commit/a0651e6031552ea551ed9ac67cee4723b16d6d1a))
+* **approvals:** show the approvals queue, read-only ([#194](https://github.com/nimbus-agent/nimbus-vscode/issues/194)) ([8d60a4a](https://github.com/nimbus-agent/nimbus-vscode/commit/8d60a4a518cbfdce5ed36bf64135bb1c86cb3f72))
+* **ask:** faster attaching — @-mentions, suggested chip, Attach on search results, drop ([#174](https://github.com/nimbus-agent/nimbus-vscode/issues/174)) ([3af0a7e](https://github.com/nimbus-agent/nimbus-vscode/commit/3af0a7e5ddd48beaf2c300046d3eec95a77d22dd))
+* **audit:** trust you can see — live ledger, approvals, tool calls, audit chain, index health ([#178](https://github.com/nimbus-agent/nimbus-vscode/issues/178)) ([eaaa99c](https://github.com/nimbus-agent/nimbus-vscode/commit/eaaa99ce5490a7b56eb7c8206b6412479b4671af))
+* **branch:** deploy risk, pre-review, and IaC drift ([#185](https://github.com/nimbus-agent/nimbus-vscode/issues/185)) ([3009aad](https://github.com/nimbus-agent/nimbus-vscode/commit/3009aad74cb9132c9d3c0e5d0c8d1eb751767712))
+* **branch:** draft state, handled marks that never miss a reply, unsaved-edit drift note ([#170](https://github.com/nimbus-agent/nimbus-vscode/issues/170)) ([205d956](https://github.com/nimbus-agent/nimbus-vscode/commit/205d956d998371045ca35081974cdccaab9e109e))
+* **briefs:** decisions, glossary, changelog, and feature flags in code ([#183](https://github.com/nimbus-agent/nimbus-vscode/issues/183)) ([a8d4808](https://github.com/nimbus-agent/nimbus-vscode/commit/a8d48089bee51afaef5a74d02f4400b191f405b7))
+* **briefs:** your standup, your contribution record, and your services ([#189](https://github.com/nimbus-agent/nimbus-vscode/issues/189)) ([117b401](https://github.com/nimbus-agent/nimbus-vscode/commit/117b40132990f10209946a2eb730a5d1abceb01d))
+* **codelens:** Ask Nimbus lens above each function ([#173](https://github.com/nimbus-agent/nimbus-vscode/issues/173)) ([f2e2e1b](https://github.com/nimbus-agent/nimbus-vscode/commit/f2e2e1be067460795edc3a8bc493ee8c72133d91))
+* **incidents:** the Incidents view and the on-call brief ([#188](https://github.com/nimbus-agent/nimbus-vscode/issues/188)) ([e2cb27d](https://github.com/nimbus-agent/nimbus-vscode/commit/e2cb27de2714f31c76d63fe675be45bae7767d85))
+* **index:** filter the Index view and page it with Load more ([#176](https://github.com/nimbus-agent/nimbus-vscode/issues/176)) ([0a75e47](https://github.com/nimbus-agent/nimbus-vscode/commit/0a75e476a359f583860718c582e4405b9132a89b))
+* **oncall:** who is on call, and the shift handoff ([#187](https://github.com/nimbus-agent/nimbus-vscode/issues/187)) ([b374547](https://github.com/nimbus-agent/nimbus-vscode/commit/b374547abbaccbff48a236f8443c6fbd707dd726))
+* **people:** the morning briefing, a tour, and the people card ([#190](https://github.com/nimbus-agent/nimbus-vscode/issues/190)) ([81422be](https://github.com/nimbus-agent/nimbus-vscode/commit/81422be9d4f552189de190fdbae0929f61839ea3))
+* pre-mortem and the index secret scan ([#186](https://github.com/nimbus-agent/nimbus-vscode/issues/186)) ([b7e4762](https://github.com/nimbus-agent/nimbus-vscode/commit/b7e4762de64a33b6c3a8414b1f82f7356a875204))
+* **quick-ask:** replies as a diff — edit presets and Show as diff ([#172](https://github.com/nimbus-agent/nimbus-vscode/issues/172)) ([0a66432](https://github.com/nimbus-agent/nimbus-vscode/commit/0a66432e3180420647bd03fdd72d2fae6bcbfe9a))
+* **search:** preview, filters, saved searches and history ([#175](https://github.com/nimbus-agent/nimbus-vscode/issues/175)) ([ecf83be](https://github.com/nimbus-agent/nimbus-vscode/commit/ecf83befc0e165c5c99e176392a67dc76b63c1bf))
+* **services:** file → service → owner, the deploy check, and Who owns this? ([#184](https://github.com/nimbus-agent/nimbus-vscode/issues/184)) ([49d9b76](https://github.com/nimbus-agent/nimbus-vscode/commit/49d9b761166698b25ff11035c6ea15df979517bd))
+* **sessions:** name, pin, search, export and clear sessions ([#177](https://github.com/nimbus-agent/nimbus-vscode/issues/177)) ([a86de59](https://github.com/nimbus-agent/nimbus-vscode/commit/a86de59f92a25612df639b95492e65c1319ea61d))
+
+
+### Bug Fixes
+
+* **branch:** never show a reviewer's address on threads, the card or the review actions ([#191](https://github.com/nimbus-agent/nimbus-vscode/issues/191)) ([3115469](https://github.com/nimbus-agent/nimbus-vscode/commit/3115469739c2fb3545ad956adcde246e04f15aff))
+* F5 round for Phases 5-8 (egress read size, service section, flag names, related rows, tab names) ([#192](https://github.com/nimbus-agent/nimbus-vscode/issues/192)) ([39c2be9](https://github.com/nimbus-agent/nimbus-vscode/commit/39c2be958ab32e3e26fd1130f5672b906f811f45))
+* F5-round fixes for sessions, the Egress view, references, mentions and Related rows ([#180](https://github.com/nimbus-agent/nimbus-vscode/issues/180)) ([035b678](https://github.com/nimbus-agent/nimbus-vscode/commit/035b6784d9aa23d2e9c778978c74e608af429892))
+
 ## [0.31.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.30.0...v0.31.0) (2026-12-11)
 
 
