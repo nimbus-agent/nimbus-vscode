@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import { EditorView, TextEditor, VSBrowser, Workbench } from "vscode-extension-tester";
+import { openFixtureFile } from "../helpers/fixture.js";
 
 import { fake } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
@@ -49,12 +50,10 @@ import { waitForModal } from "../helpers/modal.js";
 // see the task report for the full detail.
 // ----------------------------------------------------------------------------
 
-const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
-
 describe("the ledger's Show Last Outbound Payload reflects a real send", () => {
   before(async () => {
     await VSBrowser.instance.waitForWorkbench();
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile();
   });
 
   afterEach(async () => {

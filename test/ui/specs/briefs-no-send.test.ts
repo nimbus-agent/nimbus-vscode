@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import { EditorView, InputBox, ModalDialog, VSBrowser, Workbench } from "vscode-extension-tester";
+import { openFixtureFile } from "../helpers/fixture.js";
 
 import { fake } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
@@ -27,8 +28,6 @@ async function runCommand(name: string): Promise<void> {
   await new Workbench().executeCommand(name);
 }
 
-const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
-
 // A "sends nothing" assertion taken immediately after a cancel races the
 // process boundary: a leaked send originates in the extension host and has
 // to cross the socket to the fake in THIS process, so reading the fake right
@@ -47,7 +46,7 @@ const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 // fixture file — so re-focus it explicitly first, or the sentinel silently
 // has no valid ref and no modal ever appears.
 async function sendSentinel(): Promise<void> {
-  await VSBrowser.instance.openResources(FIXTURE_FILE);
+  await openFixtureFile();
   await runCommand("Nimbus: Who knew this code?");
   await (await waitForModal()).pushButton("Send");
 }
@@ -73,7 +72,7 @@ function gateRelevantMethods(): string[] {
 describe("briefs that never send", () => {
   before(async () => {
     await VSBrowser.instance.waitForWorkbench();
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile();
   });
 
   // Reset AFTER each case, not before: a failing test leaves the fake's state
@@ -113,7 +112,7 @@ describe("briefs that never send", () => {
     // fixture file — without this, the retry sees no active file editor and
     // the prefill assertion below fails for a reason that has nothing to do
     // with what this case is testing.
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile();
     await runCommand("Nimbus: Is this idle?");
     const input = await InputBox.create();
     expect(await input.getText()).to.equal("src/session.ts");

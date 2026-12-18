@@ -21,10 +21,14 @@ import { fake } from "../helpers/gateway.js";
 
 const SECTION = "Workflows";
 
-async function openWorkflowsSection(): Promise<CustomTreeSection> {
+async function openNimbusView() {
   const control = await new ActivityBar().getViewControl("Nimbus");
   if (control === undefined) throw new Error("no Nimbus control in the activity bar");
-  const view = await control.openView();
+  return control.openView();
+}
+
+async function openWorkflowsSection(): Promise<CustomTreeSection> {
+  const view = await openNimbusView();
   const section = await view.getContent().getSection<CustomTreeSection>(SECTION, CustomTreeSection);
   await section.expand();
   return section;
@@ -79,6 +83,12 @@ async function waitForModal(timeoutMs = 10000): Promise<ModalDialog> {
 describe("the Workflows view", () => {
   before(async () => {
     await VSBrowser.instance.waitForWorkbench();
+    // On a fresh profile the expanded sections push Workflows below the
+    // Xvfb viewport. Make room for its rows and their inline actions.
+    const view = await openNimbusView();
+    for (const section of await view.getContent().getSections()) {
+      if ((await section.getTitle()) !== SECTION) await section.collapse();
+    }
   });
 
   afterEach(async () => {

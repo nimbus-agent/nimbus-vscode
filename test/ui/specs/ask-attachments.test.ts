@@ -1,12 +1,11 @@
 import { expect } from "chai";
 import { EditorView, InputBox, VSBrowser, WebView, Workbench } from "vscode-extension-tester";
+import { openFixtureFile } from "../helpers/fixture.js";
 
 import { fake } from "../helpers/gateway.js";
 
-const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 // The attach picker's file items are repo-relative to the opened workspace
-// (test/ui/fixture-workspace), so this is just "src/auth.ts" — not prefixed
-// with the outer path used to open the resource below. "auth.ts" alone is a
+// (test/ui/fixture-workspace), so this is just "src/auth.ts". "auth.ts" alone is a
 // safe substring match: it's the only fixture file whose name contains it
 // (the other is session.ts, already open as the active editor).
 const ATTACH_LABEL = "src/auth.ts";
@@ -57,7 +56,7 @@ describe("Ask panel attachments", function () {
   });
 
   beforeEach(async () => {
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile();
   });
 
   afterEach(async () => {

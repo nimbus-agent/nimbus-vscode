@@ -67,6 +67,52 @@ jobs:
       - name: Check .vsix contents
         run: bun run check-vsix-contents
 
+  ui-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      # Only reuse downloads. Settings, installed extensions, screenshots and
+      # logs must belong to this run, even on a cache hit.
+      - name: Cache VS Code and ChromeDriver archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            test-resources/*-stable.tar.gz
+            test-resources/*-chromedriver-linux64.zip
+          key: ${{ runner.os }}-extest-archives-${{ hashFiles('scripts/run-ui-tests.mjs', 'package.json') }}
+
+      - name: Run UI tests
+        run: xvfb-run -a bun run test:ui
+
+      - name: Upload UI failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-test-failure-artifacts
+          path: |
+            test-resources/screenshots
+            test-resources/test.log
+            test-resources/chromedriver.log
+          retention-days: 7
+
   # The extension is developed on Windows but every gate above runs on Linux.
   # This job is deliberately lean — only the platform-sensitive steps (path
   # handling, line endings, the esbuild output) — so it costs little. Lint and

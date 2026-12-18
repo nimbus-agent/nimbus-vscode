@@ -6,11 +6,10 @@ import {
   VSBrowser,
   WebviewView,
 } from "vscode-extension-tester";
+import { openFixtureFile } from "../helpers/fixture.js";
 
 import { fake } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
-
-const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 
 // The panel is a WebviewView (a sidebar view backed by a WebviewViewProvider),
 // NOT an editor-tab webview — vscode-extension-tester models those as two
@@ -61,7 +60,7 @@ describe("ambient context panel", function () {
   });
 
   beforeEach(async () => {
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile();
   });
 
   afterEach(async () => {

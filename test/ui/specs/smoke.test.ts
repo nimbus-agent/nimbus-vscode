@@ -1,7 +1,6 @@
 import { expect } from "chai";
 import { EditorView, VSBrowser, Workbench } from "vscode-extension-tester";
-
-const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
+import { openFixtureFile } from "../helpers/fixture.js";
 
 // The harness's own health check: if this fails, nothing else in the suite is
 // meaningful. It proves VS Code launched, the extension activated, and its
@@ -33,7 +32,7 @@ describe("harness smoke", () => {
   // the same discipline every other spec in this suite already uses for a
   // freshly-opened widget.
   it("registers the Nimbus brief commands", async () => {
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile();
     const prompt = await new Workbench().openCommandPrompt();
     await prompt.setText(">Nimbus: Why is this here?");
     let labels: string[] = [];

@@ -1,10 +1,7 @@
 // Compiles the UI specs, starts the fake Gateway, runs ExTester against the
 // fixture workspace, and always stops the fake.
 //
-// The VS Code version is pinned HERE and nowhere else — there is nothing to
-// keep it in step with, because no workflow runs this suite: it is local-only
-// (see docs/development.md → "UI tests" for the upstream ExTester limitation).
-// The pin still matters locally, so two developers download the same editor.
+// CI keys the editor and driver cache on this script and package.json.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,8 +19,7 @@ const run = (cmd, args) => {
 // The extension under test is what `dist/extension.js` (package.json's
 // `main`) actually contains — esbuild has to run before the specs do, or the
 // suite silently exercises whatever was last built rather than the code
-// under test. No CI job builds ahead of this one (nothing runs `test:ui` at
-// all), so this line is the only thing that makes the run honest.
+// under test. The UI job runs independently of the build job.
 run("node", ["esbuild.mjs"]);
 
 // tsc does not remove outputs for sources that were since deleted or renamed,
@@ -117,7 +113,8 @@ try {
     {},
     {
       config: ".mocharc.ui.js",
-      // resources: the folder VS Code opens.
+      // ExTester passes the folder to the first window at launch. The specs
+      // open files through Quick Open in that same window.
       resources: ["./test/ui/fixture-workspace"],
       // Installed at USER scope (codeUtil.js's parseSettings, merged into
       // browser.js's defaultSettings) — see the comment above settingsPath.

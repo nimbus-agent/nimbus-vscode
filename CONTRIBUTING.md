@@ -117,8 +117,8 @@ A range bump is not the whole job for these:
   latest, but the docs promise VS Code 1.95+ and the floor is raised only
   deliberately, so it stays at `~1.95.0` with `engines.vscode` `^1.95.0`.
 - **The UI-test harness** — `vscode-extension-tester` (pinned exactly),
-  `mocha`, `chai` and their `@types`. CI typechecks `test/ui/` but never runs
-  it, so after bumping any of them run `bun run test:ui` yourself (see
+  `mocha`, `chai` and their `@types`. CI runs the suite under Xvfb on Ubuntu.
+  After a bump, also run `bun run test:ui` locally (see
   [docs/development.md](./docs/development.md#ui-tests)).
 - **GitHub Actions** — third-party actions are pinned by full commit SHA with
   the version in a trailing comment (`@<sha> # v7.0.0`); update the two

@@ -86,16 +86,14 @@ chromedriver (~200 MB, cached into the gitignored `test-resources/`); later
 runs reuse the cache. It rebuilds the extension itself before running, so it
 always exercises the current `src/`, not a stale `dist/`.
 
-**Local-only for now.** CI does not run this suite. ExTester's `openResources`
-relies on a CLI "reuse window" handshake that does not reach the
-chromedriver-launched VS Code instance on headless Linux under xvfb — a known,
-unfixed upstream limitation
-([redhat-developer/vscode-extension-tester#506](https://github.com/redhat-developer/vscode-extension-tester/issues/506)).
-A follow-up will wire CI back up once a workaround is verified against a real
-run.
+The Ubuntu `ui-test` job runs the same command under Xvfb. ExTester passes
+the fixture folder to VS Code at launch. Specs use Quick Open inside that
+window because the VS Code CLI can silently drop requests to reuse a window
+on headless Linux. CI caches only the editor and driver archives. On failure,
+download `ui-test-failure-artifacts` from the run for screenshots and logs.
 
 **What it does not cover:** the `@nimbus` chat participant — including
-`/blast`'s basename redaction — because ExTester 8.28.0 ships no Chat-view
+`/blast`'s basename redaction — because ExTester 8.29.0 ships no Chat-view
 page object; VS Code's built-in Chat view is reachable only by typing into
 it, which the harness's page-objects-only rules can't drive. That surface
 stays manual-only (see the `verify-extension` skill) and is proven at the

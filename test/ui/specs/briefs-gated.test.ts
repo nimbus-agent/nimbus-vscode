@@ -1,10 +1,9 @@
 import { expect } from "chai";
 import { EditorView, ModalDialog, TextEditor, VSBrowser, Workbench } from "vscode-extension-tester";
+import { openFixtureFile } from "../helpers/fixture.js";
 
 import { fake } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
-
-const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 
 // A freshly-shown notification's action buttons are not reliably readable the
 // instant getNotifications() resolves: NotificationButton's label is read via
@@ -52,7 +51,7 @@ describe("briefs through the gate", () => {
   // just once, in `before`) is what keeps cases 2+ from running with no
   // active editor at all.
   beforeEach(async () => {
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile();
   });
 
   afterEach(async () => {

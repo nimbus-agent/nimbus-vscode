@@ -66,6 +66,7 @@ function newSocketPath(): string {
 }
 
 const CANNED: Record<string, unknown> = {
+  "session.declareKind": { kind: "editor" },
   "agents.whyPeek": WHY_PEEK,
   searchRanked: [],
   "search.ranked": [],
