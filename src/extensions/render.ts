@@ -76,7 +76,7 @@ function isBlocked(blocked: boolean, versions: readonly RegistryInfoVersion[]): 
 export function installLines(
   id: string,
   registry: string,
-  listed: ReadonlySet<string>,
+  listed: ReadonlySet<string> | undefined,
   versions: readonly RegistryInfoVersion[],
   blocked: boolean,
 ): string[] {
@@ -88,6 +88,14 @@ export function installLines(
   if (!ID.test(id) || !REGISTRY.test(registry)) {
     return [
       "The install command is not shown: the id or registry name is not one the editor can quote safely.",
+    ];
+  }
+  if (versions.length === 0) {
+    return ["No install command is shown: the registry lists no versions."];
+  }
+  if (listed === undefined) {
+    return [
+      `No install command is shown: Nimbus could not read your registries, so it cannot tell whether this entry needs \`--registry\`. At the terminal, \`nimbus extension info ${id}\` names where it would come from.`,
     ];
   }
   const base = `nimbus extension install ${id}${listed.has(registry) ? ` --registry ${registry}` : ""}`;
@@ -141,7 +149,7 @@ export function renderExtension(
   info: RegistryInfoFull,
   name: string,
   blocked: boolean,
-  listed: ReadonlySet<string>,
+  listed: ReadonlySet<string> | undefined,
   now: number,
   safeUrl: (u: string) => string | undefined,
 ): string {

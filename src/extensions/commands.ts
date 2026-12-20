@@ -60,7 +60,7 @@ export interface ExtensionsCommandDeps extends CommandUi {
 }
 
 function shownRegistry(name: string): string {
-  return isEmailShaped(name) ? "(not shown)" : plainLine(name, 60);
+  return isEmailShaped(name) ? "(not shown)" : plainLine(name.replace(/[[\]()]/g, ""), 60);
 }
 
 export function createExtensionsCommands(deps: ExtensionsCommandDeps): {
@@ -169,12 +169,11 @@ export function createExtensionsCommands(deps: ExtensionsCommandDeps): {
       if (list.status === "rejected") {
         deps.log.debug(`registry.list failed (${extensionsErrorToken(list.reason) ?? "no token"})`);
       }
-      const listed = new Set(
-        list.status === "fulfilled" ? list.value.registries.map((r) => r.name) : [],
-      );
+      const listed =
+        list.status === "fulfilled" ? new Set(list.value.registries.map((r) => r.name)) : undefined;
       const full: RegistryInfoFull = read.value;
       await deps.open(
-        extensionTitle(name, hit.id),
+        extensionTitle(hit.name, hit.id),
         renderExtension(full, name, hit.blocked, listed, deps.now(), deps.safeUrl),
       );
       return;
@@ -208,7 +207,11 @@ export function createExtensionsCommands(deps: ExtensionsCommandDeps): {
       if (result.builtinSkippedForAirGap === true) void deps.info(AIR_GAP);
       if (result.results.length === 0) {
         const shown = clampText(plainLine(query, 200), QUERY_SHOWN_MAX).text;
-        void deps.info(`No extension matches "${shown}".`);
+        const hint =
+          where.includeBuiltin || result.errors.length > 0
+            ? ""
+            : ' Try "Your registries and the public registry".';
+        void deps.info(`No extension matches "${shown}".${hint}`);
         return;
       }
       const picked = await deps.pick(hitItems(result.results), {

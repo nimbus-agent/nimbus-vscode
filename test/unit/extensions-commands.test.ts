@@ -198,10 +198,34 @@ describe("search Nimbus extensions", () => {
     expect(t.opened[0]?.[1]).toContain("--registry main");
   });
 
-  it("a failed registry list still opens the tab, bare", async () => {
+  it("a failed registry list opens the tab without an install command", async () => {
     const t = setup({ list: [new Error("boom")] });
     await t.cmds.search();
-    expect(t.opened[0]?.[1]).not.toContain("--registry");
+    expect(t.opened[0]?.[1]).not.toContain("nimbus extension install com.example.notion\n");
+    expect(t.opened[0]?.[1]).toContain("could not read your registries");
+  });
+
+  it("an unusable name and id title the tab Extension.md", async () => {
+    const t = setup({
+      picks: ["Your registries", "an extension (name not shown)"],
+      search: [{ results: [hit({ name: " ", id: "dana@example.com" })], errors: [] }],
+    });
+    await t.cmds.search();
+    expect(t.opened[0]?.[0]).toBe("Extension.md");
+  });
+
+  it("an empty search of your registries suggests the public one", async () => {
+    const t = setup({ search: [{ results: [], errors: [] }] });
+    await t.cmds.search();
+    expect(t.messages[0]?.[1]).toContain("and the public registry");
+  });
+
+  it("registry names in the warning lose their brackets", async () => {
+    const t = setup({
+      search: [{ results: [], errors: [{ registry: "[x](command:y)", error: "e" }] }],
+    });
+    await t.cmds.search();
+    expect(t.messages[0]?.[1]).not.toContain("](");
   });
 
   it("cancelling the input or the where-pick sends nothing", async () => {

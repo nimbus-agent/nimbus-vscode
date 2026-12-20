@@ -56,6 +56,15 @@ describe("installLines", () => {
     expect(betaOnly.match(/nimbus extension install/g)).toHaveLength(1);
   });
 
+  it("no versions or an unknown registry list: no command", () => {
+    expect(installLines("a.b", "main", LISTED, [], false).join("\n")).not.toContain(
+      "nimbus extension install",
+    );
+    const unknown = installLines("a.b", "main", undefined, stable, false).join("\n");
+    expect(unknown).not.toContain("nimbus extension install a.b\n");
+    expect(unknown).toContain("could not read your registries");
+  });
+
   it("blocked: no command", () => {
     const out = installLines("a.b", "main", LISTED, stable, true).join("\n");
     expect(out).not.toContain("nimbus extension install");
