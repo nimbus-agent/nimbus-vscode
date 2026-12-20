@@ -44,8 +44,8 @@
   export const ONCALL_SERVICE_TTL_MS = 300_000;
   export const ONCALL_SERVICE_MAX_KEYS = 50;
   export interface OncallServiceCache {
-    /** Never rejects. Keyed by the exact string sent. */
-    get(service: string): Promise<OncallRead>;
+    /** Never rejects. Keyed by the exact string sent. `ignoreBackoff` is for an explicit Retry. */
+    get(service: string, opts?: { ignoreBackoff?: true }): Promise<OncallRead>;
     /** Forgets every key and deletes the ONCALL_NOW_METHOD latch. */
     clear(): void;
   }
@@ -58,15 +58,16 @@
   - `joins a read in flight` — two concurrent `get("pay")` → one call, same result.
   - `backs off 30 s per key after a failure` — reject once; `get("pay")` at t=1 returns the same `failed` read without a call; `get("ledger")` still calls; at t=30_000 `pay` calls again.
   - `-32601 latches the shared method` — reject with a method-not-found error → `{ kind: "unsupported" }`, `latch.get(ONCALL_NOW_METHOD) === ONCALL_NOW_UNSUPPORTED`, and a later `get("other")` makes no call. Also: build a chip cache (`createOncallNowCache`) on the same latch → its `get` returns `unsupported` without a call.
-  - `disconnected` — `client()` undefined → `{ kind: "disconnected" }`.
-  - `failed carries the code` — reject with a `-32602` JSON-RPC error → `{ kind: "failed", code: -32602 }`.
+  - `disconnected` — `client()` undefined → `{ kind: "disconnected" }`, **even with a fresh stored read** (the connection is checked before the stored read is reused).
+  - `ignoreBackoff skips the backoff` — after a failure, `get("pay", { ignoreBackoff: true })` at t=1 calls again.
+  - `failed carries the code` — reject with a `-32602` JSON-RPC error → `{ kind: "failed", code: -32602 }`, and `log.warn` is called once with a message containing `oncall.now rejected` and the service (clamped one line); a second `get` inside the backoff logs nothing.
   - `drops the oldest key past 50` — 51 distinct keys, then `get(first)` calls again; `get(51st)` does not.
   - `clear fences an in-flight read` — start `get("pay")`, `clear()`, resolve → the next `get("pay")` calls again; `clear()` deletes the latch.
   - `never logs the result` — the logger's calls contain no shift `userName`.
 
 - [ ] **Step 2: Run** `bunx vitest run test/unit/oncall-service-cache.test.ts` — expect FAIL (module missing).
 
-- [ ] **Step 3: Implement `createOncallServiceCache` in `src/oncall/service-cache.ts`.** A `Map<string, Entry>` with insertion order as LRU (delete + set on write); per entry: stored `{ result, at }`, `failure`, `inflight`; one `epoch` bumped by `clear()`. Same latch handling and log wording style as `now-cache.ts` (`oncall: the Gateway has no oncall.now…` on -32601, `oncall read failed: <errMsg>` otherwise — never the service result).
+- [ ] **Step 3: Implement `createOncallServiceCache` in `src/oncall/service-cache.ts`.** A `Map<string, Entry>` with insertion order as LRU (delete + set on write); per entry: stored `{ result, at }`, `failure`, `inflight`; one `epoch` bumped by `clear()`. Same latch handling and log wording style as `now-cache.ts` (`oncall: the Gateway has no oncall.now…` on -32601; on -32602 `oncall.now rejected "<plainLine(service, 60)>": <errMsg>`, since the term is the editor's own and this is a bug; `oncall read failed: <errMsg>` otherwise — never the service result). The `-32602` is logged **here**, once per read, not by the panel, whose Service section is uncached and re-collected on every tick.
 
 - [ ] **Step 4: Run** the test file — expect PASS.
 
@@ -98,13 +99,16 @@
 
 - [ ] **Step 1: Write the failing tests:**
   - `classifyMatch`: `binding` and `service_id` → exact; `service_name` with a shift whose `serviceNames` includes `" PAY "`-insensitive equal to `"pay"` → exact; `service_name` with only `"payments-api"` → `{ kind: "loose", what: "service", name: "payments-api" }`; `schedule_or_policy` with `scheduleName: "Pay"` → exact; with `scheduleName: "Payroll primary"` → loose schedule `"Payroll primary"`; with only `policyName: "Payroll escalation"` → loose policy; a containing name found only in `next` → loose with that name; none found anywhere → `{ kind: "loose", what: "service" | "schedule", name: undefined }`; `resolvedVia: null` or an unknown string → loose, `name: undefined`.
-  - `shiftName`: `isMe` → `"you"`; `"dana@x.io"` and `"dana @ x.io"` and `"dana\u200b@x.io"` → `NAME_HIDDEN`; a 300-char name → one line clamped (≤ 60 chars).
+  - `shiftName`: `isMe` → `"you"`; `"dana@x.io"` and `"dana @ x.io"` and `"dana\u200b@x.io"` → `NAME_HIDDEN`; `""` and `"  "` → `NAME_HIDDEN`; a 300-char name → one line clamped (≤ 60 chars). Built on `nameOr(userName, NAME_HIDDEN)`.
+  - loose names: a multi-line, 300-char schedule name in the label comes out one line, clamped to 60.
   - `oncallServiceLine` (`now` = a fixed local time, shifts' `endMs` later the same day):
     - `ok`, exact, one shift Dana until 18:00, next Lee → `{ label: "On call: Dana (until 18:00)", detail: "next: Lee", iconId: "bell" }`.
+    - `next[0]` is you → `next: you`; e-mail-shaped → `next: someone (name not shown)`; no output contains any `userEmail`.
+    - `ok` with empty `shifts` → `On call: you` when `youAreOnCall`, else `On call: no shift listed`.
     - three distinct names plus a duplicate → `On call: A, B +1 (until …)`; `until` is the earliest non-null `endMs`; all `endMs` null → no `(until …)`.
     - loose schedule → label starts `On call (schedule "Payroll primary"): `; loose with `name: undefined` → `On call (loose match): `.
     - a stale source → detail ends ` · schedule data may be old`; with no `next` → detail is `schedule data may be old`.
-    - `none_on_call` → `{ label: "Nobody on call for pay", iconId: "warning" }`.
+    - `none_on_call` → `{ label: "Nobody on call for pay", iconId: "warning" }`; with `next` and a stale source, the same detail as `ok`; loose → the detail leads with `matched schedule "Payroll primary"` (` · ` before the rest), so a loose "nobody" says what it matched.
     - `no_match` → `{ label: "No rotation matched to pay", iconId: "bell" }`.
     - `no_data`, `unsupported`, `disconnected`, an unknown status → `undefined`.
     - `failed` with `code: -32602` → `undefined`; any other `failed` → `{ label: "Couldn't read who is on call", iconId: "error", failed: true }`.
@@ -124,7 +128,7 @@
 
 **Files:**
 - Modify: `src/context/service-signal.ts`
-- Modify: `src/extension.ts` (build the cache beside `oncallCache`; add `oncall: { get: (s) => oncallServiceCache.get(s) }` to the context view's `services` deps; `oncallServiceCache.clear()` directly after `oncallCache.clear()` in `dropServiceCaches`)
+- Modify: `src/extension.ts` (build the cache beside `oncallCache`, same deps; add `oncall: { get: (s) => oncallServiceCache.get(s) }` to the context view's `services` deps; `oncallServiceCache.clear()` directly after `oncallCache.clear()` in `dropServiceCaches`, **and** directly after `oncallChip.disconnected()` in the state listener — the chip's disconnect clears its own cache and so lifts the shared latch, and both must go together)
 - Test: `test/unit/context-service-signal.test.ts`
 
 **Interfaces:**
@@ -137,13 +141,11 @@
   - `no row for no_data / unsupported` — only service rows.
   - `a failed read marks the section transient` — `failed` (not -32602) → the row is `Couldn't read who is on call` with an `error` icon, and `section.transient === true`.
   - `no oncall dep → unchanged` — the existing tests pass as they are.
-  - `-32602 is logged once per read, not shown` — needs a `log` on the dep: `oncall: { get, log }`; `log.warn` called with a message containing `oncall.now rejected`.
-
-  (So the dep is `oncall?: { get(service: string): Promise<OncallRead>; log: Logger }`.)
+  - `-32602 gives no row` — `failed` with `code: -32602` → only service rows, section not transient (the cache logged it).
 
 - [ ] **Step 2: Run** `bunx vitest run test/unit/context-service-signal.test.ts` — expect the new tests to FAIL.
 
-- [ ] **Step 3: Implement** in `serviceSection`: read the first 3 shown services' on-call in the same `Promise.all` as the deploy checks (separate counter, `MAX_ONCALL_LINES = 3`); build rows as a flatMap so each on-call row follows its service row; `transient: true` on the section when any line has `failed`. Log `-32602` as `oncall.now rejected "<plainLine(id, 60)>": <message>`. Then wire `src/extension.ts` as listed above.
+- [ ] **Step 3: Implement** in `serviceSection`: read the first 3 shown services' on-call in the same `Promise.all` as the deploy checks (separate counter, `MAX_ONCALL_LINES = 3`); build rows as a flatMap so each on-call row follows its service row; `transient: true` on the section when any line has `failed`. Then wire `src/extension.ts` as listed above.
 
 - [ ] **Step 4: Run** the test file, then `bun run typecheck` — expect PASS.
 
@@ -168,32 +170,35 @@
   export function oncallForTitle(service: string): string; // `On call — <safeTitlePart>.md`, else `On call — service.md`
   export function renderOncallNowFor(r: OncallNowResult, service: string, now: number): string;
   // commands.ts — added to OncallCommandDeps and the returned object
-  readNowFor(service: string): Promise<OncallRead>;
+  readNowFor(service: string, opts?: { ignoreBackoff?: true }): Promise<OncallRead>;
   services(): Promise<{ repo: readonly ServiceView[]; all: readonly ServiceView[] } | undefined>;
   showNowFor(arg?: unknown): Promise<void>;
-  export function serviceArg(arg: unknown): string | undefined; // { service: string } → trimmed, 1–128, else undefined
+  // { service: string } → trimmed, when validateHandoffService accepts it (one line, 1–128), else undefined
+  export function serviceArg(arg: unknown): string | undefined;
   ```
+  `readNowFor` and `services` are new **required** deps: the existing `setup()` in `oncall-commands.test.ts` gains stubs for both.
 
 - [ ] **Step 1: Write the failing render tests** (`oncall-render-now.test.ts`):
-  - `hides an e-mail-shaped name` in `renderOncallNow` — a shift named `dana@x.io` renders `someone (name not shown)` and the address appears nowhere (this changes the unfiltered tab too: the owner's rule is that an address is never shown).
-  - `renderOncallNowFor` leads with `Who is on call for \`pay\`, matched by its service binding in nimbus.toml.` for `binding`; `by PagerDuty service id` for `service_id`; `by PagerDuty service name` / `by schedule or policy name` for the other two, each followed by ` — a loose match: it contains "pay" ("Payroll primary").` when `classifyMatch` is loose; no `matched by` clause when `resolvedVia` is null; then the `renderOncallNow` body.
+  - `hides an e-mail-shaped name` in `renderOncallNow` — a shift (and a `next` shift) named `dana@x.io`, or blank, renders `someone (name not shown)` and the address appears nowhere (this changes the unfiltered tab too: the owner's rule is that an address is never shown). Implemented as `nameOr(s.userName, NAME_HIDDEN)` **before** the existing `proseLine(t, 200)`, so escaping and the 200-char clamp stay; a name with `*` still comes out escaped.
+  - `renderOncallNowFor` leads with `Who is on call for \`pay\`, matched by its service binding in nimbus.toml.` for `binding`; `by PagerDuty service id` for `service_id`; `by PagerDuty service name` / `by schedule or policy name` for the other two, each followed by ` — a loose match: it contains "pay" ("Payroll primary").` when `classifyMatch` is loose (the parenthetical left out when the loose name is undefined); an unknown `resolvedVia` string → `matched by the Gateway's \`<v>\` rule`; no `matched by` clause when `resolvedVia` is null; then the `renderOncallNow` body. The service goes through `inlineCode(plainLine(service, 128))`, the loose name through `proseLine(name, 200)`; a service containing a backtick and `*` renders inert.
   - On `no_match` it adds: `To tie a service to its rotation, add a \`[ci.service.<id>]\` binding with its PagerDuty services to nimbus.toml.`
   - `oncallForTitle("pay")` → `On call — pay.md`; `oncallForTitle("a/b#c")` → `On call — abc.md`; `oncallForTitle("/#")` → `On call — service.md`.
 
 - [ ] **Step 2: Write the failing command tests** (`oncall-commands.test.ts`, `describe("showNowFor")`):
   - `with a service argument opens directly` — `showNowFor({ service: " pay " })` → `readNowFor("pay")`, `open("On call — pay.md", …)`, no pick.
-  - `ignores a bad argument and picks` — `{ service: "" }`, `{ service: 5 }`, a 129-char string, `"pay"` (bare) → `services()` then `pick`.
-  - `pick order` — repo services first, then the others (no duplicates), then `Type a name…`; picking a service reads it; `Type a name…` → `input` with a validator rejecting `""`, whitespace-only and 129 chars; the trimmed value is read.
+  - `ignores a bad argument and picks` — `{ service: "" }`, `{ service: 5 }`, a 129-char string, `"a\nb"`, `"pay"` (bare) → `services()` then `pick`.
+  - `tells before it asks` — latched (`latch.get(ONCALL_NOW_METHOD)` set) → `warn(latched)`, no pick; disconnected (`client()` undefined) → `info("Nimbus: not connected to the Gateway.")`, no pick.
+  - `pick order` — repo services first, then the others (no duplicates), then `Type a name…`; labels go through `plainLine(id, 128)` with codicons neutralised (an id `$(alert)` shows literally); picking a service reads it; `Type a name…` → `input` with `validateHandoffService` as the validator; the trimmed value is read.
   - `no catalog` → the pick holds only `Type a name…`.
   - `no_match` → `open` then `info("Nimbus: no rotation matched to pay.", "Choose Another…")`; choosing it reopens the pick.
-  - `disconnected` → `info("Nimbus: not connected to the Gateway.")`; `unsupported` → `warn(message)`; `failed` -32602 → `log.warn` with `oncall.now rejected`, `error("Nimbus: the Gateway did not accept that service name.")`; other `failed` → `warn(…, "Retry")`, Retry reads again.
+  - `disconnected` → `info("Nimbus: not connected to the Gateway.")`; `unsupported` → `warn(message)`; `failed` -32602 → `log.warn` with `oncall.now rejected`, `error("Nimbus: the Gateway did not accept that service name.")`; other `failed` → `warn(…, "Retry")`, Retry reads again with `{ ignoreBackoff: true }`.
   - `the Gateway's -32602 text is not shown` — the error dialog text does not contain it.
 
 - [ ] **Step 3: Write the failing manifest test** (`manifest-oncall.test.ts`): `nimbus.showOncallNowFor` is contributed with title `Show Who Is On Call for…` and is not hidden from the palette.
 
 - [ ] **Step 4: Run** the three files — expect FAIL.
 
-- [ ] **Step 5: Implement** `oncallForTitle`, `renderOncallNowFor` and the `shiftName` change in `render-now.ts`; `serviceArg` and `showNowFor` in `commands.ts` (loop like `showNow`; the pick items carry `{ service?: string; type?: true }`); register in `extension.ts` with `readNowFor: (s) => oncallServiceCache.get(s)` and `services: servicePickCatalog` — for now the handler is `(arg) => oncallCommands.showNowFor(arg)` (Task 5 adds the incident resolution); add the command to `package.json`.
+- [ ] **Step 5: Implement** `oncallForTitle`, `renderOncallNowFor` and the `shiftName` change in `render-now.ts`; `serviceArg` and `showNowFor` in `commands.ts` (loop like `showNow`; the pick items carry `{ service?: string; type?: true }`); register in `extension.ts` with `readNowFor: (s, o) => oncallServiceCache.get(s, o)`, `services: servicePickCatalog` and the existing `client` / `latch`; the handler is `(arg) => oncallCommands.showNowFor(arg)` for now (Task 5 adds the incident resolution); add the command to `package.json`.
 
 - [ ] **Step 6: Run** the three files plus `bun run typecheck` — expect PASS.
 
@@ -204,22 +209,22 @@
 ### Task 5: The Incidents view entry
 
 **Files:**
-- Modify: `src/incidents/list.ts` (`contextValue` gains `.service` when `s.service` is a non-empty string: `nimbus.incident.service`, `nimbus.incident.pagerduty.service`)
-- Modify: `package.json` (command `nimbus.showOncallNowForIncident`, title `Show Who Is On Call for This Service`, hidden from the palette with `"when": "false"`; `view/item/context` entry `when: view == nimbus.incidentsView && viewItem =~ /\.service$/`, group `2_brief`; the `nimbus.brief.oncall` entry's `when` becomes `viewItem =~ /^nimbus\.incident\.pagerduty/`)
-- Modify: `src/extension.ts` (register `nimbus.showOncallNowForIncident`: `const s = incidents.resolve(arg)?.service; if (s) → oncallCommands.showNowFor({ service: s })`, else `info("Nimbus: that incident names no service.")`)
+- Modify: `src/incidents/list.ts` (`contextValue` gains `.service` when `s.service` is a string `validateHandoffService` accepts: `nimbus.incident.service`, `nimbus.incident.pagerduty.service`)
+- Modify: `package.json` (`view/item/context` entry for the **existing** `nimbus.showOncallNowFor`, `when: view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident.*\\.service$/`, group `2_brief`; the `nimbus.brief.oncall` entry's `when` becomes `view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident\\.pagerduty/`. No new command: the menu shows *Show Who Is On Call for…*, which the spec leaves open)
+- Modify: `src/extension.ts` (the `nimbus.showOncallNowFor` handler: `const s = incidents.resolve(arg)?.service;` a valid `s` → `showNowFor({ service: s })`, else `showNowFor(arg)` — an incident row missing from the last load falls through to the pick, never to a claim that it has no service)
 - Test: `test/unit/incidents-list.test.ts`, `test/unit/manifest-incidents.test.ts`
 
 **Interfaces:**
-- Consumes: `IncidentsView.resolve(arg): IncidentSummary | undefined`; `showNowFor` (Task 4).
+- Consumes: `IncidentsView.resolve(arg): IncidentSummary | undefined`; `showNowFor`, `serviceArg` (Task 4); `validateHandoffService` from `src/oncall/handoff-window.ts`.
 - Produces: nothing further.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `incidents-list`: a pagerduty row with `service: "pay"` → `contextValue === "nimbus.incident.pagerduty.service"`; non-pagerduty with service → `nimbus.incident.service`; `service: null` or `""` → unchanged values.
-  - `manifest-incidents`: `PAGERDUTY_WHEN` updated to the regex form; the new command is in `view/item/context` with `viewItem =~ /\.service$/`, and hidden from the palette (`"when": "false"`); the existing `^nimbus\.incident` entries still match the new values (assert the regexes against the four strings).
+  - `incidents-list`: the fixture `sum()` defaults `service: "pay"`, so the existing `contextValue` assertions (around lines 182 and 209) become `nimbus.incident.pagerduty.service` / `nimbus.incident.service`; new cases: `service: null`, `""`, `"a\nb"` and a 129-char string → no `.service` suffix.
+  - `manifest-incidents`: `PAGERDUTY_WHEN` updated to the regex form; `nimbus.showOncallNowFor` is in `view/item/context` with the `.service$` clause; the row-menu count goes from 4 to 5; the four `contextValue` strings are checked against each regex (record/timeline/findings match all four; the brief matches only the two pagerduty ones; on-call matches only the two `.service` ones).
 
 - [ ] **Step 2: Run** `bunx vitest run test/unit/incidents-list.test.ts test/unit/manifest-incidents.test.ts` — expect FAIL.
 
-- [ ] **Step 3: Implement** the `contextValue` change, the manifest entries and the registration.
+- [ ] **Step 3: Implement** the `contextValue` change, the manifest entries and the handler change.
 
 - [ ] **Step 4: Run** the two files, `bun run typecheck`, `bun run lint` — expect PASS.
 
