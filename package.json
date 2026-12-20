@@ -573,6 +573,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showOncallNowFor",
+        "title": "Show Who Is On Call for…",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showOncallHandoff",
         "title": "Show On-call Handoff",
         "category": "Nimbus"

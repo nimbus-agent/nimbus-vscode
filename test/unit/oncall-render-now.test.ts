@@ -1,6 +1,10 @@
 import type { OncallNowResult, OncallShiftView } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
-import { renderOncallNow } from "../../src/oncall/render-now.js";
+import {
+  oncallForTitle,
+  renderOncallNow,
+  renderOncallNowFor,
+} from "../../src/oncall/render-now.js";
 import { sourceAgeLine } from "../../src/oncall/text.js";
 import { formatTabTime } from "../../src/sidebar/relative-time.js";
 
@@ -163,5 +167,94 @@ describe("renderOncallNow clamps inline code", () => {
     const out = renderOncallNow(result({ status: "no_match", shifts: [], known: [long] }), NOW);
     expect(out).toContain(`\`${"n".repeat(128)}…\``);
     expect(out).not.toContain("n".repeat(129));
+  });
+});
+
+describe("e-mail-shaped names in the on-call tab", () => {
+  it("hides an address or a blank name, in shifts and next, and keeps escaping", () => {
+    const out = renderOncallNow(
+      result({
+        shifts: [shift({ userName: "dana@x.io" }), shift({ userName: "  " })],
+        next: [shift({ userName: "lee\u200b@x.io" }), shift({ userName: "a*b" })],
+      }),
+      NOW,
+    );
+    expect(out).not.toContain("dana@x.io");
+    expect(out).not.toContain("x.io");
+    expect(out.match(/someone \(name not shown\)/g)).toHaveLength(3);
+    expect(out).toContain("a\\*b");
+    expect(out).not.toContain("SENTINEL@example.com");
+  });
+});
+
+describe("renderOncallNowFor", () => {
+  const lead = (r: OncallNowResult, svc = "pay") => renderOncallNowFor(r, svc, NOW).split("\n")[0];
+
+  it("names the service and how it was matched", () => {
+    expect(lead(result({ resolvedVia: "binding" }))).toBe(
+      "Who is on call for `pay`, matched by its service binding in nimbus.toml.",
+    );
+    expect(lead(result({ resolvedVia: "service_id" }))).toBe(
+      "Who is on call for `pay`, matched by PagerDuty service id.",
+    );
+    expect(
+      lead(result({ resolvedVia: "service_name", shifts: [shift({ serviceNames: ["pay"] })] })),
+    ).toBe("Who is on call for `pay`, matched by PagerDuty service name.");
+    expect(
+      lead(result({ resolvedVia: "schedule_or_policy", shifts: [shift({ scheduleName: "pay" })] })),
+    ).toBe("Who is on call for `pay`, matched by schedule or policy name.");
+  });
+
+  it("says when the match was loose, with the name when there is one", () => {
+    expect(
+      lead(
+        result({
+          resolvedVia: "schedule_or_policy",
+          shifts: [shift({ scheduleName: "Payroll primary" })],
+        }),
+      ),
+    ).toBe(
+      'Who is on call for `pay`, matched by schedule or policy name — a loose match: it contains "pay" ("Payroll primary").',
+    );
+    expect(lead(result({ resolvedVia: "service_name", shifts: [], next: [] }))).toBe(
+      'Who is on call for `pay`, matched by PagerDuty service name — a loose match: it contains "pay".',
+    );
+  });
+
+  it("an unknown resolvedVia, and none", () => {
+    expect(lead(result({ resolvedVia: "telepathy" }))).toBe(
+      "Who is on call for `pay`, matched by the Gateway's `telepathy` rule.",
+    );
+    expect(lead(result({ resolvedVia: null }))).toBe("Who is on call for `pay`.");
+  });
+
+  it("is followed by the full body", () => {
+    const out = renderOncallNowFor(result(), "pay", NOW);
+    expect(out).toContain(renderOncallNow(result(), NOW));
+  });
+
+  it("no_match says how to add a binding", () => {
+    const out = renderOncallNowFor(
+      result({ status: "no_match", shifts: [], known: ["Primary"] }),
+      "pay",
+      NOW,
+    );
+    expect(out).toContain(
+      "To tie a service to its rotation, add a `[ci.service.<id>]` binding with its PagerDuty services to nimbus.toml.",
+    );
+    expect(out).toContain("`Primary`");
+  });
+
+  it("a hostile service renders inert", () => {
+    const first = lead(result({ resolvedVia: null }), "a`b*c\nd");
+    expect(first).toBe("Who is on call for ``a`b*c d``.");
+  });
+});
+
+describe("oncallForTitle", () => {
+  it("is safe as a tab title", () => {
+    expect(oncallForTitle("pay")).toBe("On call — pay.md");
+    expect(oncallForTitle("a/b#c")).toBe("On call — abc.md");
+    expect(oncallForTitle("/#")).toBe("On call — service.md");
   });
 });

@@ -1,8 +1,8 @@
-import type { OncallHandoffParams, OncallHandoffResult } from "@nimbus-dev/client";
+import type { OncallHandoffParams, OncallHandoffResult, ServiceView } from "@nimbus-dev/client";
 import { jsonRpcErrorCode } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
 import { errMsg } from "../logging.js";
-import { oneLine } from "../markdown-text.js";
+import { noCodicons, oneLine, plainLine } from "../markdown-text.js";
 import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
 import {
   FROM_PROMPT,
@@ -14,9 +14,9 @@ import {
   validateHandoffService,
   validateHandoffTime,
 } from "./handoff-window.js";
-import { ONCALL_NOW_UNSUPPORTED, type OncallRead } from "./now-cache.js";
+import { ONCALL_NOW_METHOD, ONCALL_NOW_UNSUPPORTED, type OncallRead } from "./now-cache.js";
 import { HANDOFF_TITLE, renderHandoff } from "./render-handoff.js";
-import { renderOncallNow } from "./render-now.js";
+import { oncallForTitle, renderOncallNow, renderOncallNowFor } from "./render-now.js";
 
 export const ONCALL_HANDOFF_METHOD = "oncall.handoff";
 export const ONCALL_HANDOFF_UNSUPPORTED =
@@ -32,6 +32,24 @@ export interface OncallCommandDeps extends CommandUi {
   client(): { oncallHandoff(p: OncallHandoffParams): Promise<OncallHandoffResult> } | undefined;
   latch: UnsupportedLatch;
   firstDeclaredService(): string | undefined;
+  /** Who is on call for one service; `ignoreBackoff` for an explicit Retry. */
+  readNowFor(service: string, opts?: { ignoreBackoff?: true }): Promise<OncallRead>;
+  /** The catalog's services for the pick, this repository's first; undefined without one. */
+  services(): Promise<{ repo: readonly ServiceView[]; all: readonly ServiceView[] } | undefined>;
+}
+
+const TYPE_A_NAME = "Type a name…";
+const CHOOSE_ANOTHER = "Choose Another…";
+const SERVICE_PICK = "Who is on call for which service?";
+const NAME_PROMPT = "A service id or name, a PagerDuty service id, or a schedule or policy name";
+const REJECTED = "Nimbus: the Gateway did not accept that service name.";
+
+/** `{ service }` from a panel row or another caller: one line, 1–128 characters, trimmed. */
+export function serviceArg(arg: unknown): string | undefined {
+  if (typeof arg !== "object" || arg === null || !Object.hasOwn(arg, "service")) return undefined;
+  const v: unknown = (arg as { service?: unknown }).service;
+  if (typeof v !== "string" || validateHandoffService(v) !== undefined) return undefined;
+  return v.trim();
 }
 
 function customParams(c: { since: string; until: string; service?: string }): OncallHandoffParams {
@@ -44,6 +62,7 @@ function customParams(c: { since: string; until: string; service?: string }): On
 
 export function createOncallCommands(deps: OncallCommandDeps): {
   showNow(): Promise<void>;
+  showNowFor(arg?: unknown): Promise<void>;
   showHandoff(): Promise<void>;
   showHandoffFor(): Promise<void>;
 } {
@@ -69,6 +88,84 @@ export function createOncallCommands(deps: OncallCommandDeps): {
           }
           const choice = await deps.warn(`Nimbus: could not read who is on call: ${msg}`, RETRY);
           if (choice !== RETRY) return;
+        }
+      }
+    }
+  }
+
+  async function pickService(): Promise<string | undefined> {
+    const catalog = await deps.services();
+    const seen = new Set<string>();
+    const items: Array<{ label: string; service?: string }> = [];
+    for (const s of [...(catalog?.repo ?? []), ...(catalog?.all ?? [])]) {
+      if (seen.has(s.id)) continue;
+      seen.add(s.id);
+      items.push({ label: noCodicons(plainLine(s.id, 128)), service: s.id });
+    }
+    items.push({ label: TYPE_A_NAME });
+    const picked = await deps.pick(items, { placeHolder: SERVICE_PICK });
+    if (picked === undefined) return undefined;
+    if (picked.service !== undefined) return picked.service;
+    const typed = await deps.input({
+      prompt: NAME_PROMPT,
+      value: "",
+      validateInput: validateHandoffService,
+    });
+    return typed?.trim();
+  }
+
+  async function showNowFor(arg?: unknown): Promise<void> {
+    let service = serviceArg(arg);
+    if (service === undefined) {
+      const latched = deps.latch.get(ONCALL_NOW_METHOD);
+      if (latched !== undefined) {
+        void deps.warn(latched);
+        return;
+      }
+      if (deps.client() === undefined) {
+        void deps.info(NOT_CONNECTED);
+        return;
+      }
+      service = await pickService();
+      if (service === undefined) return;
+    }
+    let retry = false;
+    for (;;) {
+      const r = await deps.readNowFor(service, retry ? { ignoreBackoff: true } : undefined);
+      retry = false;
+      switch (r.kind) {
+        case "ok": {
+          await deps.open(
+            oncallForTitle(service),
+            renderOncallNowFor(r.result, service, deps.now()),
+          );
+          if (r.result.status !== "no_match") return;
+          const choice = await deps.info(
+            `Nimbus: no rotation matched to ${plainLine(service, 60)}.`,
+            CHOOSE_ANOTHER,
+          );
+          if (choice !== CHOOSE_ANOTHER) return;
+          const next = await pickService();
+          if (next === undefined) return;
+          service = next;
+          continue;
+        }
+        case "disconnected":
+          void deps.info(NOT_CONNECTED);
+          return;
+        case "unsupported":
+          void deps.warn(r.message || ONCALL_NOW_UNSUPPORTED);
+          return;
+        case "failed": {
+          const msg = oneLine(r.message);
+          if (r.code === -32602) {
+            deps.log.warn(`oncall.now rejected "${plainLine(service, 60)}": ${msg}`);
+            void deps.error(REJECTED);
+            return;
+          }
+          const choice = await deps.warn(`Nimbus: could not read who is on call: ${msg}`, RETRY);
+          if (choice !== RETRY) return;
+          retry = true;
         }
       }
     }
@@ -253,5 +350,5 @@ export function createOncallCommands(deps: OncallCommandDeps): {
     await send(customParams(entry), entry);
   }
 
-  return { showNow, showHandoff, showHandoffFor };
+  return { showNow, showNowFor, showHandoff, showHandoffFor };
 }

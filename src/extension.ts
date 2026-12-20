@@ -2610,8 +2610,11 @@ export function activateWithDeps(
     client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
     latch: unsupportedLatch,
     firstDeclaredService,
+    readNowFor: (service, opts) => oncallServiceCache.get(service, opts),
+    services: servicePickCatalog,
   });
   register("nimbus.showOncallNow", () => oncallCommands.showNow());
+  register("nimbus.showOncallNowFor", (arg) => oncallCommands.showNowFor(arg));
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 
