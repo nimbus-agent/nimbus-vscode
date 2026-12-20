@@ -226,8 +226,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   `fires` / `suggestions` in the Workflows view; creating or resuming a rule
   stays at the terminal.
 - **Memory and tribal knowledge** · *reachable* — `memory.list`, `tribal.list`.
-- **Cost of a service** · *reachable* — `cost.why` beside the service in the panel; the
-  cost-to-change join itself is [N7](#phase-n7--the-cost-pack).
 - **More of an incident, read-only** · *reachable* — `incident.debt` and the advisory
   status, the cascade groups, cleared findings (`all`) and older versions of a
   timeline (`version`). The Incidents tabs read none of them today; the cascade's
