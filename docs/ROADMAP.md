@@ -217,8 +217,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   `steps_json` is opaque to the gateway at save time, so a malformed workflow
   saves cleanly and fails only when it runs. Needs its own validation design
   first.
-- **Marketplace, browse-only** · *reachable* — `registry.list` / `search` / `info`; install is
-  a copied `nimbus extension install` command.
 - **Share a session or an answer** · *reachable* — `share.create` and its reads; sending it is
   an outbound action, so it goes through the pre-flight gate.
 

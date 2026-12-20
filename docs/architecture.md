@@ -2489,6 +2489,36 @@ owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
   `editor` connection and not typed by the client. `egress-choke-point.test.ts`
   keeps `createTerminal` and `sendText` out of `src/incidents/`.
 
+### Browsing extensions
+
+*Search Nimbus Extensions…* and *Show Extension Registries* (`src/extensions/`)
+read the Gateway's extension registries; installing stays at the terminal.
+
+- **A pick and a tab, not a view.** There is no "list everything": every list is
+  a search, and every search makes the Gateway download the registries' signed
+  indexes. A view that refreshes on its own must never do that; a command the
+  user runs can.
+- **Outside the gate, but said out loud.** The gate is for content the editor
+  sends towards a model. Here no model is reached and the query is matched on the
+  Gateway; what leaves the machine is the Gateway's own request for a registry's
+  index, recorded in its egress ledger — the same footing as *Fetch It Now*. The
+  where-pick says so before the search, and the hits pick before the manifest
+  fetch.
+- **The install command.** `nimbus extension install <id>`, with
+  `--registry <name>` only when `registryList` names that registry: the public
+  registry is not listed, and the CLI resolves it as the bare default. No command
+  for a blocked entry, and none for an id or registry name outside a strict
+  allowlist. The tab says the CLI asks to trust the publisher key and approve the
+  package.
+- **Opaque JSON is fenced and redacted.** Permissions, access, evidence and
+  provenance have no fixed shape, and a signer's identity can carry an e-mail
+  address, so every e-mail-shaped string leaf (and key) is replaced before the
+  JSON is printed, cut at 4,000 characters, and fenced.
+- **Errors say little.** A registry's error text and a Gateway message can carry
+  a URL; they are neither shown nor logged — the tab or message carries the
+  `ERR_` token. The demo's `ERR_DEMO_FORBIDDEN` and a missing method latch the
+  namespace until reconnect.
+
 ### Memory and tribal knowledge, read-only
 
 Two palette commands open read-only tabs (`src/memory/`, `src/tribal/`): what
