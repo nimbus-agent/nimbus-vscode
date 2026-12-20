@@ -100,3 +100,18 @@
 - [ ] ROADMAP: remove the *Workflow authoring* Later item; add Gateway asks: a conditional save (`expectedUpdatedAt`) and a save that keeps the schedule.
 - [ ] development.md: an F5 checklist entry. README: one sentence.
 - [ ] `bun run lint && bun run check-settings-docs`; commit `docs(workflows): workflow authoring`.
+
+## Plan review (Antigravity, 2026-12-20) — binding
+
+1. `openUntitled` in the wiring is wrapped: `(fileName, content) => openUntitled({ fileName, content })`.
+2. On `-32601`: `latch.set(STANDING_METHOD, STANDING_UNSUPPORTED)` (both from `src/standing/client.ts`).
+3. The re-read's three cases are each tested: `updated_at` moved, appeared, vanished.
+4. Standing count = rules with `workflowName === name` and state `live` or `paused`; tested with other workflows and other states present.
+5. Escapes tested for write `tool`s in `saveModal`, names in `deleteModal`, and pick labels.
+6. `deleteModal` tested for a count > 0, 0, `"unknown"`, `undefined` (0 and `undefined` give no standing sentence).
+7. `remove` tested for: a failed delete (no button, token-only log), a row target (no pick), and standing `-32601` / latched / other.
+8. A save test changes `activeDocument()` while `confirm` is open; the pre-modal values are sent.
+9. `parseWorkflowDoc` tested with `kind: "run"` and a missing or empty `run`.
+10. The empty-list string is at `src/workflows/commands.ts:91`; `test/unit/workflow-run.test.ts` pins the manifest string (title and comment too); `test/unit/workflow-commands.test.ts`'s empty-list test is tightened to the new text.
+11. *New workflow…* is tested: offered even on an empty list, opens `Workflow — new-workflow.json` with `NEW_WORKFLOW_TEXT`.
+12. `editor/title` save: group `navigation`, icon `$(cloud-upload)`; row entries group `7_author@1` (open) and `7_author@2` (delete); the manifest test asserts no `editor/context` entry and the `untrustedWorkspaces` sentence.
