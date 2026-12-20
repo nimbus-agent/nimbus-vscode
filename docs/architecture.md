@@ -2489,6 +2489,33 @@ owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
   `editor` connection and not typed by the client. `egress-choke-point.test.ts`
   keeps `createTerminal` and `sendText` out of `src/incidents/`.
 
+### Standing approvals, read-only
+
+A standing approval lets a saved workflow's write step run without a prompt,
+inside a scope the owner approved once at the terminal. The Workflows view shows
+them (`src/standing/`, groups in `src/sidebar/workflows-view.ts`).
+
+- **The four reads only.** `standing.list`, `show`, `fires` and `suggestions`.
+  Creating and resuming widen what runs unprompted and need the CLI's consent;
+  the Gateway does not gate pausing, revoking or dismissing by connection kind,
+  so the editor never sends any of the five. The tab offers them as text to copy,
+  by state (`pause` for a live rule, `resume` for a paused one, `revoke` for
+  either), for an id matching `sr_` plus 16 hex digits only.
+- **No scope values.** A pinned value may be a recipient, a name, a message or a
+  secret, and hiding only e-mail-shaped strings would miss most of them. The tab
+  names each input field and its kind of binding (a fixed value, a column of an
+  earlier step's result, part of a report) and points to `nimbus approve show`.
+- **Lazy groups, fenced.** Both groups load on expand, so opening the view costs
+  no standing read. A connection change bumps a sequence; an answer from before
+  it fills nothing and latches nothing, and a newer rules load wins over an older
+  one. A row carries only its key, resolved against the last load.
+- **One client per open.** The rule and its fires are read in parallel through
+  the client that listed it; a replaced client stops the open. A not-found from
+  either read refreshes the view and is never retried; any other failure of the
+  fires alone still opens the tab, saying the history could not be read.
+- **Schedules are not here.** `nimbus schedule list` has no typed read in client
+  0.26.0; it waits in `docs/ROADMAP.md` Part 2.
+
 ### More of an incident
 
 Three read-only commands beside the record, timeline and findings tabs, all local
