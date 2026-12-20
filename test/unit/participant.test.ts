@@ -85,6 +85,15 @@ function fakeClient(
       catchup: async () => {
         throw new Error("catchup not faked");
       },
+      oncall: async () => {
+        throw new Error("oncall not faked");
+      },
+      standup: async () => {
+        throw new Error("standup not faked");
+      },
+      excellence: async () => {
+        throw new Error("excellence not faked");
+      },
       ...briefs,
     },
     metricsDora: async () => {
