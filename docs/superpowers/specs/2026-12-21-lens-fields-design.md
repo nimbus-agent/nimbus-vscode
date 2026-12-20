@@ -79,3 +79,37 @@ the object.
 
 Docs wording (CLAUDE.md's lens paragraph, the roadmap item removed, the
 development.md F5 line).
+
+## Review (Antigravity, 2026-12-21) — binding
+
+The parent's kind alone cannot tell a type from a value: `h: () => void` and
+`h: () => {}` start alike, and a type literal can sit under a variable
+(`const x: { h: () => void } = …`), a field (`opts: { h: () => void }`) or an
+interface's property. So the rule becomes a **value context** carried down
+the tree, replacing the parent-kind rule above:
+
+1. Each node's children get a context: `class`, `object` or `none`.
+   - A `Class` node's children: `class`.
+   - A `Variable`/`Constant` node (any context): its children are `object` only
+     when they start after its own initialiser `=` (found by the existing
+     `findInitializer` on its text); otherwise `none`.
+   - A `Field`/`Property` node in `class` context: children `object` only after
+     its `=`; in `object` context: children `object` only after its first
+     depth-0 `:`; in `none`: `none`.
+   - Every other kind (Interface, Function, Method, Module, …): `none`.
+   - No source text (another language, or the flat shape): `none`.
+2. A `Field`/`Property` in `class` context gets a lens by `startsAsFunction`,
+   **unless** `abstract` or `declare` appears before its initialiser.
+   A type alias, which TS may report as a `Class`, is safe: its members have
+   no `=`.
+3. A `Field`/`Property` in `object` context gets a lens by
+   `propertyStartsAsFunction`, which returns false on reaching a `(` at depth 0
+   before the `:` (so a getter `get x(): () => void {…}` is not one).
+4. `test/unit/vscode-stub.ts` gains `SymbolKind.Object`, and an absent kind
+   never matches.
+5. `toSymbolNodes` keeps its existing parameter order; the context is a new
+   last, optional parameter.
+6. A class expression (`const C = class { h = () => {} }`), `export default
+   {…}`, `module.exports = {…}` and objects in arrays are not promised: what TS
+   reports for them is unverified here, and the F5 pass checks them.
+7. CLAUDE.md and `symbols.ts` say the flat shape gets no field or member lens.
