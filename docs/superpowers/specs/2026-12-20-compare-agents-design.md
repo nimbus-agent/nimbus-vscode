@@ -104,3 +104,17 @@ the agents.
 
 Message wording beyond the sentences above, the elapsed-time format, and the
 virtual-document scheme for the diff.
+
+## Review (Antigravity, 2026-12-20) — binding
+
+1. Quick Ask's `validateQuestion` has no length cap; `src/compare/picks.ts` defines its own: non-blank, at most 4,000 characters.
+2. The agent pick is multi-select through an injected `pickMany` (the real one `showQuickPick` with `canPickMany: true`); progress is an injected cancellable runner. *Add an agent id…* is dropped: with fewer than two choices (*Default agent* counts) a message offers *Open Settings* (`nimbus.agents`).
+3. `gateRawFanOut(getClient, gate, kind, withCancellableProgress)`: after `gate.check` clears, resolve **one** client for all N calls; progress starts only then.
+4. The preview's `title` is *Send this to N Nimbus agents?*; `inputs` lists each agent as `label (id)` or *Default agent (the Gateway's default)*; an omission line says it is N separate requests and N egress-ledger rows.
+5. `nimbus.agents` joins `capabilities.untrustedWorkspaces.restrictedConfigurations`, so a workspace cannot inject agent ids in Restricted Mode (this also hardens the Agents view); documented.
+6. Every id — from the setting — is validated against `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$` and deduplicated; an invalid one is skipped and counted in the pick's placeholder; labels pass `noCodicons(plainLine(…))`.
+7. A non-JSON-RPC rejection from any call goes to the connection's transport-failure hook (as the other gated paths do); a disconnected state stops before any pick.
+8. On cancel: no tab, no diff offer, late settlements swallowed; the message says the requests already sent may still finish on the Gateway, and any consent they raise still appears.
+9. Each reply is shown fenced (`stripLineControls`, `fenceFor`), cut at 20,000 characters; the tab title falls back to *Compare agents* when `safeTitlePart(question)` is empty.
+10. `createDiffOpener` gains optional left/right names (through `safeTitlePart`), so the diff panes carry the two agents' labels; no new scheme.
+11. (Simplification adopted.) `"compare"` is an **always-prompt** kind (`ALWAYS_PROMPT_KINDS`): no *Always send here*, no skip key — up to four model calls a click should never be silent. The set's comment is widened from "writes on the Gateway" to "writes, or fans out".
