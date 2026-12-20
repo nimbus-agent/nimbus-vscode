@@ -553,3 +553,67 @@ export function gateTeamDayBriefs(
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Compare agents: one prompt, several agents.
+//
+// One preview for the one text every agent receives (kind "compare", which
+// always prompts), then one client — resolved after the preview, as the
+// pre-mortem's is — for every call, in parallel, each settled on its own. The
+// runner owns the cancellable progress: a cancel returns "cancelled" at once and
+// the calls already sent run on, their settlements unobserved.
+
+export const FAN_OUT_TIMEOUT_MS = 120_000;
+
+export type FanOutResult =
+  | { agent: string | undefined; ok: true; value: unknown; ms: number }
+  | { agent: string | undefined; ok: false; error: unknown; ms: number };
+
+export interface RawFanOutClient {
+  agentInvoke(
+    input: string,
+    opts: { stream: boolean; agent?: string; timeoutMs?: number },
+  ): Promise<unknown>;
+}
+
+export type CancellableRunner = <R>(
+  title: string,
+  body: (cancelled: () => boolean) => Promise<R>,
+) => Promise<R | "cancelled">;
+
+export type GatedFanOut = (
+  input: string,
+  agents: readonly (string | undefined)[],
+  meta: EgressMeta,
+  progressTitle: string,
+) => Promise<FanOutResult[] | "cancelled">;
+
+export function gateRawFanOut(
+  getClient: () => RawFanOutClient | undefined,
+  gate: EgressGate,
+  run: CancellableRunner,
+  now: () => number,
+): GatedFanOut {
+  return async (input, agents, meta, progressTitle) => {
+    if ((await gate.check("compare", input, meta)) === "cancel") throw new EgressCancelled();
+    const client = getClient();
+    if (client === undefined) throw new GatewayNotConnected();
+    return run(progressTitle, () =>
+      Promise.all(
+        agents.map(async (agent): Promise<FanOutResult> => {
+          const opts =
+            agent === undefined
+              ? { stream: false, timeoutMs: FAN_OUT_TIMEOUT_MS }
+              : { stream: false, agent, timeoutMs: FAN_OUT_TIMEOUT_MS };
+          const start = now();
+          try {
+            const value = await client.agentInvoke(input, opts);
+            return { agent, ok: true, value, ms: now() - start };
+          } catch (error) {
+            return { agent, ok: false, error, ms: now() - start };
+          }
+        }),
+      ),
+    );
+  };
+}

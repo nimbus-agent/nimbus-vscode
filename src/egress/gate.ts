@@ -53,9 +53,10 @@ function skippableKind(kind: EgressKind): SkippableKind | undefined {
   return undefined;
 }
 
-// A kind that writes on the Gateway prompts every time: no skip is read, none
-// is offered, trusted or not. It is deliberately not a SkippableKind.
-const ALWAYS_PROMPT_KINDS = new Set<EgressKind>(["premortem"]);
+// A kind that writes on the Gateway, or fans one prompt out to several agents,
+// prompts every time: no skip is read, none is offered, trusted or not. It is
+// deliberately not a SkippableKind.
+const ALWAYS_PROMPT_KINDS = new Set<EgressKind>(["premortem", "compare"]);
 
 export interface EgressGateDeps {
   window: {
