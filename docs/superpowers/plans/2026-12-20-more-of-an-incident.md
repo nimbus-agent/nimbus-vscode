@@ -25,6 +25,20 @@
 4. A record with versions `[1, 1, 0, 2.5, 3]` and summary version 3 — the pick shows only `Version 1` (Task 3).
 5. A findings result with `clearedAtMs` missing (older Gateway) — treated as open, not cleared (Task 1).
 
+## Review corrections (binding; Antigravity's review of this plan)
+
+1. The versioned tab title uses the result's `version`: `timelineTitle(s.id, r.version)`; a test where the result's version differs from the picked one.
+2. `manifest-incidents.test.ts` exists and pins exact lists (`viewTitle` 2 entries, `ROW_WHEN` 3 commands, `itemContext` 5): update those assertions.
+3. Row-menu order is renumbered cleanly `1_incident@1`…`@5` (no `@2b`).
+4. `incidents-commands.test.ts`'s `setup()` gains a `lists` answer queue recording `["list", p]`, replacing the throwing `incidentList`.
+5. `cascadeOutcome(r, log)` — no `now`.
+6. A `groups` array whose entries are all skipped (non-objects or arrays) reads `CASCADE_UNREAD`, no tab; an array element is skipped; `recordIds` tested too.
+7. An id is shown as `inlineCode(plainLine(id, 200))`.
+8. Task 1 also tests 0 open + cleared (no "No open findings." line; `## Cleared` shown), open + 0 cleared (no `## Cleared`), and two cleared of one kind sorted by `clearedAtMs` descending.
+9. `invalidMessage` is threaded into `handleReadError`. More tests: escape at the version pick reads nothing; the palette path (incident pick → `incidentGet` → version pick); `showCascade` Retry; the description is exactly `assembled ${formatTabTime(NOW, ms)}`. After `incidentGet` resolves, a replaced client warns `CONNECTION_CHANGED` before the version pick.
+10. Strict-TS test construction: a finding without `clearedAtMs` built by destructuring plus `as unknown as IncidentRadarFinding`; a result without `groups` omits the key; `groups: "x"` cast through `unknown`.
+11. The test files named exist at those paths.
+
 ---
 
 ### Task 1: Timeline title and findings with cleared
