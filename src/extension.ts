@@ -213,6 +213,7 @@ import type { SessionSummary } from "./sidebar/sessions.js";
 import { createSessionsView } from "./sidebar/sessions-view.js";
 import { applyThemeIcons, type SidebarView } from "./sidebar/tree-view.js";
 import { createWorkflowsView } from "./sidebar/workflows-view.js";
+import { createStandingCommands } from "./standing/commands.js";
 import {
   createEgressStatusBarController,
   type EgressBadgeInputs,
@@ -2650,6 +2651,16 @@ export function activateWithDeps(
     services: servicePickCatalog,
   });
   register("nimbus.showCostFor", (arg) => costCommands.showCostFor(arg));
+  // Standing approvals: the four reads only, no model, so outside the gate.
+  const standingCommands = createStandingCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    resolve: (key) => workflowsView.resolveStandingRule(key),
+    refreshView: () => workflowsView.refresh(),
+  });
+  register("nimbus.showStandingApprovals", () => standingCommands.showAll());
+  register("nimbus.showStandingApproval", (arg) => standingCommands.showOne(arg));
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 

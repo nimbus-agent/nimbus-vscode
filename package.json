@@ -583,6 +583,16 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showStandingApprovals",
+        "title": "Show Standing Approvals…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showStandingApproval",
+        "title": "Show Standing Approval",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showOncallHandoff",
         "title": "Show On-call Handoff",
         "category": "Nimbus"
@@ -956,6 +966,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "nimbus.showStandingApproval",
+          "when": "false"
+        },
         {
           "command": "nimbus.brief.why",
           "when": "editorIsOpen"
