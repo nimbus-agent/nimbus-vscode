@@ -72,3 +72,15 @@
 - [ ] Add `memory` and `tribal` to the choke-point directories and a test that the write names in Global Constraints appear nowhere in `src/` (needles built with `.join`); watch it fail once with a name added, then remove it.
 - [ ] Docs: `CLAUDE.md` (surface + layout), `docs/architecture.md` (*Memory and tribal knowledge*: why summaries are shown redacted, why one page, the latches), `docs/ROADMAP.md` (item removed), `docs/development.md` (real-install check: the demo refuses memory, tribal needs `[tribal] enabled`), README.
 - [ ] `bun run lint && bun run check-settings-docs && bunx vitest run test/unit/egress-choke-point.test.ts` — Expected: pass. Commit `docs(memory): memory and tribal knowledge, read-only`.
+
+---
+
+## Plan review (Antigravity, 2026-12-20) — binding corrections
+
+1. **No whole-text backstop.** `redactAddresses` (a) removes `\p{Cf}` characters, (b) replaces each e-mail-shaped `\S+` word (newlines preserved) with `(an address)`, and (c) replaces a spaced address — spaces allowed only next to `@` and `.`, as in `dana @ example . com` — with `(an address)`. `"asked @dana about auth.ts"` and `"ping @ops. Check logs."` stay unchanged (tests).
+2. **Severity on a latched read.** `MEMORY_UNAVAILABLE` is shown as information when latched or fresh; `MEMORY_FORBIDDEN` and `MEMORY_UNSUPPORTED` as warnings. Tests for both, no Retry on either refusal, and no latch for either from a replaced client.
+3. A summary is `stripLineControls(redacted, 2_000)` (it clamps and appends `… (cut)`); the test asserts the marker and the missing tail.
+4. `tribalList(status === undefined ? {} : { status })`; status counts in a `Map`.
+5. Memory tests add: `nimbus memory forget --all`, a newline in a session id, start–end, turns, `embedded: false`, no not-shown line when `total` matches, the input not mutated. Tribal tests add: `suggestedAt`, the filtered empty message, a control character in a non-link page ref.
+6. Render and open sit outside the read's retry `try`. Logs carry a code or token, never an error message, a summary or a question (tests in both suites).
+7. `rpc-errors.test.ts` exists; `rpcDataToken` ignores a non-`ERR_` `data.code`. Titles: *Show What Nimbus Remembers*, *Show Repeated Questions…*. The manifest test asserts `nimbus.showTribal` is not in `view/title` and `nimbus.showMemory`'s entry is not gated on `nimbus.connected`. The choke-point needles cover all twelve names, with a guard assertion.
