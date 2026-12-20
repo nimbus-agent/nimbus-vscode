@@ -137,3 +137,42 @@ with "and the public registry".* plus `nimbus registry add` as text.
 ## Left to the builder
 
 - Copy, size formatting, the quality text, the progress titles.
+
+## Review (Antigravity, 2026-12-20) — binding corrections
+
+1. **Install command.** `--registry <name>` only when the entry's registry is one
+   `registryList()` names (read once, locally, alongside `info`); otherwise the
+   bare form, since the built-in public registry is not listed and the CLI
+   resolves it as the bare default. No install command when the hit or the
+   newest version is blocked (*This extension is blocked: …*). Only beta versions
+   → only the `--channel beta` form. The fallback reads *the id or registry name
+   is not one the editor can quote safely*.
+2. **Opaque JSON** (`permissions`, `access`, `evidence`, `provenance`): every
+   string leaf that is e-mail-shaped is replaced with `(an address)` before
+   `JSON.stringify(…, null, 2)`; then `stripLineControls(json, 4_000)` per blob,
+   then `fenceFor`. An empty `{}` reads *(empty)*; an absent key its sentence.
+3. **Every surface, not just the tab:** pick label, description and detail go
+   through `noCodicons(plainLine(…))` with e-mail-shaped values replaced
+   (*a publisher (name not shown)*); the progress title and the tab title use
+   the hit's name (or its id when the name is e-mail-shaped or empty after
+   `safeTitlePart`, else `Extension.md`).
+4. **Types:** `RegistryInfoFull` has no `name`; the hit's name is passed in.
+   Narrow with `"versions" in r` (a report-only arm is treated as a failure, since
+   it was not asked for). No versions → *The registry lists no versions.*;
+   quality `null` → *not scored*, `qualityInvalid` → *quality unreadable*.
+5. **Errors:** a local `extensionsErrorToken` reads `data.code` (an `ERR_` token)
+   or `data.kind === "demo_forbidden"` before the message token. The
+   `ERR_REGISTRY_*` handling applies to search and info. `errors[i].error` and
+   any Gateway message are logged at debug only and never shown. A timeout is a
+   non-JSON-RPC error whose message starts `IPC request timed out after` (search
+   and info only). `ERR_DEMO_FORBIDDEN` is information and `-32601` a warning,
+   kept apart by comparing the latched text. A LAN refusal is shown as the
+   generic failure without Retry.
+6. The hits pick's placeholder says choosing one fetches its manifest through
+   the Gateway. `extensions` joins the choke-point scan (no terminal, no gate).
+7. **Order:** the registry-error warning and the air-gap information fire before
+   the hits pick and before the no-match message, so an all-failed search says
+   why.
+8. The query is trimmed, one line, non-empty, at most 200 characters (the input
+   validates it). `showExtensionRegistries`: `lastFetchedAt: null` → *never*, an
+   unparseable `generatedAt` → *unknown*, the URL in inline code, never linked.
