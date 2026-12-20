@@ -91,3 +91,17 @@
 ### Task 5: Docs
 
 - [ ] `CLAUDE.md` (participant clause), `docs/architecture.md` (the record-not-prompt reason, chat history persistence, no people registry from chat, no `/negotiate`), `docs/ROADMAP.md` (item removed; *Client asks*: a streamed or cancellable brief), `docs/development.md` (real-editor check), README. `bun run lint && bun run check-settings-docs`. Commit `docs(participant): the day briefs in chat`.
+
+---
+
+## Plan review (Antigravity, 2026-12-20) — binding corrections
+
+1. **`team 30d` / `service 7d` follow the spec**: a window token that is the only value after a keyword is the value — `{ team: "30d" }`, `{ service: "7d" }`. Task 3's test and Review Focus 2 change accordingly.
+2. **Timeout sentence per brief**: on-call uses its existing sentence; standup and excellence use `` `${briefSpec(id).label} did not answer within 2 minutes.` `` (the palette's). Test all three.
+3. **Cancel**: `runDayBrief` returns `false` when the turn was cancelled at any point, so `participant.ts` prints no egress footer; `readHeadCount` is skipped when already cancelled. Tests: cancel during → no footer (through `runParticipantTurn`); late **resolution** after cancel prints nothing; late rejection swallowed.
+4. **One-line check before tokenising**: reject an argument containing `\r`, `\n`, `\p{Cc}`, `\p{Cf}`, `\p{Zl}`, `\p{Zp}` (usage); split on spaces; a team name is the remaining tokens joined by one space. Boundary tests: newline in `/excellence team`, `/oncall incident`; 257-character incident id and team; 65-character service.
+5. **Shift names**: apply `nameOr(…, "someone (name not shown)")` to the shift's `userName` only (not schedule or policy names), for both current shifts and `next`.
+6. **Window lookup**: find the window item by its `params.sinceMs` / `windowDays` value through a guarded `find`, never by index.
+7. **Types**: `parseExcellence` returns `Parsed<ExcellenceParams>` (the service is `params.service`); wire objects are built with conditional spreads; `oncallMeta` guards a missing or blank title; callers omit `title` rather than pass `undefined`.
+8. **Harness**: `participant.test.ts` gets a controllable `fakeCancel()` and default `latch`/`now`/`safeUrl` in `deps()`; `fakeClient` in `participant.test.ts` and `ops-commands.test.ts`, and the raw-client literal in `egress-gated-client.test.ts`, gain the three methods; `real-participant.test.ts` checks `normalizeCommand` accepts the three. Task 2's test file is `test/unit/egress-gated-client.test.ts`.
+9. **Wiring**: `extension.ts` keeps `briefs: gateRawParticipantBriefs(client, egressGate)` (no direct `agents*` reference); the latch method names and unsupported sentences are already exported.
