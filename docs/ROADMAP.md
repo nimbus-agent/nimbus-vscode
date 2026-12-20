@@ -204,18 +204,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
-- **Class fields and object-literal arrows for the lens** — `onClick = () => …`
-  in a class and `{ f: () => 1 }` are reported as properties, so they get no
-  *Ask Nimbus* lens; arrow-function consts got one on 2026-12-20. Their symbol
-  range may start at the member's name rather than a declaration, so the text
-  test needs its own shape. A possible follow-up if wanted.
-
-## Part 2 — Needs a client release
-
-`@nimbus-dev/client` 0.26.0 (2026-12-14) typed every method this part held, so its
-phases moved to [Part 1](#part-1--no-new-gateway-and-no-new-client) with their
-numbers, and its *Later* items joined [Later (Part 1)](#later-part-1). Since then:
-
 - **Schedules, read-only** · *needs a client release* — what `nimbus schedule list`
   shows: each scheduled workflow's next and last fire, and any run waiting for
   you. Standing approvals shipped in the Workflows view on 2026-12-20; the

@@ -457,11 +457,22 @@ decisions:
   back to its `const`/`let`/`var`, holds an unclosed `{` or `[`. Rejected:
   asking TypeScript for each variable's type (a request per variable on every
   refresh) and a lens on every multi-line variable (objects and arrays).
-  Not covered: class fields and object-literal arrows (reported as
-  properties), wrapped functions (`useCallback(() => …)`) and parenthesised
-  casts (`((x) => x) as T`). An accepted consequence: an arrow const inside a
-  class-field arrow gets a lens, since the field is no candidate to enclose
-  it — as a `function` there already does.
+  Not covered: wrapped functions (`useCallback(() => …)`) and parenthesised
+  casts (`((x) => x) as T`).
+- **Class fields and object members.** TypeScript reports both as a `Field`
+  or `Property`, and `h: () => void` (a type) starts exactly like
+  `h: () => {}` (a value), so the parent's kind alone cannot decide: a type
+  literal can sit under a variable's annotation, a field or an interface's
+  property. Each node hands its children a *context*: a class body's members
+  are `class`; a variable's, or a member's, children are `object` only when
+  they start after its `=` (a class field) or its `:` (an object member), so
+  the members of an annotation's type, which start before it, are not; every
+  other parent gives `none`. A `class` member is a function by the arrow-const
+  scanner, unless `abstract` or `declare` precedes its `=`; an `object` member
+  when what follows its `:` is, a `(` first meaning a getter or method. Both
+  are keyed as `method`. A flat provider carries no parents, so no member gets
+  a lens there. Unverified until the real-editor pass: a class expression,
+  `export default {…}`, `module.exports = {…}` and objects in arrays.
 - **The lens carries an address; the click re-resolves.** A lens drawn before an
   edit can be clicked after it. The click re-fetches symbols and re-matches on
   `(container, name, kind)`: a candidate overlapping the recorded range (nearest

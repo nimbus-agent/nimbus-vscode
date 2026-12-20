@@ -319,3 +319,43 @@ export function insideBindingPattern(before: string): boolean {
   }
   return open.some((b) => b === "{" || b === "[");
 }
+
+/** The initialiser's `=` in a symbol's own text (capped), or -1. */
+export function initializerOffset(text: string): number {
+  return findInitializer(text.slice(0, SCAN_CAP));
+}
+
+/**
+ * The `:` before an object member's value (`a: …`, `'a-b': …`, `[k]: …`) at
+ * depth 0 in its own text (capped); -1 when there is none, or when a `(`, `=`,
+ * `{`, `,` or `;` comes first — a getter (`get x(): T {}`) or a method is not
+ * a member with a value.
+ */
+export function propertyColonOffset(text: string): number {
+  const s = text.slice(0, SCAN_CAP);
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i] ?? "";
+    if (c === "/" && (s[i + 1] === "/" || s[i + 1] === "*")) {
+      i = skipComment(s, i);
+      if (i < 0) return -1;
+      continue;
+    }
+    if (isQuote(c) || c === "[") {
+      i = c === "[" ? skipGroup(s, i) : skipString(s, i);
+      if (i < 0) return -1;
+      continue;
+    }
+    if (c === ":") return i;
+    if ("(={,;".includes(c)) return -1;
+    i++;
+  }
+  return -1;
+}
+
+/** An object member whose value starts as a function (`a: () => 1`, `[k]: function () {}`). */
+export function propertyStartsAsFunction(text: string, opts: { jsx: boolean }): boolean {
+  const s = text.slice(0, SCAN_CAP);
+  const colon = propertyColonOffset(s);
+  return colon >= 0 && headIsFunction(s, colon + 1, opts.jsx);
+}

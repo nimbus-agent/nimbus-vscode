@@ -1,7 +1,14 @@
 import * as vscode from "vscode";
 
 import type { Logger } from "../logging.js";
-import { insideBindingPattern, SCAN_CAP, startsAsFunction } from "./arrow-const.js";
+import {
+  initializerOffset,
+  insideBindingPattern,
+  propertyColonOffset,
+  propertyStartsAsFunction,
+  SCAN_CAP,
+  startsAsFunction,
+} from "./arrow-const.js";
 import {
   collectCandidates,
   type FunctionCandidate,
@@ -106,13 +113,86 @@ function declaresFunction(range: { start: Point; end: Point }, source: SourceTex
   return !insideBindingPattern(source.text.slice(Math.max(0, from - SCAN_CAP), from));
 }
 
+// Where a symbol sits, for telling a value from a type: `h: () => void` and
+// `h: () => {}` start alike, and a type literal can sit under a variable's
+// annotation, a field or an interface. A class's members are `class`; a
+// member of an object literal that is a value is `object`; anything else is
+// `none`. A parent hands its children a context; an `object` one applies only
+// to children that start after the parent's `=` (or, for a member, its `:`),
+// so the members of an annotation's type, which start before it, are `none`.
+type LensContext = "class" | "object" | "none";
+type ChildContext =
+  | { readonly kind: "class" }
+  | { readonly kind: "object"; readonly after: number }
+  | { readonly kind: "none" };
+const NO_CONTEXT: ChildContext = { kind: "none" };
+
+type Span = { start: Point; end: Point };
+
+function ownText(range: Span, source: SourceText): { from: number; text: string } {
+  const from = source.offsetAt(range.start.line, range.start.character);
+  const to = source.offsetAt(range.end.line, range.end.character);
+  return { from, text: source.text.slice(from, Math.min(to, from + SCAN_CAP)) };
+}
+
+function contextOf(given: ChildContext, range: Span, source: SourceText | undefined): LensContext {
+  if (source === undefined || given.kind === "none") return "none";
+  if (given.kind === "class") return "class";
+  return source.offsetAt(range.start.line, range.start.character) > given.after ? "object" : "none";
+}
+
+const isMember = (kind: unknown): boolean =>
+  kind === vscode.SymbolKind.Field || kind === vscode.SymbolKind.Property;
+
+/** The children's context: a value region after this symbol's `=` or `:`, a class body, or none. */
+function childContextOf(
+  kind: unknown,
+  own: LensContext,
+  range: Span,
+  source: SourceText | undefined,
+): ChildContext {
+  if (source === undefined) return NO_CONTEXT;
+  if (kind === vscode.SymbolKind.Class) return { kind: "class" };
+  const valueStart = (offset: (text: string) => number): ChildContext => {
+    const { from, text } = ownText(range, source);
+    const at = offset(text);
+    return at < 0 ? NO_CONTEXT : { kind: "object", after: from + at };
+  };
+  if (kind === vscode.SymbolKind.Variable || kind === vscode.SymbolKind.Constant) {
+    return valueStart(initializerOffset);
+  }
+  if (!isMember(kind)) return NO_CONTEXT;
+  if (own === "class") return valueStart(initializerOffset);
+  if (own === "object") return valueStart(propertyColonOffset);
+  return NO_CONTEXT;
+}
+
+/** A class field holding a function; an `abstract` or `declare` one has no body to ask about. */
+function classFieldIsFunction(range: Span, source: SourceText): boolean {
+  const { text } = ownText(range, source);
+  if (!startsAsFunction(text, { jsx: source.jsx })) return false;
+  return !/\b(?:abstract|declare)\b/.test(text.slice(0, initializerOffset(text)));
+}
+
+function memberKind(range: Span, source: SourceText, own: LensContext): SymbolKindName {
+  if (own === "class") return classFieldIsFunction(range, source) ? "method" : "other";
+  if (own === "object") {
+    return propertyStartsAsFunction(ownText(range, source).text, { jsx: source.jsx })
+      ? "method"
+      : "other";
+  }
+  return "other";
+}
+
 function kindOf(
   kind: unknown,
-  range: { start: Point; end: Point },
+  range: Span,
   source: SourceText | undefined,
+  own: LensContext = "none",
 ): SymbolKindName {
   const named = kindName(kind);
   if (named !== "other" || source === undefined) return named;
+  if (isMember(kind)) return memberKind(range, source, own);
   if (kind !== vscode.SymbolKind.Variable && kind !== vscode.SymbolKind.Constant) return named;
   return declaresFunction(range, source) ? "function" : "other";
 }
@@ -120,7 +200,12 @@ function kindOf(
 // `parent` is the full ancestor path ("One.A"), not just the parent's name:
 // One.A.init and Two.A.init must key apart, or deleting one would let its
 // stale lens re-match the other as the "unique" survivor.
-function toNode(raw: unknown, parent: string, source?: SourceText): SymbolNode | undefined {
+function toNode(
+  raw: unknown,
+  parent: string,
+  source?: SourceText,
+  given: ChildContext = NO_CONTEXT,
+): SymbolNode | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const s = raw as Record<string, unknown>;
   if (typeof s.name !== "string") return undefined;
@@ -144,6 +229,7 @@ function toNode(raw: unknown, parent: string, source?: SourceText): SymbolNode |
   }
   const range = rangeOf(s.range);
   if (range === undefined) return undefined;
+  const own = contextOf(given, range, source);
   // A FLAT provider's results arrive merged too — `children: []` beside the
   // provider's own `containerName` — so at top level that name is the only
   // container there is; a real tree leaves it "".
@@ -151,7 +237,7 @@ function toNode(raw: unknown, parent: string, source?: SourceText): SymbolNode |
   const container = parent !== "" ? parent : supplied;
   return {
     name: s.name,
-    kind: kindOf(s.kind, range, source),
+    kind: kindOf(s.kind, range, source, own),
     container,
     startLine: range.start.line,
     endLine: range.end.line,
@@ -159,16 +245,22 @@ function toNode(raw: unknown, parent: string, source?: SourceText): SymbolNode |
       s.children,
       container === "" ? s.name : `${container}.${s.name}`,
       source,
+      childContextOf(s.kind, own, range, source),
     ),
   };
 }
 
 /** DocumentSymbol[] | SymbolInformation[] | undefined → plain nodes; junk entries are skipped. */
-export function toSymbolNodes(raw: unknown, parent = "", source?: SourceText): SymbolNode[] {
+export function toSymbolNodes(
+  raw: unknown,
+  parent = "",
+  source?: SourceText,
+  context: ChildContext = NO_CONTEXT,
+): SymbolNode[] {
   if (!Array.isArray(raw)) return [];
   const nodes: SymbolNode[] = [];
   for (const entry of raw) {
-    const node = toNode(entry, parent, source);
+    const node = toNode(entry, parent, source, context);
     if (node !== undefined) nodes.push(node);
   }
   return nodes;

@@ -188,7 +188,15 @@ item below says only "VS Code" is unchecked, that is why.
     default;
   - *Attach Enclosing Function to Ask* inside an arrow const;
   - `const a = () => 1, b = () => 2` on one line giving one lens;
-  - lens refresh on large files.
+  - lens refresh on large files;
+  - whether TypeScript reports a class property as a `Field` or a `Property`
+    (both are accepted), and lenses on `handle = () => {}` in a class, on
+    `{ onClick: () => {} }` in a `const`, on a nested object's member and on a
+    class field's object; none on an interface member, on
+    `const x: { h: () => void } = …`'s type, on an `abstract` field or on a
+    getter;
+  - what a class expression, `export default {…}`, `module.exports = {…}` and
+    an object in an array get (not promised).
 - **Faster attaching.** The round of 2026-12-14 drove the `@` dropdown, the
   suggested chip and Search's *Attach to Ask*, in Antigravity. Not yet
   checked:
