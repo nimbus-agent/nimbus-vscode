@@ -7,6 +7,7 @@ import {
 } from "../../src/egress/gate.js";
 import {
   type CancellableRunner,
+  cancellableRunnerFrom,
   EgressCancelled,
   FAN_OUT_TIMEOUT_MS,
   GatewayNotConnected,
@@ -139,5 +140,45 @@ describe("the compare kind always prompts", () => {
     expect(await createEgressGate(deps).check("compare", "q", META)).toBe("send");
     expect(shown[0]).toEqual(["Send", "Show full text"]);
     expect(skipReads).toBe(0);
+  });
+});
+
+describe("cancellableRunnerFrom", () => {
+  type Listener = () => void;
+  function token() {
+    let listener: Listener | undefined;
+    let disposed = 0;
+    return {
+      fire: () => listener?.(),
+      disposed: () => disposed,
+      token: {
+        onCancellationRequested: (cb: Listener) => {
+          listener = cb;
+          return {
+            dispose: () => {
+              disposed++;
+            },
+          };
+        },
+      },
+    };
+  }
+
+  test("a cancel resolves at once and the late result is swallowed", async () => {
+    const t = token();
+    let finish: (v: string) => void = () => {};
+    const run = cancellableRunnerFrom((_title, body) => body(t.token));
+    const p = run("x", () => new Promise<string>((r) => (finish = r)));
+    t.fire();
+    expect(await p).toBe("cancelled");
+    finish("late");
+    await Promise.resolve();
+    expect(t.disposed()).toBe(1);
+  });
+
+  test("a settled body resolves or rejects as itself", async () => {
+    const run = cancellableRunnerFrom((_title, body) => body(token().token));
+    expect(await run("x", async () => "v")).toBe("v");
+    await expect(run("x", async () => Promise.reject(new Error("e")))).rejects.toThrow("e");
   });
 });

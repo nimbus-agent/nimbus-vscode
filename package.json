@@ -15,11 +15,12 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. Everything else works.",
+      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. The workspace-level nimbus.agents setting is ignored too, so a repository cannot choose which agents Compare Agents… or the Agents view send to. Everything else works.",
       "restrictedConfigurations": [
         "nimbus.socketPath",
         "nimbus.autoStartGateway",
-        "nimbus.branch.forgeHosts"
+        "nimbus.branch.forgeHosts",
+        "nimbus.agents"
       ]
     }
   },
@@ -603,6 +604,12 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.compareAgents",
+        "title": "Compare Agents…",
+        "category": "Nimbus",
+        "icon": "$(split-horizontal)"
+      },
+      {
         "command": "nimbus.showExtensionRegistries",
         "title": "Show Extension Registries",
         "category": "Nimbus"
@@ -1167,6 +1174,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "nimbus.compareAgents",
+          "when": "view == nimbus.agentsView",
+          "group": "navigation"
+        },
         {
           "command": "nimbus.refreshAudit",
           "when": "view == nimbus.auditView",
