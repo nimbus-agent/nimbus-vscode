@@ -2636,6 +2636,37 @@ clusters it has seen keep coming up in watched chat channels (`tribal.list`).
 - **Not done:** streaming each answer as it comes, follow-ups, and a
   model-judged ranking.
 
+### Workflow authoring
+
+*Open Workflow as JSON…*, *Save Workflow from This Editor* and *Delete
+Workflow…* (`src/workflows/authoring.ts`, `authoring-commands.ts`).
+
+- **The Gateway validates.** The roadmap held authoring back because
+  `steps_json` was opaque at save time. Since the Gateway's Phase 10 it is not:
+  `parseWorkflowSteps` runs at `workflow.save` and again at every run, refusing
+  an unknown key, a forbidden write tool or a bad reference with `-32602`. The
+  client's JSDoc still says it does not parse — a stale comment. The editor
+  shows the Gateway's refusal (one line, escaped) and checks only the shape it
+  needs to count steps, plus the one mistake the Gateway forgives silently: a
+  model step with no `run` prompt is *dropped*, not refused.
+- **JSON, not YAML.** The CLI reads YAML; a bundled YAML parser was rejected.
+  A JSON document of the same shape (`name`, `description`, `steps`) is valid
+  YAML, so the CLI takes what the editor writes.
+- **What a save does that the user cannot see.** A save never keeps a schedule,
+  and only a `cli` or `ui` connection may set one; the editor cannot read
+  schedules either (`workflow.scheduleList` is untyped). A save that changes
+  the steps changes the hash standing approvals are bound to, makes a blocked
+  run unresumable and resets learned suggestions. The modal states each of
+  these whenever it could apply — the schedule as an *if* — and counts the
+  live or paused standing approvals by name.
+- **What is sent.** The name, description and steps parsed before the modal,
+  never the buffer as it is after. `workflowList` is read again just before the
+  save; a workflow that appeared, vanished or changed `updated_at` meanwhile
+  stops it (a conditional save is a Gateway ask). One client is pinned; there
+  is no Retry, since a timed-out save may have landed.
+- **Restricted Mode.** Only an untitled document can be saved, so a file a
+  repository ships cannot become a workflow by a click.
+
 ### Standing approvals, read-only
 
 A standing approval lets a saved workflow's write step run without a prompt,

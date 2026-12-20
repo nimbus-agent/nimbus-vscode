@@ -494,6 +494,13 @@ incidents. It found and fixed seven defects:
   fenced; *Diff Two Answers* asks which two. Cancel while waiting (no tab).
   With an unknown agent id, that agent's section says it failed, the others
   stand.
+- **Workflow authoring.** Not yet driven in a real editor. On any Gateway:
+  *Open Workflow as JSON…* → *New workflow…*, then *Save Workflow from This
+  Editor* from the title-bar button (modal says new, 1 model step), then run
+  it; open it again, change a step, save (modal says replace and names the
+  schedule); a `prompt:` step is refused before any call; save the same text
+  twice (*No changes to save*); *Delete Workflow…* from its row. In Restricted
+  Mode, a saved `.json` file is refused and an untitled one saved.
 - **Standing approvals.** Not yet driven in a real editor, and the demo Gateway
   has no rules, fires or suggestions: a real install with one rule
   (`nimbus approve add --workflow <name> --step <n>`) is needed. Check:
