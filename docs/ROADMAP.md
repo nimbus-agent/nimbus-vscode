@@ -236,9 +236,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 - **`/oncall` in the `@nimbus` participant, and a streamed on-call brief** · *reachable* —
   the participant has no on-call command, and the brief is one gated call that
   answers whole, as the other briefs do.
-- **Who is on call, by service** · *reachable* — `oncall.now({ service })` for one
-  service's rotation, beside the service in the panel and in the Show Who Is On
-  Call tab. The chip and the tab read every schedule today.
 - **Share a session or an answer** · *reachable* — `share.create` and its reads; sending it is
   an outbound action, so it goes through the pre-flight gate.
 

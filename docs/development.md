@@ -421,6 +421,17 @@ incidents. It found and fixed seven defects:
   summary on connect; the tab's commands and *Open in Terminal* typing without
   running; the item going once the proposal is approved at the terminal; the
   quick-menu toggle; a Gateway without `approvals.list`.
+- **Who is on call, by service.** Not driven in a real editor yet. Needs a
+  repository whose service is in the catalog and, for an exact match, a
+  `[ci.service.<id>]` binding with its PagerDuty services in `nimbus.toml`. To
+  check: the line under each of the first three services (names, *until*,
+  *next*, a stale source); a loose match by schedule name labelled with it;
+  *Nobody on call for…* and *No rotation matched to…*; no line on a Gateway
+  with no schedule indexed; the line opening `On call — <service>.md`; *Show
+  Who Is On Call for…* from the palette (this repository's services first,
+  *Type a name…*), and *Choose Another…* after a `no_match`; an incident row
+  with a service offering it and one without not; the lines going on
+  disconnect and coming back on reconnect; no slower file switches.
 
 ## Conventions
 

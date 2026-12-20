@@ -115,7 +115,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
 | `src/approvals/` | The read-only approvals queue. Pure `client.ts` (the `ApprovalsClientLike` seam: `approvalsList` and `approvalsGet` only, and the error classifier that reads the `ERR_*` token from the error's data), `queue-cache.ts` (one list read at a time, as the on-call cache), `item.ts` (the status-bar item), `notify.ts` (which proposals notify), `render.ts` (the pick rows, the detail tab and the command text), `controller.ts` (the polling) and `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *The approvals queue, read-only*. |
-| `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
+| `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*, and *On call — <service>.md*), `service-cache.ts` (`oncall.now({ service })` per service, sharing `now-cache.ts`'s latch), `service-line.ts` (exact vs loose, and the context panel's line), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
 | `src/incidents/` | The Incidents view (`nimbus.incidentsView`, Phase 7, PR 2). Pure `client.ts` (the `IncidentsClientLike` seam: `incidentList` / `incidentGet` / `incidentTimeline` / `incidentFindings` and nothing else), `list.ts` (the two reads merged, one status, rows), `incidents-view.ts` (`createDataView`, the host-held row map, the visible-only refresh), `render-record.ts` / `render-timeline.ts` / `render-findings.ts`, `remediate.ts` (command text, never run) and `errors.ts`, plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. See *On call from the editor (PR 2)*. |
 | `src/briefing/` | The morning briefing (Phase 8, PR 2). `client.ts` (the `BriefingClientLike` seam: `briefingLatest` / `briefingList` / `briefingGet` / `briefingStatus` and nothing else, the error classifier, and the one latch the four methods share), pure `render.ts` (the extension's header, the freshness lines, the Gateway's Markdown fenced, the no-run messages) and `pick.ts` (the earlier-briefings items), plus `commands.ts` over injected deps. No `vscode`, reaches no model, writes nothing, so outside the pre-flight gate. See *Your team and your day (PR 2)*. |
 | `src/tour/` | *Show a Tour…* (Phase 8, PR 2). `client.ts` (`TourClientLike`: `tourPlan` only, and the two refusal sentences), pure `render.ts` (the tab, and `commandBlock`, the allowlist a step's command must pass to be shown), plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. |
@@ -2190,6 +2190,56 @@ logged beyond counts and error messages: a read names people.
   services and nothing else, since the Gateway answers the shift without the
   service filter and the other sections would read as "nothing happened" when
   they were never asked.
+
+## Who is on call, by service
+
+The context panel's Service section, *Show Who Is On Call for…* and an
+incident row ask `oncall.now({ service })` for one service. Like the chip, it
+reads the local index, reaches no model and writes nothing, so it sits outside
+the pre-flight gate. The owner's two moments are "something is going wrong"
+and "a client needs a change fast", so the answer sits where they already are,
+with no pick first.
+
+- **A read per service, not the chip's answer regrouped.** Grouping the chip's
+  unfiltered shifts by their `serviceIds` / `serviceNames` was rejected: it sees
+  only services PagerDuty links to a schedule, not the Gateway's own
+  `[ci.service.<id>]` bindings, so many repositories would show nothing when
+  there is an answer.
+- **The cache.** `src/oncall/service-cache.ts`, beside the chip's: keyed by the
+  exact string sent, 5-minute TTL, one read in flight per key, a 30 s backoff
+  per key, at most 50 keys. It shares the chip's `oncall.now` latch, so both
+  caches are cleared in the same place — on connect and *Refresh Services*
+  (`dropServiceCaches`) and on disconnect, where the chip's own clear lifts the
+  shared latch. The connection is checked before a stored read is reused. A
+  `-32602` is logged there, once per read, since the panel's Service section is
+  uncached and re-collected on every tick.
+- **Exact and loose matches.** The Gateway's `resolvedVia` names the step that
+  matched, not whether it matched by equality or containment (its
+  `service_name` and `schedule_or_policy` steps fall back to "contains"). The
+  editor decides: `binding` and `service_id` are exact; the other two are exact
+  only when a returned shift (current or next) carries a name equal to the
+  term, trimmed and case-insensitive. Anything else is **loose**, and is shown
+  rather than hidden (the owner's pick), labelled with what it matched —
+  `On call (schedule "Payroll primary"): Dana` — so a wrong match is visible at
+  a glance; with no matching name to show it reads *loose match*.
+- **The panel line.** One sibling row after each of the first three services,
+  counted apart from the deploy checks, awaited in `serviceSection` like them.
+  `ok` reads *On call: <at most two names, then +N> (until <time>)* with
+  *next: <name>*; `none_on_call` *Nobody on call for <service>* (a warning
+  icon); `no_match` *No rotation matched to <service>*; a stale source adds
+  *schedule data may be old*. `no_data`, an older Gateway, a disconnect and a
+  `-32602` give no row — saying "no schedule" under every service is noise,
+  and a `-32602` is the editor's bug, not news. Any other failure is a
+  transient *Couldn't read who is on call*.
+- **Names.** An e-mail-shaped or blank `userName` reads *someone (name not
+  shown)*, in the panel and in both on-call tabs (the unfiltered tab gained
+  this too); `userEmail` is never read.
+- **The incident entry.** A row whose `service` is a term the read accepts gets
+  `.service` on its `contextValue`; the On-call brief's clause became a regex
+  on `.pagerduty` so it still matches. The command is the palette's own
+  *Show Who Is On Call for…*: the handler resolves the service from the view's
+  last load by the row's id, never the payload, and a row no longer there falls
+  through to the pick.
 
 ## On call from the editor (PR 2)
 
