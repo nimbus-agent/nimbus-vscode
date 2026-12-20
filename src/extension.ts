@@ -2614,7 +2614,12 @@ export function activateWithDeps(
     services: servicePickCatalog,
   });
   register("nimbus.showOncallNow", () => oncallCommands.showNow());
-  register("nimbus.showOncallNowFor", (arg) => oncallCommands.showNowFor(arg));
+  // From an incident row, the service comes from the view's own last load,
+  // never from the payload; a row no longer in it falls through to the pick.
+  register("nimbus.showOncallNowFor", (arg) => {
+    const service = incidents.resolve(arg)?.service;
+    return oncallCommands.showNowFor(service == null ? arg : { service });
+  });
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 

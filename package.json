@@ -1215,7 +1215,12 @@
         },
         {
           "command": "nimbus.brief.oncall",
-          "when": "view == nimbus.incidentsView && viewItem == nimbus.incident.pagerduty",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident\\.pagerduty/",
+          "group": "2_brief"
+        },
+        {
+          "command": "nimbus.showOncallNowFor",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident.*\\.service$/",
           "group": "2_brief"
         },
         {
