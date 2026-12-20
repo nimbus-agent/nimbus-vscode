@@ -6,6 +6,7 @@ import type { CostGetOptions, CostRead } from "./cache.js";
 import { COST_WHY_METHOD, type CostPeriod, validateCostTarget } from "./client.js";
 
 export { validateCostTarget };
+
 import { costTitle, emptyCostMessage, renderCost } from "./render.js";
 
 // *Show Cost of a Service…*: from a panel row (its service, 14 days, through
