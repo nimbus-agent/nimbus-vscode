@@ -421,17 +421,22 @@ incidents. It found and fixed seven defects:
   summary on connect; the tab's commands and *Open in Terminal* typing without
   running; the item going once the proposal is approved at the terminal; the
   quick-menu toggle; a Gateway without `approvals.list`.
-- **Who is on call, by service.** Not driven in a real editor yet. Needs a
-  repository whose service is in the catalog and, for an exact match, a
-  `[ci.service.<id>]` binding with its PagerDuty services in `nimbus.toml`. To
-  check: the line under each of the first three services (names, *until*,
-  *next*, a stale source); a loose match by schedule name labelled with it;
-  *Nobody on call for…* and *No rotation matched to…*; no line on a Gateway
-  with no schedule indexed; the line opening `On call — <service>.md`; *Show
-  Who Is On Call for…* from the palette (this repository's services first,
-  *Type a name…*), and *Choose Another…* after a `no_match`; an incident row
-  with a service offering it and one without not; the lines going on
-  disconnect and coming back on reconnect; no slower file switches.
+- **Who is on call, by service.** Driven against the demo Gateway on
+  2026-12-20, from a repository whose remote is a catalog service's, with three
+  more services bound to it: one exact by binding, one loose by service name,
+  one loose by schedule name, one with no rotation. Confirmed: the line under
+  the first three services only (names, *you*, *until*), the two loose lines
+  labelled with what they matched, the line opening `On call — <service>.md`
+  led by how it matched, *Show Who Is On Call for…* from the palette (this
+  repository's services first, *Type a name…*), *No rotation matched* with the
+  known names, the binding hint and *Choose Another…*, an incident row with a
+  service offering it and opening that service without a pick, the lines going
+  on disconnect and coming back on reconnect, and file switches showing the
+  lines in about 250–300 ms from the cache. Not yet checked, since the demo has
+  none of them:
+  - *Nobody on call for…*, a stale source, and *next:*;
+  - an incident row without a service offering no entry;
+  - no line on a Gateway with no schedule indexed.
 
 ## Conventions
 
