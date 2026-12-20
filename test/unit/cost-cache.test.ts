@@ -204,6 +204,42 @@ describe("createCostCache", () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
+  it("a caller that joined an in-flight read also re-reads after clear()", async () => {
+    let release: (r: CostWhyResult) => void = () => undefined;
+    const s = setup(
+      () =>
+        new Promise<CostWhyResult>((r) => {
+          release = r;
+        }),
+    );
+    const fresh = { ...report, services: ["new"] } as CostWhyResult;
+    const first = s.cache.get("pay", "14d");
+    const joiner = s.cache.get("pay", "14d");
+    s.cache.clear();
+    s.swap({ costWhy: vi.fn(async () => fresh) });
+    release(report);
+    expect(await first).toEqual({ kind: "ok", result: fresh, at: 0 });
+    expect(await joiner).toEqual({ kind: "ok", result: fresh, at: 0 });
+  });
+
+  it("an uncached read finishing after clear() re-reads through the live client", async () => {
+    let release: (r: CostWhyResult) => void = () => undefined;
+    const s = setup(
+      () =>
+        new Promise<CostWhyResult>((r) => {
+          release = r;
+        }),
+    );
+    const fresh = { ...report, services: ["new"] } as CostWhyResult;
+    const p = s.cache.get("pay", "month", { uncached: true, ignoreBackoff: true });
+    s.cache.clear();
+    const second = vi.fn(async () => fresh);
+    s.swap({ costWhy: second });
+    release(report);
+    expect(await p).toEqual({ kind: "ok", result: fresh, at: 0 });
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
   it("onDidFill fires once per stored ok or unknown-target read, not for a reused one", async () => {
     const s = setup(async (p) => {
       if (p.target === "nope") throw rpc(-32602, "unknown");

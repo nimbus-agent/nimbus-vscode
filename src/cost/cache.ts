@@ -175,7 +175,12 @@ export function createCostCache(deps: CostCacheDeps): CostCache {
     ) {
       return e.failure.read;
     }
-    if (e.inflight !== undefined) return await e.inflight;
+    if (e.inflight !== undefined) {
+      // A joiner checks for a clear too: the read it joined may be the previous Gateway's.
+      const joined = epoch;
+      const r = await e.inflight;
+      return joined === epoch ? r : await get(target, period, opts);
+    }
     const mine = epoch;
     const p = (async (): Promise<CostRead> => {
       const { read, answer } = await readOnce(client, target, period, mine);
