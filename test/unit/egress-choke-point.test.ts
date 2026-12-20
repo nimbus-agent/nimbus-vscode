@@ -274,7 +274,7 @@ describe("the contribution record is about you only", () => {
 // no model, so they sit outside the gate. Nothing under their folders may reach
 // a gated call, import the choke point, or run anything in a terminal.
 describe("briefing, tour, people and cost reach no gated call", () => {
-  const DIRS = ["briefing", "tour", "people", "cost"].map((d) => join(SRC, d));
+  const DIRS = ["briefing", "tour", "people", "cost", "standing"].map((d) => join(SRC, d));
   const files = (): string[] => DIRS.flatMap((d) => listTsFiles(d));
 
   test("no file under src/briefing/, src/tour/ or src/people/ imports the gate or makes a gated call", () => {
@@ -310,7 +310,24 @@ describe("briefing, tour, people and cost reach no gated call", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("the scan sees the briefing, tour, people and cost files", () => {
+  test("no file under src/ names a standing-approval write", () => {
+    // Creating, resuming, pausing, revoking and dismissing stay at the terminal;
+    // the Gateway does not gate the last three by connection kind.
+    const verbs = ["Add", "Pause", "Resume", "Revoke", "DismissSuggestion"];
+    const needles = [
+      ...verbs.map((v) => ["standing", v].join("")),
+      ...verbs.map((v) => ["standing", v[0]?.toLowerCase() + v.slice(1)].join(".")),
+    ];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(needles).toContain(["standing", "dismissSuggestion"].join("."));
+    expect(offenders).toEqual([]);
+  });
+
+  test("the scan sees the briefing, tour, people, cost and standing files", () => {
     for (const d of DIRS) expect(listTsFiles(d).length, d).toBeGreaterThan(0);
   });
 });

@@ -457,6 +457,17 @@ incidents. It found and fixed seven defects:
   - *Nobody on call for…*, a stale source, and *next:*;
   - an incident row without a service offering no entry;
   - no line on a Gateway with no schedule indexed.
+- **Standing approvals.** Not yet driven in a real editor, and the demo Gateway
+  has no rules, fires or suggestions: a real install with one rule
+  (`nimbus approve add --workflow <name> --step <n>`) is needed. Check:
+  - the Workflows view's *Standing approvals* group loading on expand, live
+    first, and a row opening `Standing approval — <workflow>.md`;
+  - the tab's Scope naming fields without values, the fires newest first, and
+    the terminal lines matching the rule's state;
+  - *Show Standing Approvals…* from the palette with the view closed;
+  - a rule revoked at the terminal after the list: opening it says it is gone
+    and the view refreshes;
+  - *Suggestions* after approving the same step a few times.
 - **The day briefs in chat.** Not yet driven in a real editor. In the Chat
   view, against the demo Gateway, check:
   - `/oncall`, `/oncall <service>` and `/oncall incident <index item id>`

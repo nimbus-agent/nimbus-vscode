@@ -213,6 +213,7 @@ import type { SessionSummary } from "./sidebar/sessions.js";
 import { createSessionsView } from "./sidebar/sessions-view.js";
 import { applyThemeIcons, type SidebarView } from "./sidebar/tree-view.js";
 import { createWorkflowsView } from "./sidebar/workflows-view.js";
+import { createStandingCommands } from "./standing/commands.js";
 import {
   createEgressStatusBarController,
   type EgressBadgeInputs,
@@ -1547,9 +1548,17 @@ export function activateWithDeps(
   });
   // Read-only: workflowList / workflowListRuns reach no model, so this view
   // stays clear of the egress pre-flight gate by construction.
+  // The live client, or undefined unless connected; read per call, never captured.
+  // Declared here, before the first view that reads it.
+  const connectedClient = (): NimbusClient | undefined =>
+    connection.current().kind === "connected" ? nimbus() : undefined;
+  // The standing-approval reads (standing.list / show / fires / suggestions)
+  // also reach no model and write nothing; the latch is the per-connection one.
   const workflowsView = createWorkflowsView({
     connection,
-    getClient: () => nimbus(),
+    getClient: connectedClient,
+    standing: connectedClient,
+    latch: unsupportedLatch,
   });
   const gitApi = deps.git ?? createRealGitApi(log);
   // The forge repository a path (a file, or a repository root) belongs to, read
@@ -1605,9 +1614,6 @@ export function activateWithDeps(
   // this, since Your branch does not hand the registry an empty list on
   // reconnect; it only stops resolving its old rows.
   const knownPeople = createKnownPeople();
-  // The live client, or undefined unless connected; read per call, never captured.
-  const connectedClient = (): NimbusClient | undefined =>
-    connection.current().kind === "connected" ? nimbus() : undefined;
   const personCache = createPersonCache({
     client: connectedClient,
     now: () => Date.now(),
@@ -2645,6 +2651,16 @@ export function activateWithDeps(
     services: servicePickCatalog,
   });
   register("nimbus.showCostFor", (arg) => costCommands.showCostFor(arg));
+  // Standing approvals: the four reads only, no model, so outside the gate.
+  const standingCommands = createStandingCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    resolve: (key) => workflowsView.resolveStandingRule(key),
+    refreshView: () => workflowsView.refresh(),
+  });
+  register("nimbus.showStandingApprovals", () => standingCommands.showAll());
+  register("nimbus.showStandingApproval", (arg) => standingCommands.showOne(arg));
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 

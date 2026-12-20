@@ -219,9 +219,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   first.
 - **Marketplace, browse-only** · *reachable* — `registry.list` / `search` / `info`; install is
   a copied `nimbus extension install` command.
-- **Schedules and standing rules, read-only** · *reachable* — `standing.list` / `show` /
-  `fires` / `suggestions` in the Workflows view; creating or resuming a rule
-  stays at the terminal.
 - **Memory and tribal knowledge** · *reachable* — `memory.list`, `tribal.list`.
 - **Share a session or an answer** · *reachable* — `share.create` and its reads; sending it is
   an outbound action, so it goes through the pre-flight gate.
@@ -232,6 +229,10 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 phases moved to [Part 1](#part-1--no-new-gateway-and-no-new-client) with their
 numbers, and its *Later* items joined [Later (Part 1)](#later-part-1). Since then:
 
+- **Schedules, read-only** · *needs a client release* — what `nimbus schedule list`
+  shows: each scheduled workflow's next and last fire, and any run waiting for
+  you. Standing approvals shipped in the Workflows view on 2026-12-20; the
+  schedule read is not typed in client 0.26.0.
 - **An incident's debt and the advisory status, read-only** · *needs a client
   release* — `incident.debt` and the advisory switch's status. The client does not
   type either (it calls them owner-write or CLI-shaped), and it is not known
@@ -307,6 +308,7 @@ which owns the width of the client surface.
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
 | A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
+| A typed `schedule.list` (scheduled workflows: next and last fire, runs waiting for you) | *Schedules, read-only* in the Workflows view |
 | A reply over the 1 MB line limit failing only its own call, not the whole connection (today the reader latches and every call in flight fails with it; seen 2026-12-15, when one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together) | Every view |
 
 `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every other method the earlier table
