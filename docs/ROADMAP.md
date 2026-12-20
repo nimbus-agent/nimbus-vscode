@@ -204,8 +204,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
-- **Raw SQL query panel** — revisits the no-raw-SQL rule deliberately, with
-  `no-raw-sql-guard.test.ts` changed on purpose, not worked around.
 - **Class fields and object-literal arrows for the lens** — `onClick = () => …`
   in a class and `{ f: () => 1 }` are reported as properties, so they get no
   *Ask Nimbus* lens; arrow-function consts got one on 2026-12-20. Their symbol

@@ -480,6 +480,13 @@ incidents. It found and fixed seven defects:
   the status lines and that an address in a summary reads *(an address)*; with
   `[tribal] enabled = true` and a watched channel, the status pick and the
   counts.
+- **Raw SQL panel.** Not yet driven in a real editor. Open an untitled
+  document, set its language to SQL, type `SELECT count(*) AS n, source FROM
+  item GROUP BY source`, run *Run SQL on the Local Index…* from the editor
+  menu; then a query returning more than 500 rows (the "more than 500" line);
+  `SELECT 1; SELECT 2` (refused before any call); `SELECT 'delete'` (the
+  Gateway's forbidden-keyword refusal, with the note); a query on `person`
+  (addresses replaced). In Restricted Mode the input box opens pre-filled.
 - **Compare agents.** Not yet driven in a real editor. Set `nimbus.agents` to
   one or two agents the Gateway knows; *Compare Agents…* from the Agents
   view's title button, with a selection (pre-filled); pick three; the preview
