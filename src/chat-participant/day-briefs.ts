@@ -293,48 +293,53 @@ async function untilCancelled<T>(
   }
 }
 
-function failureText(
-  id: DayId,
-  e: unknown,
-  params: unknown,
-  sink: ChatResponseSink,
-  deps: DayBriefDeps,
-): string {
+type Failure = { text: string; button?: { title: string; command: string } };
+
+const ONCALL_IDENTITY_TOKEN = "ERR_ONCALL_IDENTITY_UNRESOLVED";
+// The palette's sentence offers its picker; chat has the commands instead.
+const ONCALL_IDENTITY_IN_CHAT =
+  'Nimbus could not tell which indexed person you are, so it cannot find the incidents assigned to you. Set me_person_id under [user] in nimbus.toml ("nimbus people list" shows yours), or ask for one with `/oncall <service>` or `/oncall incident <index item id>`.';
+
+/** What chat says for a failure, and the button that follows it, if any. */
+function failureText(id: DayId, e: unknown, params: unknown, deps: DayBriefDeps): Failure {
   const info = DAY[id];
   if (isMethodNotFound(e)) {
     deps.log.info(`${info.method} is not on this Gateway; latched`);
     deps.latch.set(info.method, info.unsupported);
-    return info.unsupported;
+    return { text: info.unsupported };
   }
   const token = rpcErrorToken(e);
   if (id === "oncall") {
     const refusal = oncallRefusal(token, params as OncallParams);
     if (refusal !== undefined) {
       deps.log.info(`${info.method} refused: ${oneLine(errMsg(e))}`);
-      return refusal.message;
+      return { text: token === ONCALL_IDENTITY_TOKEN ? ONCALL_IDENTITY_IN_CHAT : refusal.message };
     }
   }
   if (id === "standup" && token === STANDUP_IDENTITY_TOKEN) {
     deps.log.info(`${info.method} refused: ${oneLine(errMsg(e))}`);
-    return STANDUP_IDENTITY_UNRESOLVED;
+    return { text: STANDUP_IDENTITY_UNRESOLVED };
   }
   if (jsonRpcErrorCode(e) === -32602) {
     deps.log.info(`${info.method} rejected the request: ${oneLine(errMsg(e))}`);
     const service = (params as ExcellenceParams).service;
     if (id === "excellence" && service !== undefined && errMsg(e).includes(NOT_DECLARED)) {
-      sink.button(briefSpec("excellence").label, EXCELLENCE_COMMAND);
-      return `${proseLine(service, 64)} is not declared in the Gateway's config, so Nimbus cannot measure it. Choose another service:`;
+      return {
+        text: `${proseLine(service, 64)} is not declared in the Gateway's config, so Nimbus cannot measure it. Choose another service:`,
+        button: { title: briefSpec("excellence").label, command: EXCELLENCE_COMMAND },
+      };
     }
-    return ARGUMENT_REFUSED;
+    return { text: ARGUMENT_REFUSED };
   }
   if (e instanceof AgentTimeoutError) {
     deps.log.warn(`${info.method} timed out`);
-    return id === "oncall"
-      ? ONCALL_TIMEOUT_MESSAGE
-      : `${info.label} did not answer within 2 minutes.`;
+    return {
+      text:
+        id === "oncall" ? ONCALL_TIMEOUT_MESSAGE : `${info.label} did not answer within 2 minutes.`,
+    };
   }
   deps.log.warn(`${info.method} failed: ${oneLine(errMsg(e))}`);
-  return `Nimbus could not build that brief: ${proseLine(errMsg(e), FAILURE_MAX)}`;
+  return { text: `Nimbus could not build that brief: ${proseLine(errMsg(e), FAILURE_MAX)}` };
 }
 
 /** One turn. True only when a call was sent and the turn was not cancelled. */
@@ -361,6 +366,11 @@ export async function runDayBrief(
   const result = await untilCancelled(prepared.send(), cancel);
   if (!result.done || cancel.isCancelled) return false;
   if ("value" in result) sink.markdown(result.value);
-  else sink.markdown(failureText(id, result.error, prepared.params, sink, deps));
+  else {
+    // The sentence first, then the button it introduces.
+    const f = failureText(id, result.error, prepared.params, deps);
+    sink.markdown(f.text);
+    if (f.button !== undefined) sink.button(f.button.title, f.button.command);
+  }
   return true;
 }

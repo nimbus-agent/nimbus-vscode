@@ -475,3 +475,49 @@ describe("runDayBrief", () => {
     expect(h.md).toEqual([]);
   });
 });
+
+describe("runDayBrief: what chat shows, in order", () => {
+  it("the undeclared sentence comes before its button", async () => {
+    const order: string[] = [];
+    const h = harness({
+      excellence: async () => {
+        throw rpcError(-32602, "service `pay` is not a declared service");
+      },
+    });
+    const sink: ChatResponseSink = {
+      markdown: () => order.push("markdown"),
+      progress: () => order.push("progress"),
+      citation: () => undefined,
+      button: () => order.push("button"),
+    };
+    await runDayBrief(
+      {
+        briefs: {
+          excellence: async () => {
+            throw rpcError(-32602, "service `pay` is not a declared service");
+          },
+        },
+      } as unknown as ParticipantClientLike,
+      { prompt: "service pay", command: "excellence", attachments: [] },
+      sink,
+      { latch: h.latch, now: () => NOW, safeUrl, log: h.log },
+      controllableCancel(),
+    );
+    expect(order).toEqual(["progress", "markdown", "button"]);
+  });
+
+  it("an unresolved identity points to the chat forms, not a picker", async () => {
+    const h = harness({
+      oncall: async () => {
+        throw rpcError(-32000, "ERR_ONCALL_IDENTITY_UNRESOLVED: x", {
+          code: "ERR_ONCALL_IDENTITY_UNRESOLVED",
+        });
+      },
+    });
+    await h.run("oncall", "");
+    expect(h.md).toHaveLength(1);
+    expect(h.md[0]).toContain("`/oncall <service>`");
+    expect(h.md[0]).toContain("`/oncall incident <index item id>`");
+    expect(h.md[0]).not.toContain("choose an incident");
+  });
+});
