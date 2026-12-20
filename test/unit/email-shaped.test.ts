@@ -132,3 +132,32 @@ describe("isEmailShaped with invisible characters", () => {
     expect(isEmailShaped(`dana${ch}@acme.com`)).toBe(true);
   });
 });
+
+import { redactAddresses } from "../../src/email-shaped.js";
+
+describe("redactAddresses", () => {
+  it("replaces an address word, keeping the rest and its lines", () => {
+    expect(redactAddresses("ask dana@example.com now")).toBe("ask (an address) now");
+    expect(redactAddresses("a\ndana@example.com,\nb")).toBe("a\n(an address)\nb");
+  });
+
+  it("replaces an address spread with spaces around @ and dots", () => {
+    expect(redactAddresses("mail dana @ example . com today")).toBe("mail (an address) today");
+    expect(redactAddresses("mail dana@example .com")).toBe("mail (an address)");
+  });
+
+  it("an address hidden by an invisible character is caught", () => {
+    expect(redactAddresses("dana@exa\u200bmple.com")).toBe("(an address)");
+  });
+
+  it("leaves prose with @mentions and sentences alone", () => {
+    for (const s of [
+      "asked @dana about auth.ts",
+      "ping @ops. Check logs.",
+      "plain text",
+      "a.b @ c",
+    ]) {
+      expect(redactAddresses(s)).toBe(s);
+    }
+  });
+});

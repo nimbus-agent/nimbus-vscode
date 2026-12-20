@@ -5,7 +5,7 @@ import type {
   StandingShowResult,
   StandingSuggestionsResult,
 } from "@nimbus-dev/client";
-import { rpcErrorToken } from "../rpc-errors.js";
+import { rpcDataToken } from "../rpc-errors.js";
 
 // The four standing-approval reads, and nothing else: creating, resuming,
 // pausing, revoking and dismissing stay at the terminal. All four read the
@@ -35,14 +35,7 @@ export const STANDING_GONE_TOKENS: ReadonlySet<string> = new Set([
 
 /** The `ERR_*` token: the error's `data.code` first, then the usual places. */
 export function standingErrorToken(e: unknown): string | undefined {
-  if (typeof e === "object" && e !== null) {
-    const data: unknown = (e as { data?: unknown }).data;
-    if (typeof data === "object" && data !== null) {
-      const code: unknown = (data as { code?: unknown }).code;
-      if (typeof code === "string" && code.startsWith("ERR_")) return code;
-    }
-  }
-  return rpcErrorToken(e);
+  return rpcDataToken(e);
 }
 
 const RULE_ID = /^sr_[0-9a-f]{16}$/;

@@ -17,6 +17,18 @@ export function rpcErrorToken(e: unknown): string | undefined {
   return /^(ERR_[A-Z0-9_]+)/.exec(message)?.[1];
 }
 
+/** The `ERR_*` token in the error's `data.code` first, then where `rpcErrorToken` looks. */
+export function rpcDataToken(e: unknown): string | undefined {
+  if (typeof e === "object" && e !== null) {
+    const data: unknown = (e as { data?: unknown }).data;
+    if (typeof data === "object" && data !== null) {
+      const code: unknown = (data as { code?: unknown }).code;
+      if (typeof code === "string" && code.startsWith("ERR_")) return code;
+    }
+  }
+  return rpcErrorToken(e);
+}
+
 /** JSON-RPC "method not found": a Gateway that predates the method. */
 export function isMethodNotFound(e: unknown): boolean {
   return jsonRpcErrorCode(e) === -32601;
