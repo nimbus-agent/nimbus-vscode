@@ -4,6 +4,7 @@ import { commands, configProperties, contributes, palette } from "./helpers/mani
 
 const IDS = {
   "nimbus.showOncallNow": "Show Who Is On Call",
+  "nimbus.showOncallNowFor": "Show Who Is On Call for…",
   "nimbus.showOncallHandoff": "Show On-call Handoff",
   "nimbus.showOncallHandoffFor": "Show On-call Handoff for…",
 } as const;

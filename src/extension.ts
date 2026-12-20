@@ -135,6 +135,7 @@ import { createLogger, errMsg, type Logger } from "./logging.js";
 import { createOncallChipController } from "./oncall/chip.js";
 import { createOncallCommands } from "./oncall/commands.js";
 import { createOncallNowCache } from "./oncall/now-cache.js";
+import { createOncallServiceCache } from "./oncall/service-cache.js";
 import { createPeopleCommands } from "./people/commands.js";
 import { createKnownPeople, ownershipPeople } from "./people/known-people.js";
 import { createPersonCache } from "./people/person-cache.js";
@@ -1265,6 +1266,14 @@ export function activateWithDeps(
     log,
     latch: unsupportedLatch,
   });
+  // Who is on call for one service: the context panel's lines and the narrowed
+  // tab. It shares the chip cache's latch, so the two are always cleared together.
+  const oncallServiceCache = createOncallServiceCache({
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    now: () => Date.now(),
+    log,
+    latch: unsupportedLatch,
+  });
   const oncallChip = createOncallChipController({
     item: deps.window.createStatusBarItem(2, 97),
     cache: oncallCache,
@@ -1416,6 +1425,8 @@ export function activateWithDeps(
       return;
     }
     oncallChip.disconnected();
+    // The chip's disconnect cleared its cache and so the shared latch.
+    oncallServiceCache.clear();
     approvals.disconnected();
     if (s.kind === "disconnected" && settings.autoStartGateway() && !autoStartInFlight) {
       beginAutoStart(s.socketPath);
@@ -1595,6 +1606,7 @@ export function activateWithDeps(
     personCache.clear();
     iacDriftCache.clear();
     oncallCache.clear();
+    oncallServiceCache.clear();
     catalogCache.clear();
     deployCheckCache.clear();
     flagsCache.clear();
@@ -1993,6 +2005,7 @@ export function activateWithDeps(
     services: {
       catalog: catalogCache,
       deploy: deployCheckCache,
+      oncall: { get: (service) => oncallServiceCache.get(service) },
       repoUrn: async (repoRoot) => {
         const forge = await forgeForRoot(repoRoot);
         return forge === undefined ? undefined : repoUrn(forge);
@@ -2597,8 +2610,16 @@ export function activateWithDeps(
     client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
     latch: unsupportedLatch,
     firstDeclaredService,
+    readNowFor: (service, opts) => oncallServiceCache.get(service, opts),
+    services: servicePickCatalog,
   });
   register("nimbus.showOncallNow", () => oncallCommands.showNow());
+  // From an incident row, the service comes from the view's own last load,
+  // never from the payload; a row no longer in it falls through to the pick.
+  register("nimbus.showOncallNowFor", (arg) => {
+    const service = incidents.resolve(arg)?.service;
+    return oncallCommands.showNowFor(service == null ? arg : { service });
+  });
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 

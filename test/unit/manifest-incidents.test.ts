@@ -12,7 +12,20 @@ import {
 
 const VIEW = "nimbus.incidentsView";
 const ROW_WHEN = `view == ${VIEW} && viewItem =~ /^nimbus\\.incident/`;
-const PAGERDUTY_WHEN = `view == ${VIEW} && viewItem == nimbus.incident.pagerduty`;
+const PAGERDUTY_WHEN = `view == ${VIEW} && viewItem =~ /^nimbus\\.incident\\.pagerduty/`;
+const SERVICE_WHEN = `view == ${VIEW} && viewItem =~ /^nimbus\\.incident.*\\.service$/`;
+const VALUES = [
+  "nimbus.incident",
+  "nimbus.incident.service",
+  "nimbus.incident.pagerduty",
+  "nimbus.incident.pagerduty.service",
+];
+/** The regex literal at the end of a `when` clause, as VS Code would read it. */
+const whenRegex = (when: string): RegExp => {
+  const m = /=~ \/(.*)\/$/.exec(when);
+  if (m?.[1] === undefined) throw new Error(`no regex in ${when}`);
+  return new RegExp(m[1]);
+};
 
 // id, title, icon (or none).
 const COMMANDS: ReadonlyArray<readonly [string, string, string | undefined]> = [
@@ -96,8 +109,26 @@ describe("extension manifest: the Incidents view", () => {
     expect(brief.map((e) => e.when)).toEqual([PAGERDUTY_WHEN]);
   });
 
+  test("who is on call is offered on rows with a service", () => {
+    const entries = itemContext.filter((e) => e.command === "nimbus.showOncallNowFor");
+    expect(entries.map((e) => e.when)).toEqual([SERVICE_WHEN]);
+  });
+
+  test("each row clause matches exactly the contextValues it should", () => {
+    const matching = (when: string) => VALUES.filter((v) => whenRegex(when).test(v));
+    expect(matching(ROW_WHEN)).toEqual(VALUES);
+    expect(matching(PAGERDUTY_WHEN)).toEqual([
+      "nimbus.incident.pagerduty",
+      "nimbus.incident.pagerduty.service",
+    ]);
+    expect(matching(SERVICE_WHEN)).toEqual([
+      "nimbus.incident.service",
+      "nimbus.incident.pagerduty.service",
+    ]);
+  });
+
   test("nothing else of this view's is in its row context menu", () => {
     const all = itemContext.filter((e) => (e.when ?? "").includes(VIEW));
-    expect(all).toHaveLength(4);
+    expect(all).toHaveLength(5);
   });
 });

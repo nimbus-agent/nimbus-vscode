@@ -179,7 +179,7 @@ describe("incident rows", () => {
     expect(row?.id).toBe("incident:a");
     expect(row?.label).toBe("Title a");
     expect(row?.iconId).toBe("flame");
-    expect(row?.contextValue).toBe("nimbus.incident.pagerduty");
+    expect(row?.contextValue).toBe("nimbus.incident.pagerduty.service");
     expect(row?.command).toEqual({
       command: "nimbus.showIncidentRecord",
       title: "Show Incident Record",
@@ -206,9 +206,22 @@ describe("incident rows", () => {
       ]),
     );
     const child = incidentRows(load, NOW)[0]?.children?.[0];
-    expect(child?.contextValue).toBe("nimbus.incident");
+    expect(child?.contextValue).toBe("nimbus.incident.service");
     expect(child?.iconId).toBe("pass");
     expect(child?.label).toHaveLength(81);
+  });
+
+  it("adds .service only for a service the on-call read accepts", () => {
+    const value = (over: Partial<IncidentSummary>) =>
+      incidentRows(
+        mergeIncidentReads(ok("ok", [sum({ id: "a", ...over })]), ok("none", [])),
+        NOW,
+      )[0]?.contextValue;
+    for (const service of [null, "", "  ", "a\nb", "x".repeat(129)]) {
+      expect(value({ service })).toBe("nimbus.incident.pagerduty");
+      expect(value({ service, triggerService: "jira" })).toBe("nimbus.incident");
+    }
+    expect(value({ service: "pay" })).toBe("nimbus.incident.pagerduty.service");
   });
 
   it("renders each status row", () => {

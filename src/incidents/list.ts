@@ -1,5 +1,6 @@
 import type { IncidentListResult, IncidentSummary } from "@nimbus-dev/client";
 import { noCodicons, plainLine } from "../markdown-text.js";
+import { validateHandoffService } from "../oncall/handoff-window.js";
 import { codeUnitCompare } from "../services/repo-urn.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { SidebarItem } from "../sidebar/tree-view.js";
@@ -114,6 +115,13 @@ function isoOrUnknown(ms: number): string {
   return Number.isNaN(d.getTime()) ? "unknown" : d.toISOString();
 }
 
+/** `.pagerduty` for the On-call brief; `.service` when who is on call can be read for it. */
+function contextValue(s: IncidentSummary): string {
+  const base = s.triggerService === "pagerduty" ? "nimbus.incident.pagerduty" : "nimbus.incident";
+  const hasService = s.service !== null && validateHandoffService(s.service) === undefined;
+  return hasService ? `${base}.service` : base;
+}
+
 function row(s: IncidentSummary, now: number): SidebarItem {
   return {
     id: rowId(s.id),
@@ -121,8 +129,7 @@ function row(s: IncidentSummary, now: number): SidebarItem {
     description: incidentDescription(s, now),
     tooltip: tooltip(s, now),
     iconId: iconFor(s.status),
-    contextValue:
-      s.triggerService === "pagerduty" ? "nimbus.incident.pagerduty" : "nimbus.incident",
+    contextValue: contextValue(s),
     command: {
       command: "nimbus.showIncidentRecord",
       title: "Show Incident Record",
