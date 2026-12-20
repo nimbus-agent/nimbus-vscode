@@ -226,9 +226,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   `fires` / `suggestions` in the Workflows view; creating or resuming a rule
   stays at the terminal.
 - **Memory and tribal knowledge** · *reachable* — `memory.list`, `tribal.list`.
-- **`/oncall` in the `@nimbus` participant, and a streamed on-call brief** · *reachable* —
-  the participant has no on-call command, and the brief is one gated call that
-  answers whole, as the other briefs do.
 - **Share a session or an answer** · *reachable* — `share.create` and its reads; sending it is
   an outbound action, so it goes through the pre-flight gate.
 
@@ -312,6 +309,7 @@ which owns the width of the client surface.
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
+| A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
 | A reply over the 1 MB line limit failing only its own call, not the whole connection (today the reader latches and every call in flight fails with it; seen 2026-12-15, when one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together) | Every view |
 
 `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every other method the earlier table
