@@ -33,3 +33,13 @@
 
 - [ ] Step 1: failing tests — scanner: `a: () => 1`, `'a-b': async () => {}`, `[k]: function () {}`, `a: <T,>(x: T) => x` (jsx), `a: b ? () => 1 : 2` false, `get x(): () => void {` false, `a: 1` false, no colon false. Adapter: the five Review Focus items plus a Class with `handle = () => {}` (Field and Property kinds both) → `method`; `const o = { a: () => 1 }` → lens on `a`; the same in a `python` document → none; flat shape → none.
 - [ ] Step 2: fail. Step 3: implement. Step 4: full gate. Step 5: commit `feat(codelens): lens on class-field and object-literal arrows`.
+
+## Plan review (Antigravity, 2026-12-21) — binding
+
+1. `arrow-const.ts` exports two offset helpers, `initializerOffset` and `propertyColonOffset`, both capped at `SCAN_CAP`.
+2. Children get their context per child: a parent passes `{ class }`, `{ object, after: <absolute offset> }` or `{ none }`, and a child starting at or before `after` is `none`.
+3. (as 1) both helpers slice to `SCAN_CAP`.
+4. `declare` is excluded beside `abstract`, in class context only; tested.
+5. `SymbolKind.Object` in the stub; an absent kind never matches; tested.
+6. Tests for `class C { opts = { h: () => 1 } }` and `const o = { a: { h: () => 1 } }`.
+7. Review Focus 5 is asserted through `collectCandidates(toSymbolNodes(…))`.
