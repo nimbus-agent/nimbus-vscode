@@ -106,4 +106,20 @@ describe("renderTribal", () => {
     expect(renderTribal([], false, NOW, safe)).toContain("No repeated questions.");
     expect(renderTribal([], true, NOW, safe)).toContain("No repeated questions with this status.");
   });
+  it("an address in a platform, channel or page ref is not shown", () => {
+    const out = renderTribal(
+      [
+        cl(1, {
+          platform: "a@b.example",
+          channelId: "dana@example.com",
+          capturedPageRef: "page dana@example.com",
+        }),
+      ],
+      false,
+      NOW,
+      safe,
+    );
+    expect(out).not.toContain("@b.example");
+    expect(out).not.toContain("dana@example.com");
+  });
 });

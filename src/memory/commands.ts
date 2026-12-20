@@ -51,7 +51,7 @@ export function createMemoryCommands(deps: MemoryCommandDeps): { show(): Promise
         const replaced = deps.client() !== origin;
         const refused = refusal(e);
         deps.log.warn(
-          `memory.list failed (${rpcDataToken(e) ?? "no token"}${replaced ? ", connection replaced" : ""})`,
+          `memory.list failed (${rpcDataToken(e) ?? (isMethodNotFound(e) ? "-32601" : "no token")}${replaced ? ", connection replaced" : ""})`,
         );
         if (replaced) return undefined;
         if (refused !== undefined) {

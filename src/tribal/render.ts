@@ -1,5 +1,5 @@
 import type { TribalCluster, TribalListResult } from "@nimbus-dev/client";
-import { redactAddresses } from "../email-shaped.js";
+import { isEmailShaped, redactAddresses } from "../email-shaped.js";
 import {
   clampText,
   escapeInline,
@@ -41,7 +41,7 @@ function cluster(
   now: number,
   safeUrl: (u: string) => string | undefined,
 ): string[] {
-  const where = `${inlineCode(plainLine(c.platform, TEXT_MAX))} channel ${inlineCode(plainLine(c.channelId, TEXT_MAX))}`;
+  const where = `${inlineCode(plainLine(redactAddresses(c.platform), TEXT_MAX))} channel ${inlineCode(plainLine(redactAddresses(c.channelId), TEXT_MAX))}`;
   const lines = [
     `- **${question(c.representativeQuestion)}**`,
     `  - asked ${c.occurrenceCount} ${c.occurrenceCount === 1 ? "time" : "times"} · first ${formatTabTime(now, c.firstSeen)} · last ${formatTabTime(now, c.lastSeen)}`,
@@ -49,8 +49,14 @@ function cluster(
   ];
   if (c.suggestedAt !== null) lines.push(`  - suggested ${formatTabTime(now, c.suggestedAt)}`);
   if (c.capturedPageRef !== null) {
-    const link = mdLink("the knowledge-base page", c.capturedPageRef, safeUrl);
-    const page = link.startsWith("[") ? link : inlineCode(plainLine(c.capturedPageRef, TEXT_MAX));
+    const link = mdLink(
+      "the knowledge-base page",
+      isEmailShaped(c.capturedPageRef) ? null : c.capturedPageRef,
+      safeUrl,
+    );
+    const page = link.startsWith("[")
+      ? link
+      : inlineCode(plainLine(redactAddresses(c.capturedPageRef), TEXT_MAX));
     lines.push(`  - written up: ${page}`);
   }
   return lines;

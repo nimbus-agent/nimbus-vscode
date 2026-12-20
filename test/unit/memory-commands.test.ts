@@ -129,4 +129,9 @@ describe("show what Nimbus remembers", () => {
     expect(t.logs.join("\n")).not.toContain(SECRET);
     expect(t.logs.join("\n")).not.toContain("boom");
   });
+  it("a missing method is logged as -32601", async () => {
+    const t = setup([methodNotFound()]);
+    await t.cmds.show();
+    expect(t.logs.join("\n")).toContain("-32601");
+  });
 });

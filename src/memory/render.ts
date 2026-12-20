@@ -38,7 +38,7 @@ function memoryBlock(m: StoredMemory, now: number): string[] {
     `### ${formatTabTime(now, m.endedAt)}`,
     "",
     `- ${formatTabTime(now, m.startedAt)} to ${formatTabTime(now, m.endedAt)} · ${plural(m.turnCount, "turn", "turns")} · ${m.embedded ? "can be recalled" : "cannot be recalled (no embedding)"}`,
-    `- Session ${inlineCode(plainLine(m.sessionId, 200))} · ${id}`,
+    `- Session ${inlineCode(plainLine(redactAddresses(m.sessionId), 200))} · ${id}`,
     "",
     fence,
     summary,
@@ -49,12 +49,12 @@ function memoryBlock(m: StoredMemory, now: number): string[] {
 export function renderMemory(r: MemoryListResult, now: number): string {
   const out: string[] = [...status(r), ""];
   const memories = [...r.memories].sort((a, b) => b.endedAt - a.endedAt);
-  if (memories.length === 0) {
-    out.push("Nothing is remembered.");
+  const hidden = r.total - memories.length;
+  if (memories.length === 0 && hidden <= 0) {
+    out.push("Nothing is remembered.", "");
   } else {
-    out.push("## Memories", "");
+    if (memories.length > 0) out.push("## Memories", "");
     for (const m of memories) out.push(...memoryBlock(m, now), "");
-    const hidden = r.total - memories.length;
     if (hidden > 0) {
       out.push(
         `${hidden} more not shown. Run \`nimbus memory list\` at the terminal to see every memory.`,

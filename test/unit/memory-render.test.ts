@@ -102,4 +102,17 @@ describe("renderMemory", () => {
   it("nothing remembered", () => {
     expect(renderMemory(result({ memories: [] }), NOW)).toContain("Nothing is remembered.");
   });
+  it("an address in a session id is not shown", () => {
+    const out = renderMemory(
+      result({ memories: [mem(1, { sessionId: "dana@example.com" })] }),
+      NOW,
+    );
+    expect(out).not.toContain("dana@example.com");
+  });
+
+  it("an empty page with a total counts them as not shown", () => {
+    const out = renderMemory(result({ memories: [], total: 3 }), NOW);
+    expect(out).toContain("3 more not shown");
+    expect(out).not.toContain("Nothing is remembered.");
+  });
 });
