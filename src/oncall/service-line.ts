@@ -69,7 +69,12 @@ export interface OncallLine {
 
 function namesPart(r: OncallNowResult): string {
   if (r.shifts.length === 0) return r.youAreOnCall ? "you" : "no shift listed";
-  const names = [...new Set(r.shifts.map(shiftName))];
+  // Hidden people are counted, not collapsed: three hidden names are three people.
+  const all = r.shifts.map(shiftName);
+  const hidden = all.filter((n) => n === NAME_HIDDEN).length;
+  const names = [...new Set(all.filter((n) => n !== NAME_HIDDEN))];
+  if (hidden === 1) names.push(NAME_HIDDEN);
+  if (hidden > 1) names.push(`${hidden} people (names not shown)`);
   const shown = names.slice(0, MAX_NAMES).join(", ");
   return names.length > MAX_NAMES ? `${shown} +${names.length - MAX_NAMES}` : shown;
 }

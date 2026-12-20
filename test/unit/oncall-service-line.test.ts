@@ -183,6 +183,21 @@ describe("oncallServiceLine", () => {
     expect(oncallServiceLine(ok(r), "pay", NOW)?.label).toBe("On call: A, B +1 (until 18:00)");
   });
 
+  it("hidden people are counted, not collapsed into one", () => {
+    const r = res({
+      shifts: [
+        shift({ userName: "a@x.io", endMs: null }),
+        shift({ userName: "b@x.io", endMs: null }),
+        shift({ userName: "Dana", endMs: null }),
+      ],
+    });
+    expect(oncallServiceLine(ok(r), "pay", NOW)?.label).toBe(
+      "On call: Dana, 2 people (names not shown)",
+    );
+    const one = res({ shifts: [shift({ userName: "a@x.io", endMs: null })] });
+    expect(oncallServiceLine(ok(one), "pay", NOW)?.label).toBe(`On call: ${NAME_HIDDEN}`);
+  });
+
   it("no end time: no until", () => {
     const r = res({ shifts: [shift({ endMs: null })] });
     expect(oncallServiceLine(ok(r), "pay", NOW)?.label).toBe("On call: Dana");

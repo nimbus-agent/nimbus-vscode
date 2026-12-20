@@ -222,10 +222,15 @@ describe("renderOncallNowFor", () => {
   });
 
   it("an unknown resolvedVia, and none", () => {
-    expect(lead(result({ resolvedVia: "telepathy" }))).toBe(
-      "Who is on call for `pay`, matched by the Gateway's `telepathy` rule.",
-    );
     expect(lead(result({ resolvedVia: null }))).toBe("Who is on call for `pay`.");
+  });
+
+  it("an unknown resolvedVia is said to be a loose match, as the panel says", () => {
+    expect(
+      lead(result({ resolvedVia: "telepathy", shifts: [shift({ scheduleName: "Payroll" })] })),
+    ).toBe(
+      'Who is on call for `pay`, matched by the Gateway\'s `telepathy` rule — a loose match: it contains "pay".',
+    );
   });
 
   it("is followed by the full body", () => {

@@ -103,7 +103,7 @@ function leadLine(r: OncallNowResult, service: string): string {
   const how = VIA[via] ?? `the Gateway's ${inlineCode(plainLine(via, 80))} rule`;
   const answered = r.status === "ok" || r.status === "none_on_call";
   const m = answered ? classifyMatch(r, service) : undefined;
-  if (m === undefined || m.kind === "exact" || VIA[via] === undefined) {
+  if (m === undefined || m.kind === "exact") {
     return `${head}, matched by ${how}.`;
   }
   const term = proseLine(service, 128);

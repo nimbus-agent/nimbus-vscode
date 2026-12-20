@@ -250,3 +250,24 @@ describe("serviceSection on-call rows", () => {
     expect(s.transient).toBeUndefined();
   });
 });
+
+describe("serviceSection on-call wait", () => {
+  test("a slow on-call read does not hold back the section", async () => {
+    vi.useFakeTimers();
+    try {
+      const b = build(ok([svc("a", false)]), undefined, () => new Promise<OncallRead>(() => {}));
+      const pending = serviceSection(snap(), b.deps);
+      let settled = false;
+      void pending.then(() => {
+        settled = true;
+      });
+      for (let i = 0; i < 20 && !settled; i++) await vi.advanceTimersByTimeAsync(200);
+      expect(settled).toBe(true);
+      const s = await pending;
+      expect(s.rows.map((r) => r.iconId)).toEqual(["server"]);
+      expect(s.transient).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

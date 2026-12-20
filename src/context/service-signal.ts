@@ -24,6 +24,21 @@ const MAX_ROWS = 5;
 const MAX_DEPLOY_CHECKS = 3;
 /** Counted apart from the deploy checks, declared or not. */
 const MAX_ONCALL_LINES = 3;
+/**
+ * How long the section waits for an on-call read before rendering without its
+ * line. The read keeps going into its cache, so the next tick has it; a wedged
+ * Gateway must not blank the owner rows until the client times out.
+ */
+export const ONCALL_LINE_WAIT_MS = 2_000;
+const SLOW = Symbol("slow");
+
+function bounded<T>(p: Promise<T>, ms: number): Promise<T | typeof SLOW> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<typeof SLOW>((resolve) => {
+    timer = setTimeout(() => resolve(SLOW), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 const OWNERSHIP_COMMAND = "nimbus.brief.ownership";
 
 export const NO_SERVICE = "No service in the catalog for this repository";
@@ -69,12 +84,11 @@ export async function serviceSection(
       }),
     ),
     Promise.all(
-      shown.map(
-        async (s, i): Promise<OncallLine | undefined> =>
-          oncall === undefined || i >= MAX_ONCALL_LINES
-            ? undefined
-            : oncallServiceLine(await oncall.get(s.id), s.id, now),
-      ),
+      shown.map(async (s, i): Promise<OncallLine | typeof SLOW | undefined> => {
+        if (oncall === undefined || i >= MAX_ONCALL_LINES) return undefined;
+        const read = await bounded(oncall.get(s.id), ONCALL_LINE_WAIT_MS);
+        return read === SLOW ? SLOW : oncallServiceLine(read, s.id, now);
+      }),
     ),
   ]);
   const rows: SignalRow[] = shown.flatMap((s, i): SignalRow[] => {
@@ -86,7 +100,7 @@ export async function serviceSection(
       action: { kind: "command", id: OWNERSHIP_COMMAND },
     };
     const line = lines[i];
-    if (line === undefined) return [serviceRow];
+    if (line === undefined || line === SLOW) return [serviceRow];
     const oncallRow: SignalRow = {
       label: line.label,
       ...(line.detail === undefined ? {} : { detail: line.detail }),
@@ -95,7 +109,8 @@ export async function serviceSection(
     };
     return [serviceRow, oncallRow];
   });
-  const oncallFailed = lines.some((l) => l?.failed === true);
+  // A slow read is retried on the next tick; a failed one is a real row.
+  const oncallFailed = lines.some((l) => l === SLOW || l?.failed === true);
   if (matched.length > shown.length) rows.push({ label: `+${matched.length - shown.length} more` });
   if (result.read.truncated) rows.push({ label: TRUNCATED_NOTE, iconId: "warning" });
   if (rows.length === 0) return { ...base, rows, empty: NO_SERVICE };
