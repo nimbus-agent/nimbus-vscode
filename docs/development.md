@@ -188,7 +188,12 @@ item below says only "VS Code" is unchecked, that is why.
     default;
   - *Attach Enclosing Function to Ask* inside an arrow const;
   - `const a = () => 1, b = () => 2` on one line giving one lens;
-  - lens refresh on large files.
+  - lens refresh on large files;
+  - lenses on `handle = () => {}` and `@Input() h = async () => {}` in a
+    class, and on `{ onClick: () => {} }` (a Method); none on
+    `useRef<{ focus: () => void }>`'s member, an interface member, an
+    `abstract` field or a getter;
+  - what a class expression's arrow fields get (none expected).
 - **Faster attaching.** The round of 2026-12-14 drove the `@` dropdown, the
   suggested chip and Search's *Attach to Ask*, in Antigravity. Not yet
   checked:

@@ -367,6 +367,7 @@ export enum SymbolKind {
   Function = 11,
   Variable = 12,
   Constant = 13,
+  Object = 18,
 }
 export enum ConfigurationTarget {
   Global = 1,

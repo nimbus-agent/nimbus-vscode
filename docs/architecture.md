@@ -457,11 +457,22 @@ decisions:
   back to its `const`/`let`/`var`, holds an unclosed `{` or `[`. Rejected:
   asking TypeScript for each variable's type (a request per variable on every
   refresh) and a lens on every multi-line variable (objects and arrays).
-  Not covered: class fields and object-literal arrows (reported as
-  properties), wrapped functions (`useCallback(() => …)`) and parenthesised
-  casts (`((x) => x) as T`). An accepted consequence: an arrow const inside a
-  class-field arrow gets a lens, since the field is no candidate to enclose
-  it — as a `function` there already does.
+  Not covered: wrapped functions (`useCallback(() => …)`) and parenthesised
+  casts (`((x) => x) as T`).
+- **Class fields.** TypeScript reports a class property as a `Property`, and
+  a type member the same way: it walks a call's type arguments, an
+  `as`/`satisfies` type and a class expression's members, all of which come
+  back as `Property` children of a variable, and `h: () => void` starts exactly
+  like `h: () => {}`. So only a class body hands its children the context that
+  lets a `Property` (or `Field`) be a function: by the arrow-const scanner,
+  unless `abstract` or `declare` is among its modifiers (decorators removed;
+  a field *named* `abstract` is not one). An object-literal member with a
+  function value needs no rule: TypeScript already reports it as a `Method`.
+  A first version also gave `Property` members after a value's `=` or `:` a
+  lens; the final review found it lensed only type members
+  (`useRef<{ focus: () => void }>`), and it was dropped. A flat provider
+  carries no parents, so no field gets a lens there. Unverified until the
+  real-editor pass: a class expression's real arrow fields (they get none).
 - **The lens carries an address; the click re-resolves.** A lens drawn before an
   edit can be clicked after it. The click re-fetches symbols and re-matches on
   `(container, name, kind)`: a candidate overlapping the recorded range (nearest

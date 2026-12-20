@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-
 import {
   fetchFunctionCandidates,
   registerFunctionCodeLens,
@@ -7,6 +6,7 @@ import {
   toggleCodeLensSetting,
   toSymbolNodes,
 } from "../../src/codelens/real-code-lens.js";
+import { collectCandidates, type SymbolNode } from "../../src/codelens/symbols.js";
 import {
   type CodeLens,
   ConfigurationTarget,
@@ -387,5 +387,218 @@ describe("toggleCodeLensSetting", () => {
     // one, must change nothing.
     await (toggleCodeLensSetting as (path?: string) => Promise<void>)("/p/a.ts");
     expect(update).toHaveBeenCalledWith("codeLens.enabled", true, ConfigurationTarget.Workspace);
+  });
+});
+
+describe("class-field and object-literal arrows", () => {
+  // What VS Code's TypeScript provider sends: a class property is a Property (Field is
+  // accepted too), and an object member with a function value is already a Method.
+  const K = {
+    Class: 4,
+    Method: 5,
+    Property: 6,
+    Field: 7,
+    Interface: 10,
+    Function: 11,
+    Constant: 13,
+  } as const;
+  // One-line documents: a node's range is where `snippet` occurs at or after `from`.
+  const node = (
+    text: string,
+    name: string,
+    kind: number | undefined,
+    snippet: string,
+    children: unknown[] = [],
+    from = 0,
+  ) => {
+    const i = text.indexOf(snippet, from);
+    if (i < 0) throw new Error(`no ${snippet}`);
+    return {
+      name,
+      ...(kind === undefined ? {} : { kind }),
+      range: { start: { line: 0, character: i }, end: { line: 0, character: i + snippet.length } },
+      children,
+    };
+  };
+  const lensed = (nodes: readonly SymbolNode[]): string[] =>
+    nodes.flatMap((n) => [
+      ...(n.kind === "other" ? [] : [`${n.name}:${n.kind}`]),
+      ...lensed(n.children),
+    ]);
+  const run = (text: string, tree: unknown[], lang = "typescript") =>
+    lensed(toSymbolNodes(tree, "", sourceTextOf(text, lang)));
+
+  test("a class field holding an arrow is a method, as a Field or a Property", () => {
+    const text = "class C { private readonly handle = async () => {} }";
+    for (const kind of [K.Field, K.Property]) {
+      const tree = [
+        node(text, "C", K.Class, text, [
+          node(text, "handle", kind, "private readonly handle = async () => {}"),
+        ]),
+      ];
+      expect(run(text, tree)).toEqual(["handle:method"]);
+    }
+  });
+
+  test("abstract and declare fields get none", () => {
+    for (const text of [
+      "abstract class C { abstract h = () => {} }",
+      "class C { declare h = () => {} }",
+    ]) {
+      const member = text.slice(text.indexOf("{ ") + 2, text.lastIndexOf(" }"));
+      expect(
+        run(text, [node(text, "C", K.Class, text, [node(text, "h", K.Field, member)])]),
+      ).toEqual([]);
+    }
+  });
+
+  test("a type is never lensed: a field's object type, an interface's nested member", () => {
+    const a = "class C { opts: { h: () => void } }";
+    expect(
+      run(a, [
+        node(a, "C", K.Class, a, [
+          node(a, "opts", K.Field, "opts: { h: () => void }", [
+            node(a, "h", K.Property, "h: () => void"),
+          ]),
+        ]),
+      ]),
+    ).toEqual([]);
+    const b = "interface I { a: { h: () => void } }";
+    expect(
+      run(b, [
+        node(b, "I", K.Interface, b, [
+          node(b, "a", K.Property, "a: { h: () => void }", [
+            node(b, "h", K.Property, "h: () => void"),
+          ]),
+        ]),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("an annotated variable: the type's member is not lensed, the value's is", () => {
+    const text = "const x: { h: () => void } = { h: () => 1 };";
+    const typeH = node(text, "h", K.Property, "h: () => void");
+    const valueH = node(text, "h", K.Method, "h: () => 1");
+    expect(
+      run(text, [
+        node(text, "x", K.Constant, "x: { h: () => void } = { h: () => 1 }", [typeH, valueH]),
+      ]),
+    ).toEqual(["h:method"]);
+  });
+
+  test("object members in values: a const, a nested object, a class field's object", () => {
+    const a = "const o = { a: () => 1, b: { h: function () {} }, n: 1 };";
+    const tree = [
+      node(a, "o", K.Constant, "o = { a: () => 1, b: { h: function () {} }, n: 1 }", [
+        node(a, "a", K.Method, "a: () => 1"),
+        node(a, "b", K.Property, "b: { h: function () {} }", [
+          node(a, "h", K.Method, "h: function () {}"),
+        ]),
+        node(a, "n", K.Property, "n: 1"),
+      ]),
+    ];
+    expect(run(a, tree)).toEqual(["a:method", "h:method"]);
+    const c = "class C { opts = { h: () => 1 } }";
+    expect(
+      run(c, [
+        node(c, "C", K.Class, c, [
+          node(c, "opts", K.Property, "opts = { h: () => 1 }", [
+            node(c, "h", K.Method, "h: () => 1"),
+          ]),
+        ]),
+      ]),
+    ).toEqual(["h:method"]);
+  });
+
+  test("a getter reported as a Property is not a function", () => {
+    const text = "const o = { get x(): () => void { return () => {}; } };";
+    const member = "get x(): () => void { return () => {}; }";
+    expect(
+      run(text, [
+        node(text, "o", K.Constant, text.slice(6, -1), [node(text, "x", K.Property, member)]),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("no source (another language), the flat shape, or an absent kind: none", () => {
+    const text = "const o = { a: () => 1 };";
+    const tree = [
+      node(text, "o", K.Constant, "o = { a: () => 1 }", [
+        node(text, "a", K.Property, "a: () => 1"),
+      ]),
+    ];
+    expect(run(text, tree, "python")).toEqual([]);
+    const noKind = [
+      node(text, "o", undefined, "o = { a: () => 1 }", [node(text, "a", K.Property, "a: () => 1")]),
+    ];
+    expect(run(text, noKind)).toEqual([]);
+  });
+
+  // TypeScript walks a call's type arguments and an `as`/`satisfies` type,
+  // so their type members arrive as Property children after the `=`.
+  test("a type member after a value's = is never lensed", () => {
+    const a = "const ref = useRef<{ focus: () => void }>(null);";
+    expect(
+      run(a, [
+        node(a, "ref", K.Constant, "ref = useRef<{ focus: () => void }>(null)", [
+          node(a, "focus", K.Property, "focus: () => void"),
+        ]),
+      ]),
+    ).toEqual([]);
+    const b = "const api = {} as { get: () => X };";
+    expect(
+      run(b, [
+        node(b, "api", K.Constant, "api = {} as { get: () => X }", [
+          node(b, "get", K.Property, "get: () => X"),
+        ]),
+      ]),
+    ).toEqual([]);
+    const c = "class C { private ref = createRef<{ focus: () => void }>(); }";
+    expect(
+      run(c, [
+        node(c, "C", K.Class, c, [
+          node(c, "ref", K.Property, "private ref = createRef<{ focus: () => void }>()", [
+            node(c, "focus", K.Property, "focus: () => void"),
+          ]),
+        ]),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("a class expression's members are children of a variable: no lens on its declarations", () => {
+    const text = "const M = class extends B { cb!: () => void; onX: (e: E) => void; };";
+    const tree = [
+      node(text, "M", K.Constant, text.slice(6, -1), [
+        node(text, "cb", K.Property, "cb!: () => void"),
+        node(text, "onX", K.Property, "onX: (e: E) => void"),
+      ]),
+    ];
+    expect(run(text, tree)).toEqual([]);
+  });
+
+  test("a decorator argument or a field named abstract does not hide a field's lens", () => {
+    for (const member of ["@Input('declare') h = () => {}", "abstract = () => {}"]) {
+      const text = `class C { ${member} }`;
+      const name = member.startsWith("@") ? "h" : "abstract";
+      expect(
+        run(text, [node(text, "C", K.Class, text, [node(text, name, K.Property, member)])]),
+      ).toEqual([`${name}:method`]);
+    }
+  });
+
+  test("an object member inside a function gets no lens (the nested rule)", () => {
+    const text = "function f() { const o = { a: () => 1 }; }";
+    const tree = [
+      node(text, "f", K.Function, text, [
+        node(text, "o", K.Constant, "o = { a: () => 1 }", [
+          node(text, "a", K.Method, "a: () => 1"),
+        ]),
+      ]),
+    ];
+    expect(
+      collectCandidates(toSymbolNodes(tree, "", sourceTextOf(text, "typescript"))).map(
+        (c) => c.name,
+      ),
+    ).toEqual(["f"]);
   });
 });

@@ -319,3 +319,8 @@ export function insideBindingPattern(before: string): boolean {
   }
   return open.some((b) => b === "{" || b === "[");
 }
+
+/** The initialiser's `=` in a symbol's own text (capped), or -1. */
+export function initializerOffset(text: string): number {
+  return findInitializer(text.slice(0, SCAN_CAP));
+}
