@@ -15,7 +15,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. Everything else works.",
+      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. Share Session… offers its command to copy, not to type into a terminal (a file share writes into the folder). Everything else works.",
       "restrictedConfigurations": [
         "nimbus.socketPath",
         "nimbus.autoStartGateway",
@@ -608,6 +608,26 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.shareSession",
+        "title": "Share Session…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showShares",
+        "title": "Show My Shares",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showShareInbox",
+        "title": "Show Shares Received",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.verifyShareFile",
+        "title": "Verify a Share File",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showStandingApproval",
         "title": "Show Standing Approval",
         "category": "Nimbus"
@@ -1178,6 +1198,16 @@
           "group": "0_memory"
         },
         {
+          "command": "nimbus.showShares",
+          "when": "view == nimbus.sessionsView",
+          "group": "0_memory"
+        },
+        {
+          "command": "nimbus.showShareInbox",
+          "when": "view == nimbus.sessionsView",
+          "group": "0_memory"
+        },
+        {
           "command": "nimbus.clearAllSessions",
           "when": "view == nimbus.sessionsView && nimbus.connected",
           "group": "1_sessions"
@@ -1340,6 +1370,11 @@
           "group": "inline"
         },
         {
+          "command": "nimbus.shareSession",
+          "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
+          "group": "2_share"
+        },
+        {
           "command": "nimbus.renameSession",
           "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
           "group": "1_edit@1"
@@ -1460,7 +1495,19 @@
           "group": "nimbus@6"
         }
       ],
+      "explorer/context": [
+        {
+          "command": "nimbus.verifyShareFile",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(json|ya?ml)$/",
+          "group": "nimbus@1"
+        }
+      ],
       "editor/context": [
+        {
+          "command": "nimbus.verifyShareFile",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(json|ya?ml)$/",
+          "group": "nimbus@9"
+        },
         {
           "command": "nimbus.askAboutSelection",
           "when": "editorHasSelection",

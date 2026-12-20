@@ -196,6 +196,8 @@ import { ownerSummary } from "./services/owners.js";
 import { repoUrn, servicesForRepo } from "./services/repo-urn.js";
 import { createSessionCommands } from "./sessions/commands.js";
 import { createSettings } from "./settings.js";
+import { createShareCommands } from "./share/commands.js";
+import { shareFileFromArg } from "./share/file-arg.js";
 import { type Agent, parseAgents } from "./sidebar/agents.js";
 import { createAgentsView } from "./sidebar/agents-view.js";
 import { formatAuditDetail } from "./sidebar/audit.js";
@@ -211,7 +213,7 @@ import {
 import { createIndexView, type IndexPage, type IndexPageQuery } from "./sidebar/index-view.js";
 import { nodePayload, parseAll } from "./sidebar/parse-helpers.js";
 import { createQuickActions } from "./sidebar/quick-actions.js";
-import type { SessionSummary } from "./sidebar/sessions.js";
+import { type SessionSummary, sessionPayloadOf } from "./sidebar/sessions.js";
 import { createSessionsView } from "./sidebar/sessions-view.js";
 import { applyThemeIcons, type SidebarView } from "./sidebar/tree-view.js";
 import { createWorkflowsView } from "./sidebar/workflows-view.js";
@@ -2683,6 +2685,35 @@ export function activateWithDeps(
   });
   register("nimbus.searchExtensions", () => extensionsCommands.search());
   register("nimbus.showExtensionRegistries", () => extensionsCommands.showRegistries());
+  const shareCommands = createShareCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    sessionFromNode: (node) => sessionPayloadOf(node),
+    listSessions: async () => {
+      const client = connectedClient();
+      if (client === undefined) return [];
+      return (await client.sessionList()).sessions.map((s) => ({
+        sessionId: s.sessionId,
+        lastWriteAt: s.lastWriteAt,
+        chunkCount: s.chunkCount,
+        title: s.title ?? null,
+        pinned: s.pinned ?? false,
+        pinnedAt: s.pinnedAt ?? null,
+      }));
+    },
+    typeInTerminal: (cmd) => openTerminalTyped(cmd),
+    copy: (text) => writeClipboard(text),
+    isTrusted: () => deps.workspace.isTrusted,
+    hasFolder: () => folder0() !== undefined,
+    fileFromArg: (arg) =>
+      shareFileFromArg(arg, deps.window.activeTextEditor, deps.workspace.textDocuments),
+    readFile: (path, max) => readRegularFile(path, max),
+  });
+  register("nimbus.shareSession", (node) => shareCommands.share(node));
+  register("nimbus.showShares", () => shareCommands.showShares());
+  register("nimbus.showShareInbox", () => shareCommands.showInbox());
+  register("nimbus.verifyShareFile", (arg) => shareCommands.verify(arg));
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 
