@@ -64,8 +64,8 @@ export function renderRows(sql: string, rows: readonly Record<string, unknown>[]
 export function errorText(e: unknown): string {
   if (isJsonRpcError(e)) {
     const text = noCodicons(plainLine(redactAddresses(e.message), GATEWAY_TEXT_MAX));
-    if (e.code === -32602 && /forbidden keyword/i.test(e.message)) {
-      return `The Gateway refused the SQL: ${text}. Its check matches a forbidden word anywhere, even inside a string or a comment.`;
+    if (e.code === -32602 && /forbidden keyword|disallowed pragma/i.test(e.message)) {
+      return `The Gateway refused the SQL: ${text}. Its check matches that word anywhere, even inside a string or a comment.`;
     }
     return `The Gateway could not run the SQL: ${text}`;
   }

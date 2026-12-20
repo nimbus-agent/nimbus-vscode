@@ -2599,14 +2599,19 @@ clusters it has seen keep coming up in watched chat channels (`tribal.list`).
   allows only read-only pragma functions, and stops at 30 s. It has no row
   cap, so the editor wraps the statement in `SELECT * FROM (…) LIMIT 501`
   after its own scan has checked there is exactly one statement, outside
-  quotes and comments, starting with `SELECT` or `WITH`.
+  quotes and comments, starting with `SELECT` or `WITH`, with every comment,
+  quote and bracket closed — an unclosed `/*` would swallow the wrapper's
+  `) LIMIT` and let every row through. A SQLite error comes back as `-32603`
+  carrying SQLite's message, which is shown.
 - **What the tab shows.** This reads everything the typed views filter —
   message bodies, people, pinned approval values — so the tab says so first.
   Addresses are replaced in every cell and header; each cell is one line, cut
   at 200; a BLOB reads `(blob)`. Neither the SQL nor any error message is
   logged.
 - **Restricted Mode.** An editor's SQL only pre-fills the input box, so a
-  `.sql` file a repository ships never runs without being confirmed.
+  `.sql` file a repository ships never runs without being confirmed. The input
+  box is one line and drops line breaks, so the pre-fill is flattened first:
+  a `--` comment becomes `/* … */`, whitespace one space.
 - **Not done:** a grid, a schema browser, saved queries.
 
 ### Compare agents

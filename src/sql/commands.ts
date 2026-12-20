@@ -2,7 +2,7 @@ import { isJsonRpcError } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
 import { isMethodNotFound, rpcErrorToken, type UnsupportedLatch } from "../rpc-errors.js";
 import { type IndexSqlClientLike, runIndexSql } from "./client.js";
-import { wrapWithLimit } from "./query.js";
+import { flattenSql, wrapWithLimit } from "./query.js";
 import { errorText, renderRows, sqlTitle } from "./render.js";
 
 // Run SQL on the Local Index…: the user's own SELECT, capped, into a tab. In a
@@ -21,21 +21,22 @@ export interface IndexSqlDeps extends CommandUi {
 const METHOD = "index.querySql";
 const UNSUPPORTED = "This Gateway cannot run SQL on the index.";
 
+function editorText(editor: { selectionText: string; text: string }): string {
+  return editor.selectionText.trim() === "" ? editor.text : editor.selectionText;
+}
+
 export function createIndexSqlCommands(deps: IndexSqlDeps): { run(): Promise<void> } {
   let last = "";
 
   async function source(): Promise<string | undefined> {
     const editor = deps.editorSql();
-    const fromEditor =
-      editor?.languageId === "sql"
-        ? editor.selectionText.trim() !== ""
-          ? editor.selectionText
-          : editor.text
-        : undefined;
+    const fromEditor = editor?.languageId === "sql" ? editorText(editor) : undefined;
     if (fromEditor !== undefined && deps.isTrusted()) return fromEditor;
     return deps.input({
       prompt: "A SELECT to run on the local index (read-only, at most 500 rows shown)",
-      value: fromEditor ?? last,
+      // The input box is one line and drops line breaks, which would join a
+      // `--` comment onto the next line; flatten keeps the meaning.
+      value: flattenSql(fromEditor ?? last),
       validateInput: (s) => {
         const r = wrapWithLimit(s);
         return r.ok ? undefined : r.message;

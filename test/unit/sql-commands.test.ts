@@ -86,6 +86,16 @@ describe("run SQL", () => {
     expect(t.sent).toEqual([]);
   });
 
+  it("a multi-line editor query pre-fills as one line, since the input box drops line breaks", async () => {
+    const t = setup({
+      editor: { languageId: "sql", selectionText: "", text: "-- daily\nSELECT id\nFROM item" },
+      trusted: false,
+      typed: undefined,
+    });
+    await t.cmds.run();
+    expect(t.inputs[0]?.value).toBe("/* daily */ SELECT id FROM item");
+  });
+
   it("no sql editor: the input box, pre-filled with the last query", async () => {
     const t = setup({ typed: "SELECT 9" });
     await t.cmds.run();

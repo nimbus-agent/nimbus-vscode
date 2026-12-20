@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SQL_MAX, wrapWithLimit } from "../../src/sql/query.js";
+import { flattenSql, SQL_MAX, wrapWithLimit } from "../../src/sql/query.js";
 
 const wrapped = (s: string) => {
   const r = wrapWithLimit(s);
@@ -43,5 +43,37 @@ describe("wrapWithLimit", () => {
     expect(refused("DELETE FROM item")).toContain("SELECT");
     expect(wrapWithLimit("-- lead\nSELECT 1").ok).toBe(true);
     expect(refused(`SELECT '${"a".repeat(SQL_MAX)}'`)).toContain("20,000");
+  });
+});
+
+describe("review fixes", () => {
+  it("refuses an unclosed comment, quote or bracket (it would swallow the row cap)", () => {
+    for (const s of [
+      "SELECT 1) UNION ALL SELECT * FROM item /*",
+      "SELECT 'abc",
+      'SELECT "a',
+      "SELECT [x",
+      "SELECT `x",
+    ]) {
+      expect(refused(s)).toContain("not closed");
+    }
+  });
+
+  it("a query opening with a quoted token gets the SELECT rule, not 'no SQL'", () => {
+    expect(refused("'abc'")).toContain("SELECT");
+    expect(refused('"col"')).toContain("SELECT");
+  });
+});
+
+describe("flattenSql", () => {
+  it("turns a multi-line query into one line that still means the same", () => {
+    expect(flattenSql("-- daily counts\nSELECT source, count(*) FROM item\nGROUP BY source")).toBe(
+      "/* daily counts */ SELECT source, count(*) FROM item GROUP BY source",
+    );
+    expect(flattenSql("SELECT id\r\nFROM item -- a */ b")).toBe(
+      "SELECT id FROM item /* a * / b */",
+    );
+    expect(flattenSql("SELECT ';--' AS a")).toBe("SELECT ';--' AS a");
+    expect(wrapWithLimit(flattenSql("-- c\nSELECT 1\n-- d")).ok).toBe(true);
   });
 });

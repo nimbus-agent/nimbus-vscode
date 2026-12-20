@@ -62,5 +62,10 @@ describe("sqlTitle and errorText", () => {
       String.raw`\$(x)`,
     );
     expect(errorText(new Error("socket"))).not.toContain("socket");
+    expect(
+      errorText(
+        new JsonRpcError("Disallowed PRAGMA in statement: journal_mode", -32602, undefined),
+      ),
+    ).toContain("anywhere");
   });
 });
