@@ -71,3 +71,15 @@ refused, and only read-only `PRAGMA`s pass; a timeout aborts it; a refusal is
 ## Left to the builder
 
 Wording, the exact escaping helpers (reuse `markdown-text.ts`), the history of one last query.
+
+## Review (Antigravity, 2026-12-20) — binding
+
+1. Gateway facts: a 30 s timeout is a `SqlGuardError` (`-32602`, message names the timeout); a SQLite error (syntax, no such table) is a plain error, **not** `-32602`; a standalone `PRAGMA` is refused (only `pragma_*` table-valued functions inside a `SELECT` work); the forbidden-keyword check is a raw regex, so `replace(…)`, `'delete'` or `-- update` anywhere is refused; `vec0` tables always fail; a BLOB arrives as an object.
+2. `wrapWithLimit` scans the text once, aware of `'…'`, `"…"`, `` `…` ``, `[…]`, `-- …` and `/* … */`: comment-only or empty → refused; the first word outside comments must be `SELECT` or `WITH` (else refused before any call, naming the rule); a `;` followed by anything but whitespace and comments → refused as a second statement; one trailing `;` removed. Then `SELECT * FROM (\n<sql>\n) LIMIT 501`.
+3. Errors: `-32602` shows the Gateway's text (guard refusal or timeout) and, when it says *forbidden keyword*, adds that the check matches the word anywhere, even in a string or comment; any other JSON-RPC error shows its message too (it is SQLite explaining the user's own SQL); both escaped, one line, cut at 300; a non-JSON-RPC error is generic. **Neither the SQL nor any message is ever logged** — the log carries the code only.
+4. Every non-null object value renders as `(blob)`.
+5. `src/sql/client.ts` exports `runIndexSql(client, sql)` — the one `querySql(` call site; `IndexSqlClientLike` names the member without the call shape. The guard test (paths normalised to repo-relative, `/`) asserts the offenders are exactly `src/sql/client.ts`.
+6. Cells: `redactAddresses` first, then one line, cut at 200, Markdown/pipe escaped. Column headers the same. The tab title through `safeTitlePart`; the echoed SQL through `stripLineControls` + `fenceFor`.
+7. The tab opens with a note: *This reads the local database directly, so it shows what the typed views leave out (addresses aside, which are replaced): message bodies, people, pinned approval values. The tab is a local document.*
+8. Restricted Mode: the SQL is never taken from an editor buffer; the input box is pre-filled with it instead, so the user runs what they confirmed. The `untrustedWorkspaces` description says so.
+9. The command's deps carry an editor-source function (`{ languageId, selectionText, text } | undefined`) beside `CommandUi`.
