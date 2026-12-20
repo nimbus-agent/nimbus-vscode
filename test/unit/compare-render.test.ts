@@ -55,6 +55,20 @@ describe("renderCompare", () => {
   });
 });
 
+describe("an unreadable answer", () => {
+  it("says the answer could not be read, not that it never arrived", async () => {
+    const { IpcResponseError } = await import("@nimbus-dev/client");
+    const err = Object.create(IpcResponseError.prototype) as Error;
+    Object.defineProperty(err, "message", { value: "Invalid agent.invoke response" });
+    const out = renderCompare("q", items.slice(0, 2), [
+      { agent: undefined, ok: false, error: err, ms: 1 },
+      { agent: "a", ok: true, value: { reply: "y" }, ms: 1 },
+    ]);
+    expect(out).toContain("could not be read");
+    expect(out).not.toContain("did not reach");
+  });
+});
+
 describe("replyText", () => {
   it("only a non-blank reply of an ok result", () => {
     expect(replyText({ agent: "a", ok: true, value: { reply: " hi " }, ms: 1 })).toBe("hi");

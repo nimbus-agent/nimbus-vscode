@@ -1,4 +1,4 @@
-import { isJsonRpcError } from "@nimbus-dev/client";
+import { IpcResponseError, isJsonRpcError } from "@nimbus-dev/client";
 import type { FanOutResult } from "../egress/gated-client.js";
 import { escapeInline, fenceFor, safeTitlePart, stripLineControls } from "../markdown-text.js";
 import { extractReply } from "../quick-ask.js";
@@ -25,6 +25,7 @@ function failure(error: unknown): string {
     return "Failed: timed out — the agent did not answer within 2 minutes.";
   }
   if (isJsonRpcError(error)) return "Failed: the Gateway refused the request.";
+  if (error instanceof IpcResponseError) return "Failed: the Gateway's answer could not be read.";
   return "Failed: the request did not reach the Gateway.";
 }
 

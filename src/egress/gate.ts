@@ -108,11 +108,16 @@ export function createEgressGate(deps: EgressGateDeps): EgressGate {
   // the freshly opened tab would leave the user unable to scroll, search or
   // copy the very text they asked to see. The gate is the await, not the
   // dialog — nothing is sent until this resolves.
+  // A fan-out names how many agents its one text goes to; every other kind has one.
+  const recipient = (payload: EgressPayload): string =>
+    payload.kind === "compare" && (payload.inputs ?? []).length > 1
+      ? `${(payload.inputs ?? []).length} Nimbus agents`
+      : "the Nimbus agent";
   const askAfterFullText = async (payload: EgressPayload): Promise<GateDecision> => {
     await deps.openReadonly(`Nimbus outbound — ${payload.action}.md`, renderFullEgress(payload));
     const writes = (payload.effects ?? []).length > 0 ? " This writes on the Gateway." : "";
     const answer = await deps.window.showWarningMessage(
-      `Send ${payload.action} to the Nimbus agent?${writes} (${payload.prompt.length} characters)`,
+      `Send ${payload.action} to ${recipient(payload)}?${writes} (${payload.prompt.length} characters)`,
       {},
       SEND,
       CANCEL,

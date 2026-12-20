@@ -141,6 +141,32 @@ describe("the compare kind always prompts", () => {
     expect(shown[0]).toEqual(["Send", "Show full text"]);
     expect(skipReads).toBe(0);
   });
+
+  test("after Show full text the confirm names how many agents", async () => {
+    const messages: string[] = [];
+    const answers = ["Show full text", "Send"];
+    const deps: EgressGateDeps = {
+      window: {
+        showWarningMessage: async (m: string) => {
+          messages.push(m);
+          return answers.shift();
+        },
+      },
+      openReadonly: async () => {},
+      skips: {
+        isSkipped: () => false,
+        setSkipped: async () => {},
+        reset: async () => {},
+      } as unknown as EgressGateDeps["skips"],
+      isTrusted: () => true,
+      roots: () => [],
+      log: { error() {}, warn() {}, info() {}, debug() {} },
+    };
+    const meta = { ...META, inputs: ["a (a)", "b (b)", "c (c)"] };
+    await createEgressGate(deps).check("compare", "q", meta);
+    expect(messages[1]).toContain("to 3 Nimbus agents?");
+    expect(messages[1]).not.toContain("the Nimbus agent");
+  });
 });
 
 describe("cancellableRunnerFrom", () => {

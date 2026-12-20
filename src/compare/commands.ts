@@ -79,12 +79,6 @@ export function createCompareCommands(deps: CompareDeps): { compare(): Promise<v
         void deps.info(NOT_CONNECTED);
         return;
       }
-      const question = await deps.input({
-        prompt: "Ask several agents the same question",
-        value: deps.selection() ?? "",
-        validateInput: validateCompareQuestion,
-      });
-      if (question === undefined || validateCompareQuestion(question) !== undefined) return;
       const { items, skipped } = agentChoices(deps.agents());
       if (items.length < 2) {
         if (
@@ -97,6 +91,12 @@ export function createCompareCommands(deps: CompareDeps): { compare(): Promise<v
         }
         return;
       }
+      const question = await deps.input({
+        prompt: "Ask several agents the same question",
+        value: deps.selection() ?? "",
+        validateInput: validateCompareQuestion,
+      });
+      if (question === undefined || validateCompareQuestion(question) !== undefined) return;
       const note = skipped > 0 ? ` (${skipped} skipped: a missing, malformed or repeated id)` : "";
       const chosen = await deps.pickMany(items, `Choose two to four agents${note}`);
       if (chosen === undefined) return;

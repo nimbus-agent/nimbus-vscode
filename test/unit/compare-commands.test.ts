@@ -123,6 +123,7 @@ describe("compare", () => {
     const few = setup({ agents: [{ id: "-bad" }], buttons: ["Open Settings"] });
     await few.cmds.compare();
     expect(few.settings()).toBe(1);
+    expect(few.inputs).toEqual([]);
     expect(few.sent).toEqual([]);
     const skipped = setup({ agents: [{ id: "a" }, { id: "a" }] });
     await skipped.cmds.compare();
