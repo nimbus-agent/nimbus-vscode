@@ -100,7 +100,9 @@ function leadLine(r: OncallNowResult, service: string): string {
   const head = `Who is on call for ${inlineCode(plainLine(service, 128))}`;
   const via = r.resolvedVia;
   if (via === null) return `${head}.`;
-  const how = VIA[via] ?? `the Gateway's ${inlineCode(plainLine(via, 80))} rule`;
+  // Own properties only: an unknown rule named `constructor` is still unknown.
+  const known = Object.hasOwn(VIA, via) ? VIA[via] : undefined;
+  const how = known ?? `the Gateway's ${inlineCode(plainLine(via, 80))} rule`;
   const answered = r.status === "ok" || r.status === "none_on_call";
   const m = answered ? classifyMatch(r, service) : undefined;
   if (m === undefined || m.kind === "exact") {

@@ -72,11 +72,19 @@ function namesPart(r: OncallNowResult): string {
   // Hidden people are counted, not collapsed: three hidden names are three people.
   const all = r.shifts.map(shiftName);
   const hidden = all.filter((n) => n === NAME_HIDDEN).length;
-  const names = [...new Set(all.filter((n) => n !== NAME_HIDDEN))];
-  if (hidden === 1) names.push(NAME_HIDDEN);
-  if (hidden > 1) names.push(`${hidden} people (names not shown)`);
-  const shown = names.slice(0, MAX_NAMES).join(", ");
-  return names.length > MAX_NAMES ? `${shown} +${names.length - MAX_NAMES}` : shown;
+  // Each entry carries how many people it stands for, so +N counts people.
+  const entries = [...new Set(all.filter((n) => n !== NAME_HIDDEN))].map((text) => ({
+    text,
+    people: 1,
+  }));
+  if (hidden === 1) entries.push({ text: NAME_HIDDEN, people: 1 });
+  if (hidden > 1) entries.push({ text: `${hidden} people (names not shown)`, people: hidden });
+  const shown = entries
+    .slice(0, MAX_NAMES)
+    .map((e) => e.text)
+    .join(", ");
+  const left = entries.slice(MAX_NAMES).reduce((n, e) => n + e.people, 0);
+  return left > 0 ? `${shown} +${left}` : shown;
 }
 
 function untilPart(r: OncallNowResult, now: number): string {

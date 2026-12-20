@@ -233,6 +233,12 @@ describe("renderOncallNowFor", () => {
     );
   });
 
+  it("an inherited property name is an unknown rule, not a lookup", () => {
+    expect(lead(result({ resolvedVia: "constructor", shifts: [] }))).toBe(
+      'Who is on call for `pay`, matched by the Gateway\'s `constructor` rule — a loose match: it contains "pay".',
+    );
+  });
+
   it("is followed by the full body", () => {
     const out = renderOncallNowFor(result(), "pay", NOW);
     expect(out).toContain(renderOncallNow(result(), NOW));

@@ -42,10 +42,12 @@ export function createOncallServiceCache(deps: OncallNowCacheDeps): OncallServic
     const e = entries.get(key) ?? {};
     entries.delete(key);
     entries.set(key, e);
-    while (entries.size > ONCALL_SERVICE_MAX_KEYS) {
-      const oldest = entries.keys().next().value;
-      if (oldest === undefined) break;
-      entries.delete(oldest);
+    // Oldest first, skipping a read still in flight: it must stay joinable, or
+    // a second request for the same service would reach the Gateway. Only
+    // in-flight reads can hold the map past the cap, and they settle.
+    for (const [k, v] of entries) {
+      if (entries.size <= ONCALL_SERVICE_MAX_KEYS) break;
+      if (v.inflight === undefined) entries.delete(k);
     }
     return e;
   };
@@ -84,38 +86,44 @@ export function createOncallServiceCache(deps: OncallNowCacheDeps): OncallServic
     }
   };
 
+  const get = async (service: string, opts?: { ignoreBackoff?: true }): Promise<OncallRead> => {
+    const latched = deps.latch.get(ONCALL_NOW_METHOD);
+    if (latched !== undefined) return { kind: "unsupported", message: latched };
+    const client = deps.client();
+    if (client === undefined) return { kind: "disconnected" };
+    const e = touch(service);
+    const now = deps.now();
+    if (
+      e.failure === undefined &&
+      e.stored !== undefined &&
+      now - e.stored.at < ONCALL_SERVICE_TTL_MS
+    ) {
+      return { kind: "ok", result: e.stored.result, at: e.stored.at };
+    }
+    if (
+      opts?.ignoreBackoff !== true &&
+      e.failure !== undefined &&
+      now - e.failure.at < ONCALL_BACKOFF_MS
+    ) {
+      return e.failure.read;
+    }
+    if (e.inflight !== undefined) return await e.inflight;
+    const mine = epoch;
+    const p = fetchOnce(client, service, e, mine);
+    e.inflight = p;
+    let read: OncallRead;
+    try {
+      read = await p;
+    } finally {
+      if (e.inflight === p) delete e.inflight;
+    }
+    // Cleared while it ran (a reconnect or Refresh Services): the answer may be
+    // the previous Gateway's, so ask again through whatever is connected now.
+    return mine === epoch ? read : await get(service, opts);
+  };
+
   return {
-    get: async (service, opts) => {
-      const latched = deps.latch.get(ONCALL_NOW_METHOD);
-      if (latched !== undefined) return { kind: "unsupported", message: latched };
-      const client = deps.client();
-      if (client === undefined) return { kind: "disconnected" };
-      const e = touch(service);
-      const now = deps.now();
-      if (
-        e.failure === undefined &&
-        e.stored !== undefined &&
-        now - e.stored.at < ONCALL_SERVICE_TTL_MS
-      ) {
-        return { kind: "ok", result: e.stored.result, at: e.stored.at };
-      }
-      if (
-        opts?.ignoreBackoff !== true &&
-        e.failure !== undefined &&
-        now - e.failure.at < ONCALL_BACKOFF_MS
-      ) {
-        return e.failure.read;
-      }
-      if (e.inflight !== undefined) return await e.inflight;
-      const mine = epoch;
-      const p = fetchOnce(client, service, e, mine);
-      e.inflight = p;
-      try {
-        return await p;
-      } finally {
-        if (e.inflight === p) delete e.inflight;
-      }
-    },
+    get,
     clear: () => {
       epoch++;
       entries = new Map();

@@ -164,11 +164,13 @@ describe("createOncallServiceCache", () => {
     s.cache.clear();
     expect(s.latch.get(ONCALL_NOW_METHOD)).toBeUndefined();
     release(result);
-    await pending;
-    const next = s.cache.get("pay");
-    expect(s.calls).toHaveBeenCalledTimes(2);
+    // The stale caller re-reads; release that second read too.
+    await vi.waitFor(() => expect(s.calls).toHaveBeenCalledTimes(2));
     release(result);
-    await next;
+    await pending;
+    // The stale answer was not stored, the fresh one was.
+    await s.cache.get("pay");
+    expect(s.calls).toHaveBeenCalledTimes(2);
   });
 
   it("never logs the result", async () => {
@@ -178,5 +180,58 @@ describe("createOncallServiceCache", () => {
       vi.mocked(f).mock.calls.flat().map(String),
     );
     expect(all.join(" ")).not.toContain(SENTINEL);
+  });
+});
+
+describe("createOncallServiceCache after a clear", () => {
+  it("a read started before clear() does not hand its answer to its caller", async () => {
+    let release: (r: OncallNowResult) => void = () => {};
+    const fresh = { status: "ok", shifts: [] } as unknown as OncallNowResult;
+    let n = 0;
+    const s = setup(() => {
+      n++;
+      if (n === 1) {
+        return new Promise<OncallNowResult>((res) => {
+          release = res;
+        });
+      }
+      return Promise.resolve(fresh);
+    });
+    const pending = s.cache.get("pay");
+    s.cache.clear();
+    release(result);
+    expect(await pending).toEqual({ kind: "ok", result: fresh, at: 0 });
+    expect(s.calls).toHaveBeenCalledTimes(2);
+  });
+
+  it("…and says disconnected when the connection went with it", async () => {
+    let release: (r: OncallNowResult) => void = () => {};
+    const s = setup(
+      () =>
+        new Promise<OncallNowResult>((res) => {
+          release = res;
+        }),
+    );
+    const pending = s.cache.get("pay");
+    s.cache.clear();
+    s.drop();
+    release(result);
+    expect(await pending).toEqual({ kind: "disconnected" });
+  });
+
+  it("eviction keeps a read in flight single-flight", async () => {
+    const releases: Array<() => void> = [];
+    const s = setup(
+      () =>
+        new Promise<OncallNowResult>((res) => {
+          releases.push(() => res(result));
+        }),
+    );
+    const first = s.cache.get("svc-0");
+    const rest = Array.from({ length: 50 }, (_, i) => s.cache.get(`svc-${i + 1}`));
+    const again = s.cache.get("svc-0");
+    expect(s.calls).toHaveBeenCalledTimes(51);
+    for (const r of releases) r();
+    await Promise.all([first, again, ...rest]);
   });
 });
