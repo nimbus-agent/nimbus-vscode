@@ -457,6 +457,13 @@ incidents. It found and fixed seven defects:
   - *Nobody on call for…*, a stale source, and *next:*;
   - an incident row without a service offering no entry;
   - no line on a Gateway with no schedule indexed.
+- **Browsing extensions.** Not yet driven in a real editor. The demo Gateway
+  refuses all three registry reads (`ERR_DEMO_FORBIDDEN`), so the demo checks
+  only that *Search Nimbus Extensions…* says so once and then asks nothing. On a
+  real install, search *Your registries and the public registry* (an outbound
+  fetch by the Gateway — check it lands in the egress ledger), open an entry,
+  and check the install line (`--registry` only for a registry you added), the
+  fenced permissions, and *Show Extension Registries*.
 - **Memory and tribal knowledge.** Not yet driven in a real editor. The demo
   Gateway refuses `memory.list` (`ERR_MEMORY_UNAVAILABLE`) and runs with
   `[tribal]` off, so the demo checks only the two refusals: *Show What Nimbus

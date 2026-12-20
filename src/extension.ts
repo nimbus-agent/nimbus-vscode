@@ -118,6 +118,7 @@ import {
 import { droppedRoots } from "./egress/leak-check.js";
 import { renderFullEgress } from "./egress/preflight.js";
 import { createPreflightSkipStore } from "./egress/skip-store.js";
+import { createExtensionsCommands } from "./extensions/commands.js";
 import { showFlags } from "./flags/commands.js";
 import { createFlagHover } from "./flags/flag-hover.js";
 import { createFlagsCache } from "./flags/flags-cache.js";
@@ -2675,6 +2676,13 @@ export function activateWithDeps(
     latch: unsupportedLatch,
   });
   register("nimbus.showTribal", () => tribalCommands.show());
+  const extensionsCommands = createExtensionsCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.searchExtensions", () => extensionsCommands.search());
+  register("nimbus.showExtensionRegistries", () => extensionsCommands.showRegistries());
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 

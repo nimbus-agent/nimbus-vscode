@@ -598,6 +598,16 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.searchExtensions",
+        "title": "Search Nimbus Extensions…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showExtensionRegistries",
+        "title": "Show Extension Registries",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showStandingApproval",
         "title": "Show Standing Approval",
         "category": "Nimbus"
