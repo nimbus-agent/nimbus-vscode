@@ -105,4 +105,19 @@ describe("insideBindingPattern", () => {
   ] as const)("%j → %s", (before, expected) => {
     expect(insideBindingPattern(before)).toBe(expected);
   });
+
+  test("an apostrophe in earlier JSX text does not hide a later declaration", () => {
+    const before =
+      "export const Login = () => {\n  return <p>Don't have an account?</p>;\n};\n\nexport const ";
+    expect(insideBindingPattern(before)).toBe(false);
+  });
+
+  test("a quote inside an earlier regex does not hide a later declaration", () => {
+    const before = 'export const unquote = (s: string) => s.replace(/[\'"]/g, "");\nexport const ';
+    expect(insideBindingPattern(before)).toBe(false);
+  });
+
+  test("an unterminated string after the keyword: not a binding element", () => {
+    expect(insideBindingPattern("const { a = 'x, ")).toBe(false);
+  });
 });

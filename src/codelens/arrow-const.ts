@@ -16,7 +16,6 @@ const IDENT_START = /[A-Za-z_$]/;
 const IDENT_PART = /[A-Za-z0-9_$]/;
 const OPEN = "([{<";
 const CLOSE = ")]}>";
-const KEYWORDS: ReadonlySet<string> = new Set(["const", "let", "var"]);
 
 function isIdentStart(c: string | undefined): boolean {
   return c !== undefined && IDENT_START.test(c);
@@ -287,41 +286,36 @@ export function startsAsFunction(text: string, opts: { jsx: boolean }): boolean 
  * a binding element of a destructuring declaration (`const { a = () => {} } = o`):
  * after the last `const`/`let`/`var`, an unclosed `{` or `[` — unless a `;` at
  * depth 0 ended that declaration first.
+ *
+ * Only the text after that keyword is scanned: earlier code can hold an
+ * apostrophe in JSX text or a quote in a regex, which this scanner would read
+ * as an unterminated string. Anything it cannot follow after the keyword is
+ * "not a binding element" — a stray lens is cheaper than a missing one.
  */
 export function insideBindingPattern(before: string): boolean {
-  const s = before.slice(-SCAN_CAP);
-  let seenKeyword = false;
-  let open: string[] = [];
-  let ended = false;
+  const capped = before.slice(-SCAN_CAP);
+  let from = -1;
+  for (const m of capped.matchAll(/\b(?:const|let|var)\b/g)) from = m.index + m[0].length;
+  if (from < 0) return false;
+  const s = capped.slice(from);
+  const open: string[] = [];
   let i = 0;
   while (i < s.length) {
     const c = s[i] ?? "";
     if (c === "/" && (s[i + 1] === "/" || s[i + 1] === "*")) {
-      const next = skipComment(s, i);
-      if (next < 0) break;
-      i = next;
+      i = skipComment(s, i);
+      if (i < 0) return false;
       continue;
     }
     if (isQuote(c)) {
-      const next = skipString(s, i);
-      if (next < 0) break;
-      i = next;
-      continue;
-    }
-    const word = wordAt(s, i);
-    if (word !== "") {
-      if (KEYWORDS.has(word)) {
-        seenKeyword = true;
-        open = [];
-        ended = false;
-      }
-      i += word.length;
+      i = skipString(s, i);
+      if (i < 0) return false;
       continue;
     }
     if (c === "{" || c === "[" || c === "(") open.push(c);
     else if (c === "}" || c === "]" || c === ")") open.pop();
-    else if (c === ";" && open.length === 0) ended = true;
+    else if (c === ";" && open.length === 0) return false;
     i++;
   }
-  return seenKeyword && !ended && open.some((b) => b === "{" || b === "[");
+  return open.some((b) => b === "{" || b === "[");
 }
