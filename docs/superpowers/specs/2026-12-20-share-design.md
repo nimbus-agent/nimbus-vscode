@@ -149,3 +149,41 @@ editor.
 ## Left to the builder
 
 - Copy, the pick details, the file-size message.
+
+## Review (Antigravity, 2026-12-20) — binding corrections
+
+1. **`--out` slug** is the session id's first 8 characters with anything outside
+   `[A-Za-z0-9._-]` replaced by `-` (`share` when empty). The session id is
+   validated before the picks; the peer id inside the input's `validateInput`.
+2. **Verify by bytes only.** The seam types `shareVerify(params: { bytesB64:
+   string }, opts?)`, so `input` cannot be sent. Bytes are read from disk raw
+   (`readRegularFile`, at most 2 MB + 1 to detect too large), never decoded;
+   only a `file:` resource. The palette uses the active editor's file and,
+   without one, says to run it on a file (no open dialog). A dirty editor gets a
+   note that the saved file is what was verified.
+3. **Every third-party or Gateway string** — origin labels, forwarding labels,
+   verify errors, pick text, tab titles — is redacted (`isEmailShaped` →
+   *(not shown)*, `redactAddresses` in prose) and escaped; picks through
+   `noCodicons(plainLine(…))`; titles through `safeTitlePart`. Every fenced block
+   is `stripLineControls(…, 4_000)` + `fenceFor`; the 200,000 cap stops between
+   blocks, never inside one. The redaction set is a count only, for inbox shares
+   too.
+4. **Inbox banner:** *Received from a peer and not verified: its origin is what
+   the share claims.* The origin's key is shown as a *claimed key prefix*; a
+   mismatch between `body.origin.pubkey` and `sig.pubkey` is called out. An inbox
+   with only invalid rows says how many could not be read instead of an empty
+   pick.
+5. **Errors:** a local reader takes `jsonRpcErrorData(e)` for `data.kind` and
+   `data.code`, then the message token. One latch key for the namespace
+   (`share.list`). Not connected → information, no Retry.
+6. **No `shareGet`** in the seam. `bodyJson` is parsed defensively (`turns`,
+   `toolCalls`, `recipe` each checked), `sessionId: null` reads *no session*.
+7. The roadmap ask is a **Gateway and client** ask (the Gateway has no
+   connection-kind gate on `share.approvalRespond`). `capabilities.untrustedWorkspaces.description`
+   mentions *Share Session…*'s terminal being withheld.
+8. `src/share/` joins the no-gate / no-`agents*` scan; `shareApprovalRequest` /
+   `share.approvalRequest` join the forbidden names. The Explorer and editor
+   context entries: `resourceScheme == file && resourceExtname =~ /^\.(json|ya?ml)$/`.
+   *Show My Shares* and *Show Shares Received* also go on the Sessions view's
+   title overflow, beside memory. Palette entries stay visible (the commands say
+   when not connected).
