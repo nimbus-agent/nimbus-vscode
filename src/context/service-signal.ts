@@ -1,8 +1,11 @@
 import type { ServiceView } from "@nimbus-dev/client";
+import type { OncallRead } from "../oncall/now-cache.js";
+import { type OncallLine, oncallServiceLine } from "../oncall/service-line.js";
 import type { CatalogCache } from "../services/catalog-cache.js";
 import { type DeployCheckCache, deployVerdictLine } from "../services/deploy-check.js";
 import { ownersLine } from "../services/owners.js";
 import { servicesForRepo } from "../services/repo-urn.js";
+import { ROW_COMMAND_IDS } from "./protocol.js";
 import type { SignalDeps, SignalRow, SignalSection } from "./signals.js";
 import { NEEDS_GATEWAY, SECTION_TITLES } from "./signals.js";
 import type { ContextSnapshot } from "./snapshot.js";
@@ -13,10 +16,14 @@ export interface ServiceSignalDeps {
   readonly deploy: DeployCheckCache;
   /** The catalog URN of the repository rooted at `repoRoot`, when its forge is known. */
   repoUrn(repoRoot: string): Promise<string | undefined>;
+  /** Who is on call for one service (a cached local read); absent, no on-call rows. */
+  readonly oncall?: { get(service: string): Promise<OncallRead> };
 }
 
 const MAX_ROWS = 5;
 const MAX_DEPLOY_CHECKS = 3;
+/** Counted apart from the deploy checks, declared or not. */
+const MAX_ONCALL_LINES = 3;
 const OWNERSHIP_COMMAND = "nimbus.brief.ownership";
 
 export const NO_SERVICE = "No service in the catalog for this repository";
@@ -50,25 +57,47 @@ export async function serviceSection(
   const shown = matched.slice(0, MAX_ROWS);
   const branch = snapshot.git?.branch;
   let checks = 0;
-  const details = await Promise.all(
-    shown.map(async (s: ServiceView): Promise<string | undefined> => {
-      if (!s.declared || branch === undefined || checks >= MAX_DEPLOY_CHECKS) return undefined;
-      checks += 1;
-      const check = await services.deploy.get(s, branch);
-      return deployVerdictLine(check);
-    }),
-  );
-  const rows: SignalRow[] = shown.map((s, i) => {
+  const oncall = services.oncall;
+  const now = deps.now();
+  const [details, lines] = await Promise.all([
+    Promise.all(
+      shown.map(async (s: ServiceView): Promise<string | undefined> => {
+        if (!s.declared || branch === undefined || checks >= MAX_DEPLOY_CHECKS) return undefined;
+        checks += 1;
+        const check = await services.deploy.get(s, branch);
+        return deployVerdictLine(check);
+      }),
+    ),
+    Promise.all(
+      shown.map(
+        async (s, i): Promise<OncallLine | undefined> =>
+          oncall === undefined || i >= MAX_ONCALL_LINES
+            ? undefined
+            : oncallServiceLine(await oncall.get(s.id), s.id, now),
+      ),
+    ),
+  ]);
+  const rows: SignalRow[] = shown.flatMap((s, i): SignalRow[] => {
     const detail = details[i];
-    return {
+    const serviceRow: SignalRow = {
       label: ownersLine(s),
       ...(detail === undefined ? {} : { detail }),
       iconId: "server",
       action: { kind: "command", id: OWNERSHIP_COMMAND },
     };
+    const line = lines[i];
+    if (line === undefined) return [serviceRow];
+    const oncallRow: SignalRow = {
+      label: line.label,
+      ...(line.detail === undefined ? {} : { detail: line.detail }),
+      iconId: line.iconId,
+      action: { kind: "command", id: ROW_COMMAND_IDS.showOncallNowFor, args: [{ service: s.id }] },
+    };
+    return [serviceRow, oncallRow];
   });
+  const oncallFailed = lines.some((l) => l?.failed === true);
   if (matched.length > shown.length) rows.push({ label: `+${matched.length - shown.length} more` });
   if (result.read.truncated) rows.push({ label: TRUNCATED_NOTE, iconId: "warning" });
   if (rows.length === 0) return { ...base, rows, empty: NO_SERVICE };
-  return { ...base, rows };
+  return oncallFailed ? { ...base, rows, transient: true } : { ...base, rows };
 }
