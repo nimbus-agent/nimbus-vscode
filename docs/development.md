@@ -480,6 +480,13 @@ incidents. It found and fixed seven defects:
   the status lines and that an address in a summary reads *(an address)*; with
   `[tribal] enabled = true` and a watched channel, the status pick and the
   counts.
+- **Compare agents.** Not yet driven in a real editor. Set `nimbus.agents` to
+  one or two agents the Gateway knows; *Compare Agents…* from the Agents
+  view's title button, with a selection (pre-filled); pick three; the preview
+  names all three and offers no *Always send here*; the tab shows each answer
+  fenced; *Diff Two Answers* asks which two. Cancel while waiting (no tab).
+  With an unknown agent id, that agent's section says it failed, the others
+  stand.
 - **Standing approvals.** Not yet driven in a real editor, and the demo Gateway
   has no rules, fires or suggestions: a real install with one rule
   (`nimbus approve add --workflow <name> --step <n>`) is needed. Check:

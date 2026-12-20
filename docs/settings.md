@@ -61,7 +61,11 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
 - **Type:** array · **Default:** `[]`
 - Agents listed in the **Agents** sidebar view. Each item is an object with a
   required `id` and optional `label`/`description`; clicking one opens a chat
-  scoped to that agent. Leave empty to show no custom agents.
+  scoped to that agent. Leave empty to show no custom agents. **Compare
+  Agents…** offers the same list (plus the Gateway's default agent); an `id`
+  must match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$` there, and a repeated or
+  malformed one is skipped. In Restricted Mode a workspace-level value is
+  ignored, so a repository cannot choose which agents a question goes to.
 
 ### `nimbus.quickAsk.presets`
 

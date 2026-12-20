@@ -2585,6 +2585,28 @@ clusters it has seen keep coming up in watched chat channels (`tribal.list`).
   connections only and is not typed; the tribal writes are not typed either. The
   memory tab shows `nimbus memory forget <id>` as text to copy.
 
+### Compare agents
+
+*Compare Agents…* (`src/compare/`, `gateRawFanOut` in `gated-client.ts`).
+
+- **One preview, always.** The text every agent receives is shown once, with
+  every agent named and the number of requests stated; the kind `"compare"`
+  joins the pre-mortem's always-prompt set, so up to four model calls a click
+  are never silent. N modals for N agents was rejected.
+- **One client, parallel, each on its own.** The client is resolved after the
+  preview; the calls run in parallel with a 120 s timeout; one failing does not
+  hide the others. `agentInvoke` takes no signal, so a cancel stops the
+  *waiting* — the message says the requests may still finish.
+- **Model output is fenced.** Each answer is shown in a fence sized past its
+  own backticks, with line controls stripped and cut at 20,000 characters, so
+  it cannot add headings, links or a fake section. A failure is a fixed
+  sentence by class; the Gateway's message may echo the prompt and is never
+  shown or logged.
+- **Restricted Mode.** `nimbus.agents` is a restricted configuration: a
+  repository's settings cannot pick where the question goes.
+- **Not done:** streaming each answer as it comes, follow-ups, and a
+  model-judged ranking.
+
 ### Standing approvals, read-only
 
 A standing approval lets a saved workflow's write step run without a prompt,
