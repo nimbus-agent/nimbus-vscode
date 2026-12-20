@@ -3,7 +3,9 @@ import type { CommandUi } from "../command-ui.js";
 import { noCodicons, oneLine, plainLine } from "../markdown-text.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
 import type { CostGetOptions, CostRead } from "./cache.js";
-import { COST_WHY_METHOD, type CostPeriod } from "./client.js";
+import { COST_WHY_METHOD, type CostPeriod, validateCostTarget } from "./client.js";
+
+export { validateCostTarget };
 import { costTitle, emptyCostMessage, renderCost } from "./render.js";
 
 // *Show Cost of a Service…*: from a panel row (its service, 14 days, through
@@ -36,15 +38,6 @@ const SERVICE_PICK = "The cost of which service?";
 const PERIOD_PICK = "Over which period?";
 const NAME_PROMPT = "A service or product name, as the Gateway's cost lines and rules name it";
 const PROGRESS = "Reading the cost from the index…";
-
-/** Why `v` cannot be sent as a cost target, or undefined when it can. */
-export function validateCostTarget(v: string): string | undefined {
-  const t = v.trim();
-  if (t === "") return "Enter a service or product name.";
-  if (t.length > 64) return "At most 64 characters.";
-  if (/[\p{Cc}\p{Cf}]/u.test(t)) return "One line of plain text.";
-  return undefined;
-}
 
 /** `{ service }` from a panel row or another caller, trimmed, or undefined. */
 export function costArg(arg: unknown): string | undefined {

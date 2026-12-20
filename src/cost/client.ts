@@ -28,3 +28,12 @@ export function costErrorToken(e: unknown): string | undefined {
   }
   return rpcErrorToken(e);
 }
+
+/** Why `v` cannot be sent as a cost target, or undefined when it can. */
+export function validateCostTarget(v: string): string | undefined {
+  const t = v.trim();
+  if (t === "") return "Enter a service or product name.";
+  if (t.length > 64) return "At most 64 characters.";
+  if (/[\p{Cc}\p{Cf}]/u.test(t)) return "One line of plain text.";
+  return undefined;
+}
