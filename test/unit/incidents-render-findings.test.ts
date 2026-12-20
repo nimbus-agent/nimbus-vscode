@@ -203,3 +203,89 @@ describe("renderFindings", () => {
     expect(out).not.toContain("only.");
   });
 });
+
+describe("findings with cleared ones", () => {
+  const cleared = (over: Partial<IncidentRadarFinding> = {}) =>
+    f({ id: "c", key: "gone", clearedAtMs: NOW - 30_000, ...over });
+
+  it("titles", () => {
+    expect(findingsTitle(ALL, true)).toBe("Incident findings (with cleared).md");
+    expect(findingsTitle({ kind: "service", service: "pay" }, true)).toBe(
+      "Incident findings — pay (with cleared).md",
+    );
+  });
+
+  it("open first, then Cleared grouped by kind, each cleared head saying when", () => {
+    const md = renderFindings(
+      {
+        findings: [
+          f({ key: "live" }),
+          cleared({ kind: "anomaly", key: "anom" }),
+          cleared({ key: "radar-gone" }),
+        ],
+      },
+      ALL,
+      NOW,
+      true,
+    );
+    expect(md.split("\n")[0]).toContain("cleared");
+    const open = md.indexOf("`live`");
+    const heading = md.indexOf("## Cleared");
+    expect(open).toBeGreaterThan(-1);
+    expect(heading).toBeGreaterThan(open);
+    expect(md.indexOf("### Expectation radar", heading)).toBeLessThan(
+      md.indexOf("### Anomalies", heading),
+    );
+    expect(md).toContain(`cleared ${formatTabTime(NOW, NOW - 30_000)}`);
+  });
+
+  it("a finding with no clearedAtMs key counts as open", () => {
+    const { clearedAtMs: _drop, ...rest } = f({ key: "old-gateway" });
+    const md = renderFindings(
+      { findings: [rest as unknown as IncidentRadarFinding] },
+      ALL,
+      NOW,
+      true,
+    );
+    expect(md).not.toContain("## Cleared");
+    expect(md).toContain("`old-gateway`");
+  });
+
+  it("cleared ones sorted newest cleared first", () => {
+    const md = renderFindings(
+      {
+        findings: [
+          cleared({ key: "older", clearedAtMs: NOW - 90_000 }),
+          cleared({ key: "newer", clearedAtMs: NOW - 10_000 }),
+        ],
+      },
+      ALL,
+      NOW,
+      true,
+    );
+    expect(md.indexOf("`newer`")).toBeLessThan(md.indexOf("`older`"));
+  });
+
+  it("only cleared: no 'No open findings.' line", () => {
+    const md = renderFindings({ findings: [cleared()] }, ALL, NOW, true);
+    expect(md).not.toContain("No open findings.");
+    expect(md).toContain("## Cleared");
+  });
+
+  it("nothing at all: No findings.", () => {
+    expect(renderFindings({ findings: [] }, ALL, NOW, true)).toContain("No findings.");
+    expect(renderFindings({ findings: [] }, ALL, NOW)).toContain("No open findings.");
+  });
+
+  it("at the cap: names --all, not 'newest'", () => {
+    const many = Array.from({ length: FINDINGS_LIMIT }, (_, i) => f({ id: `f${i}` }));
+    const md = renderFindings({ findings: many }, ALL, NOW, true);
+    expect(md).toContain("nimbus incident findings --all");
+    expect(md).not.toContain("newest");
+  });
+
+  it("the service scope line names the cleared command", () => {
+    const md = renderFindings({ findings: [] }, { kind: "service", service: "pay" }, NOW, true);
+    expect(md).toContain("Show Incident Findings, Cleared Too");
+  });
+});

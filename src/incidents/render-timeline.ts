@@ -9,9 +9,13 @@ import { isRecordId, remediationMarkdown } from "./remediate.js";
 const TEXT_MAX = 500;
 const FIELD_MAX = 200;
 
-/** `Incident <id> — timeline.md` for a record id (a safe URI segment), else `Incident timeline.md`. */
-export function timelineTitle(id: string): string {
-  return isRecordId(id) ? `Incident ${id} — timeline.md` : "Incident timeline.md";
+/**
+ * `Incident <id> — timeline.md` for a record id (a safe URI segment), else
+ * `Incident timeline.md`; with a stored version, ` v<N>` before `.md`.
+ */
+export function timelineTitle(id: string, version?: number): string {
+  const v = version === undefined ? "" : ` v${version}`;
+  return isRecordId(id) ? `Incident ${id} — timeline${v}.md` : `Incident timeline${v}.md`;
 }
 
 function str(v: unknown): string {

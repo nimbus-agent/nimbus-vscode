@@ -2489,6 +2489,40 @@ owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
   `editor` connection and not typed by the client. `egress-choke-point.test.ts`
   keeps `createTerminal` and `sendText` out of `src/incidents/`.
 
+### More of an incident
+
+Three read-only commands beside the record, timeline and findings tabs, all local
+records that reach no model and write nothing, so outside the gate:
+
+- ***Show an Earlier Timeline…*** (`nimbus.showIncidentTimelineVersion`, the row
+  menu and the palette): `incident.get` for the stored versions, then
+  `incident.timeline({ id, version })`. The pick offers integer versions below
+  the record's current one, deduped, newest first, with when each was assembled —
+  the first version is what the pager knew. One version reads a message, not a
+  pick. The versions belong to the Gateway that answered, so a connection
+  replaced before the pick stops there. A `-32602` on the versioned read — a
+  version pruned between the two reads — says that version is no longer stored,
+  never that the record is gone, and never the Gateway's text. The tab title
+  takes the version the Gateway answered.
+- ***Show Incident Findings, Cleared Too*** (`nimbus.showIncidentFindingsAll`, the
+  title overflow and the row menu): `incident.findings({ all: true, limit: 500 })`,
+  open findings first as before, then `## Cleared`, grouped by kind, newest
+  cleared first, each with when it cleared. A finding without `clearedAtMs` counts
+  as open.
+- ***Show Open Cascade*** (`nimbus.showIncidentCascade`, the title overflow):
+  `incident.list({ open: true, cascade: true, limit: 200 })` into
+  `Incident cascade.md`. Four outcomes are told apart, and only a non-empty list
+  opens a tab: no incident source, a Gateway that sends no `groups` key, `null`
+  (it could not read the open records) and none. A group is **untyped** in the
+  client, so it is only ever shown fenced — its own `markdown` when it has one,
+  else its JSON, 8,000 characters each, at most 50 groups. The incidents a group
+  names (under `records`, `ids` or `recordIds`, as strings or `{ id }`) are listed
+  above it with titles from the same read; a group naming none logs its top-level
+  keys, never their values, at debug. Rejected: cascade groups as tree rows, which
+  would be built from guessed fields.
+- **Not shipped:** an incident's debt and the advisory status. The client types
+  neither, so they wait for a client release (`docs/ROADMAP.md`, Part 2).
+
 ## Your team and your day (PR 1)
 
 *My standup* (`agents.standup`), *My contribution record* (`agents.negotiate`)
