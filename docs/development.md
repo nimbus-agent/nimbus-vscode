@@ -457,6 +457,15 @@ incidents. It found and fixed seven defects:
   - *Nobody on call for…*, a stale source, and *next:*;
   - an incident row without a service offering no entry;
   - no line on a Gateway with no schedule indexed.
+- **More of an incident.** Not yet driven in a real editor. The demo Gateway has
+  one incident with one version, no cleared finding and no cascade, so it checks
+  only the messages: *Show an Earlier Timeline…* saying there is one version,
+  *Show Open Cascade* saying there is no cascade, and *Show Incident Findings,
+  Cleared Too* opening with no findings. A real install is needed for an earlier
+  version's tab, cleared findings under `## Cleared`, and a real cascade group —
+  whose shape, untyped in the client, has never been seen; check which key names
+  its records (the debug log lists a group's keys when none of the three known
+  ones is there).
 - **Cost of a service.** Not yet driven in a real editor. Against the demo
   Gateway (`nimbus demo`, which seeds cost lines for `payment-service`,
   `checkout-web` and the product `checkout`), check:
