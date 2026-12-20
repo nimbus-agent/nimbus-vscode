@@ -95,3 +95,20 @@
 - [ ] **Step 2:** Docs: CLAUDE.md (Workflows view clause + layout entry for `src/standing/`), architecture (*Standing approvals, read-only*: why only reads, why no scope values, by-state terminal lines), ROADMAP (item removed; *Schedules, read-only* added to Part 2 with a *Client asks* row for a typed `schedule.list`), development.md (real-install check: one rule needed, the demo has none), README.
 - [ ] **Step 3:** `bun run lint && bun run check-settings-docs && bunx vitest run test/unit/egress-choke-point.test.ts` — Expected: pass.
 - [ ] **Step 4:** Commit `docs(standing): standing approvals, read-only`.
+
+---
+
+## Plan review (Antigravity, 2026-12-20) — binding corrections
+
+1. `connectedClient` is declared after the Workflows view in `extension.ts`: move its declaration above the view (still after the state subscription that clears the latch).
+2. Task 2's test file is `test/unit/workflows.test.ts`; its `makeConnection` gains a state trigger. The groups are appended only when `deps.standing` is supplied, so the existing tests keep their row counts.
+3. Expiry uses `formatWallTime(now, expiresAt)` (`relative-time.ts`), not `formatRelativeTime` (which cannot render the future): `expires <wall time>`.
+4. Disconnected → `[]` (the placeholder); connected with no client → `[NOT_CONNECTED_ROW]`; neither has groups.
+5. A not-found / bad-id from **either** read stops (warn `STANDING_GONE`, `refreshView`); a `-32601` from either latches (live client only) and stops; a replaced client stops; only other `standingFires` failures degrade to `undefined` fires.
+6. `createWorkflowsView` returns `WorkflowsView extends SidebarView { resolveStandingRule(key) }`; the map and sequence are declared before `createDataView` and reset in `onConnectionChange`.
+7. `loadChildren` dispatches on the group ids before `payloadOf`; groups are `collapsible: true, children: []`.
+8. Each group expand captures its sequence and client before awaiting; a stale answer (either read, resolve or reject) fills nothing and latches nothing and returns `[]`; a newer rules expand wins over an older one. Tests for a stale suggestions `-32601` and a latched suggestions expand.
+9. Add `suggestionTooltip`, and tests for it, `suggestionLabel`, `suggestionDescription`, `ruleTooltip`; the header shows `workflowSha256`'s first 12 characters for a deleted workflow; `standingErrorToken` falls back to `rpcErrorToken`; `showOne` runs the full read path (latch, origin client, both reads, errors), not the cached row; `showAll` retries a transient `standingList` failure; the Scope pointer and terminal lines appear only for a valid id; `standingTitle` falls back to *deleted workflow* when `safeTitlePart` leaves nothing.
+10. `StandingCommandDeps` is `CommandUi` plus `client`, `latch`, `resolve`, `refreshView` (no duplicate `now` / `log`); a standing-specific `STANDING_CONNECTION_CHANGED`.
+11. Narrow scope entries with `"const" in entry` and runtime checks on `query` / `column` / `report` / `part` (escape `part`); iterate with `Object.entries`; omit optional keys rather than assign `undefined`.
+12. The choke-point needles are built with `.join`, and no file under `src/` mentions a write name even in a comment.
