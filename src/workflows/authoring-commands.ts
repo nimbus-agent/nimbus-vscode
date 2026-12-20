@@ -18,6 +18,7 @@ import {
   saveModal,
   sentDescription,
   stepSummary,
+  type WorkflowDoc,
   workflowDocText,
 } from "./authoring.js";
 
@@ -130,6 +131,58 @@ export function createWorkflowAuthoringCommands(deps: WorkflowAuthoringDeps): {
     return picked.row ?? "new";
   }
 
+  /** The active document, size- and trust-checked and parsed; undefined after saying why. */
+  function readActiveDoc(): WorkflowDoc | undefined {
+    const active = deps.activeDocument();
+    if (active === undefined) {
+      void deps.info("Open a workflow JSON document first (Open Workflow as JSON…).");
+      return undefined;
+    }
+    if (Buffer.byteLength(active.text, "utf8") > MAX_DOC_BYTES) {
+      void deps.warn("This document is larger than 256 KB, more than a workflow holds.");
+      return undefined;
+    }
+    if (!deps.isTrusted() && active.scheme !== "untitled") {
+      void deps.warn(
+        "In Restricted Mode a workflow can be saved only from an untitled document: copy it into one (Open Workflow as JSON… → New workflow…).",
+      );
+      return undefined;
+    }
+    const parsed = parseWorkflowDoc(active.text);
+    if (!parsed.ok) {
+      void deps.warn(parsed.message);
+      return undefined;
+    }
+    return parsed.doc;
+  }
+
+  /** Read the list again: false, after saying so, if the workflow appeared, vanished or changed. */
+  async function unchangedSince(
+    origin: WorkflowAuthoringClientLike,
+    name: string,
+    existing: WorkflowRow | undefined,
+  ): Promise<boolean> {
+    const again = await list(origin);
+    if (again === undefined) return false;
+    const now = again.find((r) => r.name === name);
+    if (now?.updated_at === existing?.updated_at) return true;
+    void deps.warn(
+      `The workflow "${shown(name)}" changed on the Gateway meanwhile. Nothing was saved; open it again.`,
+    );
+    return false;
+  }
+
+  function reportSaveFailure(e: unknown): void {
+    deps.log.warn(`workflow save failed (${code(e)})`);
+    if (rpcCode(e) === -32602 && e instanceof Error) {
+      void deps.error(
+        `The Gateway refused the workflow: ${noCodicons(plainLine(e.message, GATEWAY_TEXT_MAX))}`,
+      );
+    } else {
+      void deps.error("Nimbus could not save the workflow.");
+    }
+  }
+
   return {
     async open(target?: Target): Promise<void> {
       const origin = connected();
@@ -151,27 +204,8 @@ export function createWorkflowAuthoringCommands(deps: WorkflowAuthoringDeps): {
     },
 
     async save(): Promise<void> {
-      const active = deps.activeDocument();
-      if (active === undefined) {
-        void deps.info("Open a workflow JSON document first (Open Workflow as JSON…).");
-        return;
-      }
-      if (Buffer.byteLength(active.text, "utf8") > MAX_DOC_BYTES) {
-        void deps.warn("This document is larger than 256 KB, more than a workflow holds.");
-        return;
-      }
-      if (!deps.isTrusted() && active.scheme !== "untitled") {
-        void deps.warn(
-          "In Restricted Mode a workflow can be saved only from an untitled document: copy it into one (Open Workflow as JSON… → New workflow…).",
-        );
-        return;
-      }
-      const parsed = parseWorkflowDoc(active.text);
-      if (!parsed.ok) {
-        void deps.warn(parsed.message);
-        return;
-      }
-      const doc = parsed.doc;
+      const doc = readActiveDoc();
+      if (doc === undefined) return;
       const origin = connected();
       if (origin === undefined) return;
       const rows = await list(origin);
@@ -197,29 +231,11 @@ export function createWorkflowAuthoringCommands(deps: WorkflowAuthoringDeps): {
         void deps.warn(CONNECTION_CHANGED);
         return;
       }
-      const again = await list(origin);
-      if (again === undefined) return;
-      const now = again.find((r) => r.name === doc.name);
-      if (
-        (now === undefined) !== (existing === undefined) ||
-        (now !== undefined && now.updated_at !== existing?.updated_at)
-      ) {
-        void deps.warn(
-          `The workflow "${shown(doc.name)}" changed on the Gateway meanwhile. Nothing was saved; open it again.`,
-        );
-        return;
-      }
+      if (!(await unchangedSince(origin, doc.name, existing))) return;
       try {
         await origin.workflowSave({ name: doc.name, description, stepsJson });
       } catch (e) {
-        deps.log.warn(`workflow save failed (${code(e)})`);
-        if (rpcCode(e) === -32602 && e instanceof Error) {
-          void deps.error(
-            `The Gateway refused the workflow: ${noCodicons(plainLine(e.message, GATEWAY_TEXT_MAX))}`,
-          );
-        } else {
-          void deps.error("Nimbus could not save the workflow.");
-        }
+        reportSaveFailure(e);
         return;
       }
       deps.refreshView();

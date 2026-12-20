@@ -60,6 +60,26 @@ function stepProblem(step: unknown, n: number): string | undefined {
   return undefined;
 }
 
+// A line that starts like a YAML workflow key; [ \t]* rather than \s* so no
+// run of newlines can backtrack.
+const YAML_KEY = /^[ \t]*(?:name|description|steps)[ \t]*:/m;
+
+function notJsonMessage(text: string): string {
+  return YAML_KEY.test(text)
+    ? "This document is not JSON. Save a YAML workflow at the terminal: nimbus workflow save <name> --file <path>."
+    : "This document is not JSON.";
+}
+
+function isBasedOn(v: unknown): v is number | undefined {
+  return v === undefined || (typeof v === "number" && Number.isFinite(v));
+}
+
+/** Code-point order, the same on every machine: canonical JSON must not depend on a locale. */
+function byCodePoint(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 export function parseWorkflowDoc(
   text: string,
 ): { ok: true; doc: WorkflowDoc } | { ok: false; message: string } {
@@ -67,13 +87,7 @@ export function parseWorkflowDoc(
   try {
     value = JSON.parse(text);
   } catch {
-    const yamlish = /^\s*(name|description|steps)\s*:/m.test(text);
-    return {
-      ok: false,
-      message: yamlish
-        ? "This document is not JSON. Save a YAML workflow at the terminal: nimbus workflow save <name> --file <path>."
-        : "This document is not JSON.",
-    };
+    return { ok: false, message: notJsonMessage(text) };
   }
   if (!isRecord(value))
     return { ok: false, message: "A workflow is a JSON object with a name and steps." };
@@ -81,7 +95,7 @@ export function parseWorkflowDoc(
     return { ok: false, message: `This document is nested more than ${MAX_DEPTH} levels deep.` };
   }
   const basedOn = value["basedOnUpdatedAt"];
-  if (basedOn !== undefined && (typeof basedOn !== "number" || !Number.isFinite(basedOn))) {
+  if (!isBasedOn(basedOn)) {
     return {
       ok: false,
       message:
@@ -117,8 +131,9 @@ export function parseWorkflowDoc(
 export function canonicalJson(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
   if (isRecord(v)) {
-    const keys = Object.keys(v).sort();
-    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
+    const keys = Object.keys(v).sort(byCodePoint);
+    const pairs = keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`);
+    return `{${pairs.join(",")}}`;
   }
   return JSON.stringify(v) ?? "null";
 }
