@@ -608,6 +608,21 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showShares",
+        "title": "Show My Shares",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showShareInbox",
+        "title": "Show Shares Received",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.verifyShareFile",
+        "title": "Verify a Share File",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showStandingApproval",
         "title": "Show Standing Approval",
         "category": "Nimbus"
@@ -1178,6 +1193,16 @@
           "group": "0_memory"
         },
         {
+          "command": "nimbus.showShares",
+          "when": "view == nimbus.sessionsView",
+          "group": "0_memory"
+        },
+        {
+          "command": "nimbus.showShareInbox",
+          "when": "view == nimbus.sessionsView",
+          "group": "0_memory"
+        },
+        {
           "command": "nimbus.clearAllSessions",
           "when": "view == nimbus.sessionsView && nimbus.connected",
           "group": "1_sessions"
@@ -1460,7 +1485,19 @@
           "group": "nimbus@6"
         }
       ],
+      "explorer/context": [
+        {
+          "command": "nimbus.verifyShareFile",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(json|ya?ml)$/",
+          "group": "nimbus@1"
+        }
+      ],
       "editor/context": [
+        {
+          "command": "nimbus.verifyShareFile",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(json|ya?ml)$/",
+          "group": "nimbus@9"
+        },
         {
           "command": "nimbus.askAboutSelection",
           "when": "editorHasSelection",

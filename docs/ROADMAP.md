@@ -217,8 +217,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   `steps_json` is opaque to the gateway at save time, so a malformed workflow
   saves cleanly and fails only when it runs. Needs its own validation design
   first.
-- **Share a session or an answer** · *reachable* — `share.create` and its reads; sending it is
-  an outbound action, so it goes through the pre-flight gate.
 
 ## Part 2 — Needs a client release
 
@@ -305,6 +303,7 @@ which owns the width of the client surface.
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
 | A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
+| A typed `share.approvalRequest`, and an editor-safe way to answer it, with the redacted share it asks about | Creating a share from the editor |
 | A typed `schedule.list` (scheduled workflows: next and last fire, runs waiting for you) | *Schedules, read-only* in the Workflows view |
 | A reply over the 1 MB line limit failing only its own call, not the whole connection (today the reader latches and every call in flight fails with it; seen 2026-12-15, when one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together) | Every view |
 
@@ -315,6 +314,7 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 
 | Ask | For |
 | --- | --- |
+| A share consent something can answer: on 12.7.4 neither the CLI nor the desktop app listens for `share.approvalRequest`, so `nimbus share create` waits out the 120 s owner prompt and is rejected; plus a connection-kind gate on `share.approvalRespond`, and `--out` resolved against the caller's directory rather than the Gateway's | Creating a share at all, then from the editor |
 | The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
 | `commandLine` returned from a connector status call | [An MCP connector's command line](#an-ask-of-the-gateway) |
 | Pre-review before the pull request is indexed (today the PR must be open and synced) | *Pre-review Your Branch's Pull Request* |

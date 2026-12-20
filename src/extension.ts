@@ -196,6 +196,8 @@ import { ownerSummary } from "./services/owners.js";
 import { repoUrn, servicesForRepo } from "./services/repo-urn.js";
 import { createSessionCommands } from "./sessions/commands.js";
 import { createSettings } from "./settings.js";
+import { createShareCommands } from "./share/commands.js";
+import { shareFileFromArg } from "./share/file-arg.js";
 import { type Agent, parseAgents } from "./sidebar/agents.js";
 import { createAgentsView } from "./sidebar/agents-view.js";
 import { formatAuditDetail } from "./sidebar/audit.js";
@@ -2683,6 +2685,17 @@ export function activateWithDeps(
   });
   register("nimbus.searchExtensions", () => extensionsCommands.search());
   register("nimbus.showExtensionRegistries", () => extensionsCommands.showRegistries());
+  const shareCommands = createShareCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    fileFromArg: (arg) =>
+      shareFileFromArg(arg, deps.window.activeTextEditor, deps.workspace.textDocuments),
+    readFile: (path, max) => readRegularFile(path, max),
+  });
+  register("nimbus.showShares", () => shareCommands.showShares());
+  register("nimbus.showShareInbox", () => shareCommands.showInbox());
+  register("nimbus.verifyShareFile", (arg) => shareCommands.verify(arg));
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 

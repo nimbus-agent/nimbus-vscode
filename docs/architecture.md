@@ -2489,6 +2489,39 @@ owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
   `editor` connection and not typed by the client. `egress-choke-point.test.ts`
   keeps `createTerminal` and `sendText` out of `src/incidents/`.
 
+### Signed shares
+
+A session can become a signed share — its transcript or tool-call recipe,
+redacted, approved by the owner, signed by the Gateway, and written to a file,
+POSTed to the configured HTTP sink, or sent to a federation peer. The editor
+reads shares and verifies share files (`src/share/`); it does not create one.
+
+- **Creating is not offered.** The roadmap planned `share.create` from the
+  editor behind the pre-flight gate. The call blocks on the owner's consent,
+  which arrives as `share.approvalRequest` (not typed by the client) and is
+  answered by `share.approvalRespond` (deliberately not typed, since the Gateway
+  does not gate it by connection kind). The first design kept creation at the
+  terminal instead, typing `nimbus share create …` for the user; the final
+  review read the 12.7.4 binaries and found the CLI and the desktop app listen
+  for no share consent either, so the command would wait out the Gateway's
+  120 s owner prompt and come back rejected — and a relative `--out` resolves
+  against the Gateway process's directory, not the terminal's. A command that
+  cannot succeed is not shipped; creating a share waits on the Gateway and
+  client asks in `docs/ROADMAP.md`.
+- **Verify sends bytes, never a path.** `share.verify` would read a path or fetch
+  a URL on the Gateway's side. The seam types only `{ bytesB64 }`; the editor
+  reads the saved file (at most 2 MB) and says when the editor holds unsaved
+  changes.
+- **The tabs.** A share is the user's own conversation, a received one a peer's:
+  each turn is fenced with addresses replaced, params and recipes are redacted
+  JSON, each block is cut, and the tab stops between blocks so no fence is left
+  open. The redaction set is counted, not listed — it is what was hidden. A
+  received share opens with *not verified*: its origin is what it claims, and a
+  signing key that differs from the claimed origin key is called out.
+- **Not used:** replay (it runs the share's tool calls against the owner's
+  connectors), prune (deletes), the public key (creates a keypair on its first
+  call).
+
 ### Browsing extensions
 
 *Search Nimbus Extensions…* and *Show Extension Registries* (`src/extensions/`)
