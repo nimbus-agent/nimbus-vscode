@@ -156,3 +156,23 @@ was not found and refreshes the view.
 
 Menu groups, the exact template step text, and message wording beyond the
 sentences above.
+
+## Review (Antigravity, 2026-12-20) — binding
+
+Each line overrides the design above where they differ.
+
+1. The schedule read is `workflow.scheduleList` (CLI `nimbus schedule list`), not `schedule.list`.
+2. A step with no `kind` (or `kind: "run"`) must carry a non-empty string `run`; otherwise it is refused client-side, naming the step — the Gateway silently *drops* such a step (a `prompt:` key copied from `nimbus run` YAML is the usual cause).
+3. Step kinds counted: `run` (shown as *model*), `query`, `write`, `report`, anything else *other*.
+4. Change detection is split: `stepsChanged` by recursive key-sorted canonical JSON, `descriptionChanged` apart. Unchanged both → *No changes to save*. The standing-approval line only when `stepsChanged`; the schedule line on every replace.
+5. On a replace whose steps change, the modal also says a run blocked waiting for approval can no longer be resumed, and learned approval suggestions start over.
+6. The delete modal says any schedule set on the workflow goes with it.
+7. Delete pins one client across pick, `standingList`, modal and `workflowDelete`, and stops if the connection changed — as save does.
+8. No *Retry* on a failed save or delete: the user runs the command again, with fresh reads.
+9. `json` only (no `jsonc`). Menus: palette, the Workflows row, and an `editor/title` button only on an untitled JSON document (`resourceScheme == untitled && resourceLangId == json`); no `editor/context` entry.
+10. Restricted Mode: saving from a document on disk is refused (an untitled document is allowed); the `untrustedWorkspaces` description says so.
+11. Every shown string from the document or the Gateway — name, description, write `tool`, the `-32602` text — passes the one-line, control-character and codicon escapes; the untitled file name uses `safeTitlePart`.
+12. The name, description and steps parsed **before** the modal are what is sent; the buffer is never re-read after it. A document over 256 KiB is refused before any call.
+13. `standingList` goes through the shared `UnsupportedLatch` (`STANDING_METHOD`): a latched or `-32601` namespace omits the standing line silently; any other failure says it could not be checked.
+14. The run surface's stale text — the empty-list message pointing only at the CLI, and the run manifest's claim that the Gateway does not validate steps at save — is corrected.
+15. (Own ruling, from the review's TOCTOU note.) A `description` key absent from the document keeps the saved description. Just before `workflowSave`, `workflowList` is read again; if the workflow's `updated_at` moved since the modal's read (or it appeared or vanished), the save stops and says the workflow changed meanwhile.
