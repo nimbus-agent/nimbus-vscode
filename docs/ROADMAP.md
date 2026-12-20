@@ -209,10 +209,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   *Ask Nimbus* lens; arrow-function consts got one on 2026-12-20. Their symbol
   range may start at the member's name rather than a declaration, so the text
   test needs its own shape. A possible follow-up if wanted.
-- **Workflow authoring** — `workflowSave` / `workflowDelete` exist, but
-  `steps_json` is opaque to the gateway at save time, so a malformed workflow
-  saves cleanly and fails only when it runs. Needs its own validation design
-  first.
 
 ## Part 2 — Needs a client release
 
@@ -300,6 +296,8 @@ which owns the width of the client surface.
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
 | A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
 | A typed `share.approvalRequest`, and an editor-safe way to answer it, with the redacted share it asks about | Creating a share from the editor |
+| A conditional `workflow.save` (an expected `updated_at`), so a save cannot overwrite an edit made between the editor's read and its write | *Save Workflow from This Editor* (today: read again just before saving) |
+| A `workflow.save` that can keep the existing schedule, for a connection allowed to save but not to schedule | *Save Workflow from This Editor* (today: a save removes the schedule, and the modal says so) |
 | A typed `schedule.list` (scheduled workflows: next and last fire, runs waiting for you) | *Schedules, read-only* in the Workflows view |
 | A reply over the 1 MB line limit failing only its own call, not the whole connection (today the reader latches and every call in flight fails with it; seen 2026-12-15, when one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together) | Every view |
 

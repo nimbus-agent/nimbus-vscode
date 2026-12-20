@@ -91,7 +91,7 @@ export function createWorkflowCommands(deps: WorkflowCommandDeps): WorkflowComma
     if (workflows.length === 0) {
       // An empty picker looks broken; say what is actually true.
       await deps.window.showInformationMessage(
-        "Nimbus: no saved workflows. Create one with the Nimbus CLI first.",
+        "Nimbus: no saved workflows. Create one with Open Workflow as JSON… or the Nimbus CLI.",
       );
       return undefined;
     }

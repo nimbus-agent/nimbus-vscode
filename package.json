@@ -15,7 +15,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. The workspace-level nimbus.agents setting is ignored too, so a repository cannot choose which agents Compare Agents… or the Agents view send to. Run SQL on the Local Index… never runs an editor's SQL as is: it pre-fills the input box, so you run only what you confirmed. Everything else works.",
+      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. The workspace-level nimbus.agents setting is ignored too, so a repository cannot choose which agents Compare Agents… or the Agents view send to. Run SQL on the Local Index… never runs an editor's SQL as is: it pre-fills the input box, so you run only what you confirmed. Save Workflow from This Editor saves only from an untitled document, never a file in the workspace. Everything else works.",
       "restrictedConfigurations": [
         "nimbus.socketPath",
         "nimbus.autoStartGateway",
@@ -255,6 +255,22 @@
         "title": "Dry-Run Workflow",
         "category": "Nimbus",
         "icon": "$(eye)"
+      },
+      {
+        "command": "nimbus.openWorkflowAsJson",
+        "title": "Open Workflow as JSON…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.saveWorkflowFromEditor",
+        "title": "Save Workflow from This Editor",
+        "category": "Nimbus",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "nimbus.deleteWorkflow",
+        "title": "Delete Workflow…",
+        "category": "Nimbus"
       },
       {
         "command": "nimbus.openEgressEntry",
@@ -1014,6 +1030,10 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "nimbus.saveWorkflowFromEditor",
+          "when": "editorIsOpen"
+        },
+        {
           "command": "nimbus.showStandingApproval",
           "when": "false"
         },
@@ -1462,6 +1482,16 @@
           "group": "nimbus@1"
         },
         {
+          "command": "nimbus.openWorkflowAsJson",
+          "when": "view == nimbus.workflowsView && viewItem == nimbus.workflow",
+          "group": "7_author@1"
+        },
+        {
+          "command": "nimbus.deleteWorkflow",
+          "when": "view == nimbus.workflowsView && viewItem == nimbus.workflow",
+          "group": "7_author@2"
+        },
+        {
           "command": "nimbus.syncConnector",
           "when": "view == nimbus.connectorsView && viewItem =~ /nimbus.connector.(active|paused)/",
           "group": "inline"
@@ -1507,6 +1537,13 @@
           "command": "nimbus.verifyShareFile",
           "when": "resourceScheme == file && resourceExtname =~ /^\\.(json|ya?ml)$/",
           "group": "nimbus@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "nimbus.saveWorkflowFromEditor",
+          "when": "resourceScheme == untitled && resourceLangId == json",
+          "group": "navigation"
         }
       ],
       "editor/context": [
