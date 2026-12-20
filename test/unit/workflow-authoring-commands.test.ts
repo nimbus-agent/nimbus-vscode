@@ -283,6 +283,39 @@ describe("save", () => {
     expect(same.saved).toHaveLength(1);
   });
 
+  it("a second save from the same tab is not stale: this editor's own save moved the version", async () => {
+    const doc = (run: string) =>
+      JSON.stringify({ name: "wf", basedOnUpdatedAt: 1, steps: [{ run }] });
+    const t = setup({
+      lists: [
+        [row()],
+        [row()],
+        [row({ updated_at: 5 })],
+        [row({ updated_at: 5, steps_json: '[{"run":"a"}]' })],
+        [row({ updated_at: 5, steps_json: '[{"run":"a"}]' })],
+      ],
+      doc: { text: doc("a"), scheme: "untitled" },
+    });
+    await t.cmds.save();
+    t.setDoc({ text: doc("b"), scheme: "untitled" });
+    await t.cmds.save();
+    expect(t.saved.map((s) => s.stepsJson)).toEqual(['[{"run":"a"}]', '[{"run":"b"}]']);
+  });
+
+  it("someone else's change after this editor's save still stops the tab", async () => {
+    const doc = (run: string) =>
+      JSON.stringify({ name: "wf", basedOnUpdatedAt: 1, steps: [{ run }] });
+    const t = setup({
+      lists: [[row()], [row()], [row({ updated_at: 5 })], [row({ updated_at: 9 })]],
+      doc: { text: doc("a"), scheme: "untitled" },
+    });
+    await t.cmds.save();
+    t.setDoc({ text: doc("b"), scheme: "untitled" });
+    await t.cmds.save();
+    expect(t.saved).toHaveLength(1);
+    expect(t.messages.at(-1)?.[1]).toContain("since this document was opened");
+  });
+
   it("a replaced connection stops before the save", async () => {
     const t = setup({
       confirm: () => {

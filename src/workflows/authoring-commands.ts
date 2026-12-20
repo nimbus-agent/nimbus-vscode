@@ -131,6 +131,44 @@ export function createWorkflowAuthoringCommands(deps: WorkflowAuthoringDeps): {
     return picked.row ?? "new";
   }
 
+  // A saved document keeps the basedOnUpdatedAt it was opened with, and the
+  // editor does not rewrite the user's buffer. So per workflow it remembers
+  // the versions its own saves replaced and the version its last save made: a
+  // baseline among the former is current while the Gateway still holds the
+  // latter. A change by anyone else moves the Gateway past it and stops the tab.
+  const ownSaves = new Map<string, { replaced: Set<number>; made: number }>();
+
+  function baselineHolds(
+    name: string,
+    basedOn: number,
+    existing: WorkflowRow | undefined,
+  ): boolean {
+    if (existing === undefined) return false;
+    if (existing.updated_at === basedOn) return true;
+    const own = ownSaves.get(name);
+    return own !== undefined && own.made === existing.updated_at && own.replaced.has(basedOn);
+  }
+
+  async function noteOwnSave(
+    origin: WorkflowAuthoringClientLike,
+    name: string,
+    before: number | undefined,
+  ): Promise<void> {
+    let made: number | undefined;
+    try {
+      made = (await origin.workflowList()).workflows.find((r) => r.name === name)?.updated_at;
+    } catch {
+      made = undefined;
+    }
+    if (made === undefined) {
+      ownSaves.delete(name);
+      return;
+    }
+    const replaced = ownSaves.get(name)?.replaced ?? new Set<number>();
+    if (before !== undefined) replaced.add(before);
+    ownSaves.set(name, { replaced, made });
+  }
+
   /** The active document, size- and trust-checked and parsed; undefined after saying why. */
   function readActiveDoc(): WorkflowDoc | undefined {
     const active = deps.activeDocument();
@@ -211,7 +249,7 @@ export function createWorkflowAuthoringCommands(deps: WorkflowAuthoringDeps): {
       const rows = await list(origin);
       if (rows === undefined) return;
       const existing = rows.find((r) => r.name === doc.name);
-      if (doc.basedOn !== undefined && existing?.updated_at !== doc.basedOn) {
+      if (doc.basedOn !== undefined && !baselineHolds(doc.name, doc.basedOn, existing)) {
         void deps.warn(
           `The workflow "${shown(doc.name)}" changed on the Gateway since this document was opened. Nothing was saved: open it again, or remove "basedOnUpdatedAt" to save over it.`,
         );
@@ -238,6 +276,7 @@ export function createWorkflowAuthoringCommands(deps: WorkflowAuthoringDeps): {
         reportSaveFailure(e);
         return;
       }
+      await noteOwnSave(origin, doc.name, existing?.updated_at);
       deps.refreshView();
       void deps.info(`Saved "${shown(doc.name)}".`);
     },
