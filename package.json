@@ -629,6 +629,21 @@
         "icon": "$(radio-tower)"
       },
       {
+        "command": "nimbus.showIncidentTimelineVersion",
+        "title": "Show an Earlier Timeline…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showIncidentFindingsAll",
+        "title": "Show Incident Findings, Cleared Too",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showIncidentCascade",
+        "title": "Show Open Cascade",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.refreshIncidents",
         "title": "Refresh Incidents",
         "category": "Nimbus",
@@ -1192,6 +1207,16 @@
           "group": "navigation@2"
         },
         {
+          "command": "nimbus.showIncidentFindingsAll",
+          "when": "view == nimbus.incidentsView",
+          "group": "1_incidents@1"
+        },
+        {
+          "command": "nimbus.showIncidentCascade",
+          "when": "view == nimbus.incidentsView",
+          "group": "1_incidents@2"
+        },
+        {
           "command": "nimbus.verifyEgress",
           "when": "view == nimbus.egressView",
           "group": "1_egress"
@@ -1214,9 +1239,19 @@
           "group": "1_incident@2"
         },
         {
-          "command": "nimbus.showIncidentFindings",
+          "command": "nimbus.showIncidentTimelineVersion",
           "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident/",
           "group": "1_incident@3"
+        },
+        {
+          "command": "nimbus.showIncidentFindings",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident/",
+          "group": "1_incident@4"
+        },
+        {
+          "command": "nimbus.showIncidentFindingsAll",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident/",
+          "group": "1_incident@5"
         },
         {
           "command": "nimbus.brief.oncall",

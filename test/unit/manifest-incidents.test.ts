@@ -32,6 +32,9 @@ const COMMANDS: ReadonlyArray<readonly [string, string, string | undefined]> = [
   ["nimbus.showIncidentRecord", "Show Incident Record", undefined],
   ["nimbus.showIncidentTimeline", "Show Incident Timeline", undefined],
   ["nimbus.showIncidentFindings", "Show Incident Findings", "$(radio-tower)"],
+  ["nimbus.showIncidentTimelineVersion", "Show an Earlier Timeline…", undefined],
+  ["nimbus.showIncidentFindingsAll", "Show Incident Findings, Cleared Too", undefined],
+  ["nimbus.showIncidentCascade", "Show Open Cascade", undefined],
   ["nimbus.refreshIncidents", "Refresh Incidents", "$(refresh)"],
   ["nimbus.brief.oncall", "On-call brief", undefined],
 ];
@@ -85,22 +88,30 @@ describe("extension manifest: the Incidents view", () => {
     }
   });
 
-  test("the title bar holds Refresh then Show Incident Findings, as buttons", () => {
+  test("the title bar holds Refresh and Show Incident Findings as buttons, the rest in its overflow", () => {
     const entries = viewTitle.filter((e) => e.when === `view == ${VIEW}`);
     expect(entries).toEqual([
       { command: "nimbus.refreshIncidents", when: `view == ${VIEW}`, group: "navigation@1" },
       { command: "nimbus.showIncidentFindings", when: `view == ${VIEW}`, group: "navigation@2" },
+      {
+        command: "nimbus.showIncidentFindingsAll",
+        when: `view == ${VIEW}`,
+        group: "1_incidents@1",
+      },
+      { command: "nimbus.showIncidentCascade", when: `view == ${VIEW}`, group: "1_incidents@2" },
     ]);
     // Nothing else of this view's is in its title bar.
-    expect(viewTitle.filter((e) => (e.when ?? "").includes(VIEW))).toHaveLength(2);
+    expect(viewTitle.filter((e) => (e.when ?? "").includes(VIEW))).toHaveLength(4);
   });
 
-  test("every incident row offers record, timeline and findings", () => {
-    const onRows = itemContext.filter((e) => e.when === ROW_WHEN).map((e) => e.command);
-    expect(onRows).toEqual([
-      "nimbus.showIncidentRecord",
-      "nimbus.showIncidentTimeline",
-      "nimbus.showIncidentFindings",
+  test("every incident row offers record, timelines and findings, in that order", () => {
+    const onRows = itemContext.filter((e) => e.when === ROW_WHEN);
+    expect(onRows.map((e) => [e.command, e.group])).toEqual([
+      ["nimbus.showIncidentRecord", "1_incident@1"],
+      ["nimbus.showIncidentTimeline", "1_incident@2"],
+      ["nimbus.showIncidentTimelineVersion", "1_incident@3"],
+      ["nimbus.showIncidentFindings", "1_incident@4"],
+      ["nimbus.showIncidentFindingsAll", "1_incident@5"],
     ]);
   });
 
@@ -129,6 +140,6 @@ describe("extension manifest: the Incidents view", () => {
 
   test("nothing else of this view's is in its row context menu", () => {
     const all = itemContext.filter((e) => (e.when ?? "").includes(VIEW));
-    expect(all).toHaveLength(5);
+    expect(all).toHaveLength(7);
   });
 });

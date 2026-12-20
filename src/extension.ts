@@ -2677,6 +2677,11 @@ export function activateWithDeps(
   register("nimbus.showIncidentRecord", (arg) => incidentCommands.showRecord(arg));
   register("nimbus.showIncidentTimeline", (arg) => incidentCommands.showTimeline(arg));
   register("nimbus.showIncidentFindings", (arg) => incidentCommands.showFindings(arg));
+  register("nimbus.showIncidentTimelineVersion", (arg) =>
+    incidentCommands.showTimelineVersion(arg),
+  );
+  register("nimbus.showIncidentFindingsAll", (arg) => incidentCommands.showFindingsAll(arg));
+  register("nimbus.showIncidentCascade", () => incidentCommands.showCascade());
   register("nimbus.refreshIncidents", () => incidentCommands.refresh());
 
   // The On-call brief: gated under "brief", with the client resolved only
