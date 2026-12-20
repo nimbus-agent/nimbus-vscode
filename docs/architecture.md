@@ -2585,6 +2585,35 @@ clusters it has seen keep coming up in watched chat channels (`tribal.list`).
   connections only and is not typed; the tribal writes are not typed either. The
   memory tab shows `nimbus memory forget <id>` as text to copy.
 
+### The Raw SQL panel
+
+*Run SQL on the Local Index…* (`src/sql/`).
+
+- **The rule it revisits.** `querySql(` was banned from `src/` so that no
+  feature depends on the index's schema. That still holds: the user writes the
+  SQL, the extension never does, and the guard test now pins the one call site
+  (`src/sql/client.ts`) and its one importer.
+- **The Gateway's guard, and what the editor adds.** The Gateway runs one
+  `SELECT`/`WITH` on a read-only connection in a worker, refuses write
+  keywords anywhere (even in a string — the editor says so when it refuses),
+  allows only read-only pragma functions, and stops at 30 s. It has no row
+  cap, so the editor wraps the statement in `SELECT * FROM (…) LIMIT 501`
+  after its own scan has checked there is exactly one statement, outside
+  quotes and comments, starting with `SELECT` or `WITH`, with every comment,
+  quote and bracket closed — an unclosed `/*` would swallow the wrapper's
+  `) LIMIT` and let every row through. A SQLite error comes back as `-32603`
+  carrying SQLite's message, which is shown.
+- **What the tab shows.** This reads everything the typed views filter —
+  message bodies, people, pinned approval values — so the tab says so first.
+  Addresses are replaced in every cell and header; each cell is one line, cut
+  at 200; a BLOB reads `(blob)`. Neither the SQL nor any error message is
+  logged.
+- **Restricted Mode.** An editor's SQL only pre-fills the input box, so a
+  `.sql` file a repository ships never runs without being confirmed. The input
+  box is one line and drops line breaks, so the pre-fill is flattened first:
+  a `--` comment becomes `/* … */`, whitespace one space.
+- **Not done:** a grid, a schema browser, saved queries.
+
 ### Compare agents
 
 *Compare Agents…* (`src/compare/`, `gateRawFanOut` in `gated-client.ts`).

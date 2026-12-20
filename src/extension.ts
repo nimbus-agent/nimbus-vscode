@@ -220,6 +220,7 @@ import type { SessionSummary } from "./sidebar/sessions.js";
 import { createSessionsView } from "./sidebar/sessions-view.js";
 import { applyThemeIcons, type SidebarView } from "./sidebar/tree-view.js";
 import { createWorkflowsView } from "./sidebar/workflows-view.js";
+import { createIndexSqlCommands } from "./sql/commands.js";
 import { createStandingCommands } from "./standing/commands.js";
 import {
   createEgressStatusBarController,
@@ -2688,6 +2689,25 @@ export function activateWithDeps(
   });
   register("nimbus.searchExtensions", () => extensionsCommands.search());
   register("nimbus.showExtensionRegistries", () => extensionsCommands.showRegistries());
+  const indexSqlCommands = createIndexSqlCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    editorSql: () => {
+      const editor = deps.window.activeTextEditor;
+      if (editor === undefined) return undefined;
+      const selectionText = editor.selection.isEmpty
+        ? ""
+        : editor.document.getText(editor.selection);
+      return {
+        languageId: editor.document.languageId,
+        selectionText,
+        text: editor.document.getText(),
+      };
+    },
+    isTrusted: () => deps.workspace.isTrusted,
+  });
+  register("nimbus.runIndexSql", () => indexSqlCommands.run());
   const compareCommands = createCompareCommands({
     ...commandUi,
     connected: () => connection.current().kind === "connected",

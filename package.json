@@ -15,7 +15,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. The workspace-level nimbus.agents setting is ignored too, so a repository cannot choose which agents Compare Agents… or the Agents view send to. Everything else works.",
+      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. The workspace-level nimbus.agents setting is ignored too, so a repository cannot choose which agents Compare Agents… or the Agents view send to. Run SQL on the Local Index… never runs an editor's SQL as is: it pre-fills the input box, so you run only what you confirmed. Everything else works.",
       "restrictedConfigurations": [
         "nimbus.socketPath",
         "nimbus.autoStartGateway",
@@ -608,6 +608,11 @@
         "title": "Compare Agents…",
         "category": "Nimbus",
         "icon": "$(split-horizontal)"
+      },
+      {
+        "command": "nimbus.runIndexSql",
+        "title": "Run SQL on the Local Index…",
+        "category": "Nimbus"
       },
       {
         "command": "nimbus.showExtensionRegistries",
@@ -1505,6 +1510,11 @@
         }
       ],
       "editor/context": [
+        {
+          "command": "nimbus.runIndexSql",
+          "when": "editorTextFocus && editorLangId == sql",
+          "group": "nimbus@14"
+        },
         {
           "command": "nimbus.verifyShareFile",
           "when": "resourceScheme == file && resourceExtname =~ /^\\.(json|ya?ml)$/",
