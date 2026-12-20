@@ -242,6 +242,7 @@ import type {
   WorkspaceFolderLike,
 } from "./vscode-shim.js";
 import { PROGRESS_LOCATION_NOTIFICATION } from "./vscode-shim.js";
+import { createWorkflowAuthoringCommands } from "./workflows/authoring-commands.js";
 import { createWorkflowCommands, type WorkflowRunTarget } from "./workflows/commands.js";
 
 // Newest-N indexed items pulled for the Index view. The Gateway returns them
@@ -4412,6 +4413,28 @@ export function activateWithDeps(
     await workflowCommands.dryRun(workflowTargetFrom(args[0]));
     workflowsView.refresh();
   });
+
+  const workflowAuthoring = createWorkflowAuthoringCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    activeDocument: () => {
+      const doc = deps.window.activeTextEditor?.document;
+      return doc === undefined ? undefined : { text: doc.getText(), scheme: doc.uri.scheme };
+    },
+    isTrusted: () => deps.workspace.isTrusted,
+    openUntitled: (fileName, content) => openUntitled({ fileName, content }),
+    confirm: async (message, detail, button) =>
+      (await deps.window.showWarningMessage(message, { modal: true, detail }, button)) === button,
+    refreshView: () => workflowsView.refresh(),
+  });
+  register("nimbus.openWorkflowAsJson", (...args) =>
+    workflowAuthoring.open(workflowTargetFrom(args[0])),
+  );
+  register("nimbus.saveWorkflowFromEditor", () => workflowAuthoring.save());
+  register("nimbus.deleteWorkflow", (...args) =>
+    workflowAuthoring.remove(workflowTargetFrom(args[0])),
+  );
 
   register("nimbus.openIndexItem", async (...args) => {
     // Primary-click command: args[0] is the IndexItem we put in the row's

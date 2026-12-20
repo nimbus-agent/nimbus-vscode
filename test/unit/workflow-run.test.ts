@@ -45,9 +45,9 @@ describe("summarizeSteps", () => {
     ]);
   });
 
-  test("unparseable steps_json does not throw — the Gateway never validates it", () => {
-    // steps_json is opaque at save time, so a malformed DAG is stored happily
-    // and only fails at run time. The manifest must still render.
+  test("unparseable steps_json does not throw", () => {
+    // The Gateway validates steps at save, but a row stored before that, or
+    // edited outside it, may still not parse. The manifest must still render.
     expect(summarizeSteps("{not json")).toEqual([]);
     expect(summarizeSteps(JSON.stringify({ notAnArray: true }))).toEqual([]);
   });
@@ -90,7 +90,7 @@ describe("buildRunManifest", () => {
     });
     expect(prompt).toContain("(none readable)");
     expect(meta.omissions.join(" ")).toMatch(/could not be read/i);
-    expect(meta.omissions.join(" ")).toMatch(/does not validate it at save time/i);
+    expect(meta.omissions.join(" ")).not.toMatch(/does not validate/i);
   });
 
   test("a workflow with no description omits the line rather than printing null", () => {

@@ -230,7 +230,9 @@ describe("createWorkflowCommands — run", () => {
   test("no saved workflows tells the user rather than opening an empty picker", async () => {
     const h = makeHarness({ workflows: [] });
     await createWorkflowCommands(h.deps).run();
-    expect(h.info.join(" ")).toMatch(/no saved workflows/i);
+    expect(h.info).toContain(
+      "Nimbus: no saved workflows. Create one with Open Workflow as JSON… or the Nimbus CLI.",
+    );
     expect(h.gateCalls).toEqual([]);
   });
 
