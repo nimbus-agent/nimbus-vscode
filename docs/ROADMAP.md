@@ -204,9 +204,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
-- **`/standup` and `/excellence` in the `@nimbus` participant**, and streamed briefs —
-  the three team-day briefs run from the palette and the Agents view only, as a
-  gated call whose reply arrives whole.
 - **Raw SQL query panel** — revisits the no-raw-SQL rule deliberately, with
   `no-raw-sql-guard.test.ts` changed on purpose, not worked around.
 - **Class fields and object-literal arrows for the lens** — `onClick = () => …`
