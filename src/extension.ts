@@ -92,6 +92,8 @@ import { isUnconfigured } from "./connectors/rows.js";
 import { createDebouncer } from "./context/debounce.js";
 import { parsePreflightPrefill, parseServiceArg, parseTermArg } from "./context/protocol.js";
 import { openFileAt, registerContextView } from "./context/real-context-view.js";
+import { createCostCache } from "./cost/cache.js";
+import { createCostCommands } from "./cost/commands.js";
 import { DIAGNOSTIC_COMMANDS, diagnosticActionsFor } from "./diagnostics/actions.js";
 import { createDiagnosticCommands } from "./diagnostics/commands.js";
 import { buildDiagnosticContext } from "./diagnostics/context.js";
@@ -1274,6 +1276,14 @@ export function activateWithDeps(
     log,
     latch: unsupportedLatch,
   });
+  // A service's cost: the context panel's lines and *Show Cost of a Service…*.
+  // Its own latch key; cleared with the other service caches and on disconnect.
+  const costCache = createCostCache({
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    now: () => Date.now(),
+    log,
+    latch: unsupportedLatch,
+  });
   const oncallChip = createOncallChipController({
     item: deps.window.createStatusBarItem(2, 97),
     cache: oncallCache,
@@ -1427,6 +1437,7 @@ export function activateWithDeps(
     oncallChip.disconnected();
     // The chip's disconnect cleared its cache and so the shared latch.
     oncallServiceCache.clear();
+    costCache.clear();
     approvals.disconnected();
     if (s.kind === "disconnected" && settings.autoStartGateway() && !autoStartInFlight) {
       beginAutoStart(s.socketPath);
@@ -1607,6 +1618,7 @@ export function activateWithDeps(
     iacDriftCache.clear();
     oncallCache.clear();
     oncallServiceCache.clear();
+    costCache.clear();
     catalogCache.clear();
     deployCheckCache.clear();
     flagsCache.clear();
@@ -1797,6 +1809,10 @@ export function activateWithDeps(
       ),
   });
   ctx.subscriptions.push(catalogCache.onDidFill(() => branchView.refresh()));
+  // A cost read that outlived the panel's 2 s wait lands here: repaint so its
+  // line shows without waiting for the next cursor move. recollect() no-ops
+  // while the panel is hidden, disabled or disposed.
+  ctx.subscriptions.push(costCache.onDidFill(() => contextView?.recollect()));
 
   // onDidChange fires on every working-tree update (a keystroke's save, a
   // stage), so a repository ticks the watcher only when what the watcher
@@ -2006,6 +2022,7 @@ export function activateWithDeps(
       catalog: catalogCache,
       deploy: deployCheckCache,
       oncall: { get: (service) => oncallServiceCache.get(service) },
+      cost: { get: (service) => costCache.get(service, "14d") },
       repoUrn: async (repoRoot) => {
         const forge = await forgeForRoot(repoRoot);
         return forge === undefined ? undefined : repoUrn(forge);
@@ -2620,6 +2637,14 @@ export function activateWithDeps(
     const service = incidents.resolve(arg)?.service;
     return oncallCommands.showNowFor(service == null ? arg : { service });
   });
+  const costCommands = createCostCommands({
+    ...commandUi,
+    read: (target, period, opts) => costCache.get(target, period, opts),
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    latch: unsupportedLatch,
+    services: servicePickCatalog,
+  });
+  register("nimbus.showCostFor", (arg) => costCommands.showCostFor(arg));
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 

@@ -2,8 +2,8 @@ import type { CostWhyParams, CostWhyResult } from "@nimbus-dev/client";
 import { jsonRpcErrorData } from "@nimbus-dev/client";
 import { rpcErrorToken } from "../rpc-errors.js";
 
-// The cost seam: `cost.why` and nothing else. The report and its delivery
-// channels (`cost.report.*`) stay at the terminal. A local-index read that
+// The cost seam: `cost.why` and nothing else. Writing a cost report and
+// sending it to a channel stay at the terminal. A local-index read that
 // reaches no model and writes nothing, so it sits outside the pre-flight gate.
 // Pure, no `vscode`.
 
