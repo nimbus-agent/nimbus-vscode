@@ -4,8 +4,6 @@ import type { Logger } from "../logging.js";
 import {
   initializerOffset,
   insideBindingPattern,
-  propertyColonOffset,
-  propertyStartsAsFunction,
   SCAN_CAP,
   startsAsFunction,
 } from "./arrow-const.js";
@@ -113,86 +111,65 @@ function declaresFunction(range: { start: Point; end: Point }, source: SourceTex
   return !insideBindingPattern(source.text.slice(Math.max(0, from - SCAN_CAP), from));
 }
 
-// Where a symbol sits, for telling a value from a type: `h: () => void` and
-// `h: () => {}` start alike, and a type literal can sit under a variable's
-// annotation, a field or an interface. A class's members are `class`; a
-// member of an object literal that is a value is `object`; anything else is
-// `none`. A parent hands its children a context; an `object` one applies only
-// to children that start after the parent's `=` (or, for a member, its `:`),
-// so the members of an annotation's type, which start before it, are `none`.
-type LensContext = "class" | "object" | "none";
-type ChildContext =
-  | { readonly kind: "class" }
-  | { readonly kind: "object"; readonly after: number }
-  | { readonly kind: "none" };
-const NO_CONTEXT: ChildContext = { kind: "none" };
+// A class field holding a function is a Property (or Field) whose parent is a
+// Class. Only a class body hands its children that context: TypeScript also
+// reports type members — a call's type arguments, an `as`/`satisfies` type, a
+// class expression's members, all children of a variable — as Property, and
+// `h: () => void` starts exactly like a value. An object-literal member with a
+// function value already arrives as a Method, so it needs no rule here.
+type LensContext = "class" | "none";
 
 type Span = { start: Point; end: Point };
-
-function ownText(range: Span, source: SourceText): { from: number; text: string } {
-  const from = source.offsetAt(range.start.line, range.start.character);
-  const to = source.offsetAt(range.end.line, range.end.character);
-  return { from, text: source.text.slice(from, Math.min(to, from + SCAN_CAP)) };
-}
-
-function contextOf(given: ChildContext, range: Span, source: SourceText | undefined): LensContext {
-  if (source === undefined || given.kind === "none") return "none";
-  if (given.kind === "class") return "class";
-  return source.offsetAt(range.start.line, range.start.character) > given.after ? "object" : "none";
-}
 
 const isMember = (kind: unknown): boolean =>
   kind === vscode.SymbolKind.Field || kind === vscode.SymbolKind.Property;
 
-/** The children's context: a value region after this symbol's `=` or `:`, a class body, or none. */
-function childContextOf(
-  kind: unknown,
-  own: LensContext,
-  range: Span,
-  source: SourceText | undefined,
-): ChildContext {
-  if (source === undefined) return NO_CONTEXT;
-  if (kind === vscode.SymbolKind.Class) return { kind: "class" };
-  const valueStart = (offset: (text: string) => number): ChildContext => {
-    const { from, text } = ownText(range, source);
-    const at = offset(text);
-    return at < 0 ? NO_CONTEXT : { kind: "object", after: from + at };
-  };
-  if (kind === vscode.SymbolKind.Variable || kind === vscode.SymbolKind.Constant) {
-    return valueStart(initializerOffset);
+// The modifiers before a field's name, decorators removed: `abstract` or
+// `declare` there means no body to ask about. A field named `abstract`, or the
+// word inside a decorator's argument, is not one.
+const DECORATOR = /@[\w$.]+(?:\([^)]*\))?\s*/g;
+const MODIFIERS: ReadonlySet<string> = new Set([
+  "public",
+  "private",
+  "protected",
+  "static",
+  "readonly",
+  "override",
+  "accessor",
+  "abstract",
+  "declare",
+]);
+
+function hasNoBody(beforeInitializer: string): boolean {
+  const words = beforeInitializer.replace(DECORATOR, " ").trim().split(/\s+/);
+  // Every word but the last (the field's name, maybe with `!`, `?` or a type) may be a modifier.
+  for (const word of words.slice(0, -1)) {
+    if (!MODIFIERS.has(word)) return false;
+    if (word === "abstract" || word === "declare") return true;
   }
-  if (!isMember(kind)) return NO_CONTEXT;
-  if (own === "class") return valueStart(initializerOffset);
-  if (own === "object") return valueStart(propertyColonOffset);
-  return NO_CONTEXT;
+  return false;
 }
 
 /** A class field holding a function; an `abstract` or `declare` one has no body to ask about. */
 function classFieldIsFunction(range: Span, source: SourceText): boolean {
-  const { text } = ownText(range, source);
+  const from = source.offsetAt(range.start.line, range.start.character);
+  const to = source.offsetAt(range.end.line, range.end.character);
+  const text = source.text.slice(from, Math.min(to, from + SCAN_CAP));
   if (!startsAsFunction(text, { jsx: source.jsx })) return false;
-  return !/\b(?:abstract|declare)\b/.test(text.slice(0, initializerOffset(text)));
-}
-
-function memberKind(range: Span, source: SourceText, own: LensContext): SymbolKindName {
-  if (own === "class") return classFieldIsFunction(range, source) ? "method" : "other";
-  if (own === "object") {
-    return propertyStartsAsFunction(ownText(range, source).text, { jsx: source.jsx })
-      ? "method"
-      : "other";
-  }
-  return "other";
+  return !hasNoBody(text.slice(0, initializerOffset(text)));
 }
 
 function kindOf(
   kind: unknown,
   range: Span,
   source: SourceText | undefined,
-  own: LensContext = "none",
+  context: LensContext = "none",
 ): SymbolKindName {
   const named = kindName(kind);
   if (named !== "other" || source === undefined) return named;
-  if (isMember(kind)) return memberKind(range, source, own);
+  if (isMember(kind)) {
+    return context === "class" && classFieldIsFunction(range, source) ? "method" : "other";
+  }
   if (kind !== vscode.SymbolKind.Variable && kind !== vscode.SymbolKind.Constant) return named;
   return declaresFunction(range, source) ? "function" : "other";
 }
@@ -204,7 +181,7 @@ function toNode(
   raw: unknown,
   parent: string,
   source?: SourceText,
-  given: ChildContext = NO_CONTEXT,
+  context: LensContext = "none",
 ): SymbolNode | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const s = raw as Record<string, unknown>;
@@ -229,7 +206,6 @@ function toNode(
   }
   const range = rangeOf(s.range);
   if (range === undefined) return undefined;
-  const own = contextOf(given, range, source);
   // A FLAT provider's results arrive merged too — `children: []` beside the
   // provider's own `containerName` — so at top level that name is the only
   // container there is; a real tree leaves it "".
@@ -237,7 +213,7 @@ function toNode(
   const container = parent !== "" ? parent : supplied;
   return {
     name: s.name,
-    kind: kindOf(s.kind, range, source, own),
+    kind: kindOf(s.kind, range, source, context),
     container,
     startLine: range.start.line,
     endLine: range.end.line,
@@ -245,7 +221,7 @@ function toNode(
       s.children,
       container === "" ? s.name : `${container}.${s.name}`,
       source,
-      childContextOf(s.kind, own, range, source),
+      s.kind === vscode.SymbolKind.Class ? "class" : "none",
     ),
   };
 }
@@ -255,7 +231,7 @@ export function toSymbolNodes(
   raw: unknown,
   parent = "",
   source?: SourceText,
-  context: ChildContext = NO_CONTEXT,
+  context: LensContext = "none",
 ): SymbolNode[] {
   if (!Array.isArray(raw)) return [];
   const nodes: SymbolNode[] = [];

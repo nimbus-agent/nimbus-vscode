@@ -391,7 +391,17 @@ describe("toggleCodeLensSetting", () => {
 });
 
 describe("class-field and object-literal arrows", () => {
-  const K = { Class: 4, Property: 6, Field: 7, Interface: 10, Function: 11, Constant: 13 } as const;
+  // What VS Code's TypeScript provider sends: a class property is a Property (Field is
+  // accepted too), and an object member with a function value is already a Method.
+  const K = {
+    Class: 4,
+    Method: 5,
+    Property: 6,
+    Field: 7,
+    Interface: 10,
+    Function: 11,
+    Constant: 13,
+  } as const;
   // One-line documents: a node's range is where `snippet` occurs at or after `from`.
   const node = (
     text: string,
@@ -468,7 +478,7 @@ describe("class-field and object-literal arrows", () => {
   test("an annotated variable: the type's member is not lensed, the value's is", () => {
     const text = "const x: { h: () => void } = { h: () => 1 };";
     const typeH = node(text, "h", K.Property, "h: () => void");
-    const valueH = node(text, "h", K.Property, "h: () => 1");
+    const valueH = node(text, "h", K.Method, "h: () => 1");
     expect(
       run(text, [
         node(text, "x", K.Constant, "x: { h: () => void } = { h: () => 1 }", [typeH, valueH]),
@@ -480,9 +490,9 @@ describe("class-field and object-literal arrows", () => {
     const a = "const o = { a: () => 1, b: { h: function () {} }, n: 1 };";
     const tree = [
       node(a, "o", K.Constant, "o = { a: () => 1, b: { h: function () {} }, n: 1 }", [
-        node(a, "a", K.Property, "a: () => 1"),
+        node(a, "a", K.Method, "a: () => 1"),
         node(a, "b", K.Property, "b: { h: function () {} }", [
-          node(a, "h", K.Property, "h: function () {}"),
+          node(a, "h", K.Method, "h: function () {}"),
         ]),
         node(a, "n", K.Property, "n: 1"),
       ]),
@@ -492,8 +502,8 @@ describe("class-field and object-literal arrows", () => {
     expect(
       run(c, [
         node(c, "C", K.Class, c, [
-          node(c, "opts", K.Field, "opts = { h: () => 1 }", [
-            node(c, "h", K.Property, "h: () => 1"),
+          node(c, "opts", K.Property, "opts = { h: () => 1 }", [
+            node(c, "h", K.Method, "h: () => 1"),
           ]),
         ]),
       ]),
@@ -524,12 +534,64 @@ describe("class-field and object-literal arrows", () => {
     expect(run(text, noKind)).toEqual([]);
   });
 
+  // TypeScript walks a call's type arguments and an `as`/`satisfies` type,
+  // so their type members arrive as Property children after the `=`.
+  test("a type member after a value's = is never lensed", () => {
+    const a = "const ref = useRef<{ focus: () => void }>(null);";
+    expect(
+      run(a, [
+        node(a, "ref", K.Constant, "ref = useRef<{ focus: () => void }>(null)", [
+          node(a, "focus", K.Property, "focus: () => void"),
+        ]),
+      ]),
+    ).toEqual([]);
+    const b = "const api = {} as { get: () => X };";
+    expect(
+      run(b, [
+        node(b, "api", K.Constant, "api = {} as { get: () => X }", [
+          node(b, "get", K.Property, "get: () => X"),
+        ]),
+      ]),
+    ).toEqual([]);
+    const c = "class C { private ref = createRef<{ focus: () => void }>(); }";
+    expect(
+      run(c, [
+        node(c, "C", K.Class, c, [
+          node(c, "ref", K.Property, "private ref = createRef<{ focus: () => void }>()", [
+            node(c, "focus", K.Property, "focus: () => void"),
+          ]),
+        ]),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("a class expression's members are children of a variable: no lens on its declarations", () => {
+    const text = "const M = class extends B { cb!: () => void; onX: (e: E) => void; };";
+    const tree = [
+      node(text, "M", K.Constant, text.slice(6, -1), [
+        node(text, "cb", K.Property, "cb!: () => void"),
+        node(text, "onX", K.Property, "onX: (e: E) => void"),
+      ]),
+    ];
+    expect(run(text, tree)).toEqual([]);
+  });
+
+  test("a decorator argument or a field named abstract does not hide a field's lens", () => {
+    for (const member of ["@Input('declare') h = () => {}", "abstract = () => {}"]) {
+      const text = `class C { ${member} }`;
+      const name = member.startsWith("@") ? "h" : "abstract";
+      expect(
+        run(text, [node(text, "C", K.Class, text, [node(text, name, K.Property, member)])]),
+      ).toEqual([`${name}:method`]);
+    }
+  });
+
   test("an object member inside a function gets no lens (the nested rule)", () => {
     const text = "function f() { const o = { a: () => 1 }; }";
     const tree = [
       node(text, "f", K.Function, text, [
         node(text, "o", K.Constant, "o = { a: () => 1 }", [
-          node(text, "a", K.Property, "a: () => 1"),
+          node(text, "a", K.Method, "a: () => 1"),
         ]),
       ]),
     ];

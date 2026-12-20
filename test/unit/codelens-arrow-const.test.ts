@@ -1,10 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import {
-  insideBindingPattern,
-  propertyStartsAsFunction,
-  startsAsFunction,
-} from "../../src/codelens/arrow-const.js";
+import { insideBindingPattern, startsAsFunction } from "../../src/codelens/arrow-const.js";
 
 const plain = { jsx: false };
 const jsx = { jsx: true };
@@ -123,22 +119,5 @@ describe("insideBindingPattern", () => {
 
   test("an unterminated string after the keyword: not a binding element", () => {
     expect(insideBindingPattern("const { a = 'x, ")).toBe(false);
-  });
-});
-
-describe("propertyStartsAsFunction", () => {
-  const yes = (s: string, jsx = false) => propertyStartsAsFunction(s, { jsx });
-  test("an object member whose value starts as a function", () => {
-    expect(yes("a: () => 1")).toBe(true);
-    expect(yes("'a-b': async () => {}")).toBe(true);
-    expect(yes("[k]: function () {}")).toBe(true);
-    expect(yes("a: <T,>(x: T) => x", true)).toBe(true);
-    expect(yes('"a:b": (x) => x')).toBe(true);
-  });
-  test("anything else is not", () => {
-    expect(yes("a: b ? () => 1 : 2")).toBe(false);
-    expect(yes("get x(): () => void { return () => {}; }")).toBe(false);
-    expect(yes("a: 1")).toBe(false);
-    expect(yes("a")).toBe(false);
   });
 });
