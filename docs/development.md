@@ -457,6 +457,22 @@ incidents. It found and fixed seven defects:
   - *Nobody on call for…*, a stale source, and *next:*;
   - an incident row without a service offering no entry;
   - no line on a Gateway with no schedule indexed.
+- **Cost of a service.** Not yet driven in a real editor. Against the demo
+  Gateway (`nimbus demo`, which seeds cost lines for `payment-service`,
+  `checkout-web` and the product `checkout`), check:
+  - the line under `payment-service`: *Cost (14 days): $3,040 · +20.6% vs the
+    14 days before* with a warning icon and *latest days provisional*;
+    `checkout-web` reading *unchanged*;
+  - a cold read longer than 2 s leaving the line out and the line appearing
+    without moving the cursor (the cache's `onDidFill` repaint);
+  - the line opening `Cost — <service>.md`: the movers table, the deploys near
+    the spike with their pull requests, the gaps, the sources;
+  - *Show Cost of a Service…* from the palette: this repository's services
+    first, *Type a name…* with `checkout` (a product, labelled as one), a typo
+    giving *Nimbus has no cost lines for …* and *Choose Another…*, and each
+    period;
+  - the line going on disconnect and coming back on reconnect;
+  - on a real install with no cost source: no line at all.
 
 ## Conventions
 

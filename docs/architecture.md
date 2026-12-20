@@ -2277,6 +2277,67 @@ with no pick first.
   last load by the row's id, never the payload, and a row no longer there falls
   through to the pick.
 
+## Cost of a service
+
+A line under each of the first three services in the context panel's Service
+section, and *Show Cost of a Service…* (`nimbus.showCostFor`, `src/cost/`),
+both from `cost.why`: the last 14 days against the 14 before, the spike day,
+what moved and the deploys and flag changes near it. It reads the local
+index, reaches no model and writes nothing, so it sits outside the pre-flight
+gate. The moment it serves is "this service got more expensive — what
+changed?", answered where the code is, without a billing console.
+
+- **A panel line plus a tab.** A palette-only tab was rejected: nothing would
+  say the cost had moved unless you thought to ask. A badge on the Deploy check
+  row was rejected too: it mixes "is it safe to ship" with "what does it cost",
+  and the deploy check is per service and branch while cost is per service.
+- **The cache.** `src/cost/cache.ts`: keyed by target and period, a 30-minute
+  TTL (cost lines arrive at most daily, but a sync can land mid-day), one read
+  in flight per key, a 30 s backoff per key, at most 50 keys, the connection
+  checked before a stored read is reused. A `-32602` — no cost line or rule
+  names the target — is an answer, cached for the TTL; its message lists every
+  product and service the Gateway knows, so it is logged at debug only and
+  never shown. `-32601` and `ERR_COST_FORBIDDEN_CLIENT` (read from the error's
+  `data.code` first) latch `cost.why` until reconnect, with distinct messages.
+  It is cleared in `dropServiceCaches` and on disconnect, and a read that
+  finishes after a clear asks again through the live client. A palette read is
+  `uncached`: it never enters the map unless it is a report, so a run of typed
+  typos cannot evict the panel's keys.
+- **The panel line's timing.** The Service section is uncached in the
+  controller and re-collected on every tick, so the cost reads start in the
+  same `Promise.all` as the deploy checks and the on-call reads, each bounded
+  at 2 s. A read still running then leaves the line out; when it lands, the
+  cache's `onDidFill` asks the panel to re-collect, so the line shows without
+  the next cursor move.
+- **The line.** The currency with the largest current amount, ties by code,
+  then *+N more currencies*. `change` 0 reads *unchanged* (checked before a
+  null percent, so nothing-both-periods is not "new"); a null percent with a
+  current amount *new this period*. A rise of 20 % or more draws the warning
+  icon — a threshold to revisit after use, not a setting. A product can answer
+  for a service's name (the Gateway prefers a product of the same name), so
+  that line says `product "<name>"` rather than pass a product's spend off as
+  the service's. `empty: true`, an empty `byCurrency`, an unknown name, an
+  older Gateway and a disconnect give no row: "no cost lines" must never read
+  as "costs nothing". Any other failure is a transient *Couldn't read the
+  cost*. A catalog id the Gateway would refuse (blank, over 64 characters, a
+  control or format character) is never sent.
+- **The tab.** `Cost — <name>.md`, the extension's own Markdown from the typed
+  report: per currency the comparison, the spike day, a partial-coverage
+  sentence when either period has days without lines, the movers table and
+  the unassigned cost; then per service the deploys (with *near the spike*
+  and their pull requests), flag changes (their environments labelled as the
+  flag's, not the ones that changed), owners, gaps, *not bound in
+  nimbus.toml*, and how many services the Gateway did not read; then sources,
+  exclusions, notes and attribution. Every Gateway string is escaped onto one
+  line; a link is written only for a URL `safeExternalUrl` accepts. An owner
+  or pull-request author that is e-mail-shaped, blank or unresolved reads
+  *someone (name not shown)*, several *N people (names not shown)*, and an
+  attribution line holding an address (it can name the user who ran a
+  warehouse query) is replaced.
+- **What stays at the terminal.** Writing a cost report and sending it to a
+  channel; no file under `src/` names those methods, which
+  `test/unit/egress-choke-point.test.ts` checks.
+
 ## On call from the editor (PR 2)
 
 The Incidents view and its three tabs read `incident.list`, `incident.get`,

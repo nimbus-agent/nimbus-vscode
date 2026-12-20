@@ -273,8 +273,8 @@ describe("the contribution record is about you only", () => {
 // The morning briefing, the tour and Show Person read the local index and reach
 // no model, so they sit outside the gate. Nothing under their folders may reach
 // a gated call, import the choke point, or run anything in a terminal.
-describe("briefing, tour and people reach no gated call", () => {
-  const DIRS = ["briefing", "tour", "people"].map((d) => join(SRC, d));
+describe("briefing, tour, people and cost reach no gated call", () => {
+  const DIRS = ["briefing", "tour", "people", "cost"].map((d) => join(SRC, d));
   const files = (): string[] => DIRS.flatMap((d) => listTsFiles(d));
 
   test("no file under src/briefing/, src/tour/ or src/people/ imports the gate or makes a gated call", () => {
@@ -299,7 +299,18 @@ describe("briefing, tour and people reach no gated call", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("the scan sees the briefing, tour and people files", () => {
+  test("no file under src/ names the cost report methods", () => {
+    // cost.report.* writes a report and delivers it to a channel: the terminal's job.
+    const needles = [["cost", "Report"].join(""), ["cost", "report"].join(".")];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("the scan sees the briefing, tour, people and cost files", () => {
     for (const d of DIRS) expect(listTsFiles(d).length, d).toBeGreaterThan(0);
   });
 });

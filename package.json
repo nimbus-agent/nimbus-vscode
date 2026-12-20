@@ -578,6 +578,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showCostFor",
+        "title": "Show Cost of a Service…",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showOncallHandoff",
         "title": "Show On-call Handoff",
         "category": "Nimbus"
