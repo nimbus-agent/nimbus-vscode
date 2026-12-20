@@ -2223,7 +2223,10 @@ with no pick first.
   `On call (schedule "Payroll primary"): Dana` — so a wrong match is visible at
   a glance; with no matching name to show it reads *loose match*.
 - **The panel line.** One sibling row after each of the first three services,
-  counted apart from the deploy checks, awaited in `serviceSection` like them.
+  counted apart from the deploy checks, awaited in `serviceSection` like them
+  but for at most 2 s (`ONCALL_LINE_WAIT_MS`): a slow read leaves the line out
+  and the section transient, and keeps filling its cache for the next tick, so
+  a wedged Gateway cannot blank the owner rows until the client times out.
   `ok` reads *On call: <at most two names, then +N> (until <time>)* with
   *next: <name>*; `none_on_call` *Nobody on call for <service>* (a warning
   icon); `no_match` *No rotation matched to <service>*; a stale source adds
@@ -2233,7 +2236,9 @@ with no pick first.
   transient *Couldn't read who is on call*.
 - **Names.** An e-mail-shaped or blank `userName` reads *someone (name not
   shown)*, in the panel and in both on-call tabs (the unfiltered tab gained
-  this too); `userEmail` is never read.
+  this too); several such people read *N people (names not shown)* in the
+  panel rather than collapsing into one; `userEmail` is never read. An unknown
+  `resolvedVia` counts as loose in the tab as in the panel.
 - **The incident entry.** A row whose `service` is a term the read accepts gets
   `.service` on its `contextValue`; the On-call brief's clause became a regex
   on `.pagerduty` so it still matches. The command is the palette's own
