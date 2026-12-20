@@ -73,3 +73,15 @@ Manifest: `nimbus.compareAgents` "Compare Agents…" (palette-visible; `view/tit
 Docs: CLAUDE.md surface + gate list (the fan-out, always-prompt) + layout; architecture *Compare agents*; ROADMAP item removed; development.md F5 entry; settings.md note; README sentence.
 
 - [ ] Step 1: failing command + manifest tests. Step 2: fail. Step 3: implement + wire (`gateFanOut(() => nimbus(), egressGate, cancellableRunner, Date.now)`; `pickMany` via `deps.window.showQuickPick(items, { canPickMany: true, placeHolder })`; `openDiff` via the existing opener with `fileName: "answer.md"`; `openSettings` via `workbench.action.openSettings` `nimbus.agents`). Step 4: full gate. Step 5: commit `feat(compare): compare agents`, then docs commit.
+
+## Plan review (Antigravity, 2026-12-20) — binding
+
+1. `WindowApi.showQuickPick` in `vscode-shim.ts` gains a `canPickMany: true` overload returning `Thenable<T[] | undefined>`.
+2. Spec item 10 is met by the diff's **tab title** `<A> ↔ <B>`, which is what VS Code shows; the opener's pane path segments stay `original`/`nimbus` (they key its documents). Ruling, ledgered.
+3. The real `CancellableRunner` wraps `withProgress({ cancellable: true })`: it races the body against `onCancellationRequested`, disposes the listener in `finally`, resolves `"cancelled"` at once, and swallows the body's later settlement.
+4. The cancelled message also says any consent request the sent calls raise will still appear.
+5. `agentChoices` takes the raw setting value (`unknown`) and counts malformed entries as skipped; the count goes into the pick's placeholder.
+6. Headings in the tab use `escapeInline(plainLine(label, 80))`; the question is fenced through `stripLineControls` and `fenceFor`.
+7. The Agents view has no title entries: `nimbus.compareAgents` gets `"icon": "$(split-horizontal)"` and `view/title` group `navigation`.
+8. The choke-point test's `ALLOWED` list is not changed.
+9. The helper is `gateRawFanOut(getClient, gate, run, now)`, kind fixed to `"compare"`; the `ALWAYS_PROMPT_KINDS` comment becomes "writes, or fans out".
