@@ -415,12 +415,27 @@ incidents. It found and fixed seven defects:
     connected swap: `nimbus.socketPath` is read only on connect, so changing
     it does nothing until *Reconnect to Gateway*, which passes through
     *disconnected*.
-- **The approvals queue (read-only).** Not driven in a real editor yet: a
-  proposal needs an MCP agent with the agent kit. To check: the item appearing
-  within a minute of a proposal; one notification per new proposal and one
-  summary on connect; the tab's commands and *Open in Terminal* typing without
-  running; the item going once the proposal is approved at the terminal; the
-  quick-menu toggle; a Gateway without `approvals.list`.
+- **The approvals queue (read-only).** Driven against a real Gateway 12.7.4 on
+  2026-12-20. A proposal needs three things: `[mcp_sink]` with `enabled = true`
+  and `"action"` in its `kinds` in `nimbus.toml`; a connector whose writes are
+  enabled for both doors at a terminal (`nimbus connector writes enable iac
+  --wave 4 --workdir <dir>`, then `… --door agent --wave 4 --approve
+  iac_terraform_apply`), since without them `describe_actions` lists nothing;
+  and an MCP client calling `propose_action` with `actionType` and `summary`
+  over `nimbus mcp-server --stdio --agent <label>` (whose `tools/list` does not
+  list the capture tools). The demo Gateway refuses both enables
+  (`ERR_DEMO_FORBIDDEN`). Confirmed: the item within 25 s of a proposal and one
+  notification; *Show* with one waiting going straight to its tab (input
+  fenced, both commands as text); *Open in Terminal* typing the command into a
+  `Nimbus` terminal without running it; the item going within a minute of a
+  decline at the terminal; one summary on connect for two already waiting; the
+  quick-menu toggle (off: a new proposal counted with no notification); the
+  list with several waiting; a proposal declined while the list was open
+  saying it was answered or expired and reopening the list; `$(zap)` in a
+  summary shown as text. An `--agent` label allows only lowercase letters,
+  digits and hyphens, so a label cannot carry `$(`. Not yet checked:
+  - a Gateway without `approvals.list`;
+  - the item going after an approval rather than a decline.
 - **Who is on call, by service.** Driven against the demo Gateway on
   2026-12-20, from a repository whose remote is a catalog service's, with three
   more services bound to it: one exact by binding, one loose by service name,
