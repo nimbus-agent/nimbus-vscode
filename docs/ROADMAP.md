@@ -219,7 +219,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   first.
 - **Marketplace, browse-only** · *reachable* — `registry.list` / `search` / `info`; install is
   a copied `nimbus extension install` command.
-- **Memory and tribal knowledge** · *reachable* — `memory.list`, `tribal.list`.
 - **Share a session or an answer** · *reachable* — `share.create` and its reads; sending it is
   an outbound action, so it goes through the pre-flight gate.
 

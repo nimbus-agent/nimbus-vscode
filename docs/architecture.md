@@ -2489,6 +2489,39 @@ owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
   `editor` connection and not typed by the client. `egress-choke-point.test.ts`
   keeps `createTerminal` and `sendText` out of `src/incidents/`.
 
+### Memory and tribal knowledge, read-only
+
+Two palette commands open read-only tabs (`src/memory/`, `src/tribal/`): what
+the Gateway remembers of past conversations (`memory.list`), and the question
+clusters it has seen keep coming up in watched chat channels (`tribal.list`).
+
+- **Tabs, not views.** Both are occasional whole-picture reads, and neither list
+  changes often enough to watch; the container already holds ten views. Memory
+  is also on the Sessions view's title menu, where someone thinking about past
+  conversations will look.
+- **Summaries are shown, redacted.** A metadata-only tab would not tell the user
+  what is kept or what to forget. A summary is model-written text about the
+  user's own conversations, so it is fenced (never live Markdown) and every
+  e-mail address is replaced first — a word that is one, one hidden by an
+  invisible character, and one spread with spaces around its `@` and dots.
+  `redactAddresses` deliberately has no whole-text fallback: deleting every space
+  of a paragraph makes `asked @dana about auth.ts` look like an address.
+- **A question is one escaped line.** It is third-party chat text: one line,
+  addresses replaced, cut at 300 characters, escaped.
+- **One page of memory.** 500 memories, the client's maximum, sorted newest
+  first in the tab; anything past it is counted and pointed at
+  `nimbus memory list`, rather than paging a tab into megabytes.
+- **Latches.** A demo Gateway (`ERR_MEMORY_UNAVAILABLE`), a refused connection
+  kind (`ERR_MEMORY_FORBIDDEN_CLIENT`) and a missing method change only with a
+  restart or reconnect, so each is latched; the first is information, not a
+  warning. Tribal knowledge answers `-32601` when `[tribal] enabled` is off, which
+  needs a Gateway restart to change, so it is latched too, checked before the
+  status pick. The tokens are read from the error's `data.code` first
+  (`rpcDataToken`, now shared with the standing approvals).
+- **Writes stay at the terminal.** `memory.forget` is served to `cli` and `ui`
+  connections only and is not typed; the tribal writes are not typed either. The
+  memory tab shows `nimbus memory forget <id>` as text to copy.
+
 ### Standing approvals, read-only
 
 A standing approval lets a saved workflow's write step run without a prompt,

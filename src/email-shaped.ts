@@ -48,3 +48,24 @@ export function nameOr(name: string | null, fallback: string): string {
   if (name === null || name.trim() === "" || isEmailShaped(name)) return fallback;
   return name;
 }
+
+export const ADDRESS_PLACEHOLDER = "(an address)";
+
+// An address spread out with spaces next to its `@` and dots: `dana @ example . com`.
+// Labels after a dot are lowercase and the last is letters only, so a sentence's
+// end (`@ops. Check`) is not taken for one. Bounded quantifiers keep it linear.
+const SPACED_ADDRESS =
+  /[^\s@]{1,64}[ \t]{0,3}@[ \t]{0,3}[A-Za-z0-9-]{1,63}(?:[ \t]{0,3}\.[ \t]{0,3}[a-z0-9-]{1,63}){0,3}[ \t]{0,3}\.[ \t]{0,3}[a-z]{2,24}(?![A-Za-z0-9-])/g;
+const INVISIBLE = /\p{Cf}/gu;
+
+/**
+ * `text` with every e-mail address replaced by `(an address)`: one written as a
+ * word, one hidden by an invisible character, and one spread out with spaces
+ * around its `@` and dots. Line breaks and everything else are kept.
+ */
+export function redactAddresses(text: string): string {
+  return text
+    .replace(INVISIBLE, "")
+    .replace(/\S+/g, (w) => (isEmailShaped(w) ? ADDRESS_PLACEHOLDER : w))
+    .replace(SPACED_ADDRESS, ADDRESS_PLACEHOLDER);
+}

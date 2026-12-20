@@ -457,6 +457,15 @@ incidents. It found and fixed seven defects:
   - *Nobody on call for…*, a stale source, and *next:*;
   - an incident row without a service offering no entry;
   - no line on a Gateway with no schedule indexed.
+- **Memory and tribal knowledge.** Not yet driven in a real editor. The demo
+  Gateway refuses `memory.list` (`ERR_MEMORY_UNAVAILABLE`) and runs with
+  `[tribal]` off, so the demo checks only the two refusals: *Show What Nimbus
+  Remembers* says the Gateway keeps no memory, *Show Repeated Questions…* says
+  tribal knowledge is off, and a second run shows no pick. On a real install
+  with `[memory] episodic = true` and a few finished chats, check the summaries,
+  the status lines and that an address in a summary reads *(an address)*; with
+  `[tribal] enabled = true` and a watched channel, the status pick and the
+  counts.
 - **Standing approvals.** Not yet driven in a real editor, and the demo Gateway
   has no rules, fires or suggestions: a real install with one rule
   (`nimbus approve add --workflow <name> --step <n>`) is needed. Check:

@@ -134,6 +134,7 @@ import { createIncidentsView, createVisibilityRefresh } from "./incidents/incide
 import type { LmToolsDeps } from "./lm-tools/lm-tools.js";
 import { registerNimbusLmTools } from "./lm-tools/real-lm-tools.js";
 import { createLogger, errMsg, type Logger } from "./logging.js";
+import { createMemoryCommands } from "./memory/commands.js";
 import { createOncallChipController } from "./oncall/chip.js";
 import { createOncallCommands } from "./oncall/commands.js";
 import { createOncallNowCache } from "./oncall/now-cache.js";
@@ -220,6 +221,7 @@ import {
 } from "./status-bar/egress-status-bar-item.js";
 import { createStatusBarController, type StatusBarInputs } from "./status-bar/status-bar-item.js";
 import { createTourCommands } from "./tour/commands.js";
+import { createTribalCommands } from "./tribal/commands.js";
 import { uniqueScheme } from "./unique-scheme.js";
 import type {
   CancellationTokenLike,
@@ -2661,6 +2663,18 @@ export function activateWithDeps(
   });
   register("nimbus.showStandingApprovals", () => standingCommands.showAll());
   register("nimbus.showStandingApproval", (arg) => standingCommands.showOne(arg));
+  const memoryCommands = createMemoryCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showMemory", () => memoryCommands.show());
+  const tribalCommands = createTribalCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showTribal", () => tribalCommands.show());
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 

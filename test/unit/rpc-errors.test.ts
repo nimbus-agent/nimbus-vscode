@@ -39,3 +39,16 @@ describe("createUnsupportedLatch", () => {
     expect(l.get("b")).toBeUndefined();
   });
 });
+
+import { rpcDataToken } from "../../src/rpc-errors.js";
+
+describe("rpcDataToken", () => {
+  it("reads data.code first, only an ERR_ token", () => {
+    expect(rpcDataToken({ code: -32001, message: "x", data: { code: "ERR_X" } })).toBe("ERR_X");
+    expect(rpcDataToken({ code: -32001, message: "ERR_Y: m", data: { code: "nope" } })).toBe(
+      "ERR_Y",
+    );
+    expect(rpcDataToken(new Error("ERR_Z: m"))).toBe("ERR_Z");
+    expect(rpcDataToken(new Error("plain"))).toBeUndefined();
+  });
+});

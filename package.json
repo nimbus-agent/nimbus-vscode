@@ -588,6 +588,16 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showMemory",
+        "title": "Show What Nimbus Remembers",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showTribal",
+        "title": "Show Repeated Questions…",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showStandingApproval",
         "title": "Show Standing Approval",
         "category": "Nimbus"
@@ -1151,6 +1161,11 @@
           "command": "nimbus.refreshSessions",
           "when": "view == nimbus.sessionsView",
           "group": "navigation"
+        },
+        {
+          "command": "nimbus.showMemory",
+          "when": "view == nimbus.sessionsView",
+          "group": "0_memory"
         },
         {
           "command": "nimbus.clearAllSessions",
