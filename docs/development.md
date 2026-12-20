@@ -180,10 +180,15 @@ item below says only "VS Code" is unchecked, that is why.
   right lines. It also found that `export const f = () => …` gets **no lens**:
   in a file holding two arrow-function consts and one `function`, only the
   `function` had one, so TypeScript reports those consts as variables, not
-  functions. Arrow-function components therefore have only *Attach Enclosing
-  Function to Ask*, which uses the same symbols and so also misses them. A
-  lens for a variable initialised with a function is a roadmap item. Not
-  checked: lens refresh on large files.
+  functions. That gap is closed (2026-12-20, `arrow-const.ts`). Not yet
+  checked in a real editor:
+  - lenses on `const`, `export const` and an `async` arrow, and on a generic
+    `<T,>(x: T) => …` in a `.tsx` file;
+  - none on an object, a call (`useCallback(() => …)`) or a destructuring
+    default;
+  - *Attach Enclosing Function to Ask* inside an arrow const;
+  - `const a = () => 1, b = () => 2` on one line giving one lens;
+  - lens refresh on large files.
 - **Faster attaching.** The round of 2026-12-14 drove the `@` dropdown, the
   suggested chip and Search's *Attach to Ask*, in Antigravity. Not yet
   checked:

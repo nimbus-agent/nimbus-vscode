@@ -202,7 +202,14 @@ export const workspace = {
   }),
   // lineCount: what a caller clamping a line reads; a test overrides the default.
   defaultLineCount: 1,
-  openTextDocument: async (uri: unknown): Promise<{ uri: unknown; lineCount?: number }> => ({
+  openTextDocument: async (
+    uri: unknown,
+  ): Promise<{
+    uri: unknown;
+    lineCount?: number;
+    languageId?: string;
+    getText?: () => string;
+  }> => ({
     uri,
     lineCount: workspace.defaultLineCount,
   }),
@@ -359,6 +366,7 @@ export enum SymbolKind {
   Interface = 10,
   Function = 11,
   Variable = 12,
+  Constant = 13,
 }
 export enum ConfigurationTarget {
   Global = 1,

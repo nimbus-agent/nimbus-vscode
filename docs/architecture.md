@@ -436,6 +436,32 @@ decisions:
   `SymbolInformation[]` shape, which has no parentage, agree with the
   `DocumentSymbol` tree. After it no two candidates share a start line, so one
   lens per candidate is one per line.
+- **Arrow-function consts, from the symbol's own text.** TypeScript reports
+  `const f = () => {}` as a Variable or Constant, so in a JavaScript or
+  TypeScript document such a symbol becomes a function candidate when
+  `arrow-const.ts` judges its text a function. The text is the symbol's exact
+  range, with characters, never whole lines: with several declarators on a
+  line (`const a = 1, b = () => {}`) each declarator's range starts at its own
+  name, and whole lines would judge `b` by `a`'s text. The scan has two
+  phases, both capped at 2,000 characters: find the initialiser's `=` at
+  bracket depth 0 (`<>` counted, since a type annotation can hold
+  `<T = string>` or `(a: number) => void`), then judge only what starts right
+  after it — `function`, an identifier then `=>`, or an optional
+  type-parameter list and a parameter list followed by `=>` or by `:`, a
+  return type and `=>`. It never looks for "the first `=>`", which a type
+  annotation, a constraint or a parameter default can each hold earlier. In a
+  `.jsx`/`.tsx` document a type-parameter list counts only as `<T,>` or
+  `<T extends X>`, the forms TSX requires, so a JSX element is not read as
+  one. A binding element of a destructuring (`const { a = () => {} } = o`,
+  whose range is `a = () => {}`) is not a declaration: the text before it,
+  back to its `const`/`let`/`var`, holds an unclosed `{` or `[`. Rejected:
+  asking TypeScript for each variable's type (a request per variable on every
+  refresh) and a lens on every multi-line variable (objects and arrays).
+  Not covered: class fields and object-literal arrows (reported as
+  properties), wrapped functions (`useCallback(() => …)`) and parenthesised
+  casts (`((x) => x) as T`). An accepted consequence: an arrow const inside a
+  class-field arrow gets a lens, since the field is no candidate to enclose
+  it — as a `function` there already does.
 - **The lens carries an address; the click re-resolves.** A lens drawn before an
   edit can be clicked after it. The click re-fetches symbols and re-matches on
   `(container, name, kind)`: a candidate overlapping the recorded range (nearest

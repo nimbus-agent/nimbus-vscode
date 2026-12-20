@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 
 import type { Logger } from "../logging.js";
+import { insideBindingPattern, SCAN_CAP, startsAsFunction } from "./arrow-const.js";
 import {
   collectCandidates,
   type FunctionCandidate,
@@ -34,24 +35,92 @@ function kindName(kind: unknown): SymbolKindName {
   }
 }
 
-function lineOf(position: unknown): number | undefined {
-  if (typeof position !== "object" || position === null) return undefined;
-  const line = (position as { line?: unknown }).line;
-  return typeof line === "number" ? line : undefined;
+interface Point {
+  readonly line: number;
+  readonly character: number;
 }
 
-function rangeOf(range: unknown): { startLine: number; endLine: number } | undefined {
+function pointOf(position: unknown): Point | undefined {
+  if (typeof position !== "object" || position === null) return undefined;
+  const p = position as { line?: unknown; character?: unknown };
+  if (typeof p.line !== "number") return undefined;
+  return { line: p.line, character: typeof p.character === "number" ? p.character : 0 };
+}
+
+function rangeOf(range: unknown): { start: Point; end: Point } | undefined {
   if (typeof range !== "object" || range === null) return undefined;
   const r = range as { start?: unknown; end?: unknown };
-  const startLine = lineOf(r.start);
-  const endLine = lineOf(r.end);
-  return startLine === undefined || endLine === undefined ? undefined : { startLine, endLine };
+  const start = pointOf(r.start);
+  const end = pointOf(r.end);
+  return start === undefined || end === undefined ? undefined : { start, end };
+}
+
+const ARROW_LANGUAGES: ReadonlyMap<string, boolean> = new Map([
+  ["javascript", false],
+  ["typescript", false],
+  ["javascriptreact", true],
+  ["typescriptreact", true],
+]);
+
+/** A document's text, for judging whether a Variable/Constant is a function. */
+export interface SourceText {
+  readonly text: string;
+  /** A .jsx/.tsx document: the scanner reads `<T>` as JSX there. */
+  readonly jsx: boolean;
+  /** Line and character to an offset; the line and the character are both clamped. */
+  offsetAt(line: number, character: number): number;
+}
+
+/** Only the JavaScript/TypeScript family: undefined for any other language. */
+export function sourceTextOf(text: string, languageId: string): SourceText | undefined {
+  const jsx = ARROW_LANGUAGES.get(languageId);
+  if (jsx === undefined) return undefined;
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === "\n") starts.push(i + 1);
+  return {
+    text,
+    jsx,
+    offsetAt(line: number, character: number): number {
+      if (line < 0) return 0;
+      const start = starts[line];
+      if (start === undefined) return text.length;
+      const next = starts[line + 1];
+      // The line's own length, without its line break (\n or \r\n).
+      let end = next === undefined ? text.length : next - 1;
+      if (end > start && text[end - 1] === "\r") end--;
+      return start + Math.min(Math.max(0, character), end - start);
+    },
+  };
+}
+
+const DECLARATION_START = /^(?:export|const|let|var)\b/;
+
+/** A Variable/Constant symbol whose own text declares a function. */
+function declaresFunction(range: { start: Point; end: Point }, source: SourceText): boolean {
+  const from = source.offsetAt(range.start.line, range.start.character);
+  const to = source.offsetAt(range.end.line, range.end.character);
+  const own = source.text.slice(from, Math.min(to, from + SCAN_CAP));
+  if (!startsAsFunction(own, { jsx: source.jsx })) return false;
+  // A whole statement is never a binding element; a bare declarator may be one.
+  if (DECLARATION_START.test(own)) return true;
+  return !insideBindingPattern(source.text.slice(Math.max(0, from - SCAN_CAP), from));
+}
+
+function kindOf(
+  kind: unknown,
+  range: { start: Point; end: Point },
+  source: SourceText | undefined,
+): SymbolKindName {
+  const named = kindName(kind);
+  if (named !== "other" || source === undefined) return named;
+  if (kind !== vscode.SymbolKind.Variable && kind !== vscode.SymbolKind.Constant) return named;
+  return declaresFunction(range, source) ? "function" : "other";
 }
 
 // `parent` is the full ancestor path ("One.A"), not just the parent's name:
 // One.A.init and Two.A.init must key apart, or deleting one would let its
 // stale lens re-match the other as the "unique" survivor.
-function toNode(raw: unknown, parent: string): SymbolNode | undefined {
+function toNode(raw: unknown, parent: string, source?: SourceText): SymbolNode | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const s = raw as Record<string, unknown>;
   if (typeof s.name !== "string") return undefined;
@@ -64,7 +133,14 @@ function toNode(raw: unknown, parent: string): SymbolNode | undefined {
     const range = rangeOf((s.location as { range?: unknown } | null)?.range);
     if (range === undefined) return undefined;
     const container = typeof s.containerName === "string" ? s.containerName : "";
-    return { name: s.name, kind: kindName(s.kind), container, ...range, children: [] };
+    return {
+      name: s.name,
+      kind: kindOf(s.kind, range, source),
+      container,
+      startLine: range.start.line,
+      endLine: range.end.line,
+      children: [],
+    };
   }
   const range = rangeOf(s.range);
   if (range === undefined) return undefined;
@@ -75,31 +151,51 @@ function toNode(raw: unknown, parent: string): SymbolNode | undefined {
   const container = parent !== "" ? parent : supplied;
   return {
     name: s.name,
-    kind: kindName(s.kind),
+    kind: kindOf(s.kind, range, source),
     container,
-    ...range,
-    children: toSymbolNodes(s.children, container === "" ? s.name : `${container}.${s.name}`),
+    startLine: range.start.line,
+    endLine: range.end.line,
+    children: toSymbolNodes(
+      s.children,
+      container === "" ? s.name : `${container}.${s.name}`,
+      source,
+    ),
   };
 }
 
 /** DocumentSymbol[] | SymbolInformation[] | undefined → plain nodes; junk entries are skipped. */
-export function toSymbolNodes(raw: unknown, parent = ""): SymbolNode[] {
+export function toSymbolNodes(raw: unknown, parent = "", source?: SourceText): SymbolNode[] {
   if (!Array.isArray(raw)) return [];
   const nodes: SymbolNode[] = [];
   for (const entry of raw) {
-    const node = toNode(entry, parent);
+    const node = toNode(entry, parent, source);
     if (node !== undefined) nodes.push(node);
   }
   return nodes;
 }
 
-async function candidatesFor(uri: vscode.Uri, log: Logger): Promise<FunctionCandidate[]> {
+/** A document-like value's text, when it has one of the four languages. */
+function sourceOf(document: unknown): SourceText | undefined {
+  if (typeof document !== "object" || document === null) return undefined;
+  const d = document as { languageId?: unknown; getText?: unknown };
+  if (typeof d.languageId !== "string" || typeof d.getText !== "function") return undefined;
+  if (!ARROW_LANGUAGES.has(d.languageId)) return undefined;
+  const text: unknown = (d.getText as () => unknown).call(document);
+  return typeof text === "string" ? sourceTextOf(text, d.languageId) : undefined;
+}
+
+async function candidatesFor(
+  uri: vscode.Uri,
+  log: Logger,
+  document?: unknown,
+): Promise<FunctionCandidate[]> {
   try {
+    const source = sourceOf(document ?? (await vscode.workspace.openTextDocument(uri)));
     const raw: unknown = await vscode.commands.executeCommand(
       "vscode.executeDocumentSymbolProvider",
       uri,
     );
-    return collectCandidates(toSymbolNodes(raw));
+    return collectCandidates(toSymbolNodes(raw, "", source));
   } catch (e) {
     // A passive surface: a language whose symbol provider fails gets no
     // lenses, never a toast.
@@ -124,7 +220,7 @@ export function registerFunctionCodeLens(opts: { enabled: () => boolean; log: Lo
     onDidChangeCodeLenses: changed.event,
     provideCodeLenses: async (document) => {
       if (!opts.enabled()) return [];
-      const candidates = await candidatesFor(document.uri, opts.log);
+      const candidates = await candidatesFor(document.uri, opts.log, document);
       return candidates.map((c) => {
         const arg: LensArg = { path: document.uri.fsPath, ...c };
         const at = new vscode.Position(c.startLine, 0);

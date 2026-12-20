@@ -209,12 +209,11 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   gated call whose reply arrives whole.
 - **Raw SQL query panel** — revisits the no-raw-SQL rule deliberately, with
   `no-raw-sql-guard.test.ts` changed on purpose, not worked around.
-- **A lens on arrow-function consts** — TypeScript reports
-  `const f = () => {}` as a variable, so it gets neither the *Ask Nimbus* lens
-  nor *Attach Enclosing Function to Ask* (found 2026-12-14). Treating a
-  variable whose initialiser is a function as a candidate needs a check of
-  the initialiser that the symbol provider does not give, so it needs its own
-  design.
+- **Class fields and object-literal arrows for the lens** — `onClick = () => …`
+  in a class and `{ f: () => 1 }` are reported as properties, so they get no
+  *Ask Nimbus* lens; arrow-function consts got one on 2026-12-20. Their symbol
+  range may start at the member's name rather than a declaration, so the text
+  test needs its own shape. A possible follow-up if wanted.
 - **Compare agents** — ask several agents the same question and diff the answers
   (`agentInvoke` fan-out).
 - **Workflow authoring** — `workflowSave` / `workflowDelete` exist, but

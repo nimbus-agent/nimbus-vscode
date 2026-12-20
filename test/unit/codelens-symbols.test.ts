@@ -39,6 +39,15 @@ describe("collectCandidates", () => {
     expect(collectCandidates([])).toEqual([]);
   });
 
+  test("two declarators on one line: one candidate, the first", () => {
+    const nodes = [
+      n("a", "function", "", 3, 3),
+      n("b", "function", "", 3, 3),
+      n("c", "function", "", 5, 5),
+    ];
+    expect(collectCandidates(nodes).map((x) => x.name)).toEqual(["a", "c"]);
+  });
+
   test("keeps methods and constructors in a class, drops a function nested in a function", () => {
     const tree = [
       n("A", "other", "", 0, 20, [
