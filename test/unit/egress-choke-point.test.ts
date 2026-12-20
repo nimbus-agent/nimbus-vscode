@@ -283,6 +283,7 @@ describe("briefing, tour, people and cost reach no gated call", () => {
     "memory",
     "tribal",
     "extensions",
+    "share",
   ].map((d) => join(SRC, d));
   const files = (): string[] => DIRS.flatMap((d) => listTsFiles(d));
 
@@ -374,7 +375,25 @@ describe("briefing, tour, people and cost reach no gated call", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("the scan sees the briefing, tour, people, cost, standing, memory, tribal and extensions files", () => {
+  test("no file under src/ names a share write or the share consent", () => {
+    // Creating, replaying, pruning, the signing key, and the owner's consent
+    // and its answer stay at the terminal.
+    const verbs = ["Create", "Replay", "Prune", "Pubkey", "ApprovalRespond", "ApprovalRequest"];
+    const needles = [
+      ...verbs.map((v) => ["share", v].join("")),
+      ...verbs.map((v) => ["share", v[0]?.toLowerCase() + v.slice(1)].join(".")),
+    ];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(needles).toHaveLength(12);
+    expect(needles).toContain(["share", "approvalRespond"].join("."));
+    expect(offenders).toEqual([]);
+  });
+
+  test("the scan sees the briefing, tour, people, cost, standing, memory, tribal, extensions and share files", () => {
     for (const d of DIRS) expect(listTsFiles(d).length, d).toBeGreaterThan(0);
   });
 });

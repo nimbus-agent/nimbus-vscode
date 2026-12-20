@@ -457,6 +457,13 @@ incidents. It found and fixed seven defects:
   - *Nobody on call for…*, a stale source, and *next:*;
   - an incident row without a service offering no entry;
   - no line on a Gateway with no schedule indexed.
+- **Signed shares.** Not yet driven in a real editor; the demo is expected to
+  refuse the reads (`ERR_DEMO_FORBIDDEN`). On a real install: *Share Session…*
+  from a Sessions row, each pick, *Open in Terminal* typing (not running) the
+  line, then running it and approving at the terminal; *Show My Shares* opening
+  that share; *Verify a Share File* on the written file (valid) and on a copy
+  with one character changed (not valid); *Show Shares Received* needs a paired
+  peer.
 - **Browsing extensions.** Not yet driven in a real editor. The demo Gateway
   refuses all three registry reads (`ERR_DEMO_FORBIDDEN`), so the demo checks
   only that *Search Nimbus Extensions…* says so once and then asks nothing. On a
