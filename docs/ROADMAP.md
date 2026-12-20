@@ -211,8 +211,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   *Ask Nimbus* lens; arrow-function consts got one on 2026-12-20. Their symbol
   range may start at the member's name rather than a declaration, so the text
   test needs its own shape. A possible follow-up if wanted.
-- **Compare agents** — ask several agents the same question and diff the answers
-  (`agentInvoke` fan-out).
 - **Workflow authoring** — `workflowSave` / `workflowDelete` exist, but
   `steps_json` is opaque to the gateway at save time, so a malformed workflow
   saves cleanly and fails only when it runs. Needs its own validation design

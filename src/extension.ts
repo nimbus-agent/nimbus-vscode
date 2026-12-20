@@ -76,6 +76,7 @@ import {
   toggleNimbusBooleanSetting,
 } from "./codelens/real-code-lens.js";
 import type { CommandUi } from "./command-ui.js";
+import { createCompareCommands } from "./compare/commands.js";
 import { type AutoStarter, createAutoStarter } from "./connection/auto-start.js";
 import { type ConnectionState, createConnectionManager } from "./connection/connection-manager.js";
 import { buildIndexHealth, type IndexHealth } from "./connection/index-health.js";
@@ -101,6 +102,7 @@ import { normalizeDiagnosticMessage } from "./diagnostics/normalize.js";
 import { registerDiagnosticCodeActions } from "./diagnostics/real-provider.js";
 import { createEgressGate } from "./egress/gate.js";
 import {
+  cancellableRunnerFrom,
   GatewayNotConnected,
   gateCheckedAskStream,
   gateLazyAskStream,
@@ -109,6 +111,7 @@ import {
   gateRawAgentInvoke,
   gateRawAskStream,
   gateRawBriefs,
+  gateRawFanOut,
   gateRawParticipantBriefs,
   gateRawWorkflowRun,
   gateTeamDayBriefs,
@@ -2685,6 +2688,32 @@ export function activateWithDeps(
   });
   register("nimbus.searchExtensions", () => extensionsCommands.search());
   register("nimbus.showExtensionRegistries", () => extensionsCommands.showRegistries());
+  const compareCommands = createCompareCommands({
+    ...commandUi,
+    connected: () => connection.current().kind === "connected",
+    agents: () => settings.agents(),
+    selection: () => {
+      const editor = deps.window.activeTextEditor;
+      if (editor === undefined || editor.selection.isEmpty) return undefined;
+      return editor.document.getText(editor.selection);
+    },
+    pickMany: async (items, placeHolder) => {
+      const picked = await deps.window.showQuickPick(items, { placeHolder, canPickMany: true });
+      return picked === undefined ? undefined : [...picked];
+    },
+    fanOut: gateRawFanOut(
+      () => nimbus(),
+      egressGate,
+      cancellableRunnerFrom(runWithCancellableProgress),
+      () => Date.now(),
+    ),
+    openSettings: () => {
+      void deps.commands.executeCommand("workbench.action.openSettings", "nimbus.agents");
+    },
+    openDiff: (title, left, right) => openDiff({ title, left, right, fileName: "answer.md" }),
+    noteTransportFailure: (e) => connection.noteTransportFailure(e),
+  });
+  register("nimbus.compareAgents", () => compareCommands.compare());
   const shareCommands = createShareCommands({
     ...commandUi,
     client: connectedClient,

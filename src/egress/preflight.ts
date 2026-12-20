@@ -13,7 +13,8 @@ export type EgressKind =
   | "diagnostic"
   | "review"
   | "prDescription"
-  | "premortem";
+  | "premortem"
+  | "compare";
 
 export interface EgressFile {
   /** ALREADY redacted by the call site — a basename or repo-relative path. */
