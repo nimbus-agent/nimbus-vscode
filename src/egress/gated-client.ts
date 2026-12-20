@@ -350,7 +350,13 @@ export interface RawParticipantBriefClient {
   agentsCatchup(p?: CatchupParams, o?: { timeoutMs?: number }): Promise<CatchupBrief>;
   agentsExpert(p: ExpertParams, o?: { timeoutMs?: number }): Promise<ExpertBrief>;
   agentsImpact(p: ImpactParams, o?: { timeoutMs?: number }): Promise<ImpactBrief>;
+  agentsOncall(p?: OncallParams, o?: { timeoutMs?: number }): Promise<OncallBrief>;
+  agentsStandup(p?: StandupParams, o?: { timeoutMs?: number }): Promise<StandupBrief>;
+  agentsExcellence(p?: ExcellenceParams, o?: { timeoutMs?: number }): Promise<ExcellenceBrief>;
 }
+
+/** The palette's wait for the same three briefs: they can take a model's time. */
+export const PARTICIPANT_DAY_TIMEOUT_MS = 120_000;
 
 /** No progressTitle: the chat turn already renders its own progress. */
 export type ParticipantBrief<P, B> = (p: P, meta: EgressMeta) => Promise<B>;
@@ -359,6 +365,9 @@ export interface ParticipantBriefs {
   catchup: ParticipantBrief<CatchupParams, CatchupBrief>;
   expert: ParticipantBrief<ExpertParams, ExpertBrief>;
   impact: ParticipantBrief<ImpactParams, ImpactBrief>;
+  oncall: ParticipantBrief<OncallParams, OncallBrief>;
+  standup: ParticipantBrief<StandupParams, StandupBrief>;
+  excellence: ParticipantBrief<ExcellenceParams, ExcellenceBrief>;
 }
 
 export function gateRawParticipantBriefs(
@@ -371,11 +380,33 @@ export function gateRawParticipantBriefs(
     gate.record("participant", JSON.stringify(p, null, 2), meta);
     return call(p);
   };
+  const day = { timeoutMs: PARTICIPANT_DAY_TIMEOUT_MS };
 
   return {
     catchup: (p, meta) => run((q: CatchupParams) => client.agentsCatchup(q), p, meta),
     expert: (p, meta) => run((q: ExpertParams) => client.agentsExpert(q), p, meta),
     impact: (p, meta) => run((q: ImpactParams) => client.agentsImpact(q), p, meta),
+    // The day briefs: the wire object is built from named fields, so nothing the
+    // ledger did not record can ride along.
+    oncall: (p, meta) => {
+      const wire: OncallParams = {
+        ...(p.incidentId === undefined ? {} : { incidentId: p.incidentId }),
+        ...(p.service === undefined ? {} : { service: p.service }),
+      };
+      return run((q: OncallParams) => client.agentsOncall(q, day), wire, meta);
+    },
+    standup: (p, meta) => {
+      const wire: StandupParams = { ...(p.sinceMs === undefined ? {} : { sinceMs: p.sinceMs }) };
+      return run((q: StandupParams) => client.agentsStandup(q, day), wire, meta);
+    },
+    excellence: (p, meta) => {
+      const wire: ExcellenceParams = {
+        ...(p.service === undefined ? {} : { service: p.service }),
+        ...(p.team === undefined ? {} : { team: p.team }),
+        ...(p.windowDays === undefined ? {} : { windowDays: p.windowDays }),
+      };
+      return run((q: ExcellenceParams) => client.agentsExcellence(q, day), wire, meta);
+    },
   };
 }
 

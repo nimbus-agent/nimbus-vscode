@@ -8,8 +8,23 @@ import { contributes } from "./helpers/manifest.js";
 describe("extension manifest: chat participant commands", () => {
   const names = (contributes.chatParticipants?.[0]?.commands ?? []).map((c) => c.name);
 
-  test("the ops four are declared", () => {
-    expect(names).toEqual(["incident", "deploys", "owns", "blast"]);
+  test("the ops four and the day briefs are declared", () => {
+    expect(names).toEqual([
+      "incident",
+      "deploys",
+      "owns",
+      "blast",
+      "oncall",
+      "standup",
+      "excellence",
+    ]);
+  });
+
+  test("every command says what it takes", () => {
+    for (const c of contributes.chatParticipants?.[0]?.commands ?? []) {
+      const description = (c as { description?: unknown }).description;
+      expect(typeof description === "string" && description.length > 10).toBe(true);
+    }
   });
 
   test("the Copilot three are gone (they live on as quick-ask presets)", () => {

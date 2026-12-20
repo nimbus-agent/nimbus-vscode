@@ -757,6 +757,18 @@
           {
             "name": "blast",
             "description": "Blast radius of changing the current file or a PR"
+          },
+          {
+            "name": "oncall",
+            "description": "The on-call brief: your incidents, /oncall <service>, or /oncall incident <index item id>"
+          },
+          {
+            "name": "standup",
+            "description": "Your standup: /standup [24h, 3d or 7d]"
+          },
+          {
+            "name": "excellence",
+            "description": "How your services are doing: /excellence [service <id> | team <name>] [7d, 30d or 90d]"
           }
         ]
       }

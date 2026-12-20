@@ -2863,3 +2863,35 @@ The accepted cost: a handle after a word with a dot later, such as `Ping
 @dana.r`, matches and falls back to the surface's no-name text. Free Gateway
 text — gap notes, reasons, evidence titles, catalog errors, the briefing body —
 is not screened (owner ruling 2026-12-15).
+
+### The day briefs in chat
+
+`/oncall`, `/standup` and `/excellence` in the `@nimbus` participant
+(`src/chat-participant/day-briefs.ts`) answer the on-call brief, *My standup* and
+*How are our services doing?* in the chat turn.
+
+- **Record, not prompt.** `gate.ts` prompts when the *extension* chooses what is
+  sent. Here the editor sends only what the user typed (a service, an index item
+  id, a window) or nothing (`{}`). Who "you" are is worked out by the Gateway on
+  its own machine (`me_person_id`, else `git config user.email`), never in the
+  workspace, so Restricted Mode is not involved. The ledger row carries the same
+  metadata the palette's preview would, self-lookup omission included. A modal
+  would interrupt the chat turn for content the editor did not choose.
+- **Same params, same sentences.** The palette's `oncallMeta` / `standupMeta` /
+  `excellenceMeta`, its renderers and its refusal sentences are reused; the wire
+  objects are built from named fields in `gateRawParticipantBriefs`. A rejected
+  argument gets the usage line alone, never the input echoed back. An
+  undeclared service gets a sentence and a button for the palette's flow, which
+  has the scope pick chat lacks.
+- **Stopping a turn abandons, not cancels.** The three briefs take no signal, so
+  a turn stopped in Chat drops the call: nothing is printed after, a late answer
+  or failure is swallowed, and no egress footer is written. A cancellable brief
+  is a client ask.
+- **Not a stream.** No client method streams a brief; the turn shows a progress
+  line and the whole answer. A streamed brief is a client ask.
+- **Chat history keeps it.** Unlike a tab, a chat reply persists in VS Code's
+  chat history, names in it included. On-call names that are addresses read
+  *someone (name not shown)* here and in the palette's tab.
+- **Deliberately not done.** No `/negotiate` — the contribution record is a
+  document for a review, not a conversation answer; and the chat path does not
+  register you as *you* for the people card, as the palette's standup does.

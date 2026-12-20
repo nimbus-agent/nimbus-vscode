@@ -457,6 +457,16 @@ incidents. It found and fixed seven defects:
   - *Nobody on call for…*, a stale source, and *next:*;
   - an incident row without a service offering no entry;
   - no line on a Gateway with no schedule indexed.
+- **The day briefs in chat.** Not yet driven in a real editor. In the Chat
+  view, against the demo Gateway, check:
+  - `/oncall`, `/oncall <service>` and `/oncall incident <index item id>`
+    answering in the turn, after a progress line, with the egress footer;
+  - `/standup 3d` and `/excellence service <id> 7d` answering, and
+    `/standup 2d` answering with the usage line and no footer;
+  - an undeclared service offering *How are our services doing?* as a button;
+  - stopping a turn while the brief waits leaving nothing printed after;
+  - `/oncall` with no incident assigned reading the palette's sentence, never
+    the Gateway's `--service` advice.
 - **More of an incident.** Not yet driven in a real editor. The demo Gateway has
   one incident with one version, no cleared finding and no cascade, so it checks
   only the messages: *Show an Earlier Timeline…* saying there is one version,

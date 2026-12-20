@@ -17,7 +17,18 @@ import { readPriorSessionId, toResultMetadata } from "./session.js";
 const PARTICIPANT_ID = "nimbus-agent.nimbus";
 
 function normalizeCommand(c: string | undefined): ParticipantCommand | undefined {
-  return c === "incident" || c === "deploys" || c === "owns" || c === "blast" ? c : undefined;
+  switch (c) {
+    case "incident":
+    case "deploys":
+    case "owns":
+    case "blast":
+    case "oncall":
+    case "standup":
+    case "excellence":
+      return c;
+    default:
+      return undefined;
+  }
 }
 
 function readActiveSelection(): AttachedFile | undefined {
