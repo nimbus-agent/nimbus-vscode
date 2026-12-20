@@ -4453,6 +4453,9 @@ export function activateWithDeps(
     citationLimit: 5,
     reconnectCommand: "nimbus.troubleshootConnection",
     log,
+    latch: unsupportedLatch,
+    now: () => Date.now(),
+    safeUrl: safeExternalUrl,
   };
   const registerParticipant = deps.registerChatParticipant ?? registerNimbusChatParticipant;
   ctx.subscriptions.push(registerParticipant({ deps: participantDeps, log }));

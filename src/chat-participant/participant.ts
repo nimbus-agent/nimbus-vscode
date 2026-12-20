@@ -2,6 +2,7 @@ import type { AskStreamHandle, AskStreamOptions, StreamEvent } from "@nimbus-dev
 import { errMsg } from "../logging.js";
 import { redactPath } from "../quick-ask.js";
 import { buildCitations } from "./citations.js";
+import { isDayBrief, runDayBrief } from "./day-briefs.js";
 import { runOpsCommand } from "./ops-commands.js";
 import type {
   CancellationLike,
@@ -193,6 +194,15 @@ export async function runParticipantTurn(
 
   // Ops commands are structured brief/metric calls, not prompt rewrites — they
   // route before the empty-prompt guard because a bare `/incident` is valid.
+  if (isDayBrief(req.command)) {
+    // The footer counts ledger rows this turn appended, so it follows only a
+    // call actually sent and not abandoned by a cancel.
+    const headBefore = cancel.isCancelled ? undefined : await readHeadCount(client, deps.log);
+    if (await runDayBrief(client, req, sink, deps, cancel)) {
+      await emitEgressDelta(client, sink, deps.log, headBefore);
+    }
+    return {};
+  }
   if (req.command !== undefined) {
     const headBefore = await readHeadCount(client, deps.log);
     await runOpsCommand(client, req, sink, deps.log);
@@ -203,7 +213,7 @@ export async function runParticipantTurn(
   const prompt = buildParticipantPrompt(req);
   if (prompt.trim().length === 0) {
     sink.markdown(
-      "Ask me a question, or try `/incident`, `/deploys <service>`, `/owns`, or `/blast`.",
+      "Ask me a question, or try `/incident`, `/deploys <service>`, `/owns`, `/blast`, `/oncall`, `/standup` or `/excellence`.",
     );
     return {};
   }

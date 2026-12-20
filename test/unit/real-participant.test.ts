@@ -268,3 +268,12 @@ describe("registerNimbusChatParticipant", () => {
     );
   });
 });
+
+describe("the day-brief slash commands reach the handler", () => {
+  test.each(["oncall", "standup", "excellence"])("/%s", async (command) => {
+    const handler = register(logger());
+    host.activeEditor = undefined;
+    await handler({ prompt: "", command, references: [] }, { history: [] }, response(), token);
+    expect(lastRequest().command).toBe(command);
+  });
+});
