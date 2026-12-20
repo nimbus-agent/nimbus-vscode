@@ -226,10 +226,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
   `fires` / `suggestions` in the Workflows view; creating or resuming a rule
   stays at the terminal.
 - **Memory and tribal knowledge** · *reachable* — `memory.list`, `tribal.list`.
-- **More of an incident, read-only** · *reachable* — `incident.debt` and the advisory
-  status, the cascade groups, cleared findings (`all`) and older versions of a
-  timeline (`version`). The Incidents tabs read none of them today; the cascade's
-  Markdown is shown when the record carries it.
 - **`/oncall` in the `@nimbus` participant, and a streamed on-call brief** · *reachable* —
   the participant has no on-call command, and the brief is one gated call that
   answers whole, as the other briefs do.
@@ -238,9 +234,16 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ## Part 2 — Needs a client release
 
-Empty. `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every method this part
-held, so its phases moved to [Part 1](#part-1--no-new-gateway-and-no-new-client)
-with their numbers, and its *Later* items joined [Later (Part 1)](#later-part-1).
+`@nimbus-dev/client` 0.26.0 (2026-12-14) typed every method this part held, so its
+phases moved to [Part 1](#part-1--no-new-gateway-and-no-new-client) with their
+numbers, and its *Later* items joined [Later (Part 1)](#later-part-1). Since then:
+
+- **An incident's debt and the advisory status, read-only** · *needs a client
+  release* — `incident.debt` and the advisory switch's status. The client does not
+  type either (it calls them owner-write or CLI-shaped), and it is not known
+  whether the Gateway serves them to an editor connection; if it does not, this
+  becomes a Gateway ask. The rest of that item (earlier timelines, cleared
+  findings, the cascade groups) shipped.
 
 ## Part 3 — Needs gateway work
 
@@ -304,6 +307,8 @@ which owns the width of the client surface.
 
 | Ask | For |
 | --- | --- |
+| Typed `incident.debt` and an advisory-status read, served to an editor connection | An incident's debt and the advisory status |
+| A typed cascade group on `incident.list({ cascade: true })` (today each group is passed through untyped, so the editor shows it fenced) | *Show Open Cascade* |
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
