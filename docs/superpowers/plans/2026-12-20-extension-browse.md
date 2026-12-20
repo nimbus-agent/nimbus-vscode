@@ -93,3 +93,18 @@
 - [ ] `extensions` joins the choke-point scan; a test that no file under `src/` names the ten registry write names (needles built with `.join`, a length assertion); watch it fail once.
 - [ ] Docs: `CLAUDE.md`, `docs/architecture.md` (*Browsing extensions*: why a pick and a tab, why outside the gate though the Gateway fetches, the install command rule, JSON redaction), `docs/ROADMAP.md` (item removed), `docs/development.md` (real-install check: the demo refuses; one registry or the public one), README.
 - [ ] `bun run lint && bun run check-settings-docs && bunx vitest run test/unit/egress-choke-point.test.ts` — Expected: pass. Commit `docs(extensions): browsing Nimbus extensions`.
+
+---
+
+## Plan review (Antigravity, 2026-12-20) — binding corrections
+
+1. `noCodicons` escapes `$(` to `\$(`; tests assert no unescaped `$(` (`/(?<!\\)\$\(/`).
+2. Blocked = the hit's `blocked` or `versions[0]?.blocked === true`, in `installLines` and `renderExtension`; a test with only the newest version blocked.
+3. `access` is rendered like `permissions` (present, `{}`, absent, an address), with tests.
+4. E-mail guards on `extensionTitle`, `publisherText` (`verified.github` too) and the pick's description (id, registry); `renderExtension` tests with an address in `provenance`, `evidence`, `permissions` and `access`; a Task 3 test that `$(alert) dana@example.com` shows in no pick, progress title or tab title.
+5. `ERR_REGISTRY_*` on search → *Nimbus could not search the registries. (<token>)*, no Retry, tested. A `registryList` timeout is `other`, never the 60 s copy.
+6. The hits pick's placeholder: *Choose an extension — the Gateway fetches its manifest from the registry*; asserted.
+7. `{ query }` or `{ query, includeBuiltin: true }`, never `includeBuiltin: undefined`; pick items carry concrete strings; index reads guarded.
+8. `input({ prompt, value: "", validateInput: validateQuery })`; the result is trimmed and re-validated; the no-match message clamps the query to 80 (tested).
+9. LAN and timeout tests build `new JsonRpcError(...)` from the client; a `JsonRpcError` whose message starts `IPC request timed out after` is not a timeout.
+10. Fallback wording: *the id or registry name is not one the editor can quote safely*. Info and list run in `Promise.allSettled`; the client is re-checked after both settle, before opening, latching or retrying. `showRegistries` gets a `-32601` test.
