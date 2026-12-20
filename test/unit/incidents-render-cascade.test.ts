@@ -145,3 +145,15 @@ describe("cascadeOutcome: the tab", () => {
     expect(md).toContain("(could not show this group)");
   });
 });
+
+describe("cascadeOutcome: the debug line", () => {
+  it("a group's key names are one clamped line", () => {
+    const l = log();
+    const g: Record<string, unknown> = { "a\nFAKE LOG LINE": 1 };
+    for (let i = 0; i < 100; i++) g[`key${i}`] = i;
+    cascadeOutcome(result([g]), l);
+    const line = String(vi.mocked(l.debug).mock.calls[0]?.[0] ?? "");
+    expect(line).not.toContain("\n");
+    expect(line.length).toBeLessThan(400);
+  });
+});

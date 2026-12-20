@@ -72,7 +72,9 @@ function groupSection(
   const ids = groupIds(g);
   if (ids === undefined) {
     // The keys only: a group's values are third-party text.
-    log.debug(`incident cascade: a group names no records; its keys: ${Object.keys(g).join(", ")}`);
+    log.debug(
+      `incident cascade: a group names no records; its keys: ${plainLine(Object.keys(g).slice(0, 20).join(", "), 200)}`,
+    );
   } else if (ids.length > 0) {
     parts.push(
       ids

@@ -738,6 +738,33 @@ describe("showTimelineVersion", () => {
   });
 });
 
+describe("showTimelineVersion and a replaced client", () => {
+  it("a client replaced at the version pick sends no versioned read anywhere", async () => {
+    const t = setup({ last: ROWS, gets: [{ record: VERSIONED }], picks: ["Version 1"] });
+    const otherCalls: unknown[] = [];
+    const other = {
+      ...t.deps.client(),
+      incidentTimeline: async (p: unknown) => {
+        otherCalls.push(p);
+        return TIMELINE;
+      },
+    } as IncidentsClientLike;
+    let replaced = false;
+    const cmds = createIncidentCommands({
+      ...t.deps,
+      client: () => (replaced ? other : t.deps.client()),
+      pick: (async (items, opts) => {
+        replaced = true;
+        return t.deps.pick(items, opts);
+      }) as CommandUi["pick"],
+    });
+    await cmds.showTimelineVersion(row(OPEN));
+    expect(t.calls.filter(([k]) => k === "timeline")).toEqual([]);
+    expect(otherCalls).toEqual([]);
+    expect(t.messages.at(-1)).toEqual(["warn", CONNECTION_CHANGED, []]);
+  });
+});
+
 describe("showFindingsAll", () => {
   it("reads every finding, cleared ones too", async () => {
     const t = setup({ last: ROWS });
