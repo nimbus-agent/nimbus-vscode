@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
+  fetchFunctionCandidates,
   registerFunctionCodeLens,
+  sourceTextOf,
   toggleCodeLensSetting,
   toSymbolNodes,
 } from "../../src/codelens/real-code-lens.js";
@@ -204,6 +206,146 @@ describe("toSymbolNodes", () => {
   test("undefined and junk give nothing", () => {
     expect(toSymbolNodes(undefined)).toEqual([]);
     expect(toSymbolNodes([{ name: 3 }, null])).toEqual([]);
+  });
+});
+
+describe("arrow-function consts", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const at = (line: number, character: number) => ({ line, character });
+  const sym = (name: string, kind: number, s: number, e: number, line = 0) => ({
+    name,
+    kind,
+    range: { start: at(line, s), end: at(line, e) },
+    children: [],
+  });
+  const ts = (text: string) => sourceTextOf(text, "typescript");
+
+  test("a Constant whose initialiser is an arrow becomes a function", () => {
+    const text = "export const f = () => 1;";
+    expect(toSymbolNodes([sym("f", 13, 13, 25)], "", ts(text))).toEqual([
+      { name: "f", kind: "function", container: "", startLine: 0, endLine: 0, children: [] },
+    ]);
+  });
+
+  test("a Constant with a plain value stays other", () => {
+    const nodes = toSymbolNodes([sym("n", 13, 13, 18)], "", ts("export const n = 1;"));
+    expect(nodes[0]?.kind).toBe("other");
+  });
+
+  test("without a source text a Constant stays other", () => {
+    expect(toSymbolNodes([sym("f", 13, 13, 25)])[0]?.kind).toBe("other");
+  });
+
+  test("two declarators: each is judged by its own exact range", () => {
+    const text = "const a = 1, b = () => {};";
+    const nodes = toSymbolNodes([sym("a", 12, 6, 11), sym("b", 12, 13, 25)], "", ts(text));
+    expect(nodes.map((x) => x.kind)).toEqual(["other", "function"]);
+  });
+
+  test("a destructuring default is not a declaration", () => {
+    const text = "const { a = () => {} } = o;";
+    expect(toSymbolNodes([sym("a", 13, 8, 20)], "", ts(text))[0]?.kind).toBe("other");
+  });
+
+  test("a flat SymbolInformation Constant is promoted too", () => {
+    const text = "const f = () => 1;";
+    const nodes = toSymbolNodes(
+      [
+        {
+          name: "f",
+          kind: 13,
+          containerName: "",
+          location: { range: { start: at(0, 0), end: at(0, 18) } },
+        },
+      ],
+      "",
+      ts(text),
+    );
+    expect(nodes[0]?.kind).toBe("function");
+  });
+
+  test("a Constant nested in a namespace is promoted: the source reaches the recursion", () => {
+    const text = "namespace N {\n  export const f = () => 1;\n}";
+    const nodes = toSymbolNodes(
+      [
+        {
+          name: "N",
+          kind: 3,
+          range: { start: at(0, 0), end: at(2, 1) },
+          children: [sym("f", 13, 2, 27, 1)],
+        },
+      ],
+      "",
+      ts(text),
+    );
+    expect(nodes[0]?.children[0]?.kind).toBe("function");
+  });
+
+  test("sourceTextOf: only the JavaScript/TypeScript family, jsx for the react ones", () => {
+    expect(sourceTextOf("x", "python")).toBeUndefined();
+    expect(sourceTextOf("x", "javascript")?.jsx).toBe(false);
+    expect(sourceTextOf("x", "typescript")?.jsx).toBe(false);
+    expect(sourceTextOf("x", "javascriptreact")?.jsx).toBe(true);
+    expect(sourceTextOf("x", "typescriptreact")?.jsx).toBe(true);
+  });
+
+  test("sourceTextOf: offsets across CRLF and LF, clamped", () => {
+    const src = sourceTextOf("ab\r\ncd\nef", "typescript");
+    expect(src?.offsetAt(1, 0)).toBe(4);
+    expect(src?.offsetAt(2, 1)).toBe(8);
+    expect(src?.offsetAt(0, 99)).toBe(2);
+    expect(src?.offsetAt(9, 0)).toBe(9);
+    expect(src?.offsetAt(-1, 0)).toBe(0);
+  });
+
+  const ARROW_DOC = "const f = () => {\n  return 1;\n};\n";
+  const ARROW_SYMBOL = {
+    name: "f",
+    kind: 13,
+    range: { start: at(0, 0), end: at(2, 2) },
+    children: [],
+  };
+
+  test("the provider draws a lens on an arrow const in a TypeScript document", async () => {
+    vi.spyOn(commands, "executeCommand").mockResolvedValue([ARROW_SYMBOL] as never);
+    const { p } = provider();
+    const doc = { ...DOC, languageId: "typescript", getText: () => ARROW_DOC };
+    const lenses = (await p.provideCodeLenses(doc, {})) as CodeLens[];
+    expect(lenses).toHaveLength(1);
+    expect(lenses[0]?.range.start.line).toBe(0);
+    expect(lenses[0]?.command?.arguments?.[0]).toMatchObject({ name: "f", kind: "function" });
+  });
+
+  test("the same text in another language gets no lens", async () => {
+    vi.spyOn(commands, "executeCommand").mockResolvedValue([ARROW_SYMBOL] as never);
+    const { p } = provider();
+    const doc = { ...DOC, languageId: "python", getText: () => ARROW_DOC };
+    expect(await p.provideCodeLenses(doc, {})).toEqual([]);
+  });
+
+  test("fetchFunctionCandidates reads the document's text", async () => {
+    vi.spyOn(commands, "executeCommand").mockResolvedValue([ARROW_SYMBOL] as never);
+    vi.spyOn(workspace, "openTextDocument").mockResolvedValue({
+      uri: {},
+      languageId: "typescript",
+      getText: () => ARROW_DOC,
+    });
+    const { log } = logger();
+    const found = await fetchFunctionCandidates("/p/a.ts", log);
+    expect(found).toEqual([
+      { name: "f", kind: "function", container: "", startLine: 0, endLine: 2 },
+    ]);
+  });
+
+  test("fetchFunctionCandidates: an unreadable document means no candidates and one debug line", async () => {
+    vi.spyOn(commands, "executeCommand").mockResolvedValue([ARROW_SYMBOL] as never);
+    vi.spyOn(workspace, "openTextDocument").mockRejectedValue(new Error("gone"));
+    const { log, debug } = logger();
+    expect(await fetchFunctionCandidates("/p/a.ts", log)).toEqual([]);
+    expect(debug).toHaveBeenCalledTimes(1);
   });
 });
 
