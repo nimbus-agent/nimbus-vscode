@@ -22,6 +22,7 @@ const BLOCK_MAX = 4_000;
 const TEXT_MAX = 200;
 const ERRORS_MAX = 20;
 const KEY_PREFIX = 16;
+const CHAIN_MAX = 10;
 
 function text(s: string): string {
   return s.trim().length === 0 || isEmailShaped(s)
@@ -52,7 +53,8 @@ function titled(prefix: string, part: string, fallback: string): string {
 }
 
 export function shareTitle(r: ShareRecord): string {
-  const day = Number.isFinite(r.createdAt) ? new Date(r.createdAt).toISOString().slice(0, 10) : "";
+  const when = new Date(r.createdAt);
+  const day = Number.isNaN(when.getTime()) ? "" : when.toISOString().slice(0, 10);
   return titled("Share", `${String(r.kind)} ${day}`.trim(), "Share.md");
 }
 
@@ -169,7 +171,9 @@ export function renderReceived(row: ShareInboxRow, now: number): string {
   );
   const chain = row.share.forwarding.chain;
   if (chain.length > 0) {
-    out.push(`- **Forwarded by:** ${chain.map((h) => text(h.gatewayLabel)).join(" → ")}`);
+    const shown = chain.slice(0, CHAIN_MAX).map((h) => text(h.gatewayLabel));
+    const more = chain.length > CHAIN_MAX ? `, and ${chain.length - CHAIN_MAX} more` : "";
+    out.push(`- **Forwarded by:** ${shown.join(" → ")}${more}`);
   }
   out.push(
     "",

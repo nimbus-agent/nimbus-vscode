@@ -15,7 +15,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. Share Session… offers its command to copy, not to type into a terminal (a file share writes into the folder). Everything else works.",
+      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. Everything else works.",
       "restrictedConfigurations": [
         "nimbus.socketPath",
         "nimbus.autoStartGateway",
@@ -605,11 +605,6 @@
       {
         "command": "nimbus.showExtensionRegistries",
         "title": "Show Extension Registries",
-        "category": "Nimbus"
-      },
-      {
-        "command": "nimbus.shareSession",
-        "title": "Share Session…",
         "category": "Nimbus"
       },
       {
@@ -1368,11 +1363,6 @@
           "command": "nimbus.unpinSession",
           "when": "view == nimbus.sessionsView && viewItem == nimbusSessionPinned",
           "group": "inline"
-        },
-        {
-          "command": "nimbus.shareSession",
-          "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
-          "group": "2_share"
         },
         {
           "command": "nimbus.renameSession",

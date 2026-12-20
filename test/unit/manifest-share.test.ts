@@ -7,19 +7,13 @@ const menus = (manifest as { contributes: { menus: Record<string, MenuItem[] | u
 const menu = (k: string): MenuItem[] => menus[k] ?? [];
 
 describe("manifest: signed shares", () => {
-  const ids = [
-    "nimbus.shareSession",
-    "nimbus.showShares",
-    "nimbus.showShareInbox",
-    "nimbus.verifyShareFile",
-  ];
+  const ids = ["nimbus.showShares", "nimbus.showShareInbox", "nimbus.verifyShareFile"];
 
   it("four commands, titled, palette-visible", () => {
     const titles = Object.fromEntries(
       (contributes.commands ?? []).map((c) => [c.command, c.title]),
     );
     expect(ids.map((id) => titles[id])).toEqual([
-      "Share Session…",
       "Show My Shares",
       "Show Shares Received",
       "Verify a Share File",
@@ -28,10 +22,10 @@ describe("manifest: signed shares", () => {
       expect(menu("commandPalette").find((p) => p.command === id)?.when).not.toBe("false");
   });
 
-  it("the Sessions row and title menus", () => {
-    expect(menu("view/item/context").find((m) => m.command === "nimbus.shareSession")?.when).toBe(
-      "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
-    );
+  it("the Sessions title menu, and no row entry", () => {
+    expect(
+      menu("view/item/context").find((m) => m.command.startsWith("nimbus.share")),
+    ).toBeUndefined();
     for (const id of ["nimbus.showShares", "nimbus.showShareInbox"]) {
       const m = menu("view/title").find((x) => x.command === id);
       expect(m?.when).toBe("view == nimbus.sessionsView");
@@ -47,11 +41,5 @@ describe("manifest: signed shares", () => {
     expect(menu("editor/context").find((m) => m.command === "nimbus.verifyShareFile")?.when).toBe(
       when,
     );
-  });
-
-  it("Restricted Mode's description names Share Session", () => {
-    const caps = (manifest as { capabilities?: { untrustedWorkspaces?: { description?: string } } })
-      .capabilities;
-    expect(caps?.untrustedWorkspaces?.description).toContain("Share Session");
   });
 });

@@ -23,6 +23,27 @@ describe("titles", () => {
   });
 });
 
+describe("hardening", () => {
+  it("an out-of-range creation time does not throw", () => {
+    expect(shareTitle(record({ createdAt: 1e20 }))).toBe("Share — transcript.md");
+  });
+
+  it("a long forwarding chain is cut", () => {
+    const chain = Array.from({ length: 50 }, (_, i) => ({
+      gatewayLabel: `gw${i}`,
+      pubkey: "k",
+      sig: "s",
+    }));
+    const out = renderReceived(
+      inboxRow({ share: shareFile({ forwarding: { hops: 50, chain } }) }),
+      NOW,
+    );
+    expect(out).toContain("gw9");
+    expect(out).not.toContain("gw10 ");
+    expect(out).toContain("and 40 more");
+  });
+});
+
 describe("renderShare", () => {
   it("the facts", () => {
     const out = renderShare(record(), NOW);

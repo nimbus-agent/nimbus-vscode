@@ -2493,22 +2493,21 @@ owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
 
 A session can become a signed share — its transcript or tool-call recipe,
 redacted, approved by the owner, signed by the Gateway, and written to a file,
-POSTed to the configured HTTP sink, or sent to a federation peer
-(`src/share/`).
+POSTed to the configured HTTP sink, or sent to a federation peer. The editor
+reads shares and verifies share files (`src/share/`); it does not create one.
 
-- **Creating stays at the terminal.** The roadmap planned `share.create` from the
-  editor behind the pre-flight gate. With client 0.26.0 it cannot work well: the
-  call blocks on the owner's consent, which arrives as `share.approvalRequest`
-  (not typed) and is answered by `share.approvalRespond` (deliberately not typed,
-  since the Gateway does not gate it by connection kind). The terminal is also
-  where the Gateway shows the **redacted share it will sign**, a better preview
-  than any list of parameters the editor could show. So *Share Session…* builds
-  the command from three picks and types it into a terminal without running it,
-  or copies it. An editor-side create waits on a Gateway and a client ask.
-- **The command is quoted by construction.** Session and peer ids pass strict
-  allowlists; the `--out` file name drops anything a file name cannot hold
-  (`:` included). Restricted Mode offers *Copy* only, since a file share writes
-  into the folder.
+- **Creating is not offered.** The roadmap planned `share.create` from the
+  editor behind the pre-flight gate. The call blocks on the owner's consent,
+  which arrives as `share.approvalRequest` (not typed by the client) and is
+  answered by `share.approvalRespond` (deliberately not typed, since the Gateway
+  does not gate it by connection kind). The first design kept creation at the
+  terminal instead, typing `nimbus share create …` for the user; the final
+  review read the 12.7.4 binaries and found the CLI and the desktop app listen
+  for no share consent either, so the command would wait out the Gateway's
+  120 s owner prompt and come back rejected — and a relative `--out` resolves
+  against the Gateway process's directory, not the terminal's. A command that
+  cannot succeed is not shipped; creating a share waits on the Gateway and
+  client asks in `docs/ROADMAP.md`.
 - **Verify sends bytes, never a path.** `share.verify` would read a path or fetch
   a URL on the Gateway's side. The seam types only `{ bytesB64 }`; the editor
   reads the saved file (at most 2 MB) and says when the editor holds unsaved

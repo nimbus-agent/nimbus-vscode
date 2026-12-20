@@ -22,7 +22,6 @@ import {
   shareTitle,
   verifyTitle,
 } from "../../src/share/render.js";
-import type { SessionSummary } from "../../src/sidebar/sessions.js";
 import { inboxRow, NOW, record } from "./share-fixtures.js";
 
 type Answer<T> = T | Error | (() => Promise<T>);
@@ -43,14 +42,6 @@ const VERIFIED: ShareVerifyResult = {
   expired: false,
   errors: [],
 };
-const SESSION: SessionSummary = {
-  sessionId: "sess_1",
-  lastWriteAt: NOW,
-  chunkCount: 3,
-  title: "Deploy",
-  pinned: false,
-  pinnedAt: null,
-};
 const MiB = 1024 * 1024;
 
 function setup(
@@ -61,9 +52,6 @@ function setup(
     list?: Array<Answer<ShareListResult>>;
     inbox?: Array<Answer<ShareInboxResult>>;
     verify?: Array<Answer<ShareVerifyResult>>;
-    sessions?: Answer<SessionSummary[]>;
-    trusted?: boolean;
-    folder?: boolean;
     file?: { path: string; name: string; dirty: boolean } | undefined;
     bytes?: Uint8Array | "not-file" | undefined;
   } = {},
@@ -78,8 +66,6 @@ function setup(
   const messages: Array<[string, string, string[]]> = [];
   const pickCalls: Array<{ labels: string[]; placeHolder: string }> = [];
   const calls: Array<[string, unknown, unknown]> = [];
-  const typed: string[] = [];
-  const copied: string[] = [];
   const logs: string[] = [];
   const reads: Array<[string, number]> = [];
   const msg =
@@ -131,14 +117,6 @@ function setup(
     ...ui,
     client: () => client,
     latch,
-    sessionFromNode: (n) => (n === "row" ? { sessionId: "sess_row", title: null } : undefined),
-    listSessions: () => answer(o.sessions ?? [SESSION]),
-    typeInTerminal: (c) => typed.push(c),
-    copy: async (t) => {
-      copied.push(t);
-    },
-    isTrusted: () => o.trusted ?? true,
-    hasFolder: () => o.folder ?? true,
     fileFromArg: () =>
       "file" in o ? o.file : { path: "C:/w/share.json", name: "share.json", dirty: false },
     readFile: async (p, max) => {
@@ -152,8 +130,6 @@ function setup(
     messages,
     pickCalls,
     calls,
-    typed,
-    copied,
     logs,
     reads,
     latch,
@@ -166,82 +142,6 @@ function setup(
     },
   };
 }
-
-describe("share a session", () => {
-  it("a row: three picks, then Open in Terminal types the line", async () => {
-    const t = setup({
-      picks: ["Transcript", "A file in this folder", "In a week"],
-      buttons: ["Open in Terminal"],
-    });
-    await t.cmds.share("row");
-    expect(t.typed).toEqual([
-      "nimbus share create sess_row --out ./nimbus-share-sess_row.json --expires 7d",
-    ]);
-    expect(t.calls).toEqual([]);
-    expect(t.messages[0]?.[1]).toContain("redacted share");
-    expect(t.messages[0]?.[2]).toEqual(["Open in Terminal", "Copy"]);
-  });
-
-  it("from the palette: a session pick, then Copy", async () => {
-    const t = setup({
-      picks: ["Deploy", "Recipe", "The configured HTTP sink", "Never"],
-      buttons: ["Copy"],
-    });
-    await t.cmds.share();
-    expect(t.copied).toEqual(["nimbus share create sess_1 --as-recipe --http"]);
-    expect(t.typed).toEqual([]);
-  });
-
-  it("a peer is asked for", async () => {
-    const t = setup({
-      picks: ["Transcript", "A federation peer…", "In a day"],
-      inputs: ["peer_x"],
-      buttons: ["Copy"],
-    });
-    await t.cmds.share("row");
-    expect(t.copied).toEqual(["nimbus share create sess_row --to-peer peer_x --expires 1d"]);
-  });
-
-  it("cancelling any pick stops", async () => {
-    for (const picks of [[], ["Transcript"], ["Transcript", "The configured HTTP sink"]]) {
-      const t = setup({ picks });
-      await t.cmds.share("row");
-      expect(t.messages).toEqual([]);
-    }
-  });
-
-  it("no folder: no file option; untrusted: Copy only", async () => {
-    const t = setup({
-      folder: false,
-      trusted: false,
-      picks: ["Transcript", "The configured HTTP sink", "Never"],
-    });
-    await t.cmds.share("row");
-    expect(t.pickCalls[1]?.labels).not.toContain("A file in this folder");
-    expect(t.messages[0]?.[2]).toEqual(["Copy"]);
-  });
-
-  it("an id it cannot quote says so before any pick", async () => {
-    const t = setup({ sessions: [{ ...SESSION, sessionId: "-bad id" }], picks: ["Deploy"] });
-    await t.cmds.share();
-    expect(t.pickCalls).toHaveLength(1);
-    expect(t.messages[0]?.[1]).toContain("cannot be quoted safely");
-  });
-
-  it("palette: not connected, no sessions, a failed list", async () => {
-    const a = setup();
-    a.disconnect();
-    await a.cmds.share();
-    expect(a.messages[0]?.[0]).toBe("info");
-    const b = setup({ sessions: [] });
-    await b.cmds.share();
-    expect(b.messages[0]?.[1]).toContain("no sessions");
-    const c = setup({ sessions: new Error(SECRET) });
-    await c.cmds.share();
-    expect(c.messages[0]?.[0]).toBe("error");
-    expect(c.messages[0]?.[1]).not.toContain(SECRET);
-  });
-});
 
 describe("show my shares", () => {
   it("list, pick, tab", async () => {

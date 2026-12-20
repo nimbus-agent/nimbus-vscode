@@ -1,13 +1,6 @@
 import type { ShareInboxRow, ShareRecord } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
-import { noCodicons, plainLine } from "../markdown-text.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
-import {
-  type SessionSummary,
-  sessionDescription,
-  sessionLabel,
-  sortSessions,
-} from "../sidebar/sessions.js";
 import {
   classifyShareError,
   SHARE_DEMO,
@@ -16,13 +9,6 @@ import {
   type ShareClientLike,
   shareErrorToken,
 } from "./client.js";
-import {
-  isQuotableSessionId,
-  type ShareExpiry,
-  type ShareWhere,
-  shareCommand,
-  validatePeerId,
-} from "./command.js";
 import { inboxItems, shareItems } from "./picks.js";
 import {
   receivedTitle,
@@ -33,54 +19,28 @@ import {
   verifyTitle,
 } from "./render.js";
 
-// The four share commands, over injected deps. *Share Session…* builds the
-// `nimbus share create` line and hands it to the user — typed into a terminal
-// without running, or copied — since the owner's consent, and the redacted
-// preview it shows, live at the terminal. The other three only read. Logs carry
-// a token or a kind, never a Gateway message. No `vscode`.
+// The three share reads, over injected deps: the shares this Gateway made, the
+// ones peers sent it, and verifying a file's bytes. Creating a share is not
+// here: on Gateway 12.7.4 nothing an editor or the CLI shows can answer the
+// owner's consent it waits on. Logs carry a token or a kind, never a Gateway
+// message. No `vscode`.
 
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const CONNECTION_CHANGED = "The Gateway connection changed. Run the command again.";
 const FAILED = "Nimbus could not read the shares.";
 const RETRY = "Retry";
-const OPEN_TERMINAL = "Open in Terminal";
-const COPY = "Copy";
 const INCLUDE_EXPIRED = "Include expired…";
 const VERIFY_MAX = 2 * 1024 * 1024;
 const VERIFY_TIMEOUT_MS = 30_000;
-const UNQUOTABLE = "This session's id cannot be quoted safely; run `nimbus share create` yourself.";
 
 export interface ShareCommandDeps extends CommandUi {
   client(): ShareClientLike | undefined;
   latch: UnsupportedLatch;
-  sessionFromNode(node: unknown): { sessionId: string; title: string | null } | undefined;
-  listSessions(): Promise<SessionSummary[]>;
-  typeInTerminal(cmd: string): void;
-  copy(text: string): Promise<void>;
-  isTrusted(): boolean;
-  hasFolder(): boolean;
   fileFromArg(arg: unknown): { path: string; name: string; dirty: boolean } | undefined;
   readFile(path: string, max: number): Promise<Uint8Array | "not-file" | undefined>;
 }
 
-type Choice<T> = { label: string; description: string; value: T };
-
-const WHAT: Choice<"transcript" | "recipe">[] = [
-  { label: "Transcript", description: "the conversation", value: "transcript" },
-  { label: "Recipe", description: "the tool calls, as a replayable plan", value: "recipe" },
-];
-
-const EXPIRES: Choice<ShareExpiry>[] = [
-  { label: "In a week", description: "7d", value: "7d" },
-  { label: "In a day", description: "1d", value: "1d" },
-  { label: "In 30 days", description: "30d", value: "30d" },
-  { label: "Never", description: "the share does not expire", value: undefined },
-];
-
-type WhereKind = "file" | "http" | "peer";
-
 export function createShareCommands(deps: ShareCommandDeps): {
-  share(node?: unknown): Promise<void>;
   showShares(): Promise<void>;
   showInbox(): Promise<void>;
   verify(arg?: unknown): Promise<void>;
@@ -139,90 +99,7 @@ export function createShareCommands(deps: ShareCommandDeps): {
     }
   }
 
-  async function pickSession(): Promise<{ sessionId: string } | undefined> {
-    if (deps.client() === undefined) {
-      void deps.info(NOT_CONNECTED);
-      return undefined;
-    }
-    let sessions: SessionSummary[];
-    try {
-      sessions = await deps.listSessions();
-    } catch (e) {
-      deps.log.warn(`session list failed (${shareErrorToken(e) ?? "no token"})`);
-      void deps.error("Nimbus could not list the sessions.");
-      return undefined;
-    }
-    if (sessions.length === 0) {
-      void deps.info("Nimbus: no sessions yet.");
-      return undefined;
-    }
-    const now = deps.now();
-    const picked = await deps.pick(
-      sortSessions(sessions).map((s) => ({
-        label: noCodicons(plainLine(sessionLabel(s), 80)),
-        description: noCodicons(sessionDescription(s, now)),
-        session: s,
-      })),
-      { placeHolder: "Which session to share?" },
-    );
-    return picked?.session;
-  }
-
-  async function chooseWhere(): Promise<ShareWhere | undefined> {
-    const options: Choice<WhereKind>[] = [];
-    if (deps.hasFolder()) {
-      options.push({ label: "A file in this folder", description: "--out", value: "file" });
-    }
-    options.push(
-      { label: "The configured HTTP sink", description: "--http", value: "http" },
-      { label: "A federation peer…", description: "--to-peer", value: "peer" },
-    );
-    const where = await deps.pick(options, { placeHolder: "Where should the share go?" });
-    if (where === undefined) return undefined;
-    if (where.value !== "peer") return { type: where.value };
-    const typed = await deps.input({
-      prompt: "The peer's id",
-      value: "",
-      validateInput: validatePeerId,
-    });
-    if (typed === undefined) return undefined;
-    const peerId = typed.trim();
-    return validatePeerId(peerId) === undefined ? { type: "peer", peerId } : undefined;
-  }
-
   return {
-    async share(node?: unknown): Promise<void> {
-      const target = deps.sessionFromNode(node) ?? (await pickSession());
-      if (target === undefined) return;
-      if (!isQuotableSessionId(target.sessionId)) {
-        void deps.warn(UNQUOTABLE);
-        return;
-      }
-      const what = await deps.pick(WHAT, { placeHolder: "What should the share hold?" });
-      if (what === undefined) return;
-      const where = await chooseWhere();
-      if (where === undefined) return;
-      const expires = await deps.pick(EXPIRES, { placeHolder: "When should it expire?" });
-      if (expires === undefined) return;
-      const cmd = shareCommand({
-        sessionId: target.sessionId,
-        kind: what.value,
-        where,
-        expires: expires.value,
-      });
-      if (cmd === undefined) {
-        void deps.warn(UNQUOTABLE);
-        return;
-      }
-      const buttons = deps.isTrusted() ? [OPEN_TERMINAL, COPY] : [COPY];
-      const choice = await deps.info(
-        `Nimbus will show you the redacted share and ask before it leaves. Run: ${cmd}`,
-        ...buttons,
-      );
-      if (choice === OPEN_TERMINAL) deps.typeInTerminal(cmd);
-      else if (choice === COPY) await deps.copy(cmd);
-    },
-
     async showShares(): Promise<void> {
       const origin = ready();
       if (origin === undefined) return;
