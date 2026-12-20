@@ -389,3 +389,31 @@ describe("renderOncall", () => {
     expect(render(odd)).not.toContain("``");
   });
 });
+
+describe("renderOncall: an address as a name", () => {
+  it("shows an on-call name that is an address as someone, now and next", () => {
+    const shift = {
+      userName: "dana@example.com",
+      scheduleName: "Primary",
+      policyName: null,
+      level: 1,
+      endMs: NOW + 3600_000,
+      isMe: false,
+      source: "pagerduty" as const,
+    };
+    const out = render(
+      brief({
+        onCallNow: {
+          status: "ok" as const,
+          asOfMs: NOW,
+          shifts: [shift],
+          next: [{ ...shift, userName: "lee@example.com" }],
+          sources: [],
+          gaps: [],
+        },
+      }),
+    );
+    expect(out).not.toContain("example.com");
+    expect(out.split("someone (name not shown) · Primary").length - 1).toBe(2);
+  });
+});

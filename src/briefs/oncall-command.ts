@@ -36,7 +36,7 @@ export const ONCALL_SERVICE_PROMPT = "Service to brief — its Nimbus service id
 
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const RETRY = "Retry";
-const TIMEOUT_MESSAGE = "The on-call brief did not answer within 2 minutes.";
+export const ONCALL_TIMEOUT_MESSAGE = "The on-call brief did not answer within 2 minutes.";
 const NO_ACTIVE_FOR_ME =
   "No active incident is assigned to you in the Nimbus index. The index counts an incident active until it has synced it resolved.";
 const IDENTITY_UNRESOLVED =
@@ -127,7 +127,7 @@ async function fail(deps: OncallBriefDeps, e: unknown, sent: OncallParams): Prom
   }
   // Keyed on the token alone, whatever code it arrives under: its text names a
   // CLI flag and must never be shown.
-  const refusal = refusalFor(rpcErrorToken(e), sent);
+  const refusal = oncallRefusal(rpcErrorToken(e), sent);
   if (refusal !== undefined) {
     deps.log.info(`agents.oncall refused: ${oneLine(errMsg(e))}`);
     const answer =
@@ -143,7 +143,7 @@ async function fail(deps: OncallBriefDeps, e: unknown, sent: OncallParams): Prom
   }
   const message =
     e instanceof AgentTimeoutError
-      ? TIMEOUT_MESSAGE
+      ? ONCALL_TIMEOUT_MESSAGE
       : `Nimbus On-call brief failed: ${plainLine(errMsg(e), NOTIFY_MAX)}`;
   return (await deps.error(message, RETRY)) === RETRY ? "retry" : "stop";
 }
@@ -156,7 +156,8 @@ function noActiveMessage(sent: OncallParams): string {
   return NO_ACTIVE_FOR_ME;
 }
 
-function refusalFor(
+/** The Gateway's on-call refusals as the editor words them; its own text names a CLI flag. */
+export function oncallRefusal(
   token: string | undefined,
   sent: OncallParams,
 ): { kind: "info" | "warn"; message: string } | undefined {

@@ -199,3 +199,14 @@ describe("targetForSummary", () => {
     expect(targetForSummary(undefined as unknown as IncidentSummary)).toBeUndefined();
   });
 });
+
+describe("oncallMeta without a title", () => {
+  test("names the incident by its id alone", () => {
+    expect(oncallMeta({ kind: "incident", incidentId: "pagerduty:Q1" }).inputs).toEqual([
+      "incident: pagerduty:Q1",
+    ]);
+    expect(
+      oncallMeta({ kind: "incident", incidentId: "pagerduty:Q1", title: "  " }).inputs,
+    ).toEqual(["incident: pagerduty:Q1"]);
+  });
+});

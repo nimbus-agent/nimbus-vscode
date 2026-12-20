@@ -1,4 +1,5 @@
 import type { OncallBrief } from "@nimbus-dev/client";
+import { nameOr } from "../email-shaped.js";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { shiftParts, sourceAgeLine } from "../oncall/text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
@@ -100,11 +101,14 @@ function incidentSection(b: Rec, safe: Safe, now: number): string[] {
   return out;
 }
 
+const NAME_NOT_SHOWN = "someone (name not shown)";
+
 function shiftLines(shifts: unknown, now: number): string[] {
   return list(shifts).map((s) => {
     const parts = shiftParts(
       {
-        userName: typeof s.userName === "string" ? s.userName : "",
+        // An address is never shown as a name; schedule and policy names are untouched.
+        userName: nameOr(typeof s.userName === "string" ? s.userName : null, NAME_NOT_SHOWN),
         isMe: s.isMe === true,
         scheduleName: typeof s.scheduleName === "string" ? s.scheduleName : null,
         policyName: typeof s.policyName === "string" ? s.policyName : null,
