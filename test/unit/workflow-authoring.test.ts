@@ -58,6 +58,30 @@ describe("parseWorkflowDoc", () => {
   });
 });
 
+describe("review fixes", () => {
+  it("refuses a document nested too deeply, without throwing", () => {
+    const deep = `{"name":"wf","steps":[{"run":"x","y":${"[".repeat(5000)}${"]".repeat(5000)}}]}`;
+    expect(fail(deep)).toContain("nested");
+    expect(parseWorkflowDoc(doc({ steps: [{ run: "x", y: [[[[1]]]] }] })).ok).toBe(true);
+  });
+
+  it("an opened workflow remembers which version it came from", () => {
+    const text =
+      workflowDocText({
+        name: "wf",
+        description: null,
+        steps_json: '[{"run":"go"}]',
+        updated_at: 42,
+      }) ?? "";
+    expect(JSON.parse(text)).toMatchObject({ basedOnUpdatedAt: 42 });
+    const r = parseWorkflowDoc(text);
+    expect(r.ok && r.doc.basedOn).toBe(42);
+    expect(fail(doc({ basedOnUpdatedAt: "x" }))).toContain("basedOnUpdatedAt");
+    const n = parseWorkflowDoc(NEW_WORKFLOW_TEXT);
+    expect(n.ok && "basedOn" in n.doc).toBe(false);
+  });
+});
+
 describe("canonicalJson", () => {
   it("ignores key order, keeps array order", () => {
     expect(canonicalJson({ b: 1, a: { d: 2, c: [3, { f: 1, e: 2 }] } })).toBe(
@@ -85,14 +109,23 @@ describe("stepSummary", () => {
 
 describe("the document", () => {
   it("a saved workflow round-trips; unreadable steps give nothing", () => {
-    const text = workflowDocText({ name: "wf", description: "d", steps_json: '[{"run":"go"}]' });
+    const text = workflowDocText({
+      name: "wf",
+      description: "d",
+      steps_json: '[{"run":"go"}]',
+      updated_at: 1,
+    });
     expect(text).toContain('  "steps"');
     expect(parseWorkflowDoc(text ?? "")).toEqual({
       ok: true,
-      doc: { name: "wf", description: "d", steps: [{ run: "go" }] },
+      doc: { name: "wf", description: "d", steps: [{ run: "go" }], basedOn: 1 },
     });
-    expect(workflowDocText({ name: "wf", description: null, steps_json: "{" })).toBeUndefined();
-    expect(workflowDocText({ name: "wf", description: null, steps_json: "{}" })).toBeUndefined();
+    expect(
+      workflowDocText({ name: "wf", description: null, steps_json: "{", updated_at: 1 }),
+    ).toBeUndefined();
+    expect(
+      workflowDocText({ name: "wf", description: null, steps_json: "{}", updated_at: 1 }),
+    ).toBeUndefined();
   });
 
   it("the template parses", () => {

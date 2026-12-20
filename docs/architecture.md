@@ -2662,7 +2662,11 @@ Workflow…* (`src/workflows/authoring.ts`, `authoring-commands.ts`).
 - **What is sent.** The name, description and steps parsed before the modal,
   never the buffer as it is after. `workflowList` is read again just before the
   save; a workflow that appeared, vanished or changed `updated_at` meanwhile
-  stops it (a conditional save is a Gateway ask). One client is pinned; there
+  stops it (a conditional save is a Gateway ask). A document *Open Workflow as
+  JSON…* wrote carries `basedOnUpdatedAt`, the version it was opened from; if
+  the workflow has changed or gone since, the save stops before the modal, so
+  an old tab cannot silently replace a terminal edit (the CLI ignores the key).
+  A document nested more than 64 levels is refused before any recursion. One client is pinned; there
   is no Retry, since a timed-out save may have landed.
 - **Restricted Mode.** Only an untitled document can be saved, so a file a
   repository ships cannot become a workflow by a click.

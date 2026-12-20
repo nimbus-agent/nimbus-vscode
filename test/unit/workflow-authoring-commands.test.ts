@@ -269,6 +269,20 @@ describe("save", () => {
     }
   });
 
+  it("a document opened from an older version stops before the modal", async () => {
+    const stale = JSON.stringify({ name: "wf", basedOnUpdatedAt: 1, steps: [{ run: "new" }] });
+    for (const lists of [[[row({ updated_at: 2 })]], [[]]] as Lists[]) {
+      const t = setup({ lists, doc: { text: stale, scheme: "untitled" } });
+      await t.cmds.save();
+      expect(t.confirms).toEqual([]);
+      expect(t.calls).not.toContain("save");
+      expect(t.messages.at(-1)?.[1]).toContain("since this document was opened");
+    }
+    const same = setup({ doc: { text: stale, scheme: "untitled" } });
+    await same.cmds.save();
+    expect(same.saved).toHaveLength(1);
+  });
+
   it("a replaced connection stops before the save", async () => {
     const t = setup({
       confirm: () => {

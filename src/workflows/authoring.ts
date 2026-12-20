@@ -9,12 +9,27 @@ import { noCodicons, plainLine } from "../markdown-text.js";
 export const MAX_DOC_BYTES = 256 * 1024;
 const NAME_MAX = 200;
 const SHOWN_MAX = 120;
+const MAX_DEPTH = 64;
+
+/** Deeper than `MAX_DEPTH`, measured without recursion (a deep document would overflow it). */
+function tooDeep(root: unknown): boolean {
+  const stack: Array<[unknown, number]> = [[root, 0]];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    const [v, depth] = next;
+    if (typeof v !== "object" || v === null) continue;
+    if (depth > MAX_DEPTH) return true;
+    for (const child of Object.values(v)) stack.push([child, depth + 1]);
+  }
+  return false;
+}
 
 export type WorkflowDoc = {
   name: string;
   /** `undefined` when the document has no `description` key. */
   description: string | null | undefined;
   steps: unknown[];
+  /** The Gateway's `updated_at` of the version this document was opened from. */
+  basedOn?: number;
 };
 
 export type SaveImpact =
@@ -62,6 +77,17 @@ export function parseWorkflowDoc(
   }
   if (!isRecord(value))
     return { ok: false, message: "A workflow is a JSON object with a name and steps." };
+  if (tooDeep(value)) {
+    return { ok: false, message: `This document is nested more than ${MAX_DEPTH} levels deep.` };
+  }
+  const basedOn = value["basedOnUpdatedAt"];
+  if (basedOn !== undefined && (typeof basedOn !== "number" || !Number.isFinite(basedOn))) {
+    return {
+      ok: false,
+      message:
+        '"basedOnUpdatedAt" must be the number Open Workflow as JSON wrote; remove it to save over any version.',
+    };
+  }
   const rawName = value["name"];
   if (typeof rawName !== "string") return { ok: false, message: 'The workflow needs a "name".' };
   const name = rawName.trim();
@@ -83,7 +109,9 @@ export function parseWorkflowDoc(
     const problem = stepProblem(step, i + 1);
     if (problem !== undefined) return { ok: false, message: problem };
   }
-  return { ok: true, doc: { name, description, steps } };
+  const doc: WorkflowDoc = { name, description, steps };
+  if (typeof basedOn === "number") doc.basedOn = basedOn;
+  return { ok: true, doc };
 }
 
 export function canonicalJson(v: unknown): string {
@@ -131,10 +159,17 @@ export function workflowDocText(row: {
   name: string;
   description: string | null;
   steps_json: string;
+  updated_at: number;
 }): string | undefined {
   const steps = parseSteps(row.steps_json);
   if (steps === undefined) return undefined;
-  return `${JSON.stringify({ name: row.name, description: row.description, steps }, null, 2)}\n`;
+  const doc = {
+    name: row.name,
+    description: row.description,
+    basedOnUpdatedAt: row.updated_at,
+    steps,
+  };
+  return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
 export const NEW_WORKFLOW_TEXT = `${JSON.stringify(

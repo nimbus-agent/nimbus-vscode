@@ -177,6 +177,12 @@ export function createWorkflowAuthoringCommands(deps: WorkflowAuthoringDeps): {
       const rows = await list(origin);
       if (rows === undefined) return;
       const existing = rows.find((r) => r.name === doc.name);
+      if (doc.basedOn !== undefined && existing?.updated_at !== doc.basedOn) {
+        void deps.warn(
+          `The workflow "${shown(doc.name)}" changed on the Gateway since this document was opened. Nothing was saved: open it again, or remove "basedOnUpdatedAt" to save over it.`,
+        );
+        return;
+      }
       const impact = saveImpact(doc, existing);
       if (impact.kind === "unchanged") {
         void deps.info(`No changes to save to "${shown(doc.name)}".`);
