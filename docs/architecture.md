@@ -2221,7 +2221,12 @@ with no pick first.
   term, trimmed and case-insensitive. Anything else is **loose**, and is shown
   rather than hidden (the owner's pick), labelled with what it matched —
   `On call (schedule "Payroll primary"): Dana` — so a wrong match is visible at
-  a glance; with no matching name to show it reads *loose match*.
+  a glance; with no matching name to show it reads *loose match*. The
+  Gateway's order (its `index/oncall-now-query.ts`): the first step that finds
+  any shift wins — a `[ci.service.<id>]` binding whose id equals the term, a
+  PagerDuty service id equal to it, a PagerDuty service name equal to or
+  containing it, then a schedule or policy name equal to or containing it,
+  all case-insensitive.
 - **The panel line.** One sibling row after each of the first three services,
   counted apart from the deploy checks, awaited in `serviceSection` like them
   but for at most 2 s (`ONCALL_LINE_WAIT_MS`): a slow read leaves the line out
