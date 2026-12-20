@@ -274,7 +274,9 @@ describe("the contribution record is about you only", () => {
 // no model, so they sit outside the gate. Nothing under their folders may reach
 // a gated call, import the choke point, or run anything in a terminal.
 describe("briefing, tour, people and cost reach no gated call", () => {
-  const DIRS = ["briefing", "tour", "people", "cost", "standing", "memory", "tribal"].map((d) => join(SRC, d));
+  const DIRS = ["briefing", "tour", "people", "cost", "standing", "memory", "tribal"].map((d) =>
+    join(SRC, d),
+  );
   const files = (): string[] => DIRS.flatMap((d) => listTsFiles(d));
 
   test("no file under src/briefing/, src/tour/ or src/people/ imports the gate or makes a gated call", () => {
