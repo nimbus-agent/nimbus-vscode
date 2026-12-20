@@ -138,3 +138,41 @@ message. Works with the view closed.
 ## Left to the builder
 
 - Copy for rows and messages; relative-time helper choice (the sidebar's).
+
+## Review (Antigravity, 2026-12-20) — binding corrections
+
+1. **No scope values.** The Scope section lists each input field's name (escaped)
+   and its binding kind only: *a fixed value*, *column `<column>` of step
+   <query + 1>'s result*, *the <part> of step <report + 1>'s report*, or *an
+   unrecognised scope entry*. No `const` value and no unknown JSON is ever shown;
+   a line points to `nimbus approve show <id>` at the terminal for the pinned
+   values. (A value may be a recipient, a name, a message or a secret.)
+2. **Tokens from `data.code`.** The classifier reads `data.code` first, then
+   `rpcErrorToken`. `ERR_STANDING_BAD_ID` and `ERR_STANDING_NOT_FOUND` are not
+   retryable: a warning and a view refresh, never Retry.
+3. **Row clicks carry a key.** A rule row's `command.arguments` is `[key]`; the
+   view exposes `resolveStandingRule(key)` over a host-held map from its last
+   load, cleared on a connection change; a miss runs nothing (debug log).
+4. **Suggestions stay, lazily.** An always-present *Suggestions* group whose
+   children load on expand, *No suggestions* when empty; rows have no click.
+5. **The groups survive an empty or failed workflow list.** They are appended
+   after the workflow rows, the empty row or the error row, and omitted only when
+   disconnected. No group or rule row uses the `nimbus.workflow` context value.
+6. **Terminal lines by state** (id matching `^sr_[0-9a-f]{16}$` only): always
+   `nimbus approve show <id>` and `nimbus audit standing <id>`; `pause` and
+   `revoke` only for `live`; `resume` and `revoke` only for `paused`.
+7. **Connections.** The view and the command use the connected client; the view
+   fences its standing reads with a sequence reset on a connection change; the
+   command captures the origin client and sends the picked id only through it,
+   and a `-32601` from a replaced client latches nothing.
+8. **Partial reads.** `standingShow` and `standingFires` are settled separately:
+   a show failure (or a not-found from either) stops; a fires failure alone still
+   opens the tab with *The fire history could not be read.* in Fires.
+9. **Order, titles, header.** Fires are sorted newest first before the cap of
+   200. The tab title's workflow part goes through `safeTitlePart` (fallback
+   *deleted workflow*); Quick Pick text through `noCodicons` and `plainLine`. The
+   header shows the step one-based, the rule id and the approval's audit row id.
+10. **Palette.** `nimbus.showStandingApprovals` stays visible (and says when not
+    connected); `nimbus.showStandingApproval` is hidden (`"when": "false"`).
+    `egress-choke-point.test.ts` adds `standing` to its directories and asserts
+    the write names appear nowhere in `src/`.
