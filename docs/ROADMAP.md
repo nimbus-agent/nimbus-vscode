@@ -318,6 +318,7 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | The Jira connector moving to `/rest/api/3/search/jql`: Atlassian removed `/rest/api/3/search`, so every sync fails with HTTP 410 and no Jira epic can be indexed (seen 2026-12-15 on 12.7.4; Gateway main still calls the old endpoint) | *Pre-mortem an Epic…* on a Jira epic |
 | A way to bind an epic, or a tracker project, to a declared service: the pre-mortem takes services only from the epic's child issues' linked pull requests (or a `services` override the editor never sends), so a new epic with no linked PRs proposes no watchers | *Pre-mortem an Epic…* |
 | A drift check that runs on a refresh-only plan whose drift is an object deleted outside Terraform (seen 2026-12-15 on 12.7.4 with Terraform 1.17 and a `local_file` edited by hand: *prepare: the prepare reply cannot be shown*, though the plan's JSON meets the plan preview's own rules) | *Show IaC Drift*, the *Infrastructure drift* row |
+| `agent.invoke` (and `engine.askStream`) honouring `agent`, or refusing an id it does not know: 12.7.4 ignores it — no agent, `oncall` and `no-such-agent` each answered from the same prompt (seen 2026-12-21) | *Compare Agents…*, *Ask*'s `nimbus.askAgent`, the Agents view's chat scopes |
 | `nimbus start` keeping its state file when another launcher binds the pipe first (seen 2026-12-15: the Gateway that won the race served the editor, but the CLI said *not running* until `gateway.json` was rewritten by hand) | Troubleshooting a restart |
 
 Every earlier ask — Nimbus
