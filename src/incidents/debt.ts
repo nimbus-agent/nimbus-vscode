@@ -72,10 +72,11 @@ function symbolSection(s: IncidentDebtSymbol, now: number): string[] {
   return out;
 }
 
+/** The detail and any remediation; the category is the Gateway's internal code, as its CLI omits it. */
 function gapLine(g: IncidentDebtGap): string {
   const fix =
     g.remediation === undefined || g.remediation.trim() === "" ? "" : ` ${said(g.remediation)}`;
-  return `- ${said(g.category, 80)}: ${said(g.detail)}${fix}`;
+  return `- ${said(g.detail)}${fix}`;
 }
 
 function statusSentence(r: IncidentDebtResult): string | undefined {

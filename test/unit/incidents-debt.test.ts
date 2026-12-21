@@ -100,7 +100,9 @@ describe("renderDebt", () => {
     expect(out).not.toContain("bob@example.com");
     expect(out).not.toContain("[l](http://e)");
     expect(out).not.toContain(" *now*");
-    expect(out).toContain("git\\_failed");
+    // The category is the Gateway's internal code: the detail says it in words.
+    expect(out).not.toContain("git\\_failed");
+    expect(out).toContain("- git log for (an address) failed");
     expect(out).not.toContain("`rm -rf`");
   });
 
