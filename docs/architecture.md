@@ -2722,8 +2722,31 @@ them (`src/standing/`, groups in `src/sidebar/workflows-view.ts`).
   the client that listed it; a replaced client stops the open. A not-found from
   either read refreshes the view and is never retried; any other failure of the
   fires alone still opens the tab, saying the history could not be read.
-- **Schedules are not here.** `nimbus schedule list` has no typed read in client
-  0.26.0; it waits in `docs/ROADMAP.md` Part 2.
+
+### Schedules, read-only
+
+`workflow.scheduleList` (client 0.27.0) in a *Schedules* group after
+*Suggestions*, and *Show Workflow Schedules* (`nimbus.showWorkflowSchedules`)
+into `Workflow schedules.md` (`src/workflows/schedules.ts`,
+`schedule-commands.ts`). One read, no model, so outside the gate.
+
+- **A row says when, or that it waits for you.** `name · next Mon 28 Dec 08:00`
+  through `formatWallTime`, as standing rows say *expires …*, rather than a new
+  *in 3h* formatter; a past `nextFireAt` reads *due now*; a run blocked on an
+  approval reads *waiting for you at <step>* (or *waiting for you*) with a warning
+  icon, since a scheduled run never asks and is the one thing worth noticing.
+  Rejected: schedules as row descriptions on the workflow rows, too easy to miss.
+- **No row keys.** Each row opens the one tab; there is nothing per row to resolve.
+- **Writes stay at the terminal.** The tab offers `nimbus workflow resume <run>`
+  as text to copy, only for a run id matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`
+  (no leading `-`); setting and clearing a schedule are named, never sent.
+  `workflowUnschedule` and `workflowResume` appear in no file under `src/`
+  (`test/unit/egress-choke-point.test.ts`).
+- **The modals name the schedule.** `workflow.list` already returns `schedule` and
+  `schedule_tz`, so the save and delete modals read the row they already have,
+  three ways: a schedule is named in plain text (a modal renders no Markdown),
+  `null` drops the line, and an absent field (an older Gateway) keeps the old
+  *if this workflow runs on a schedule* line.
 
 ### More of an incident
 
@@ -2756,8 +2779,40 @@ records that reach no model and write nothing, so outside the gate:
   above it with titles from the same read; a group naming none logs its top-level
   keys, never their values, at debug. Rejected: cascade groups as tree rows, which
   would be built from guessed fields.
-- **Not shipped:** an incident's debt and the advisory status. The client types
-  neither, so they wait for a client release (`docs/ROADMAP.md`, Part 2).
+
+### Advisory status and incident debt
+
+Two more reads (client 0.27.0), both local state and no model, so outside the gate.
+
+- **Advisory mode refuses running, not listing.** `incident.advisory` refuses a
+  remediation run and an undo; `remediate` and `--dry-run` still work. So the
+  record and timeline tabs (the earlier-version one too) keep both command lines
+  and add *Advisory mode is on: running a remediation is refused until `nimbus
+  incident advisory off`.* Each tab reads the status itself beside its own read,
+  so a switch flipped at the terminal shows without a view reload (checked
+  against the demo on 2026-12-21). The Incidents view reads it with each load,
+  whatever the list's status, and puts *Advisory mode is on: remediation is
+  refused* first. Only `true` claims anything: off, `ERR_REMEDIATION_UNAVAILABLE`,
+  a failure or an older Gateway (`-32601`, latched apart from the incident reads)
+  shows nothing. Switching it stays at the terminal; `incidentAdvisorySet` appears
+  in no file under `src/`.
+- ***Show Incident Debt…*** (`nimbus.showIncidentDebt`, palette and the Incidents
+  title overflow, `src/incidents/debt.ts` + `debt-commands.ts`): code tied to
+  several incidents and untouched for a long time. The Gateway runs `git log` over
+  its own roots, so the pick says so, and the call waits 120 s (each root can cost
+  three 30 s `git` calls). `since` must exceed `untouched` or the Gateway answers
+  `none` (`window_too_short`), so the windows are *Last 90 days*
+  `{ since: 90, untouched: 30 }`, *Last year* `{}` and *Last 2 years*
+  `{ since: 730 }`. The tab names each symbol, its file **and root** (so one
+  relative path under two roots is not confused), its incident count, last touch
+  (or *before the history read*) and incident titles, escaped with addresses
+  replaced; the Gateway caps titles at 10, so *N more* is `incidentCount −
+  incidents.length`. Gaps show their detail, not the category, which is the
+  Gateway's internal code (its CLI omits it too). A file is text, not a link: its
+  root is on the Gateway's machine, and opening it would need the secret scan's
+  containment checks. The refusals are classified in the debt command itself and
+  latch only debt: `ERR_DEBT_UNAVAILABLE` information, `ERR_INCIDENT_FORBIDDEN_CLIENT`
+  and `-32601` warnings.
 
 ## Your team and your day (PR 1)
 

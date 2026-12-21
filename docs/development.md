@@ -594,6 +594,25 @@ incidents. It found and fixed seven defects:
   lines … in the last 14 days or the period before* — `cost.why` answers that
   case with the same `empty` result as a service with no lines, so the editor
   cannot say that nothing was imported, as the CLI does.
+- **Schedules, advisory status and incident debt.** Driven against the demo
+  Gateway on 2026-12-21, with a query-only workflow saved there for the run by
+  `nimbus --demo workflow save f5-weekly --file <steps> --schedule "0 8 * * 1"`
+  (a model step cannot be scheduled: `ERR_SCHEDULE_MODEL_STEP`; a query step
+  needs `label` and `query: { service, type, select, limit }`) and deleted
+  after. Confirmed: the *Schedules* group's row reading `f5-weekly · next Mon
+  28 Dec 08:00` and opening `Workflow schedules.md` (a row opens on a real
+  mouse click; a synthetic DOM `click()` only selects it); the delete and save
+  modals naming `0 8 * * 1 (Asia/Jerusalem)`; with `nimbus --demo incident
+  advisory on`, the Incidents view's first row *Advisory mode is on:
+  remediation is refused* after a refresh, the record and timeline tabs keeping
+  both command lines and adding the sentence, and, after `off`, the next
+  timeline tab without it and no view reload; *Show Incident Debt…* for each
+  window, all accepted, the demo answering `none` (1 incident scanned, 0 roots)
+  with one gap. The gap line showed the Gateway's category code
+  (`pr_files_unknown`) before its detail and now shows the detail only, as the
+  CLI does. Not yet checked: a scheduled run blocked on an approval (it needs a
+  write step that fires), debt with symbols (the demo has no git-aware root), and
+  any `-32601` path (an older Gateway).
 
 ## Conventions
 
