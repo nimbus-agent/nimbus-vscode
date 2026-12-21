@@ -279,7 +279,6 @@ which owns the width of the client surface.
 | A typed `share.approvalRequest`, and an editor-safe way to answer it, with the redacted share it asks about | Creating a share from the editor |
 | A conditional `workflow.save` (an expected `updated_at`), so a save cannot overwrite an edit made between the editor's read and its write | *Save Workflow from This Editor* (today: read again just before saving) |
 | A `workflow.save` that can keep the existing schedule, for a connection allowed to save but not to schedule | *Save Workflow from This Editor* (today: a save removes the schedule, and the modal says so) |
-| A reply over the 1 MB line limit failing only its own call, not the whole connection (today the reader latches and every call in flight fails with it; seen 2026-12-15, when one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together) | Every view |
 
 `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every other method the earlier table
 listed, the per-call timeout on `agentInvoke` / `askStream` included.
@@ -297,6 +296,7 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | Each code finding's absolute line in the scan result (the editor can only land on the indexed excerpt's start) | *Go to Secret Finding…* |
 | A read that lists an incident's remediation proposals **without storing them** (`incident.proposals` stores each row as it lists it, so the editor does not call it) | *Incidents* record tab |
 | An event when an on-call rotation or an incident record changes, so the chip and the Incidents view need not poll (5 minutes today) | The chip, *Incidents* |
+| A reply that would pass the 1 MiB frame limit answered with an error for that call instead (seen 2026-12-15: one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together). Not a client fix: the wire spec (`framing.md` §6–§7, nimbus-sdk) says a frame **MUST NOT** pass 1 MiB and that a reader seeing one MUST treat the stream as dead, so a sender cannot resynchronise it; only the sender knows which call an oversized reply belongs to. The editor keeps its reads small meanwhile (500 egress rows) | Every view |
 | The filesystem connector removing an item when its file is deleted (seen 2026-12-14: a removed file's item stayed in the index) | *Scan the Index for Secrets…* |
 | `ERR_STANDUP_IDENTITY_UNRESOLVED` naming `[user] mePersonId`, which the parser ignores (the key is `me_person_id`), a wording fix; the same message says it tried the OS user name, a tier `handleStandup` never feeds, so feed it or stop saying so (`tour.plan` moves with it) | *My standup* |
 | `agents.negotiate` reading `[user] me_person_id` as `handleStandup` does: it passes no override, so the key that resolves your standup and On-call brief does not resolve your contribution record, while its own `missing_user_identity` gap advises setting it (until then the tab says the key is not read, and the Gateway's advice is in the log) | *My contribution record* |
