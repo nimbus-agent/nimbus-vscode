@@ -1,5 +1,5 @@
 import type { CommandUi } from "../command-ui.js";
-import { isMethodNotFound, rpcErrorToken, type UnsupportedLatch } from "../rpc-errors.js";
+import { isMethodNotFound, rpcDataToken, type UnsupportedLatch } from "../rpc-errors.js";
 import {
   NO_SCHEDULES,
   renderSchedules,
@@ -50,7 +50,7 @@ export function createScheduleCommands(deps: ScheduleCommandDeps): { show(): Pro
           void deps.warn(SCHEDULES_UNSUPPORTED);
           return;
         }
-        deps.log.warn(`schedules: the read failed (${rpcErrorToken(e) ?? "no token"})`);
+        deps.log.warn(`schedules: the read failed (${rpcDataToken(e) ?? "no token"})`);
         if ((await deps.error(FAILED, RETRY)) !== RETRY) return;
       }
     }

@@ -220,6 +220,27 @@ describe("incidents reach no gated call", () => {
     ).toEqual([]);
   });
 
+  test("no file under src/ names the advisory switch, unscheduling or resuming a workflow", () => {
+    // Needles built with join so this file does not trip other greps.
+    const needles = [
+      ["incident", "AdvisorySet"].join(""),
+      ["incident", "advisorySet"].join("."),
+      ["workflow", "Unschedule"].join(""),
+      ["workflow", "unschedule"].join("."),
+      ["workflow", "Resume"].join(""),
+      ["workflow", "resume"].join("."),
+    ];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(
+      offenders,
+      "these writes stay at the terminal: the editor shows schedules and advisory mode, never changes them",
+    ).toEqual([]);
+  });
+
   test("no file under src/incidents/ imports the gate or makes a gated call", () => {
     const offenders: string[] = [];
     for (const file of listTsFiles(INCIDENTS)) {

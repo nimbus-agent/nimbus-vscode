@@ -3,6 +3,7 @@ import type { CommandUi } from "../command-ui.js";
 import { plainLine } from "../markdown-text.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
+import { readAdvisory } from "./advisory.js";
 import type { IncidentsClientLike } from "./client.js";
 import { classifyIncidentError, type IncidentMethod, latchedIncident } from "./errors.js";
 import { CONNECTION_CHANGED, type IncidentsView } from "./incidents-view.js";
@@ -199,21 +200,27 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     }
   }
 
+  /** Read beside each tab's own read, so a switch flipped at the terminal shows at once. Never rejects. */
+  function advisoryOf(c: IncidentsClientLike): Promise<boolean> {
+    return readAdvisory(c, deps.latch, deps.log);
+  }
+
   async function showRecord(arg?: unknown): Promise<void> {
     if (unavailable("incident.get")) return;
     const origin = deps.client();
     const s = await target(arg);
     if (s === undefined) return;
-    const r = await read("incident.get", RECORD_PROGRESS, "record", origin, (c) =>
-      c.incidentGet(s.id),
+    const got = await read("incident.get", RECORD_PROGRESS, "record", origin, (c) =>
+      Promise.all([c.incidentGet(s.id), advisoryOf(c)]),
     );
-    if (r === undefined) return;
+    if (got === undefined) return;
+    const [r, advisory] = got;
     if (r.record === null) {
       // Its Gateway parts are clamped inside; the sentence is kept whole.
       void deps.info(recordMissingMessage(r));
       return;
     }
-    await deps.open(recordTitle(s.id), renderRecord(r.record, deps.now()));
+    await deps.open(recordTitle(s.id), renderRecord(r.record, deps.now(), advisory));
   }
 
   async function showTimeline(arg?: unknown): Promise<void> {
@@ -221,11 +228,12 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     const origin = deps.client();
     const s = await target(arg);
     if (s === undefined) return;
-    const r = await read("incident.timeline", TIMELINE_PROGRESS, "timeline", origin, (c) =>
-      c.incidentTimeline({ id: s.id }),
+    const got = await read("incident.timeline", TIMELINE_PROGRESS, "timeline", origin, (c) =>
+      Promise.all([c.incidentTimeline({ id: s.id }), advisoryOf(c)]),
     );
-    if (r === undefined) return;
-    await deps.open(timelineTitle(s.id), renderTimeline(r, deps.now()));
+    if (got === undefined) return;
+    const [r, advisory] = got;
+    await deps.open(timelineTitle(s.id), renderTimeline(r, deps.now(), advisory));
   }
 
   async function showFindings(arg?: unknown): Promise<void> {
@@ -310,16 +318,18 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
       { placeHolder: VERSION_PICK },
     );
     if (picked === undefined) return;
-    const r = await read(
+    const got = await read(
       "incident.timeline",
       TIMELINE_PROGRESS,
       "timeline",
       origin,
-      (c) => c.incidentTimeline({ id: s.id, version: picked.version }),
+      (c) =>
+        Promise.all([c.incidentTimeline({ id: s.id, version: picked.version }), advisoryOf(c)]),
       VERSION_GONE,
     );
-    if (r === undefined) return;
-    await deps.open(timelineTitle(s.id, r.version), renderTimeline(r, deps.now()));
+    if (got === undefined) return;
+    const [r, advisory] = got;
+    await deps.open(timelineTitle(s.id, r.version), renderTimeline(r, deps.now(), advisory));
   }
 
   async function showCascade(): Promise<void> {

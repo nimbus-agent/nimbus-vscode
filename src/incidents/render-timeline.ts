@@ -33,7 +33,7 @@ function eventLine(e: IncidentTimelineEvent, now: number): string {
   return `${head}: ${proseLine(str(e.text), TEXT_MAX)}${observed}${item}${rule}`;
 }
 
-export function renderTimeline(t: IncidentTimelineResult, now: number): string {
+export function renderTimeline(t: IncidentTimelineResult, now: number, advisory = false): string {
   const parts: string[] = [];
   const version =
     t.version === t.currentVersion
@@ -56,7 +56,7 @@ export function renderTimeline(t: IncidentTimelineResult, now: number): string {
     .map((e) => `- ${eventLine(e, now)}`);
   parts.push(
     lines.length > 0 ? lines.join("\n") : "The record has no timeline events.",
-    remediationMarkdown(str(t.recordId)),
+    remediationMarkdown(str(t.recordId), advisory),
   );
   return `${parts.join("\n\n")}\n`;
 }

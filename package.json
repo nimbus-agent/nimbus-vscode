@@ -605,6 +605,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showWorkflowSchedules",
+        "title": "Show Workflow Schedules",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showMemory",
         "title": "Show What Nimbus Remembers",
         "category": "Nimbus"
@@ -714,6 +719,11 @@
       {
         "command": "nimbus.showIncidentCascade",
         "title": "Show Open Cascade",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showIncidentDebt",
+        "title": "Show Incident Debt…",
         "category": "Nimbus"
       },
       {
@@ -1328,6 +1338,11 @@
           "command": "nimbus.showIncidentCascade",
           "when": "view == nimbus.incidentsView",
           "group": "1_incidents@2"
+        },
+        {
+          "command": "nimbus.showIncidentDebt",
+          "when": "view == nimbus.incidentsView",
+          "group": "1_incidents@3"
         },
         {
           "command": "nimbus.verifyEgress",

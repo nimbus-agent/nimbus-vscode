@@ -133,6 +133,7 @@ import { createTypedConfirmSurface } from "./hitl/hitl-typed.js";
 import { showIacDrift } from "./iac/commands.js";
 import { createIacDriftCache } from "./iac/drift-cache.js";
 import { createIncidentCommands } from "./incidents/commands.js";
+import { createDebtCommand } from "./incidents/debt-commands.js";
 import { classifyIncidentError, latchedIncident } from "./incidents/errors.js";
 import { createIncidentsView, createVisibilityRefresh } from "./incidents/incidents-view.js";
 import type { LmToolsDeps } from "./lm-tools/lm-tools.js";
@@ -244,6 +245,7 @@ import type {
 import { PROGRESS_LOCATION_NOTIFICATION } from "./vscode-shim.js";
 import { createWorkflowAuthoringCommands } from "./workflows/authoring-commands.js";
 import { createWorkflowCommands, type WorkflowRunTarget } from "./workflows/commands.js";
+import { createScheduleCommands } from "./workflows/schedule-commands.js";
 
 // Newest-N indexed items pulled for the Index view. The Gateway returns them
 // already ordered; we cap to keep the tree responsive (cf. the search handler).
@@ -1563,11 +1565,13 @@ export function activateWithDeps(
   const connectedClient = (): NimbusClient | undefined =>
     connection.current().kind === "connected" ? nimbus() : undefined;
   // The standing-approval reads (standing.list / show / fires / suggestions)
-  // also reach no model and write nothing; the latch is the per-connection one.
+  // and the schedules read also reach no model and write nothing; the latch is
+  // the per-connection one.
   const workflowsView = createWorkflowsView({
     connection,
     getClient: connectedClient,
     standing: connectedClient,
+    schedules: connectedClient,
     latch: unsupportedLatch,
   });
   const gitApi = deps.git ?? createRealGitApi(log);
@@ -2671,6 +2675,14 @@ export function activateWithDeps(
   });
   register("nimbus.showStandingApprovals", () => standingCommands.showAll());
   register("nimbus.showStandingApproval", (arg) => standingCommands.showOne(arg));
+  // Workflow schedules: one read, no model, so outside the gate. Unscheduling
+  // and resuming a blocked run stay at the terminal.
+  const scheduleCommands = createScheduleCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showWorkflowSchedules", () => scheduleCommands.show());
   const memoryCommands = createMemoryCommands({
     ...commandUi,
     client: connectedClient,
@@ -2784,6 +2796,14 @@ export function activateWithDeps(
   register("nimbus.showIncidentFindingsAll", (arg) => incidentCommands.showFindingsAll(arg));
   register("nimbus.showIncidentCascade", () => incidentCommands.showCascade());
   register("nimbus.refreshIncidents", () => incidentCommands.refresh());
+  // Incident debt: `git log` on the Gateway's machine over its own roots, no
+  // model and nothing written, so outside the gate.
+  const debtCommand = createDebtCommand({
+    ...commandUi,
+    client: incidentsClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showIncidentDebt", () => debtCommand.show());
 
   // The On-call brief: gated under "brief", with the client resolved only
   // after the preview clears. The bare pick lists the open PagerDuty records,

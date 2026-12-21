@@ -1,6 +1,7 @@
 import type { IncidentListParams, IncidentListResult, IncidentSummary } from "@nimbus-dev/client";
 import { describe, expect, it, vi } from "vitest";
 import type { ConnectionState } from "../../src/connection/connection-manager.js";
+import { ADVISORY_ROW } from "../../src/incidents/advisory.js";
 import type { IncidentsClientLike } from "../../src/incidents/client.js";
 import { INCIDENTS_UNSUPPORTED } from "../../src/incidents/errors.js";
 import {
@@ -59,13 +60,17 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function client(list: (p?: IncidentListParams) => Promise<IncidentListResult>) {
+function client(
+  list: (p?: IncidentListParams) => Promise<IncidentListResult>,
+  advisory: () => Promise<{ advisory: boolean }> = async () => ({ advisory: false }),
+) {
   const incidentList = vi.fn(list);
   const c: IncidentsClientLike = {
     incidentList,
     incidentGet: vi.fn(),
     incidentTimeline: vi.fn(),
     incidentFindings: vi.fn(),
+    incidentAdvisory: vi.fn(advisory),
   } as unknown as IncidentsClientLike;
   return { c, incidentList };
 }
@@ -77,9 +82,10 @@ function make(
     latch?: UnsupportedLatch;
     connected?: () => boolean;
     now?: () => number;
+    advisory?: () => Promise<{ advisory: boolean }>;
   } = {},
 ) {
-  const { c, incidentList } = client(list);
+  const { c, incidentList } = client(list, opts.advisory);
   const connection = opts.connection ?? fakeConnection();
   const latch = opts.latch ?? createUnsupportedLatch();
   const connected = opts.connected ?? (() => true);
@@ -117,6 +123,27 @@ describe("createIncidentsView", () => {
     const rows = await iv.view.getChildren();
     expect(rows.map((r) => r.id)).toEqual([rowId("a")]);
     expect(iv.lastLoad()?.kind).toBe("rows");
+  });
+
+  it("advisory on: its row comes first, whatever the list says; off or failed: no row", async () => {
+    const on = make(okList([sum({ id: "a" })]), { advisory: async () => ({ advisory: true }) });
+    const rows = await on.iv.view.getChildren();
+    expect(rows.map((r) => r.id)).toEqual([ADVISORY_ROW.id, rowId("a")]);
+    const empty = make(okList([]), { advisory: async () => ({ advisory: true }) });
+    expect((await empty.iv.view.getChildren())[0]?.id).toBe(ADVISORY_ROW.id);
+    const failed = make(okList([sum({ id: "a" })]), {
+      advisory: async () => {
+        throw new Error("x");
+      },
+    });
+    expect((await failed.iv.view.getChildren()).map((r) => r.id)).toEqual([rowId("a")]);
+  });
+
+  it("the advisory row survives a render that reuses an ensureLoaded load", async () => {
+    const t = make(okList([sum({ id: "a" })]), { advisory: async () => ({ advisory: true }) });
+    await t.iv.ensureLoaded();
+    expect((await t.iv.view.getChildren())[0]?.id).toBe(ADVISORY_ROW.id);
+    expect(t.incidentList).toHaveBeenCalledTimes(2);
   });
 
   it("resolves only a row from the last load", async () => {

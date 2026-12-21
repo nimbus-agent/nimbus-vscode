@@ -99,9 +99,10 @@ describe("extension manifest: the Incidents view", () => {
         group: "1_incidents@1",
       },
       { command: "nimbus.showIncidentCascade", when: `view == ${VIEW}`, group: "1_incidents@2" },
+      { command: "nimbus.showIncidentDebt", when: `view == ${VIEW}`, group: "1_incidents@3" },
     ]);
     // Nothing else of this view's is in its title bar.
-    expect(viewTitle.filter((e) => (e.when ?? "").includes(VIEW))).toHaveLength(4);
+    expect(viewTitle.filter((e) => (e.when ?? "").includes(VIEW))).toHaveLength(5);
   });
 
   test("every incident row offers record, timelines and findings, in that order", () => {

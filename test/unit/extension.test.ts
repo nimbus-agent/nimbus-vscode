@@ -8606,6 +8606,7 @@ describe("gateway lifecycle and settings wiring", () => {
       "No saved workflows",
       "Standing approvals",
       "Suggestions",
+      "Schedules",
     ]);
     const changed = onViewChange(f, "nimbus.workflowsView");
     cmd(f, "nimbus.refreshWorkflows")();
