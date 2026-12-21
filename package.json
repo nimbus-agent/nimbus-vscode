@@ -605,6 +605,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showWorkflowSchedules",
+        "title": "Show Workflow Schedules",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showMemory",
         "title": "Show What Nimbus Remembers",
         "category": "Nimbus"
@@ -714,6 +719,11 @@
       {
         "command": "nimbus.showIncidentCascade",
         "title": "Show Open Cascade",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showIncidentDebt",
+        "title": "Show Incident Debt…",
         "category": "Nimbus"
       },
       {
@@ -1330,6 +1340,11 @@
           "group": "1_incidents@2"
         },
         {
+          "command": "nimbus.showIncidentDebt",
+          "when": "view == nimbus.incidentsView",
+          "group": "1_incidents@3"
+        },
+        {
           "command": "nimbus.verifyEgress",
           "when": "view == nimbus.egressView",
           "group": "1_egress"
@@ -1928,7 +1943,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
-    "@nimbus-dev/client": "^0.26.0",
+    "@nimbus-dev/client": "^0.27.0",
     "@types/chai": "5",
     "@types/mocha": "10",
     "@types/node": "^26.6.6",

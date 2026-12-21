@@ -21,6 +21,16 @@ import {
   suggestionLabel,
   suggestionTooltip,
 } from "../standing/rows.js";
+import {
+  NO_SCHEDULES,
+  SCHEDULES_METHOD,
+  SCHEDULES_UNSUPPORTED,
+  type SchedulesClientLike,
+  scheduleDescription,
+  scheduleIcon,
+  scheduleLabel,
+  scheduleTooltip,
+} from "../workflows/schedules.js";
 import { nodePayload } from "./parse-helpers.js";
 import {
   createDataView,
@@ -59,6 +69,17 @@ export const STANDING_SUGGESTIONS_GROUP = "nimbus.standing.suggestions";
 export const STANDING_RULE_CONTEXT = "nimbus.standingRule";
 export const SHOW_STANDING_APPROVAL = "nimbus.showStandingApproval";
 const RULE_KEY_PREFIX = "standing:";
+export const SCHEDULES_GROUP = "nimbus.workflow.schedules";
+export const SHOW_WORKFLOW_SCHEDULES = "nimbus.showWorkflowSchedules";
+
+const SCHEDULES_GROUP_ROW: SidebarItem = {
+  id: SCHEDULES_GROUP,
+  label: "Schedules",
+  tooltip: "Workflows that run on a schedule, and any scheduled run waiting for you",
+  iconId: "calendar",
+  children: [],
+  collapsible: true,
+};
 
 export interface WorkflowsView extends SidebarView {
   /** The rule a row's key names, from the last expand on this connection; never a payload. */
@@ -90,6 +111,8 @@ export function createWorkflowsView(deps: {
   getClient: () => WorkflowsClientLike | undefined;
   /** Supplied, the view adds the standing-approval groups. */
   standing?: () => StandingClientLike | undefined;
+  /** Supplied, the view adds the Schedules group. */
+  schedules?: () => SchedulesClientLike | undefined;
   latch?: UnsupportedLatch;
   runLimit?: number;
   now?: () => number;
@@ -101,8 +124,45 @@ export function createWorkflowsView(deps: {
   let rulesSeq = 0;
   let rules = new Map<string, StandingRuleView>();
 
-  const withGroups = (rows: SidebarItem[]): SidebarItem[] =>
-    deps.standing === undefined ? rows : [...rows, ...STANDING_GROUPS];
+  const withGroups = (rows: SidebarItem[]): SidebarItem[] => [
+    ...rows,
+    ...(deps.standing === undefined ? [] : STANDING_GROUPS),
+    ...(deps.schedules === undefined ? [] : [SCHEDULES_GROUP_ROW]),
+  ];
+
+  /** The schedules, read on expand; fenced like the standing reads. Each row opens the one tab. */
+  async function scheduleRows(): Promise<SidebarItem[]> {
+    const latched = deps.latch?.get(SCHEDULES_METHOD);
+    if (latched !== undefined) return [{ label: latched, iconId: "info" }];
+    const client = deps.schedules?.();
+    if (client === undefined) return [NOT_CONNECTED_ROW];
+    const mine = connectionSeq;
+    try {
+      const { schedules } = await client.workflowScheduleList();
+      if (mine !== connectionSeq) return [];
+      if (schedules.length === 0)
+        return [{ label: NO_SCHEDULES.replace(/\.$/, ""), iconId: "info" }];
+      const at = now();
+      return schedules.map((e) => ({
+        label: scheduleLabel(e),
+        description: scheduleDescription(e, at),
+        tooltip: scheduleTooltip(e, at),
+        iconId: scheduleIcon(e),
+        command: {
+          command: SHOW_WORKFLOW_SCHEDULES,
+          title: "Show Workflow Schedules",
+          arguments: [],
+        },
+      }));
+    } catch (err) {
+      if (mine !== connectionSeq) return [];
+      if (isMethodNotFound(err)) {
+        deps.latch?.set(SCHEDULES_METHOD, SCHEDULES_UNSUPPORTED);
+        return [{ label: SCHEDULES_UNSUPPORTED, iconId: "info" }];
+      }
+      return [errorRow("Failed to load schedules", err)];
+    }
+  }
 
   /** One standing read, fenced: a stale answer fills nothing and latches nothing. */
   async function standingRead<T>(
@@ -201,6 +261,7 @@ export function createWorkflowsView(deps: {
       }
     },
     loadChildren: async (item) => {
+      if (deps.schedules !== undefined && item.id === SCHEDULES_GROUP) return scheduleRows();
       if (deps.standing !== undefined && item.id === STANDING_RULES_GROUP) return ruleRows();
       if (deps.standing !== undefined && item.id === STANDING_SUGGESTIONS_GROUP) {
         return suggestionRows();

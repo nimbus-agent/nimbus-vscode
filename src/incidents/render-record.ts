@@ -37,7 +37,7 @@ function versionLines(versions: IncidentVersion[], now: number): string[] {
   });
 }
 
-export function renderRecord(d: IncidentRecordDetail, now: number): string {
+export function renderRecord(d: IncidentRecordDetail, now: number, advisory = false): string {
   const s = d.summary;
   const parts: string[] = [`# ${proseLine(s.title, 200)}`];
   const severity = s.severity === null ? "no severity" : proseLine(s.severity, 200);
@@ -54,7 +54,7 @@ export function renderRecord(d: IncidentRecordDetail, now: number): string {
   }
   parts.push(
     versionLines(d.versions, now).join("\n"),
-    remediationMarkdown(s.id),
+    remediationMarkdown(s.id, advisory),
     "As the Gateway assembled it:",
     fenced(d.markdown, RECORD_MAX),
   );

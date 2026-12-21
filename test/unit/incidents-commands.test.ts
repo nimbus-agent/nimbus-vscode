@@ -105,6 +105,7 @@ function setup(
     timelines?: Answer[];
     findings?: Answer[];
     lists?: Answer[];
+    advisory?: Answer[];
     connected?: boolean;
     picks?: Array<string | undefined>; // labels; undefined = escape
     buttons?: Array<string | undefined>;
@@ -151,6 +152,8 @@ function setup(
   const timelines = [...(o.timelines ?? [])];
   const findings = [...(o.findings ?? [])];
   const lists = [...(o.lists ?? [])];
+  const advisory = [...(o.advisory ?? [])];
+  const advisoryCalls: string[] = [];
   const calls: Array<[string, unknown]> = [];
   const client: IncidentsClientLike = {
     incidentList: async (p) => {
@@ -177,6 +180,11 @@ function setup(
       calls.push(["findings", p]);
       events.push("call");
       return answer(findings, FINDINGS) as IncidentFindingsResult;
+    },
+    // Kept out of `calls`: the advisory read rides alongside each tab read.
+    incidentAdvisory: async () => {
+      advisoryCalls.push("advisory");
+      return answer(advisory, { advisory: false }) as { advisory: boolean };
     },
   };
 
@@ -228,6 +236,7 @@ function setup(
     cmds: createIncidentCommands(deps),
     deps,
     calls,
+    advisoryCalls,
     opened,
     messages,
     progress,
@@ -402,6 +411,41 @@ describe("showRecord", () => {
         [],
       ],
     ]);
+  });
+});
+
+describe("the advisory sentence in the tabs", () => {
+  it("record, timeline and an earlier version each read it themselves, through the same client", async () => {
+    const t = setup({ last: ROWS, advisory: [{ advisory: true }, { advisory: true }] });
+    await t.cmds.showRecord(row(OPEN));
+    await t.cmds.showTimeline(row(OPEN));
+    expect(t.advisoryCalls).toHaveLength(2);
+    expect(t.opened[0]).toEqual([recordTitle(ID), renderRecord(DETAIL, NOW, true)]);
+    expect(t.opened[1]).toEqual([timelineTitle(ID), renderTimeline(TIMELINE, NOW, true)]);
+    expect(t.progress).toEqual([RECORD_PROGRESS, TIMELINE_PROGRESS]);
+  });
+
+  it("a failed advisory read still opens the tab, claiming nothing", async () => {
+    const t = setup({ last: ROWS, advisory: [new Error("down")] });
+    await t.cmds.showRecord(row(OPEN));
+    expect(t.opened).toEqual([[recordTitle(ID), renderRecord(DETAIL, NOW)]]);
+    expect(t.messages).toEqual([]);
+  });
+
+  it("an earlier version's tab carries it too", async () => {
+    const versions = [
+      { version: 1, assembledAtMs: NOW - 2000, sha256: "a" },
+      { version: 2, assembledAtMs: NOW - 1000, sha256: "b" },
+    ];
+    const t = setup({
+      last: ROWS,
+      gets: [{ record: { ...DETAIL, summary: { ...OPEN, version: 2 }, versions } }],
+      timelines: [{ ...TIMELINE, currentVersion: 2 }],
+      picks: ["Version 1"],
+      advisory: [{ advisory: true }],
+    });
+    await t.cmds.showTimelineVersion(row(OPEN));
+    expect(t.opened[0]?.[1]).toBe(renderTimeline({ ...TIMELINE, currentVersion: 2 }, NOW, true));
   });
 });
 

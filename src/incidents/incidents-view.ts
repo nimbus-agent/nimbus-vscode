@@ -9,6 +9,7 @@ import {
   type SidebarView,
 } from "../sidebar/tree-view.js";
 import type { DisposableLike } from "../vscode-shim.js";
+import { ADVISORY_ROW, readAdvisory } from "./advisory.js";
 import type { IncidentsClientLike } from "./client.js";
 import { classifyIncidentError, latchedIncident } from "./errors.js";
 import {
@@ -62,6 +63,8 @@ export function createIncidentsView(deps: {
   let seq = 0;
   let appliedSeq = 0;
   let last: IncidentLoad | undefined;
+  // Read with each load, applied with it: true only when the Gateway said so.
+  let advisory = false;
   let byRowId = new Map<string, IncidentSummary>();
   // A non-forced ensureLoaded joins the one in flight rather than reading twice.
   let inflight: Promise<IncidentLoad> | undefined;
@@ -97,7 +100,11 @@ export function createIncidentsView(deps: {
   /** Loads; returns the load now current, which is this one unless a newer one landed first. */
   const load = async (c: IncidentsClientLike): Promise<IncidentLoad> => {
     const mine = ++seq;
-    const [open, recent] = await Promise.all([read(c, OPEN_READ), read(c, RECENT_READ)]);
+    const [open, recent, adv] = await Promise.all([
+      read(c, OPEN_READ),
+      read(c, RECENT_READ),
+      readAdvisory(c, deps.latch, deps.log),
+    ]);
     const merged = mergeIncidentReads(open, recent);
     if (mine <= appliedSeq) {
       deps.log.debug(`incidents: an older load (${merged.kind}) landed late and was dropped`);
@@ -106,6 +113,7 @@ export function createIncidentsView(deps: {
       return { kind: "failed", message };
     }
     appliedSeq = mine;
+    advisory = adv;
     apply(merged);
     if (merged.kind === "rows") {
       deps.log.debug(
@@ -117,6 +125,10 @@ export function createIncidentsView(deps: {
     return merged;
   };
 
+  /** Whatever the list's status: the mode matters even with no incident on screen. */
+  const withAdvisory = (rows: SidebarItem[]): SidebarItem[] =>
+    advisory ? [ADVISORY_ROW, ...rows] : rows;
+
   const view = createDataView({
     connection: deps.connection,
     loadData: async (): Promise<SidebarItem[]> => {
@@ -126,13 +138,13 @@ export function createIncidentsView(deps: {
       renderAppliedAt = undefined;
       const now = deps.now();
       if (appliedAt !== undefined && last !== undefined && now - appliedAt <= RENDER_APPLIED_MS) {
-        return incidentRows(last, now);
+        return withAdvisory(incidentRows(last, now));
       }
       const current = await load(c);
       // A load dropped by a connection change has nothing to show; the
       // change has already asked the view to render again.
       if (last === undefined) return [];
-      return incidentRows(current, deps.now());
+      return withAdvisory(incidentRows(current, deps.now()));
     },
     onConnectionChange: () => {
       // Nothing from the previous Gateway survives, and no load already in
@@ -140,6 +152,7 @@ export function createIncidentsView(deps: {
       seq++;
       appliedSeq = seq;
       last = undefined;
+      advisory = false;
       byRowId = new Map();
       inflight = undefined;
       renderAppliedAt = undefined;

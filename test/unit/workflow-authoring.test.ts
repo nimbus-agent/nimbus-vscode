@@ -210,6 +210,21 @@ describe("the modals", () => {
     expect(n.message).toContain(String.raw`\$(bad) wf`);
   });
 
+  it("a known schedule is named in plain text; a known none drops the line", () => {
+    const named = saveModal("wf", replace, summary, 0, { schedule: "0 8 * * 1", tz: "UTC" });
+    expect(named.detail).toContain("runs on the schedule 0 8 * * 1 (UTC)");
+    expect(named.detail).not.toContain("`");
+    expect(named.detail).toContain("--schedule");
+    expect(saveModal("wf", replace, summary, 0, null).detail).not.toContain("schedule");
+    const noTz = saveModal("wf", replace, summary, 0, { schedule: "$(x)\n@daily", tz: null });
+    expect(noTz.detail).toContain(String.raw`\$(x) @daily`);
+    expect(noTz.detail).not.toContain("()");
+    expect(deleteModal("wf", 0, { schedule: "@daily", tz: "UTC" }).detail).toContain(
+      "Its schedule, @daily (UTC), goes too.",
+    );
+    expect(deleteModal("wf", 0, null).detail).not.toContain("schedule");
+  });
+
   it("delete", () => {
     const d = deleteModal("$(x)", 3);
     expect(d.message).toContain(String.raw`\$(x)`);

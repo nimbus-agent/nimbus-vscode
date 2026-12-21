@@ -204,16 +204,10 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
-- **Schedules, read-only** · *needs a client release* — what `nimbus schedule list`
-  shows: each scheduled workflow's next and last fire, and any run waiting for
-  you. Standing approvals shipped in the Workflows view on 2026-12-20; the
-  schedule read is not typed in client 0.26.0.
-- **An incident's debt and the advisory status, read-only** · *needs a client
-  release* — `incident.debt` and the advisory switch's status. The client does not
-  type either (it calls them owner-write or CLI-shaped), and it is not known
-  whether the Gateway serves them to an editor connection; if it does not, this
-  becomes a Gateway ask. The rest of that item (earlier timelines, cleared
-  findings, the cascade groups) shipped.
+Nothing left here: schedules and an incident's debt and advisory status shipped
+on 2026-12-21, on client 0.27.0. Opening a debt symbol's file from the tab is a
+possible next step; it would need the secret scan's containment checks, since
+its root is a path on the Gateway's machine.
 
 ## Part 3 — Needs gateway work
 
@@ -277,7 +271,6 @@ which owns the width of the client surface.
 
 | Ask | For |
 | --- | --- |
-| Typed `incident.debt` and an advisory-status read, served to an editor connection | An incident's debt and the advisory status |
 | A typed cascade group on `incident.list({ cascade: true })` (today each group is passed through untyped, so the editor shows it fenced) | *Show Open Cascade* |
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
@@ -286,7 +279,6 @@ which owns the width of the client surface.
 | A typed `share.approvalRequest`, and an editor-safe way to answer it, with the redacted share it asks about | Creating a share from the editor |
 | A conditional `workflow.save` (an expected `updated_at`), so a save cannot overwrite an edit made between the editor's read and its write | *Save Workflow from This Editor* (today: read again just before saving) |
 | A `workflow.save` that can keep the existing schedule, for a connection allowed to save but not to schedule | *Save Workflow from This Editor* (today: a save removes the schedule, and the modal says so) |
-| A typed `schedule.list` (scheduled workflows: next and last fire, runs waiting for you) | *Schedules, read-only* in the Workflows view |
 | A reply over the 1 MB line limit failing only its own call, not the whole connection (today the reader latches and every call in flight fails with it; seen 2026-12-15, when one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together) | Every view |
 
 `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every other method the earlier table
