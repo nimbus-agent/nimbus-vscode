@@ -154,11 +154,14 @@ jobs:
       - name: UI tests
         run: xvfb-run -a bun run test:ui
 
-      # ExTester saves a screenshot of the workbench for every failed case.
+      # ExTester saves a screenshot of the workbench for every failed case;
+      # VS Code's logs hold the extension's own output channel.
       - name: Upload failure screenshots
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-test-screenshots
-          path: test-resources/screenshots
+          path: |
+            test-resources/screenshots
+            test-resources/settings/logs
           retention-days: 7
