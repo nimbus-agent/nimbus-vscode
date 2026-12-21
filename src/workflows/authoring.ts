@@ -220,11 +220,34 @@ function standingLine(standing: StandingCount, verb: string): string | undefined
   return `${standing} ${noun} bound to this workflow and will ${verb}.`;
 }
 
+/**
+ * What the workflow list said about a schedule: one set, none (`null`), or
+ * nothing at all (`undefined`, a Gateway whose list does not carry it).
+ */
+export type ScheduleNote = { schedule: string; tz: string | null } | null | undefined;
+
+/** `0 8 * * 1 (UTC)`: plain text, one line, no codicons — a modal renders no Markdown. */
+function scheduleText(s: { schedule: string; tz: string | null }): string {
+  const tz = s.tz === null || s.tz.trim() === "" ? "" : ` (${shown(s.tz)})`;
+  return `${shown(s.schedule)}${tz}`;
+}
+
+/** The schedule the list row carries; absent fields read as unknown. */
+export function scheduleNote(row: {
+  schedule?: string | null;
+  schedule_tz?: string | null;
+}): ScheduleNote {
+  if (row.schedule === undefined) return undefined;
+  if (row.schedule === null || row.schedule.trim() === "") return null;
+  return { schedule: row.schedule, tz: row.schedule_tz ?? null };
+}
+
 export function saveModal(
   name: string,
   impact: Exclude<SaveImpact, { kind: "unchanged" }>,
   summary: StepSummary,
   standing: StandingCount,
+  schedule?: ScheduleNote,
 ): { message: string; detail: string; button: "Save" | "Replace" } {
   const lines = [summary.text.endsWith(".") ? summary.text : `${summary.text}.`];
   if (summary.tools.length > 0) lines.push(`Writes with: ${summary.tools.map(shown).join(", ")}.`);
@@ -235,9 +258,15 @@ export function saveModal(
       button: "Save",
     };
   }
-  lines.push(
-    "If this workflow runs on a schedule, saving here removes the schedule; set it again with nimbus workflow save <name> --file … --schedule ….",
-  );
+  if (schedule === undefined) {
+    lines.push(
+      "If this workflow runs on a schedule, saving here removes the schedule; set it again with nimbus workflow save <name> --file … --schedule ….",
+    );
+  } else if (schedule !== null) {
+    lines.push(
+      `It runs on the schedule ${scheduleText(schedule)}; saving here removes it. Set it again with nimbus workflow save <name> --file … --schedule ….`,
+    );
+  }
   if (impact.stepsChanged) {
     const s = standingLine(standing, "stop matching the new steps");
     if (s !== undefined) lines.push(s);
@@ -255,9 +284,13 @@ export function saveModal(
 export function deleteModal(
   name: string,
   standing: StandingCount,
+  schedule?: ScheduleNote,
 ): { message: string; detail: string } {
+  let gone = " Any schedule set on it goes too.";
+  if (schedule === null) gone = "";
+  else if (schedule !== undefined) gone = ` Its schedule, ${scheduleText(schedule)}, goes too.`;
   const lines = [
-    "This cannot be undone. Any schedule set on it goes too.",
+    `This cannot be undone.${gone}`,
     "To keep a copy, use Open Workflow as JSON first.",
   ];
   const s = standingLine(standing, "no longer apply");

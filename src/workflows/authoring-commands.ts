@@ -16,6 +16,7 @@ import {
   type StandingCount,
   saveImpact,
   saveModal,
+  scheduleNote,
   sentDescription,
   stepSummary,
   type WorkflowDoc,
@@ -263,7 +264,13 @@ export function createWorkflowAuthoringCommands(deps: WorkflowAuthoringDeps): {
       const standing = impact.kind === "replace" ? await standingFor(origin, doc.name) : undefined;
       const description = sentDescription(doc, existing);
       const stepsJson = JSON.stringify(doc.steps);
-      const modal = saveModal(doc.name, impact, stepSummary(doc.steps), standing);
+      const modal = saveModal(
+        doc.name,
+        impact,
+        stepSummary(doc.steps),
+        standing,
+        existing === undefined ? undefined : scheduleNote(existing),
+      );
       if (!(await deps.confirm(modal.message, modal.detail, modal.button))) return;
       if (deps.client() !== origin) {
         void deps.warn(CONNECTION_CHANGED);
@@ -289,7 +296,7 @@ export function createWorkflowAuthoringCommands(deps: WorkflowAuthoringDeps): {
       const picked = await pickRow(rows, target, "Which workflow to delete?", false);
       if (picked === undefined || picked === "new") return;
       const standing = await standingFor(origin, picked.name);
-      const modal = deleteModal(picked.name, standing);
+      const modal = deleteModal(picked.name, standing, scheduleNote(picked));
       if (!(await deps.confirm(modal.message, modal.detail, "Delete"))) return;
       if (deps.client() !== origin) {
         void deps.warn(CONNECTION_CHANGED);

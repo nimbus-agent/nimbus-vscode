@@ -351,6 +351,19 @@ describe("delete", () => {
     expect(t.refreshed()).toBe(1);
   });
 
+  it("the list row's schedule reaches both modals", async () => {
+    const sched = row({ schedule: "@daily", schedule_tz: "UTC" });
+    const d = setup({ lists: [[sched]], picks: ["wf"] });
+    await d.cmds.remove();
+    expect(d.confirms[0]?.[1]).toContain("Its schedule, @daily (UTC), goes too.");
+    const s = setup({ lists: [[sched], [sched]] });
+    await s.cmds.save();
+    expect(s.confirms[0]?.[1]).toContain("runs on the schedule @daily (UTC)");
+    const none = setup({ lists: [[row({ schedule: null })], [row({ schedule: null })]] });
+    await none.cmds.save();
+    expect(none.confirms[0]?.[1]).not.toContain("schedule");
+  });
+
   it("a row skips the pick; declined deletes nothing", async () => {
     const t = setup({ confirm: false });
     await t.cmds.remove({ workflowName: "wf" });
