@@ -116,6 +116,7 @@ otherwise switch to.
 | Who is on call; the shift handoff | `nimbus oncall` | ✅ the status-bar chip, *Show Who Is On Call*, *Show On-call Handoff* |
 | The `oncall` agent's brief | `nimbus oncall` | ✅ *On-call brief* (palette, Agents view, a PagerDuty row of *Incidents*), behind the pre-flight gate |
 | Incident records and timelines | `nimbus incident` | ✅ the *Incidents* view and its record, timeline and findings tabs, read-only; remediation is the `nimbus incident remediate …` command to copy, never run (listing proposals without storing them is a [Gateway ask](#gateway-asks)) |
+| Incident debt; whether advisory mode is on | `nimbus incident debt`, `nimbus incident advisory status` | ✅ *Show Incident Debt…*; the *Incidents* view's advisory row and the tabs' sentence; switching advisory stays at the terminal |
 
 ### Trust and activity
 
@@ -135,7 +136,8 @@ otherwise switch to.
 | --- | --- | --- |
 | Connector health, sync, pause, re-index, add MCP | `nimbus connector` | ✅ Connectors view |
 | Run, dry-run, cancel a workflow | `nimbus workflow run` | ✅ Workflows view |
-| Author a workflow | `nimbus workflow save` | [Later](#later-part-1) |
+| Author a workflow | `nimbus workflow save` | ✅ *Open Workflow as JSON…*, *Save Workflow from This Editor*, *Delete Workflow…*; setting a schedule stays at the terminal |
+| Workflow schedules, and a scheduled run waiting for you | `nimbus workflow list` | ✅ the Workflows view's *Schedules* group, *Show Workflow Schedules* |
 | Index health | `nimbus status`, `nimbus diag` | ✅ the troubleshooter |
 | Set up a built-in connector the first time | `nimbus connector auth` | Not for the editor — one-time setup |
 
@@ -155,7 +157,7 @@ otherwise switch to.
 | --- | --- |
 | SCIM, policy, identity, team vault, federation, LAN pairing | Not for the editor — administration |
 | Model management, voice, media, the desktop's computer use | Not for the editor — not coding work |
-| Install an extension; create a standing rule; run a briefing now | Shown here, done at the terminal (the morning briefing tab shows `nimbus briefing now`; [Later](#later-part-1) for the other two) |
+| Install an extension; create a standing rule; run a briefing now | Shown here, done at the terminal: *Search Nimbus Extensions…* gives `nimbus extension install …`, the Workflows view's standing approvals give the `nimbus approve …` lines, and the morning briefing tab gives `nimbus briefing now` |
 | A page you are looking at in the browser | The browser extension's job ([`nimbus-web-clipper`](https://github.com/nimbus-agent/nimbus-web-clipper)) |
 
 ---
