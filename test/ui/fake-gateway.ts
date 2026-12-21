@@ -230,6 +230,14 @@ export function createFakeGateway(): FakeGateway {
 
     const id = req.id ?? null;
 
+    // The extension's first frame. The client refuses the connection unless the
+    // answer names a kind, so the generic `{}` below would leave every spec
+    // disconnected. A real Gateway answers with the kind it accepted.
+    if (method === "session.declareKind") {
+      send(sock, { jsonrpc: "2.0", id, result: { kind: str(req.params, "kind") ?? "unknown" } });
+      return;
+    }
+
     // Keyed by the requested workflow, not by method: a workflow with no
     // history must render "Never run" rather than inherit another one's runs.
     if (method === "workflow.listRuns") {

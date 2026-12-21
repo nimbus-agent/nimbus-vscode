@@ -1,6 +1,7 @@
 import net from "node:net";
 import { afterEach, describe, expect, test } from "vitest";
 
+import { openEditorClient } from "../../src/connection/open-client.js";
 import { createFakeGateway, type FakeGateway } from "../ui/fake-gateway.js";
 
 let gw: FakeGateway | undefined;
@@ -48,6 +49,20 @@ function call(
 }
 
 describe("fake gateway", () => {
+  // The extension declares itself an `editor` as its first frame, and the
+  // client refuses the connection unless the answer names a kind. The UI suite
+  // stood on this: with the fake answering `{}`, nothing ever connected.
+  test("accepts the extension's own editor connection", async () => {
+    gw = createFakeGateway();
+    await gw.start();
+    const client = await openEditorClient(gw.socketPath);
+    try {
+      expect(gw.requests().map((r) => r.method)).toContain("session.declareKind");
+    } finally {
+      await client.close();
+    }
+  });
+
   test("a brief answers with a sessionId and then a briefReady notification", async () => {
     gw = createFakeGateway();
     await gw.start();
