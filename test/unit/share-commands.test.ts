@@ -164,6 +164,25 @@ describe("show my shares", () => {
     expect(t.messages[0]?.[0]).toBe("info");
   });
 
+  it("no current shares offers Include expired as a button, which re-reads with expired", async () => {
+    const t = setup({
+      list: [{ shares: [] }, { shares: [record()] }],
+      buttons: ["Include expired…"],
+      picks: ["transcript"],
+    });
+    await t.cmds.showShares();
+    expect(t.messages[0]?.[2]).toEqual(["Include expired…"]);
+    expect(t.calls.map((c) => c[1])).toEqual([{}, { includeExpired: true }]);
+    expect(t.pickCalls[0]?.labels).not.toContain("Include expired…");
+    expect(t.opened).toHaveLength(1);
+  });
+
+  it("no current shares and the button dismissed reads nothing more", async () => {
+    const t = setup({ list: [{ shares: [] }], picks: [] });
+    await t.cmds.showShares();
+    expect(t.calls).toHaveLength(1);
+  });
+
   it("demo latched as information; method not found as a warning; replaced latches nothing", async () => {
     const d = setup({ list: [demo()] });
     await d.cmds.showShares();

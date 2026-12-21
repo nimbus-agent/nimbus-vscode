@@ -7,7 +7,7 @@ import type { CostRead } from "./cache.js";
 // is never shown as "costs nothing": an empty answer gets no row at all. Pure.
 
 export const COST_FAILED = "Couldn't read the cost";
-/** A rise of this many percent or more draws the warning icon (provisional; not a setting). */
+/** A rise of this many percent or more sets the `warning` icon id (provisional; not a setting). The context panel draws no icons today. */
 export const COST_RISE_WARN_PCT = 20;
 
 export interface CostLine {

@@ -177,23 +177,22 @@ item below says only "VS Code" is unchecked, that is why.
   while Nimbus was answering") — and an untitled buffer opening the reply as
   text with a note saying why. Nothing here is left unchecked.
 - **Ask Nimbus lens.** The round of 2026-12-14 confirmed a click attaching the
-  right lines. It also found that `export const f = () => …` gets **no lens**:
-  in a file holding two arrow-function consts and one `function`, only the
-  `function` had one, so TypeScript reports those consts as variables, not
-  functions. That gap is closed (2026-12-20, `arrow-const.ts`). Not yet
-  checked in a real editor:
-  - lenses on `const`, `export const` and an `async` arrow, and on a generic
-    `<T,>(x: T) => …` in a `.tsx` file;
-  - none on an object, a call (`useCallback(() => …)`) or a destructuring
-    default;
-  - *Attach Enclosing Function to Ask* inside an arrow const;
-  - `const a = () => 1, b = () => 2` on one line giving one lens;
-  - lens refresh on large files;
-  - lenses on `handle = () => {}` and `@Input() h = async () => {}` in a
-    class, and on `{ onClick: () => {} }` (a Method); none on
-    `useRef<{ focus: () => void }>`'s member, an interface member, an
-    `abstract` field or a getter;
-  - what a class expression's arrow fields get (none expected).
+  right lines and found `export const f = () => …` getting no lens, closed on
+  2026-12-20 (`arrow-const.ts`). The round of 2026-12-21 (Antigravity, demo
+  Gateway) confirmed: lenses on `const`, `export const`, an `async` arrow and
+  a generic `<T,>(x: T) => …` in a `.tsx` file; none on an object, a
+  destructuring default, a getter, `useRef<{ focus: () => void }>`'s member,
+  an `abstract` or `declare` field or a class expression's arrow field; one
+  lens for `const a = () => 1, b = () => 2`; lenses on `handle = () => {}`,
+  `@Input() h = async () => {}` and `{ onClick: () => {} }`; *Attach Enclosing
+  Function to Ask* inside an async arrow const attaching its three lines; and,
+  in a 9,000-line file, lenses at line 4,500 and one appearing on a line typed
+  at the end. `const cb = useCallback(() => 2, [])` shows a lens, but it is the
+  callback's: TypeScript reports the argument as a function of its own
+  (`useCallback() callback`), and the click attaches it, not the `const`. That
+  round found an interface's method signature lensed, now fixed (see
+  `architecture.md`, *Class fields*); `declare function` still gets one.
+  Nothing else is left unchecked.
 - **Faster attaching.** The round of 2026-12-14 drove the `@` dropdown, the
   suggested chip and Search's *Attach to Ask*, in Antigravity. Not yet
   checked:
@@ -462,63 +461,78 @@ incidents. It found and fixed seven defects:
   - *Nobody on call for…*, a stale source, and *next:*;
   - an incident row without a service offering no entry;
   - no line on a Gateway with no schedule indexed.
-- **Signed shares.** Not yet driven in a real editor; the demo is expected to
-  refuse the reads (`ERR_DEMO_FORBIDDEN`). On a real install with a share on
-  record: *Show My Shares* opening it; *Verify a Share File* on a share file
-  (valid) and on a copy with one character changed (not valid); *Show Shares
-  Received* needs a paired peer. Creating a share is not offered — see the
-  *Gateway asks* row; whether `nimbus share create` can be approved at all on
-  12.7.4 is worth one check at the terminal.
-- **Browsing extensions.** Not yet driven in a real editor. The demo Gateway
-  refuses all three registry reads (`ERR_DEMO_FORBIDDEN`), so the demo checks
-  only that *Search Nimbus Extensions…* says so once and then asks nothing. On a
-  real install, search *Your registries and the public registry* (an outbound
-  fetch by the Gateway — check it lands in the egress ledger), open an entry,
-  and check the install line (`--registry` only for a registry you added), the
-  fenced permissions, and *Show Extension Registries*.
-- **Memory and tribal knowledge.** Not yet driven in a real editor. The demo
-  Gateway refuses `memory.list` (`ERR_MEMORY_UNAVAILABLE`) and runs with
-  `[tribal]` off, so the demo checks only the two refusals: *Show What Nimbus
-  Remembers* says the Gateway keeps no memory, *Show Repeated Questions…* says
-  tribal knowledge is off, and a second run shows no pick. On a real install
-  with `[memory] episodic = true` and a few finished chats, check the summaries,
-  the status lines and that an address in a summary reads *(an address)*; with
-  `[tribal] enabled = true` and a watched channel, the status pick and the
+- **Signed shares.** Driven against the demo Gateway on 2026-12-21. The demo
+  does not refuse the reads, as was expected: it answers with empty lists.
+  Confirmed: *Show My Shares* with nothing current, *Show Shares Received*
+  with nothing received, and *Verify a Share File* on a JSON file that is not
+  a share (a *Not valid* tab with *not a share file*). That round found *Show
+  My Shares* naming *Include expired* with no way to reach it when nothing
+  was current — the entry lived only in a pick that never opened; the
+  message now carries it as a button. Not yet checked, since it needs a share
+  on record and no share can be created on 12.7.4 (see the *Gateway asks*
+  row): a share opening in its tab; *Verify a Share File* on a real share
+  (valid) and on a copy with one character changed (not valid); a received
+  share, which needs a paired peer.
+- **Browsing extensions.** Driven against the demo Gateway on 2026-12-21:
+  *Search Nimbus Extensions…* asks for a query, offers the two places with
+  their egress sentences, then says *Extensions are not available on a demo
+  Gateway.*; a second run, and *Show Extension Registries*, say so without
+  asking anything. Not yet checked, on a real install: a search of *Your
+  registries and the public registry* (an outbound fetch by the Gateway —
+  check it lands in the egress ledger), an entry's tab, the install line
+  (`--registry` only for a registry you added), the fenced permissions, and
+  *Show Extension Registries*.
+- **Memory and tribal knowledge.** Driven against the demo Gateway on
+  2026-12-21: *Show What Nimbus Remembers* says the Gateway keeps no episodic
+  memory, twice; *Show Repeated Questions…* shows the status pick on its first
+  run, says tribal knowledge is off once a status is picked, and says it again
+  on a second run without a pick. Not yet checked, on a real install with
+  `[memory] episodic = true` and a few finished chats: the summaries, the
+  status lines and an address in a summary reading *(an address)*; with
+  `[tribal] enabled = true` and a watched channel: the status pick and the
   counts.
-- **Raw SQL panel.** Not yet driven in a real editor. Open an untitled
-  document, set its language to SQL, type `SELECT count(*) AS n, source FROM
-  item GROUP BY source`, run *Run SQL on the Local Index…* from the editor
-  menu; then a query returning more than 500 rows (the "more than 500" line);
-  `SELECT 1; SELECT 2` (refused before any call); `SELECT 'delete'` (the
-  Gateway's forbidden-keyword refusal, with the note); a query on `person`
-  (addresses replaced). In Restricted Mode the input box opens pre-filled.
-- **Compare agents.** Not yet driven in a real editor. Set `nimbus.agents` to
-  one or two agents the Gateway knows; *Compare Agents…* from the Agents
-  view's title button, with a selection (pre-filled); pick three; the preview
-  names all three and offers no *Always send here*; the tab shows each answer
-  fenced; *Diff Two Answers* asks which two. Cancel while waiting (no tab).
-  With an unknown agent id, that agent's section says it failed, the others
-  stand.
-- **Workflow authoring.** Not yet driven in a real editor. On any Gateway:
-  *Open Workflow as JSON…* → *New workflow…*, then *Save Workflow from This
-  Editor* from the title-bar button (modal says new, 1 model step), then run
-  it; open it again, change a step, save (modal says replace and names the
-  schedule); a `prompt:` step is refused before any call; save the same text
-  twice (*No changes to save*); *Delete Workflow…* from its row. In Restricted
-  Mode, a saved `.json` file is refused and an untitled one saved.
-- **Standing approvals.** Not yet driven in a real editor, and the demo Gateway
-  has no rules, fires or suggestions: a real install with one rule
-  (`nimbus approve add --workflow <name> --step <n>`) is needed. Check:
-  - the Workflows view's *Standing approvals* group loading on expand, live
-    first, and a row opening `Standing approval — <workflow>.md`;
+- **Raw SQL panel.** Driven against the demo Gateway on 2026-12-21, from an
+  untitled SQL document: `SELECT count(*) AS n, service FROM item GROUP BY
+  service` as a table (the column is `service`; `source` gives SQLite's *no
+  such column*, shown escaped); a 700-row recursive query saying *500 of more
+  than 500 rows*; `SELECT 1; SELECT 2` refused before any call; `SELECT
+  'delete'` refused by the Gateway with the *anywhere* note; `SELECT * FROM
+  person` with every `canonical_email` reading *(an address)*; and in
+  Restricted Mode the input box opening pre-filled, the newline flattened.
+  Nothing is left unchecked.
+- **Compare agents.** Driven against the demo Gateway on 2026-12-21:
+  *Compare Agents…* pre-filling the question from a selection, the agent pick
+  with *Default agent* and two from `nimbus.agents`, and the preview titled
+  *Send this to 3 Nimbus agents?*, naming all three, with no *Always send
+  here*. The demo has no model, so every agent's section read *Failed: the
+  Gateway refused the request.* — each settled on its own. Not yet checked,
+  on a Gateway with a model: the answers fenced, *Diff Two Answers*, a cancel
+  while waiting (no tab), and an unknown agent failing while the others stand.
+- **Workflow authoring.** Driven against the demo Gateway on 2026-12-21:
+  *Open Workflow as JSON…* → *New workflow…*, saved from the title-bar button
+  (the modal said new, 1 model step); reopened (carrying `basedOnUpdatedAt`),
+  changed and saved twice from the same tab (each modal said replace and named
+  the schedule; neither was refused as stale); a `prompt:` step refused before
+  any call; the same text saved again reading *No changes to save*; *Delete
+  Workflow…* from the row's menu emptying the view; and in Restricted Mode a
+  saved `.json` file refused and an untitled one saved. Not yet checked: a
+  saved workflow run (the demo has no model).
+- **Standing approvals.** Driven against the demo Gateway on 2026-12-21, which
+  has no rules: the *Standing approvals* and *Suggestions* groups loading on
+  expand as *No standing approvals* and *No suggestions*, and *Show Standing
+  Approvals…* saying there are none. A real install with one rule
+  (`nimbus approve add --workflow <name> --step <n>`) is needed for the rest:
+  - the group listing live first, and a row opening `Standing approval —
+    <workflow>.md`;
   - the tab's Scope naming fields without values, the fires newest first, and
     the terminal lines matching the rule's state;
   - *Show Standing Approvals…* from the palette with the view closed;
   - a rule revoked at the terminal after the list: opening it says it is gone
     and the view refreshes;
   - *Suggestions* after approving the same step a few times.
-- **The day briefs in chat.** Not yet driven in a real editor. In the Chat
-  view, against the demo Gateway, check:
+- **The day briefs in chat.** Not yet driven in a real editor: Antigravity has
+  no VS Code Chat view, so `@nimbus` needs VS Code itself. In the Chat view,
+  against the demo Gateway, check:
   - `/oncall`, `/oncall <service>` and `/oncall incident <index item id>`
     answering in the turn, after a progress line, with the egress footer;
   - `/standup 3d` and `/excellence service <id> 7d` answering, and
@@ -527,31 +541,31 @@ incidents. It found and fixed seven defects:
   - stopping a turn while the brief waits leaving nothing printed after;
   - `/oncall` with no incident assigned reading the palette's sentence, never
     the Gateway's `--service` advice.
-- **More of an incident.** Not yet driven in a real editor. The demo Gateway has
-  one incident with one version, no cleared finding and no cascade, so it checks
-  only the messages: *Show an Earlier Timeline…* saying there is one version,
-  *Show Open Cascade* saying there is no cascade, and *Show Incident Findings,
-  Cleared Too* opening with no findings. A real install is needed for an earlier
-  version's tab, cleared findings under `## Cleared`, and a real cascade group —
-  whose shape, untyped in the client, has never been seen; check which key names
-  its records (the debug log lists a group's keys when none of the three known
-  ones is there).
-- **Cost of a service.** Not yet driven in a real editor. Against the demo
-  Gateway (`nimbus demo`, which seeds cost lines for `payment-service`,
-  `checkout-web` and the product `checkout`), check:
-  - the line under `payment-service`: *Cost (14 days): $3,040 · +20.6% vs the
-    14 days before* with a warning icon and *latest days provisional*;
-    `checkout-web` reading *unchanged*;
-  - a cold read longer than 2 s leaving the line out and the line appearing
-    without moving the cursor (the cache's `onDidFill` repaint);
-  - the line opening `Cost — <service>.md`: the movers table, the deploys near
-    the spike with their pull requests, the gaps, the sources;
-  - *Show Cost of a Service…* from the palette: this repository's services
-    first, *Type a name…* with `checkout` (a product, labelled as one), a typo
-    giving *Nimbus has no cost lines for …* and *Choose Another…*, and each
-    period;
-  - the line going on disconnect and coming back on reconnect;
-  - on a real install with no cost source: no line at all.
+- **More of an incident.** Driven against the demo Gateway on 2026-12-21, which
+  has one incident with one version, no cleared finding and no cascade: *Show
+  an Earlier Timeline…* saying the incident has only one version, *Show Open
+  Cascade* saying there is no cascade, and *Show Incident Findings, Cleared
+  Too* opening with *No findings*. A real install is needed for an earlier
+  version's tab, cleared findings under `## Cleared`, and a real cascade group
+  — whose shape, untyped in the client, has never been seen; check which key
+  names its records (the debug log lists a group's keys when none of the
+  three known ones is there).
+- **Cost of a service.** Driven against the demo Gateway on 2026-12-21.
+  Confirmed: the line under `payment-service` reading *Cost (14 days): $3,040 ·
+  +20.6% vs the 14 days before* with *latest days provisional* (no icon: the
+  panel draws none, see `architecture.md`); the line opening `Cost —
+  payment-service.md` with the movers table, the deploys near the spike with
+  their pull requests, the gaps and the sources; *Show Cost of a Service…*
+  listing this repository's service first, *Type a name…* with `checkout`
+  labelled a product, a typo giving *Nimbus has no cost lines for chekout.*
+  and *Choose Another…* reopening the pick (it keeps the period already
+  chosen), `checkout-web` reading $0.00 (0.0%), and each period; the line
+  going on disconnect and coming back on reconnect. On that reconnect the
+  demo was re-seeding, its catalog read came back empty and was cached, so
+  the Service section read *No service in the catalog* until *Refresh
+  Services* — a demo restart, not a case a running Gateway meets. Not yet
+  checked: a cold read longer than 2 s leaving the line out until the
+  cache's repaint, and no line at all on a real install with no cost source.
 
 ## Conventions
 

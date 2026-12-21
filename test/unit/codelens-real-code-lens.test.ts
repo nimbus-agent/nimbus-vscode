@@ -440,6 +440,23 @@ describe("class-field and object-literal arrows", () => {
     }
   });
 
+  test("a TypeScript interface's method signature gets none: it has no body", () => {
+    const text = "interface I { onSave(): void; run(x: number): void }";
+    const tree = [
+      node(text, "I", K.Interface, text, [
+        node(text, "onSave", K.Method, "onSave(): void;"),
+        node(text, "run", K.Method, "run(x: number): void"),
+      ]),
+    ];
+    expect(run(text, tree)).toEqual([]);
+  });
+
+  test("another language's interface methods keep their lens (a Java default method has a body)", () => {
+    const text = "interface I { default void run() {} }";
+    const tree = [node(text, "I", K.Interface, text, [node(text, "run", K.Method, "run() {}")])];
+    expect(lensed(toSymbolNodes(tree, "", sourceTextOf(text, "java")))).toEqual(["run:method"]);
+  });
+
   test("abstract and declare fields get none", () => {
     for (const text of [
       "abstract class C { abstract h = () => {} }",

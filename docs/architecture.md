@@ -471,8 +471,14 @@ decisions:
   A first version also gave `Property` members after a value's `=` or `:` a
   lens; the final review found it lensed only type members
   (`useRef<{ focus: () => void }>`), and it was dropped. A flat provider
-  carries no parents, so no field gets a lens there. Unverified until the
-  real-editor pass: a class expression's real arrow fields (they get none).
+  carries no parents, so no field gets a lens there. A class expression's
+  arrow fields get none (confirmed in a real editor, 2026-12-21). A TypeScript
+  interface's method signatures arrive as `Method` and got a lens, a
+  signature with nothing to ask about; the real-editor pass of 2026-12-21 found
+  it, and an `Interface` parent now lenses none of its members — in JavaScript
+  and TypeScript only, since a Java or C# interface method can have a body.
+  `declare function f(): void` still gets one: it arrives as a plain
+  `Function`, and telling it from a real one would mean reading its text.
 - **The lens carries an address; the click re-resolves.** A lens drawn before an
   edit can be clicked after it. The click re-fetches symbols and re-matches on
   `(container, name, kind)`: a candidate overlapping the recorded range (nearest
@@ -2323,8 +2329,10 @@ changed?", answered where the code is, without a billing console.
 - **The line.** The currency with the largest current amount, ties by code,
   then *+N more currencies*. `change` 0 reads *unchanged* (checked before a
   null percent, so nothing-both-periods is not "new"); a null percent with a
-  current amount *new this period*. A rise of 20 % or more draws the warning
-  icon — a threshold to revisit after use, not a setting. A product can answer
+  current amount *new this period*. A rise of 20 % or more sets the row's
+  icon id to `warning` — a threshold to revisit after use, not a setting — but
+  the context panel draws no icons (`src/context/webview/render.ts`), so today
+  nothing shows it: the percent is what the reader sees. A product can answer
   for a service's name (the Gateway prefers a product of the same name), so
   that line says `product "<name>"` rather than pass a product's spend off as
   the service's. `empty: true`, an empty `byCurrency`, an unknown name, an
