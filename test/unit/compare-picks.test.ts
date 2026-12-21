@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_CHOICE_CAVEAT,
   agentChoices,
   compareMeta,
   countProblem,
@@ -54,5 +55,10 @@ describe("countProblem and compareMeta", () => {
     expect(meta.inputs).toEqual(["Default agent (the Gateway's default)", "a (a)", "b (b)"]);
     expect(meta.omissions.join(" ")).toContain("3 separate requests");
     expect(meta.files).toEqual([]);
+  });
+
+  it("says the Gateway may not apply the agent choice", () => {
+    const { items } = agentChoices([{ id: "a" }]);
+    expect(compareMeta(items).omissions).toContain(AGENT_CHOICE_CAVEAT);
   });
 });

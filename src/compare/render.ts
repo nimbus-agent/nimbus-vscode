@@ -2,7 +2,7 @@ import { IpcResponseError, isJsonRpcError } from "@nimbus-dev/client";
 import type { FanOutResult } from "../egress/gated-client.js";
 import { escapeInline, fenceFor, safeTitlePart, stripLineControls } from "../markdown-text.js";
 import { extractReply } from "../quick-ask.js";
-import type { AgentChoice } from "./picks.js";
+import { AGENT_CHOICE_CAVEAT, type AgentChoice } from "./picks.js";
 
 // Pure: the comparison tab. Each reply is model output, shown fenced so it
 // cannot add headings or links of its own; a failure is a fixed sentence by
@@ -48,6 +48,8 @@ export function renderCompare(
     "The question:",
     "",
     fenced(question.slice(0, QUESTION_MAX)),
+    "",
+    `*${AGENT_CHOICE_CAVEAT}*`,
     "",
   ];
   results.forEach((r, i) => {
