@@ -112,7 +112,9 @@ try {
     "./test-resources/extensions",
   );
   status = await extest.setupAndRunTests(
-    ["./out/ui/specs/**/*.test.js"],
+    // UI_SPECS narrows the run to one spec while debugging, e.g.
+    // UI_SPECS=workflows-view bun run test:ui
+    [`./out/ui/specs/**/${process.env.UI_SPECS ?? "*"}.test.js`],
     VSCODE_VERSION,
     {},
     {

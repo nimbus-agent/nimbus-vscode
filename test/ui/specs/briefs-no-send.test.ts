@@ -3,6 +3,7 @@ import { EditorView, InputBox, ModalDialog, VSBrowser, Workbench } from "vscode-
 
 import { fake } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
+import { openFixtureFile } from "../helpers/open-file.js";
 
 // validateInput runs on VS Code's own debounce after the input changes, so the
 // message element can still hold the OLD text (here, the prompt itself) for a
@@ -47,7 +48,7 @@ const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 // fixture file — so re-focus it explicitly first, or the sentinel silently
 // has no valid ref and no modal ever appears.
 async function sendSentinel(): Promise<void> {
-  await VSBrowser.instance.openResources(FIXTURE_FILE);
+  await openFixtureFile(FIXTURE_FILE);
   await runCommand("Nimbus: Who knew this code?");
   await (await waitForModal()).pushButton("Send");
 }
@@ -73,7 +74,7 @@ function gateRelevantMethods(): string[] {
 describe("briefs that never send", () => {
   before(async () => {
     await VSBrowser.instance.waitForWorkbench();
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile(FIXTURE_FILE);
   });
 
   // Reset AFTER each case, not before: a failing test leaves the fake's state
@@ -113,7 +114,7 @@ describe("briefs that never send", () => {
     // fixture file — without this, the retry sees no active file editor and
     // the prefill assertion below fails for a reason that has nothing to do
     // with what this case is testing.
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile(FIXTURE_FILE);
     await runCommand("Nimbus: Is this idle?");
     const input = await InputBox.create();
     expect(await input.getText()).to.equal("src/session.ts");

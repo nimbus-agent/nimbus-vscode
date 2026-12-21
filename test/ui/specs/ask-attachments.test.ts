@@ -2,6 +2,7 @@ import { expect } from "chai";
 import { EditorView, InputBox, VSBrowser, WebView, Workbench } from "vscode-extension-tester";
 
 import { fake } from "../helpers/gateway.js";
+import { openFixtureFile } from "../helpers/open-file.js";
 
 const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 // The attach picker's file items are repo-relative to the opened workspace
@@ -57,7 +58,7 @@ describe("Ask panel attachments", function () {
   });
 
   beforeEach(async () => {
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile(FIXTURE_FILE);
   });
 
   afterEach(async () => {

@@ -3,6 +3,7 @@ import { EditorView, ModalDialog, TextEditor, VSBrowser, Workbench } from "vscod
 
 import { fake } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
+import { openFixtureFile } from "../helpers/open-file.js";
 
 const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 
@@ -52,7 +53,7 @@ describe("briefs through the gate", () => {
   // just once, in `before`) is what keeps cases 2+ from running with no
   // active editor at all.
   beforeEach(async () => {
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile(FIXTURE_FILE);
   });
 
   afterEach(async () => {
