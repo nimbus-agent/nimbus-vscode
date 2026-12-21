@@ -46,7 +46,8 @@ export function publisherText(
 
 export function qualityText(q: RegistryQuality | null): string {
   if (q === null) return "not scored";
-  return `quality ${Math.round(q.score * 100)}% (${q.passed}/${q.cases})`;
+  // The Gateway scores 0-100 (12.7.4 sends 100 for 7 of 7), as its CLI shows N/100.
+  return `quality ${Math.round(q.score)}/100 (${q.passed}/${q.cases})`;
 }
 
 function shown(s: string): string {

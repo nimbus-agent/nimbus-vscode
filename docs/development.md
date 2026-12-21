@@ -483,10 +483,16 @@ incidents. It found and fixed seven defects:
   was added and offering `nimbus registry add` to copy, and searches of both
   places answering *No extension matches "github".* — with the *Try "Your
   registries and the public registry"* hint only after the narrower search.
-  The public registry held nothing for any query (`nimbus extension search`
-  at the terminal agreed), so still unchecked: a hits pick, an entry's tab,
-  the install line (`--registry` only for a registry you added) and the
-  fenced permissions.
+  The public registry held nothing for any query then (`nimbus extension
+  search` at the terminal agreed). Tried again later that day, it answered
+  `com.nimbus.readwise`: the hits pick, then its tab — two versions, the
+  newest scored, the permissions and what that access means fenced, the
+  evidence fenced, *No build provenance matches*, the report link, and
+  `nimbus extension install com.nimbus.readwise` with no `--registry`, it
+  being the public registry. That pass found the quality reading *10000%*: the
+  Gateway scores 0–100 and the editor took it for a fraction; it now reads
+  *quality 100/100 (7/7)*, as the CLI does. Still unchecked: `--registry` for
+  a registry you added, and a verified publisher.
 - **Memory and tribal knowledge.** Driven against the demo Gateway on
   2026-12-21: *Show What Nimbus Remembers* says the Gateway keeps no episodic
   memory, twice; *Show Repeated Questions…* shows the status pick on its first
