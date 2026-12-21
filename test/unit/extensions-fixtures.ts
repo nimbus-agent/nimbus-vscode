@@ -12,7 +12,7 @@ export function hit(over: Partial<RegistrySearchHit> = {}): RegistrySearchHit {
     latestBeta: null,
     blocked: false,
     verifiedPublisher: null,
-    quality: { score: 0.87, cases: 15, passed: 13 },
+    quality: { score: 87, cases: 15, passed: 13 },
     ...over,
   };
 }
@@ -24,7 +24,7 @@ export function version(over: Partial<RegistryInfoVersion> = {}): RegistryInfoVe
     publishedAt: "2026-12-01T00:00:00Z",
     packageSizeBytes: 123_456,
     blocked: false,
-    quality: { score: 0.87, cases: 15, passed: 13 },
+    quality: { score: 87, cases: 15, passed: 13 },
     ...over,
   };
 }

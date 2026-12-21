@@ -42,9 +42,13 @@ describe("hitItems", () => {
     expect(item?.description).toBe("com.example.notion · main");
     expect(item?.detail).toContain("stable 1.2.0 · beta 1.3.0-b1");
     expect(item?.detail).toContain("example");
-    expect(item?.detail).toContain("quality 87% (13/15)");
+    expect(item?.detail).toContain("quality 87/100 (13/15)");
   });
 
+  it("quality is the Gateway's 0-100 score, as seen on 12.7.4", () => {
+    const [item] = hitItems([hit({ quality: { score: 100, cases: 7, passed: 7 } })]);
+    expect(item?.detail).toContain("quality 100/100 (7/7)");
+  });
   it("no stable, not scored, blocked", () => {
     const [item] = hitItems([
       hit({ latestStable: null, latestBeta: "2.0.0-b", quality: null, blocked: true }),
