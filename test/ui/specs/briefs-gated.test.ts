@@ -1,7 +1,7 @@
 import { expect } from "chai";
 import { EditorView, ModalDialog, TextEditor, VSBrowser, Workbench } from "vscode-extension-tester";
 
-import { fake } from "../helpers/gateway.js";
+import { fake, modelBoundMethods } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
 import { openFixtureFile } from "../helpers/open-file.js";
 
@@ -98,11 +98,7 @@ describe("briefs through the gate", () => {
     // array longer than one entry and failing the deep-equal below.
     await new Workbench().executeCommand("Nimbus: Why is this here?");
     await (await waitForModal()).pushButton("Send");
-    expect(
-      fake()
-        .requests()
-        .map((r) => r.method),
-    ).to.deep.equal(["agents.why"]);
+    expect(modelBoundMethods()).to.deep.equal(["agents.why"]);
   });
 
   it("sends and renders the brief when the modal is confirmed", async () => {
@@ -112,11 +108,7 @@ describe("briefs through the gate", () => {
     const text = await editor.getText();
     expect(text).to.contain("Who knew");
     expect(text).to.contain("Dana");
-    expect(
-      fake()
-        .requests()
-        .map((r) => r.method),
-    ).to.deep.equal(["agents.ghost"]);
+    expect(modelBoundMethods()).to.deep.equal(["agents.ghost"]);
   });
 
   // VS Code counts lines from 0 and the Gateway counts from 1. This asserts the

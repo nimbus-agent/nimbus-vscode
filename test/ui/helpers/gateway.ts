@@ -5,3 +5,25 @@ export function fake(): FakeGateway {
   if (gw === undefined) throw new Error("fake gateway not started by the runner");
   return gw;
 }
+
+// The calls that reach a model: what the pre-flight gate stands in front of.
+// `agents.whyPeek` is the one `agents.*` read that does not (the blame hover).
+function reachesAModel(method: string): boolean {
+  return (
+    (method.startsWith("agents.") && method !== "agents.whyPeek") || method.startsWith("engine.")
+  );
+}
+
+/**
+ * The model-bound methods the fake has recorded, in order. A connected
+ * extension also polls in the background (connectors, approvals, on call, the
+ * egress badge…), and any of those can land between two clicks; they are not
+ * what a gate spec is asserting about, and the list of them grows with every
+ * feature, so specs keep the model-bound calls rather than drop known pollers.
+ */
+export function modelBoundMethods(): string[] {
+  return fake()
+    .requests()
+    .map((r) => r.method)
+    .filter(reachesAModel);
+}
