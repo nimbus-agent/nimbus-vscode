@@ -3161,6 +3161,11 @@ is not screened (owner ruling 2026-12-15).
 (`src/chat-participant/day-briefs.ts`) answer the on-call brief, *My standup* and
 *How are our services doing?* in the chat turn.
 
+- **Three commands, not one.** Rejected: a single `/brief <name> …`, since VS
+  Code lists slash commands with their descriptions and one opaque command
+  hides what exists; and handing off to the palette as the whole answer, since
+  the point is the answer in the conversation (a button to the palette is kept
+  only where a pick is needed).
 - **Record, not prompt.** `gate.ts` prompts when the *extension* chooses what is
   sent. Here the editor sends only what the user typed (a service, an index item
   id, a window) or nothing (`{}`). Who "you" are is worked out by the Gateway on
