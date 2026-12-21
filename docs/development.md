@@ -610,9 +610,29 @@ incidents. It found and fixed seven defects:
   window, all accepted, the demo answering `none` (1 incident scanned, 0 roots)
   with one gap. The gap line showed the Gateway's category code
   (`pr_files_unknown`) before its detail and now shows the detail only, as the
-  CLI does. Not yet checked: a scheduled run blocked on an approval (it needs a
-  write step that fires), debt with symbols (the demo has no git-aware root), and
-  any `-32601` path (an older Gateway).
+  CLI does. The demo never fires a schedule (its next fire stays in the past),
+  which showed the *due now* row.
+
+  The rest, the same day. A **blocked scheduled run**, on the owner's real
+  Gateway 12.7.4 with the owner's approval: a workflow of a query step and a
+  `jira_comment_add` write step (input `{ "const": … }` bindings, on an issue
+  key that does not exist), scheduled `*/5 * * * *` (the Gateway refuses more
+  often than every 5 minutes), fired and came back `blocked_on_approval` with no
+  write service switched on; the row read `f5-blocked · waiting for you at Post
+  a comment` with a warning icon, and the tab the step and `nimbus workflow
+  resume <run>`. The tab printed the raw status (`blocked_on_approval`); it now
+  reads as words. The run was discarded (`resume <run> --discard`), the workflow
+  deleted before its next fire and the Gateway stopped. An **older Gateway**: a
+  scratch proxy in front of the demo answering `-32601` for
+  `workflow.scheduleList`, `incident.advisory` and `incident.debt` and passing
+  the rest — the Schedules group and *Show Workflow Schedules* saying the
+  Gateway does not list schedules, no advisory row and no advisory sentence in
+  the record tab, debt asking for a window once and then saying the Gateway has
+  none, the second run saying so with no pick; each method refused exactly once
+  per connection. Still not checked: **debt with symbols**, which needs a
+  Gateway with at least two incident records tied to code in a git-aware root —
+  the demo has one incident and no root, and the owner's install has no incident
+  records at all.
 
 ## Conventions
 
