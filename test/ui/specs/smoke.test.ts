@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import { EditorView, VSBrowser, Workbench } from "vscode-extension-tester";
+import { openFixtureFile } from "../helpers/open-file.js";
 
 const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 
@@ -33,7 +34,7 @@ describe("harness smoke", () => {
   // the same discipline every other spec in this suite already uses for a
   // freshly-opened widget.
   it("registers the Nimbus brief commands", async () => {
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile(FIXTURE_FILE);
     const prompt = await new Workbench().openCommandPrompt();
     await prompt.setText(">Nimbus: Why is this here?");
     let labels: string[] = [];

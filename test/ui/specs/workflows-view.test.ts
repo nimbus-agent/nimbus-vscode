@@ -25,6 +25,11 @@ async function openWorkflowsSection(): Promise<CustomTreeSection> {
   const control = await new ActivityBar().getViewControl("Nimbus");
   if (control === undefined) throw new Error("no Nimbus control in the activity bar");
   const view = await control.openView();
+  // The container holds ten views; left open, they squeeze Workflows below the
+  // fold with no room for a row, and findItem only sees rows that are drawn.
+  for (const other of await view.getContent().getSections()) {
+    if ((await other.getTitle()) !== SECTION) await other.collapse();
+  }
   const section = await view.getContent().getSection<CustomTreeSection>(SECTION, CustomTreeSection);
   await section.expand();
   return section;

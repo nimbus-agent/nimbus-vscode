@@ -4,7 +4,7 @@ description: >
   The boundaries and duplicated sites in nimbus-vscode that a change has to
   respect: which `vscode` imports are actually allowed (twelve files, and nothing
   enforces the list), what the egress choke-point test enforces, which test layer
-  runs where and why the ExTester UI suite cannot run in CI, the exact 18 files
+  runs where and what the ExTester UI suite needs to run in CI, the exact 18 files
   that ship in the .vsix and why one directory ships with no guard at all, and
   the five places the Quick Ask preset list is copied.
   Use when asking "does this ship to users", "why didn't my UI test run in CI",
@@ -103,26 +103,23 @@ agent-bound:
 | Layer | Runner / config | Runs in CI? |
 | --- | --- | --- |
 | `test/unit/**/*.test.ts` | vitest, `vitest.config.ts` | **Yes** — Ubuntu + a lean Windows job |
-| `test/ui/**` (8 specs) | mocha via `scripts/run-ui-tests.mjs` + `.mocharc.ui.js` | **No** |
+| `test/ui/**` (8 specs) | mocha via `scripts/run-ui-tests.mjs` + `.mocharc.ui.js` | **Yes** — the `ui-test` job, Ubuntu under Xvfb |
 
-`test/ui` is **typechecked and linted in CI but never executed there**: the root
-`tsconfig.json` includes `test/**/*` (all 16 `test/ui` files enter the program),
-and `biome check .` covers the whole repo. A UI spec is compile-gated, not
-run-gated — green CI says nothing about whether it passes.
-
-Why it can't run in CI: ExTester's `openResources` relies on a CLI "reuse window"
-handshake that never reaches the chromedriver-launched VS Code under headless
-Linux — unfixed upstream (`vscode-extension-tester#506`), see
+`test/ui` runs in CI under `xvfb-run` (the `ui-test` job), which uploads the
+screenshots and VS Code's logs when a case fails. What it needs, each learned
+the hard way on 2026-12-21: files opened through `openFixtureFile` (Quick Open),
+never `openResources`, whose CLI hand-off never reaches the editor under Xvfb
+(`vscode-extension-tester#506`); a fake Gateway that answers what the client
+checks on connect (`session.declareKind` must name a `kind`, or nothing
+connects — `test/unit/ui-fake-gateway.test.ts` guards it); and assertions on
+`modelBoundMethods()`, since a connected extension polls in the background. See
 `docs/development.md` → *UI tests*.
 
-**Three comments used to describe CI wiring that does not exist** — two in
-`run-ui-tests.mjs` (a CI download cache keyed on `VSCODE_VERSION`; a CI `Build`
-step running "immediately before `test:ui` there", which asserts CI *runs the
-suite*) and `esbuild.mjs`'s reference to a `CI/publish-vscode.yml` that was never
-a file here. All three were corrected in the quality sweep. The rule that
-produced them still stands: **no workflow in `.github/` or `.gitlab-ci.yml`
-mentions `test:ui` or `VSCODE_VERSION` at all** — believe the workflows, not a
-comment about them.
+**Believe the workflows, not a comment about them.** Three comments once
+described CI wiring that did not exist (a UI download cache, a `Build` step
+"before `test:ui` there", a `CI/publish-vscode.yml`); all three were removed.
+Today `ci.yml`'s `ui-test` job is the only workflow that runs `test:ui`, and it
+caches nothing: each run downloads the pinned VS Code afresh.
 
 Four things in `run-ui-tests.mjs` that each cost an afternoon to rediscover:
 

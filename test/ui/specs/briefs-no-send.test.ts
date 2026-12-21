@@ -1,8 +1,9 @@
 import { expect } from "chai";
 import { EditorView, InputBox, ModalDialog, VSBrowser, Workbench } from "vscode-extension-tester";
 
-import { fake } from "../helpers/gateway.js";
+import { fake, modelBoundMethods } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
+import { openFixtureFile } from "../helpers/open-file.js";
 
 // validateInput runs on VS Code's own debounce after the input changes, so the
 // message element can still hold the OLD text (here, the prompt itself) for a
@@ -47,33 +48,15 @@ const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 // fixture file — so re-focus it explicitly first, or the sentinel silently
 // has no valid ref and no modal ever appears.
 async function sendSentinel(): Promise<void> {
-  await VSBrowser.instance.openResources(FIXTURE_FILE);
+  await openFixtureFile(FIXTURE_FILE);
   await runCommand("Nimbus: Who knew this code?");
   await (await waitForModal()).pushButton("Send");
-}
-
-// The status bar's connector-health and egress-ledger polls (pollStatusBar in
-// src/extension.ts) run on their own timer regardless of anything a spec
-// does, and can land inside the window between a case's own action and its
-// sendSentinel() call. Both reach no model and are already outside the
-// pre-flight egress gate — same class as searchRanked/agents.whyPeek — so
-// seeing them here is expected background traffic, not a leak. Filtering
-// them out keeps the "sends nothing but the sentinel" guarantee honest: any
-// genuine gate-relevant (model-bound) call still shows up and fails the
-// assertion below loudly.
-const UNGATED_BACKGROUND_METHODS = new Set(["connector.listStatus", "egress.head"]);
-
-function gateRelevantMethods(): string[] {
-  return fake()
-    .requests()
-    .map((r) => r.method)
-    .filter((m) => !UNGATED_BACKGROUND_METHODS.has(m));
 }
 
 describe("briefs that never send", () => {
   before(async () => {
     await VSBrowser.instance.waitForWorkbench();
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile(FIXTURE_FILE);
   });
 
   // Reset AFTER each case, not before: a failing test leaves the fake's state
@@ -113,13 +96,13 @@ describe("briefs that never send", () => {
     // fixture file — without this, the retry sees no active file editor and
     // the prefill assertion below fails for a reason that has nothing to do
     // with what this case is testing.
-    await VSBrowser.instance.openResources(FIXTURE_FILE);
+    await openFixtureFile(FIXTURE_FILE);
     await runCommand("Nimbus: Is this idle?");
     const input = await InputBox.create();
     expect(await input.getText()).to.equal("src/session.ts");
     await input.cancel();
     await sendSentinel();
-    expect(gateRelevantMethods()).to.deep.equal(["agents.ghost"]);
+    expect(modelBoundMethods()).to.deep.equal(["agents.ghost"]);
   });
 
   it("rejects a negative idle-days value with an inline message", async () => {
@@ -133,7 +116,7 @@ describe("briefs that never send", () => {
     expect(message).to.contain("whole number of days");
     await days.cancel();
     await sendSentinel();
-    expect(gateRelevantMethods()).to.deep.equal(["agents.ghost"]);
+    expect(modelBoundMethods()).to.deep.equal(["agents.ghost"]);
   });
 
   it("accepts a blank idle-days value", async () => {
@@ -161,7 +144,7 @@ describe("briefs that never send", () => {
     const days = await InputBox.create();
     await days.cancel();
     await sendSentinel();
-    expect(gateRelevantMethods()).to.deep.equal(["agents.ghost"]);
+    expect(modelBoundMethods()).to.deep.equal(["agents.ghost"]);
   });
 
   it("cancels preflight when the namespace is left empty", async () => {
@@ -173,6 +156,6 @@ describe("briefs that never send", () => {
     await ns.setText("");
     await ns.confirm();
     await sendSentinel();
-    expect(gateRelevantMethods()).to.deep.equal(["agents.ghost"]);
+    expect(modelBoundMethods()).to.deep.equal(["agents.ghost"]);
   });
 });
