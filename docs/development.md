@@ -86,13 +86,30 @@ chromedriver (~200 MB, cached into the gitignored `test-resources/`); later
 runs reuse the cache. It rebuilds the extension itself before running, so it
 always exercises the current `src/`, not a stale `dist/`.
 
-**Local-only for now.** CI does not run this suite. ExTester's `openResources`
-relies on a CLI "reuse window" handshake that does not reach the
-chromedriver-launched VS Code instance on headless Linux under xvfb — a known,
-unfixed upstream limitation
-([redhat-developer/vscode-extension-tester#506](https://github.com/redhat-developer/vscode-extension-tester/issues/506)).
-A follow-up will wire CI back up once a workaround is verified against a real
-run.
+**In CI.** The `ui-test` job in `ci.yml` runs it under `xvfb-run -a` on Ubuntu
+and, when a case fails, uploads ExTester's screenshots and VS Code's logs
+(the extension's own output channel among them) as the `ui-test-screenshots`
+artifact. Three things kept it out of CI until 2026-12-21, and each is a rule
+for new specs:
+
+- **Open files with `openFixtureFile`** (`test/ui/helpers/open-file.ts`), never
+  `VSBrowser.openResources`: that hands the path to the running editor through
+  its command line, which never arrives under Xvfb
+  ([redhat-developer/vscode-extension-tester#506](https://github.com/redhat-developer/vscode-extension-tester/issues/506)).
+  The helper goes through Quick Open instead.
+- **The fake Gateway must answer what the client checks on connect.** The
+  extension declares itself an `editor` as its first frame and the client
+  refuses an answer without a `kind`; the fake's generic `{}` left every spec
+  disconnected, on Windows too, so most specs had been failing on every
+  platform. `test/unit/ui-fake-gateway.test.ts` now opens the extension's own
+  connection against the fake.
+- **Assert on model-bound calls** (`modelBoundMethods()` in
+  `test/ui/helpers/gateway.ts`), not on everything recorded: a connected
+  extension polls connectors, approvals, on call and more in the background.
+  And a spec reading a Nimbus view's rows collapses the container's other
+  views first — there are ten, and a squeezed pane draws no rows.
+
+`UI_SPECS=<name> bun run test:ui` runs one spec (`workflows-view`, say).
 
 **What it does not cover:** the `@nimbus` chat participant — including
 `/blast`'s basename redaction — because ExTester 8.28.0 ships no Chat-view

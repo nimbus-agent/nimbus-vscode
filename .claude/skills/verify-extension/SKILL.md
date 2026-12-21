@@ -43,11 +43,10 @@ and no-send paths (`Why is this here?` / `Who knew this code?` / `Team huddle` /
 `Is this idle?` / `Safe to deploy?`), the context panel, Ask attachments,
 *Show Last Outbound Payload* after a gated send, and the Workflows view plus the
 run and cancel surface (see
-[`docs/development.md`](../../../docs/development.md#ui-tests)). This suite
-is **local-only** — it does not run in CI (an unfixed upstream ExTester
-limitation breaks its folder-open handshake under headless Linux) — so run it
-yourself with `bun run test:ui` before relying on it. A green local run means
-those flows got a real-VS-Code pass on your machine; it does not replace the
+[`docs/development.md`](../../../docs/development.md#ui-tests)). CI runs
+this suite (the `ui-test` job, under Xvfb), and `bun run test:ui` runs it
+locally; `UI_SPECS=<name>` narrows it to one spec. A green run means those flows
+got a real-VS-Code pass; it does not replace the
 manual pass below for anything it doesn't cover, and it does **not** cover the
 `@nimbus` chat participant at all (no Chat-view page object exists to drive
 it); that surface is still manual-only.

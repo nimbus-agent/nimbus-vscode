@@ -117,7 +117,8 @@ jobs:
         run: bun run check-vsix-contents
 
   # The ExTester/Selenium suite against a real VS Code and the fake Gateway,
-  # under a virtual display.
+  # under a virtual display. What a spec needs to pass here (Quick Open rather
+  # than openResources, model-bound assertions) is in docs/development.md.
   ui-test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

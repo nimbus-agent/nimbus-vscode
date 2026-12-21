@@ -1,10 +1,9 @@
 // Compiles the UI specs, starts the fake Gateway, runs ExTester against the
 // fixture workspace, and always stops the fake.
 //
-// The VS Code version is pinned HERE and nowhere else — there is nothing to
-// keep it in step with, because no workflow runs this suite: it is local-only
-// (see docs/development.md → "UI tests" for the upstream ExTester limitation).
-// The pin still matters locally, so two developers download the same editor.
+// The VS Code version is pinned HERE and nowhere else, so CI's `ui-test` job
+// and every developer download the same editor (see docs/development.md →
+// "UI tests").
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
