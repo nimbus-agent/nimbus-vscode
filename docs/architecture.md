@@ -1846,7 +1846,10 @@ troubleshooter that hangs on the half-broken Gateway it is opened for.
   every other call in flight. A row is about 220 bytes with its summary capped
   at 256 on the Gateway, so 5,000 rows passed 1 MB on a real ledger with a busy
   day of syncs (the F5 round of 2026-12-15: Audit, Sessions, Incidents and the
-  catalog all failed with *Message exceeds 1MB line limit*). No row count is a
+  catalog all failed with *Message exceeds 1MB line limit*). The client cannot
+  fail only that call: the wire spec (`framing.md` §7, nimbus-sdk) makes an
+  oversized frame terminal for the stream on purpose, and forbids the sender
+  from writing one (§6), so the fix is a Gateway ask. No row count is a
   hard bound, since the Gateway cuts a summary at 256 characters, not bytes, and
   leaves some uncut; at 500 a reply passes 1 MB only if rows average over 2 KB.
   Never an empty view for a ledger with rows. The limit is clamped to 499, the most a complete window can
