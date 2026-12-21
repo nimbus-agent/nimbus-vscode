@@ -966,7 +966,10 @@ export function activateWithDeps(
   // has nothing for this workspace", which is a different and much less
   // actionable fact.
   const attachPicker = async (): Promise<void> => {
-    const ctl = ensureChatController();
+    // Unfocused, as Search's attach button opens it: a panel created with
+    // focus takes it as its webview loads, which closes the Quick Pick shown
+    // below. Attaching reveals the panel, with focus, once a pick is made.
+    const ctl = ensureChatController({ preserveFocus: true });
     if (ctl === undefined) return;
     // A literal exclude glob, not `undefined`: passing `undefined` here falls
     // back to the user's `files.exclude` setting, whose out-of-the-box default
