@@ -114,10 +114,12 @@ export function createShareCommands(deps: ShareCommandDeps): {
           return;
         }
         if (res.shares.length === 0) {
-          void deps.info(
-            "You have no current shares. Expired ones are listed with Include expired.",
-          );
-          return;
+          // With nothing current there is no pick to carry the Include expired
+          // row, so the message carries it as a button.
+          const choice = await deps.info("You have no current shares.", INCLUDE_EXPIRED);
+          if (choice !== INCLUDE_EXPIRED) return;
+          expired = true;
+          continue;
         }
         type Item = { label: string; description: string; detail: string; share?: ShareRecord };
         const items: Item[] = [...shareItems(res.shares, deps.now())];

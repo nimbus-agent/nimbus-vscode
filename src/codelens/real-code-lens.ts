@@ -116,8 +116,11 @@ function declaresFunction(range: { start: Point; end: Point }, source: SourceTex
 // reports type members — a call's type arguments, an `as`/`satisfies` type, a
 // class expression's members, all children of a variable — as Property, and
 // `h: () => void` starts exactly like a value. An object-literal member with a
-// function value already arrives as a Method, so it needs no rule here.
-type LensContext = "class" | "none";
+// function value already arrives as a Method, so it needs no rule here. A
+// TypeScript interface's members are signatures with no body, so "interface"
+// lenses none of them; that rule needs `source`, which only JavaScript and
+// TypeScript have — a Java or C# interface method may have a body.
+type LensContext = "class" | "interface" | "none";
 
 type Span = { start: Point; end: Point };
 
@@ -166,6 +169,7 @@ function kindOf(
   context: LensContext = "none",
 ): SymbolKindName {
   const named = kindName(kind);
+  if (context === "interface" && source !== undefined) return "other";
   if (named !== "other" || source === undefined) return named;
   if (isMember(kind)) {
     return context === "class" && classFieldIsFunction(range, source) ? "method" : "other";
@@ -221,9 +225,15 @@ function toNode(
       s.children,
       container === "" ? s.name : `${container}.${s.name}`,
       source,
-      s.kind === vscode.SymbolKind.Class ? "class" : "none",
+      contextOf(s.kind),
     ),
   };
+}
+
+function contextOf(kind: unknown): LensContext {
+  if (kind === vscode.SymbolKind.Class) return "class";
+  if (kind === vscode.SymbolKind.Interface) return "interface";
+  return "none";
 }
 
 /** DocumentSymbol[] | SymbolInformation[] | undefined → plain nodes; junk entries are skipped. */
