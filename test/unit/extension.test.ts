@@ -295,6 +295,8 @@ interface Captured {
   postedToWebview: unknown[];
   panelRevealedCount: number;
   panelRevealOpts: Array<{ preserveFocus?: boolean } | undefined>;
+  /** The options of every `createOrReveal` call, the panel's creation included. */
+  panelOpenOpts: Array<{ preserveFocus?: boolean } | undefined>;
   // Lets a test invoke the chat panel's onDispose listeners directly (the same
   // way a real webview panel firing onDidDispose would), without exposing the
   // panel object itself.
@@ -571,6 +573,7 @@ function makeFixture(opts: {
   let panelCreated = false;
   let panelRevealed = 0;
   const panelRevealOpts: Array<{ preserveFocus?: boolean } | undefined> = [];
+  const panelOpenOpts: Array<{ preserveFocus?: boolean } | undefined> = [];
   const chatPanel: ChatPanel = {
     reveal: (revealOpts) => {
       panelRevealed += 1;
@@ -794,7 +797,8 @@ function makeFixture(opts: {
     openClient: opts.openClient ?? makeFakeClient(),
     autoStarter: opts.autoStarter ?? okAutoStarter,
     chatPanelFactory: () => ({
-      createOrReveal: () => {
+      createOrReveal: (openOpts?: { preserveFocus?: boolean }) => {
+        panelOpenOpts.push(openOpts);
         panelCreated = true;
         return chatPanel;
       },
@@ -880,6 +884,7 @@ function makeFixture(opts: {
     webviewMessageHandlers,
     postedToWebview,
     panelRevealOpts,
+    panelOpenOpts,
     get panelRevealedCount(): number {
       return panelRevealed;
     },
@@ -2194,6 +2199,24 @@ describe("activateWithDeps", () => {
     const items = showQuickPick.mock.calls[0]?.[0] as Array<{ label: string }>;
     expect(items.some((i) => i.label === "$(file) src/a.ts")).toBe(true);
     expect(items.some((i) => i.label === "$(database) Q3 Deck")).toBe(true);
+  });
+
+  // The picker is shown while the panel it opens is still loading: a panel
+  // created WITH focus takes it as its webview loads, and a Quick Pick that
+  // loses focus closes, so the picker vanished before the user (or the UI
+  // suite, which caught it) could choose. The panel opens beside, unfocused.
+  test("nimbus.attachContext opens the Ask panel without taking the picker's focus", async () => {
+    const f = makeFixture({
+      workspaceFolders: [{ uri: { fsPath: "/home/dev/proj" } }],
+      findFilesResult: [{ fsPath: "/home/dev/proj/src/a.ts" }],
+      openClient: makeFakeClient({ searchRanked: async () => [] } as never),
+      quickPickAnswers: [undefined],
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.attachContext")();
+
+    expect(f.panelOpenOpts).toEqual([{ preserveFocus: true }]);
   });
 
   // Degraded state the attach design requires: "searchRanked throws while
