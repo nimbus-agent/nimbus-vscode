@@ -350,7 +350,13 @@ export interface RawParticipantBriefClient {
   agentsCatchup(p?: CatchupParams, o?: { timeoutMs?: number }): Promise<CatchupBrief>;
   agentsExpert(p: ExpertParams, o?: { timeoutMs?: number }): Promise<ExpertBrief>;
   agentsImpact(p: ImpactParams, o?: { timeoutMs?: number }): Promise<ImpactBrief>;
+  agentsOncall(p?: OncallParams, o?: { timeoutMs?: number }): Promise<OncallBrief>;
+  agentsStandup(p?: StandupParams, o?: { timeoutMs?: number }): Promise<StandupBrief>;
+  agentsExcellence(p?: ExcellenceParams, o?: { timeoutMs?: number }): Promise<ExcellenceBrief>;
 }
+
+/** The palette's wait for the same three briefs: they can take a model's time. */
+export const PARTICIPANT_DAY_TIMEOUT_MS = 120_000;
 
 /** No progressTitle: the chat turn already renders its own progress. */
 export type ParticipantBrief<P, B> = (p: P, meta: EgressMeta) => Promise<B>;
@@ -359,6 +365,9 @@ export interface ParticipantBriefs {
   catchup: ParticipantBrief<CatchupParams, CatchupBrief>;
   expert: ParticipantBrief<ExpertParams, ExpertBrief>;
   impact: ParticipantBrief<ImpactParams, ImpactBrief>;
+  oncall: ParticipantBrief<OncallParams, OncallBrief>;
+  standup: ParticipantBrief<StandupParams, StandupBrief>;
+  excellence: ParticipantBrief<ExcellenceParams, ExcellenceBrief>;
 }
 
 export function gateRawParticipantBriefs(
@@ -371,11 +380,33 @@ export function gateRawParticipantBriefs(
     gate.record("participant", JSON.stringify(p, null, 2), meta);
     return call(p);
   };
+  const day = { timeoutMs: PARTICIPANT_DAY_TIMEOUT_MS };
 
   return {
     catchup: (p, meta) => run((q: CatchupParams) => client.agentsCatchup(q), p, meta),
     expert: (p, meta) => run((q: ExpertParams) => client.agentsExpert(q), p, meta),
     impact: (p, meta) => run((q: ImpactParams) => client.agentsImpact(q), p, meta),
+    // The day briefs: the wire object is built from named fields, so nothing the
+    // ledger did not record can ride along.
+    oncall: (p, meta) => {
+      const wire: OncallParams = {
+        ...(p.incidentId === undefined ? {} : { incidentId: p.incidentId }),
+        ...(p.service === undefined ? {} : { service: p.service }),
+      };
+      return run((q: OncallParams) => client.agentsOncall(q, day), wire, meta);
+    },
+    standup: (p, meta) => {
+      const wire: StandupParams = { ...(p.sinceMs === undefined ? {} : { sinceMs: p.sinceMs }) };
+      return run((q: StandupParams) => client.agentsStandup(q, day), wire, meta);
+    },
+    excellence: (p, meta) => {
+      const wire: ExcellenceParams = {
+        ...(p.service === undefined ? {} : { service: p.service }),
+        ...(p.team === undefined ? {} : { team: p.team }),
+        ...(p.windowDays === undefined ? {} : { windowDays: p.windowDays }),
+      };
+      return run((q: ExcellenceParams) => client.agentsExcellence(q, day), wire, meta);
+    },
   };
 }
 
@@ -521,4 +552,109 @@ export function gateTeamDayBriefs(
       return run(wire, meta, title, (c) => c.agentsExcellence(wire, options));
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Compare agents: one prompt, several agents.
+//
+// One preview for the one text every agent receives (kind "compare", which
+// always prompts), then one client — resolved after the preview, as the
+// pre-mortem's is — for every call, in parallel, each settled on its own. The
+// runner owns the cancellable progress: a cancel returns "cancelled" at once and
+// the calls already sent run on, their settlements unobserved.
+
+export const FAN_OUT_TIMEOUT_MS = 120_000;
+
+export type FanOutResult =
+  | { agent: string | undefined; ok: true; value: unknown; ms: number }
+  | { agent: string | undefined; ok: false; error: unknown; ms: number };
+
+export interface RawFanOutClient {
+  agentInvoke(
+    input: string,
+    opts: { stream: boolean; agent?: string; timeoutMs?: number },
+  ): Promise<unknown>;
+}
+
+export type CancellableRunner = <R>(
+  title: string,
+  body: (cancelled: () => boolean) => Promise<R>,
+) => Promise<R | "cancelled">;
+
+export type GatedFanOut = (
+  input: string,
+  agents: readonly (string | undefined)[],
+  meta: EgressMeta,
+  progressTitle: string,
+) => Promise<FanOutResult[] | "cancelled">;
+
+export function gateRawFanOut(
+  getClient: () => RawFanOutClient | undefined,
+  gate: EgressGate,
+  run: CancellableRunner,
+  now: () => number,
+): GatedFanOut {
+  return async (input, agents, meta, progressTitle) => {
+    if ((await gate.check("compare", input, meta)) === "cancel") throw new EgressCancelled();
+    const client = getClient();
+    if (client === undefined) throw new GatewayNotConnected();
+    return run(progressTitle, () =>
+      Promise.all(
+        agents.map(async (agent): Promise<FanOutResult> => {
+          const opts =
+            agent === undefined
+              ? { stream: false, timeoutMs: FAN_OUT_TIMEOUT_MS }
+              : { stream: false, agent, timeoutMs: FAN_OUT_TIMEOUT_MS };
+          const start = now();
+          try {
+            const value = await client.agentInvoke(input, opts);
+            return { agent, ok: true, value, ms: now() - start };
+          } catch (error) {
+            return { agent, ok: false, error, ms: now() - start };
+          }
+        }),
+      ),
+    );
+  };
+}
+
+/**
+ * A {@link CancellableRunner} over a progress runner that hands the body a
+ * cancellation token: a cancel resolves `"cancelled"` at once, the body's later
+ * settlement is ignored, and the listener is disposed either way.
+ */
+export function cancellableRunnerFrom(
+  runWithToken: <R>(
+    title: string,
+    body: (token: { onCancellationRequested(cb: () => void): { dispose(): void } }) => Promise<R>,
+  ) => Promise<R>,
+): CancellableRunner {
+  return <R>(title: string, body: (cancelled: () => boolean) => Promise<R>) =>
+    runWithToken<R | "cancelled">(
+      title,
+      (token) =>
+        new Promise<R | "cancelled">((resolve, reject) => {
+          let done = false;
+          const sub = token.onCancellationRequested(() => {
+            if (done) return;
+            done = true;
+            sub.dispose();
+            resolve("cancelled");
+          });
+          body(() => done).then(
+            (v) => {
+              if (done) return;
+              done = true;
+              sub.dispose();
+              resolve(v);
+            },
+            (e: unknown) => {
+              if (done) return;
+              done = true;
+              sub.dispose();
+              reject(e);
+            },
+          );
+        }),
+    );
 }

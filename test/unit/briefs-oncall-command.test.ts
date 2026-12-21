@@ -487,3 +487,24 @@ describe("errors", () => {
     expect(t.opened).toHaveLength(0);
   });
 });
+
+describe("the shared refusal sentences", () => {
+  it("maps the Gateway's on-call refusals, and nothing else", async () => {
+    const { oncallRefusal, ONCALL_TIMEOUT_MESSAGE } = await import(
+      "../../src/briefs/oncall-command.js"
+    );
+    const r = oncallRefusal("ERR_ONCALL_NO_ACTIVE_INCIDENT", { service: "pay" });
+    expect(r?.kind).toBe("info");
+    expect(r?.message).toContain("pay");
+    expect(oncallRefusal("ERR_ONCALL_IDENTITY_UNRESOLVED", {})?.kind).toBe("warn");
+    expect(oncallRefusal("ERR_OTHER", {})).toBeUndefined();
+    expect(oncallRefusal(undefined, {})).toBeUndefined();
+    expect(ONCALL_TIMEOUT_MESSAGE).toBe("The on-call brief did not answer within 2 minutes.");
+  });
+
+  it("exports the standup identity token and the undeclared phrase", async () => {
+    const m = await import("../../src/briefs/team-day-commands.js");
+    expect(m.STANDUP_IDENTITY_TOKEN).toBe("ERR_STANDUP_IDENTITY_UNRESOLVED");
+    expect(m.NOT_DECLARED).toBe("is not a declared service");
+  });
+});

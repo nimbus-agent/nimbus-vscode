@@ -204,49 +204,10 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
-- **`/standup` and `/excellence` in the `@nimbus` participant**, and streamed briefs —
-  the three team-day briefs run from the palette and the Agents view only, as a
-  gated call whose reply arrives whole.
-- **Raw SQL query panel** — revisits the no-raw-SQL rule deliberately, with
-  `no-raw-sql-guard.test.ts` changed on purpose, not worked around.
-- **A lens on arrow-function consts** — TypeScript reports
-  `const f = () => {}` as a variable, so it gets neither the *Ask Nimbus* lens
-  nor *Attach Enclosing Function to Ask* (found 2026-12-14). Treating a
-  variable whose initialiser is a function as a candidate needs a check of
-  the initialiser that the symbol provider does not give, so it needs its own
-  design.
-- **Compare agents** — ask several agents the same question and diff the answers
-  (`agentInvoke` fan-out).
-- **Workflow authoring** — `workflowSave` / `workflowDelete` exist, but
-  `steps_json` is opaque to the gateway at save time, so a malformed workflow
-  saves cleanly and fails only when it runs. Needs its own validation design
-  first.
-- **Marketplace, browse-only** · *reachable* — `registry.list` / `search` / `info`; install is
-  a copied `nimbus extension install` command.
-- **Schedules and standing rules, read-only** · *reachable* — `standing.list` / `show` /
-  `fires` / `suggestions` in the Workflows view; creating or resuming a rule
-  stays at the terminal.
-- **Memory and tribal knowledge** · *reachable* — `memory.list`, `tribal.list`.
-- **Cost of a service** · *reachable* — `cost.why` beside the service in the panel; the
-  cost-to-change join itself is [N7](#phase-n7--the-cost-pack).
-- **More of an incident, read-only** · *reachable* — `incident.debt` and the advisory
-  status, the cascade groups, cleared findings (`all`) and older versions of a
-  timeline (`version`). The Incidents tabs read none of them today; the cascade's
-  Markdown is shown when the record carries it.
-- **`/oncall` in the `@nimbus` participant, and a streamed on-call brief** · *reachable* —
-  the participant has no on-call command, and the brief is one gated call that
-  answers whole, as the other briefs do.
-- **Who is on call, by service** · *reachable* — `oncall.now({ service })` for one
-  service's rotation, beside the service in the panel and in the Show Who Is On
-  Call tab. The chip and the tab read every schedule today.
-- **Share a session or an answer** · *reachable* — `share.create` and its reads; sending it is
-  an outbound action, so it goes through the pre-flight gate.
-
-## Part 2 — Needs a client release
-
-Empty. `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every method this part
-held, so its phases moved to [Part 1](#part-1--no-new-gateway-and-no-new-client)
-with their numbers, and its *Later* items joined [Later (Part 1)](#later-part-1).
+Nothing left here: schedules and an incident's debt and advisory status shipped
+on 2026-12-21, on client 0.27.0. Opening a debt symbol's file from the tab is a
+possible next step; it would need the secret scan's containment checks, since
+its root is a path on the Gateway's machine.
 
 ## Part 3 — Needs gateway work
 
@@ -310,9 +271,14 @@ which owns the width of the client surface.
 
 | Ask | For |
 | --- | --- |
+| A typed cascade group on `incident.list({ cascade: true })` (today each group is passed through untyped, so the editor shows it fenced) | *Show Open Cascade* |
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
+| A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
+| A typed `share.approvalRequest`, and an editor-safe way to answer it, with the redacted share it asks about | Creating a share from the editor |
+| A conditional `workflow.save` (an expected `updated_at`), so a save cannot overwrite an edit made between the editor's read and its write | *Save Workflow from This Editor* (today: read again just before saving) |
+| A `workflow.save` that can keep the existing schedule, for a connection allowed to save but not to schedule | *Save Workflow from This Editor* (today: a save removes the schedule, and the modal says so) |
 | A reply over the 1 MB line limit failing only its own call, not the whole connection (today the reader latches and every call in flight fails with it; seen 2026-12-15, when one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together) | Every view |
 
 `@nimbus-dev/client` 0.26.0 (2026-12-14) typed every other method the earlier table
@@ -322,6 +288,7 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 
 | Ask | For |
 | --- | --- |
+| A share consent something can answer: on 12.7.4 neither the CLI nor the desktop app listens for `share.approvalRequest`, so `nimbus share create` waits out the 120 s owner prompt and is rejected; plus a connection-kind gate on `share.approvalRespond`, and `--out` resolved against the caller's directory rather than the Gateway's | Creating a share at all, then from the editor |
 | The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
 | `commandLine` returned from a connector status call | [An MCP connector's command line](#an-ask-of-the-gateway) |
 | Pre-review before the pull request is indexed (today the PR must be open and synced) | *Pre-review Your Branch's Pull Request* |
@@ -343,6 +310,8 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | The Jira connector moving to `/rest/api/3/search/jql`: Atlassian removed `/rest/api/3/search`, so every sync fails with HTTP 410 and no Jira epic can be indexed (seen 2026-12-15 on 12.7.4; Gateway main still calls the old endpoint) | *Pre-mortem an Epic…* on a Jira epic |
 | A way to bind an epic, or a tracker project, to a declared service: the pre-mortem takes services only from the epic's child issues' linked pull requests (or a `services` override the editor never sends), so a new epic with no linked PRs proposes no watchers | *Pre-mortem an Epic…* |
 | A drift check that runs on a refresh-only plan whose drift is an object deleted outside Terraform (seen 2026-12-15 on 12.7.4 with Terraform 1.17 and a `local_file` edited by hand: *prepare: the prepare reply cannot be shown*, though the plan's JSON meets the plan preview's own rules) | *Show IaC Drift*, the *Infrastructure drift* row |
+| `agent.invoke` (and `engine.askStream`) honouring `agent`, or refusing an id it does not know: 12.7.4 ignores it — no agent, `oncall` and `no-such-agent` each answered from the same prompt (seen 2026-12-21) | *Compare Agents…*, *Ask*'s `nimbus.askAgent`, the Agents view's chat scopes |
+| Demo data that gives `incident.debt` something to list: at least two incident records tied, through pull requests whose changed files are indexed, to the same symbols in a small seeded git repository the demo reads as a root (today the demo has one incident and no git-aware root, so debt answers `none`; seen 2026-12-21 on 12.7.4, and no release since changes it) | *Show Incident Debt…*: a real-editor check of a tab with symbols, which no available Gateway can give |
 | `nimbus start` keeping its state file when another launcher binds the pipe first (seen 2026-12-15: the Gateway that won the race served the editor, but the CLI said *not running* until `gateway.json` was rewritten by hand) | Troubleshooting a restart |
 
 Every earlier ask — Nimbus

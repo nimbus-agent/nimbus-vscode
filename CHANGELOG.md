@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.33.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.32.0...v0.33.0) (2026-12-21)
+
+
+### Features
+
+* **codelens:** a lens on arrow-function consts ([#202](https://github.com/nimbus-agent/nimbus-vscode/issues/202)) ([432a15d](https://github.com/nimbus-agent/nimbus-vscode/commit/432a15ddc9adb48bedaff8030f1269b014b07502))
+* **codelens:** Ask Nimbus lens on class fields holding a function ([#213](https://github.com/nimbus-agent/nimbus-vscode/issues/213)) ([4113f1c](https://github.com/nimbus-agent/nimbus-vscode/commit/4113f1c9fede17b6882dcda6c4c20abd1acafe5a))
+* **compare:** ask several agents the same question and diff the answers ([#211](https://github.com/nimbus-agent/nimbus-vscode/issues/211)) ([d8b3715](https://github.com/nimbus-agent/nimbus-vscode/commit/d8b3715ba2d6d42065ccb943304d8878d5a7cbfe))
+* **cost:** the cost of a service in the context panel ([#203](https://github.com/nimbus-agent/nimbus-vscode/issues/203)) ([f339ef4](https://github.com/nimbus-agent/nimbus-vscode/commit/f339ef4d822c5b9d03bebec056394ff789687f11))
+* **extensions:** browse Nimbus extensions, read-only ([#208](https://github.com/nimbus-agent/nimbus-vscode/issues/208)) ([e28ae7f](https://github.com/nimbus-agent/nimbus-vscode/commit/e28ae7fe0aaed9084146f44bd6f953543749eff0))
+* **incidents:** earlier timelines, cleared findings and the open cascade ([#204](https://github.com/nimbus-agent/nimbus-vscode/issues/204)) ([ecb8a69](https://github.com/nimbus-agent/nimbus-vscode/commit/ecb8a6977b48558e7182790a2681388393aa1cd3))
+* **memory:** show what Nimbus remembers and the repeated questions ([#207](https://github.com/nimbus-agent/nimbus-vscode/issues/207)) ([266f293](https://github.com/nimbus-agent/nimbus-vscode/commit/266f29348f73a87b9b099fcb3c621239035b8aab))
+* **oncall:** who is on call, by service ([#197](https://github.com/nimbus-agent/nimbus-vscode/issues/197)) ([b7ec3b5](https://github.com/nimbus-agent/nimbus-vscode/commit/b7ec3b50600f27d0e42fac8fac952f00527b161e))
+* **participant:** /oncall, /standup and /excellence in [@nimbus](https://github.com/nimbus) ([#205](https://github.com/nimbus-agent/nimbus-vscode/issues/205)) ([92c4b27](https://github.com/nimbus-agent/nimbus-vscode/commit/92c4b27ad473fe727486bb693278dc90f2af943f))
+* read-only workflow schedules, incident advisory status and incident debt ([#218](https://github.com/nimbus-agent/nimbus-vscode/issues/218)) ([0e6c1c1](https://github.com/nimbus-agent/nimbus-vscode/commit/0e6c1c15af7c715ed41e77c73a4bd1271933a447))
+* **share:** read signed shares and verify a share file ([#209](https://github.com/nimbus-agent/nimbus-vscode/issues/209)) ([5e7c444](https://github.com/nimbus-agent/nimbus-vscode/commit/5e7c44483edf1bce9555a5279cfc4beb4652b8bd))
+* **standing:** standing approvals in the Workflows view, read-only ([#206](https://github.com/nimbus-agent/nimbus-vscode/issues/206)) ([4f07ace](https://github.com/nimbus-agent/nimbus-vscode/commit/4f07ace7319349e1ad63f08aa84a93b8440ba209))
+* **workflows:** open, save and delete workflows from the editor ([#210](https://github.com/nimbus-agent/nimbus-vscode/issues/210)) ([f083106](https://github.com/nimbus-agent/nimbus-vscode/commit/f0831067f6d8d5cb81877a2527d7225b7607ef11))
+
+
+### Bug Fixes
+
+* **extensions:** show quality on the Gateway's 0-100 scale ([#216](https://github.com/nimbus-agent/nimbus-vscode/issues/216)) ([b682e22](https://github.com/nimbus-agent/nimbus-vscode/commit/b682e2206376e78e2ada6307c22bcb0d8ac7daa7))
+* findings of the 2026-12-21 real-editor round ([#214](https://github.com/nimbus-agent/nimbus-vscode/issues/214)) ([12676b4](https://github.com/nimbus-agent/nimbus-vscode/commit/12676b4084802c8ee601df34445663bfe53ee1aa))
+* say Compare's agent choice may not apply; retire four finished specs ([#217](https://github.com/nimbus-agent/nimbus-vscode/issues/217)) ([504c29f](https://github.com/nimbus-agent/nimbus-vscode/commit/504c29feda6a58e4dc93d03dcfcc7e3c1261e0c6))
+* **workflows:** show a schedule's last run status as words ([#219](https://github.com/nimbus-agent/nimbus-vscode/issues/219)) ([dcbcaf7](https://github.com/nimbus-agent/nimbus-vscode/commit/dcbcaf7e6028a24a8bcbdd4b5e06f343665b5f15))
+
 ## [0.32.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.31.0...v0.32.0) (2026-12-16)
 
 

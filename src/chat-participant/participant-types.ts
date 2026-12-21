@@ -9,6 +9,7 @@ import type {
 } from "@nimbus-dev/client";
 import type { ParticipantBriefs } from "../egress/gated-client.js";
 import type { Logger } from "../logging.js";
+import type { UnsupportedLatch } from "../rpc-errors.js";
 
 // A code file attached to a turn — an explicit #file reference (free-form) or the
 // active editor's selection/whole file (slash commands). The adapter resolves
@@ -24,7 +25,14 @@ export interface AttachedFile {
 // Stage 2b: the ops vocabulary. The Copilot three (explain/fix/test) were
 // retired to quick-ask presets — a local-first client does not compete on
 // model quality; it competes on private cross-service context.
-export type ParticipantCommand = "incident" | "deploys" | "owns" | "blast";
+export type ParticipantCommand =
+  | "incident"
+  | "deploys"
+  | "owns"
+  | "blast"
+  | "oncall"
+  | "standup"
+  | "excellence";
 
 export interface ParticipantRequest {
   prompt: string; // user free text (may be empty for a bare slash command)
@@ -79,6 +87,11 @@ export interface ParticipantDeps {
   citationLimit: number;
   reconnectCommand: string; // e.g. "nimbus.troubleshootConnection"
   log: Logger;
+  /** The day briefs share the palette's per-connection latch. */
+  latch: UnsupportedLatch;
+  now(): number;
+  /** Links in a brief open only through this. */
+  safeUrl(u: string): string | undefined;
 }
 
 // The pure handler returns the resolved session id; the adapter maps it onto

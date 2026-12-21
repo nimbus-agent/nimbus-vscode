@@ -12,13 +12,29 @@ import {
 
 const VIEW = "nimbus.incidentsView";
 const ROW_WHEN = `view == ${VIEW} && viewItem =~ /^nimbus\\.incident/`;
-const PAGERDUTY_WHEN = `view == ${VIEW} && viewItem == nimbus.incident.pagerduty`;
+const PAGERDUTY_WHEN = `view == ${VIEW} && viewItem =~ /^nimbus\\.incident\\.pagerduty/`;
+const SERVICE_WHEN = `view == ${VIEW} && viewItem =~ /^nimbus\\.incident.*\\.service$/`;
+const VALUES = [
+  "nimbus.incident",
+  "nimbus.incident.service",
+  "nimbus.incident.pagerduty",
+  "nimbus.incident.pagerduty.service",
+];
+/** The regex literal at the end of a `when` clause, as VS Code would read it. */
+const whenRegex = (when: string): RegExp => {
+  const m = /=~ \/(.*)\/$/.exec(when);
+  if (m?.[1] === undefined) throw new Error(`no regex in ${when}`);
+  return new RegExp(m[1]);
+};
 
 // id, title, icon (or none).
 const COMMANDS: ReadonlyArray<readonly [string, string, string | undefined]> = [
   ["nimbus.showIncidentRecord", "Show Incident Record", undefined],
   ["nimbus.showIncidentTimeline", "Show Incident Timeline", undefined],
   ["nimbus.showIncidentFindings", "Show Incident Findings", "$(radio-tower)"],
+  ["nimbus.showIncidentTimelineVersion", "Show an Earlier Timeline…", undefined],
+  ["nimbus.showIncidentFindingsAll", "Show Incident Findings, Cleared Too", undefined],
+  ["nimbus.showIncidentCascade", "Show Open Cascade", undefined],
   ["nimbus.refreshIncidents", "Refresh Incidents", "$(refresh)"],
   ["nimbus.brief.oncall", "On-call brief", undefined],
 ];
@@ -72,22 +88,31 @@ describe("extension manifest: the Incidents view", () => {
     }
   });
 
-  test("the title bar holds Refresh then Show Incident Findings, as buttons", () => {
+  test("the title bar holds Refresh and Show Incident Findings as buttons, the rest in its overflow", () => {
     const entries = viewTitle.filter((e) => e.when === `view == ${VIEW}`);
     expect(entries).toEqual([
       { command: "nimbus.refreshIncidents", when: `view == ${VIEW}`, group: "navigation@1" },
       { command: "nimbus.showIncidentFindings", when: `view == ${VIEW}`, group: "navigation@2" },
+      {
+        command: "nimbus.showIncidentFindingsAll",
+        when: `view == ${VIEW}`,
+        group: "1_incidents@1",
+      },
+      { command: "nimbus.showIncidentCascade", when: `view == ${VIEW}`, group: "1_incidents@2" },
+      { command: "nimbus.showIncidentDebt", when: `view == ${VIEW}`, group: "1_incidents@3" },
     ]);
     // Nothing else of this view's is in its title bar.
-    expect(viewTitle.filter((e) => (e.when ?? "").includes(VIEW))).toHaveLength(2);
+    expect(viewTitle.filter((e) => (e.when ?? "").includes(VIEW))).toHaveLength(5);
   });
 
-  test("every incident row offers record, timeline and findings", () => {
-    const onRows = itemContext.filter((e) => e.when === ROW_WHEN).map((e) => e.command);
-    expect(onRows).toEqual([
-      "nimbus.showIncidentRecord",
-      "nimbus.showIncidentTimeline",
-      "nimbus.showIncidentFindings",
+  test("every incident row offers record, timelines and findings, in that order", () => {
+    const onRows = itemContext.filter((e) => e.when === ROW_WHEN);
+    expect(onRows.map((e) => [e.command, e.group])).toEqual([
+      ["nimbus.showIncidentRecord", "1_incident@1"],
+      ["nimbus.showIncidentTimeline", "1_incident@2"],
+      ["nimbus.showIncidentTimelineVersion", "1_incident@3"],
+      ["nimbus.showIncidentFindings", "1_incident@4"],
+      ["nimbus.showIncidentFindingsAll", "1_incident@5"],
     ]);
   });
 
@@ -96,8 +121,26 @@ describe("extension manifest: the Incidents view", () => {
     expect(brief.map((e) => e.when)).toEqual([PAGERDUTY_WHEN]);
   });
 
+  test("who is on call is offered on rows with a service", () => {
+    const entries = itemContext.filter((e) => e.command === "nimbus.showOncallNowFor");
+    expect(entries.map((e) => e.when)).toEqual([SERVICE_WHEN]);
+  });
+
+  test("each row clause matches exactly the contextValues it should", () => {
+    const matching = (when: string) => VALUES.filter((v) => whenRegex(when).test(v));
+    expect(matching(ROW_WHEN)).toEqual(VALUES);
+    expect(matching(PAGERDUTY_WHEN)).toEqual([
+      "nimbus.incident.pagerduty",
+      "nimbus.incident.pagerduty.service",
+    ]);
+    expect(matching(SERVICE_WHEN)).toEqual([
+      "nimbus.incident.service",
+      "nimbus.incident.pagerduty.service",
+    ]);
+  });
+
   test("nothing else of this view's is in its row context menu", () => {
     const all = itemContext.filter((e) => (e.when ?? "").includes(VIEW));
-    expect(all).toHaveLength(4);
+    expect(all).toHaveLength(7);
   });
 });

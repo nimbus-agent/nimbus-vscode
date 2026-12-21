@@ -2,7 +2,7 @@
   "name": "nimbus-vscode",
   "displayName": "Nimbus — On-Call & Incident Agent",
   "description": "Private, local-first agent for on-call & platform engineers — /incident, /deploys, /owns, /blast grounded in your own index, with a signed, verifiable record of every action it takes off-device.",
-  "version": "0.32.0",
+  "version": "0.33.0",
   "publisher": "nimbus-agent",
   "license": "MIT",
   "private": false,
@@ -15,11 +15,12 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. Everything else works.",
+      "description": "In Restricted Mode the workspace-level socketPath, autoStartGateway and branch.forgeHosts settings are ignored (a workspace could otherwise redirect the IPC socket or spawn a process), and setting up the Nimbus agent kit is off (its install writes into the repository); Check Agent Kit still reports. The workspace-level nimbus.agents setting is ignored too, so a repository cannot choose which agents Compare Agents… or the Agents view send to. Run SQL on the Local Index… never runs an editor's SQL as is: it pre-fills the input box, so you run only what you confirmed. Save Workflow from This Editor saves only from an untitled document, never a file in the workspace. Everything else works.",
       "restrictedConfigurations": [
         "nimbus.socketPath",
         "nimbus.autoStartGateway",
-        "nimbus.branch.forgeHosts"
+        "nimbus.branch.forgeHosts",
+        "nimbus.agents"
       ]
     }
   },
@@ -254,6 +255,22 @@
         "title": "Dry-Run Workflow",
         "category": "Nimbus",
         "icon": "$(eye)"
+      },
+      {
+        "command": "nimbus.openWorkflowAsJson",
+        "title": "Open Workflow as JSON…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.saveWorkflowFromEditor",
+        "title": "Save Workflow from This Editor",
+        "category": "Nimbus",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "nimbus.deleteWorkflow",
+        "title": "Delete Workflow…",
+        "category": "Nimbus"
       },
       {
         "command": "nimbus.openEgressEntry",
@@ -573,6 +590,77 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showOncallNowFor",
+        "title": "Show Who Is On Call for…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showCostFor",
+        "title": "Show Cost of a Service…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showStandingApprovals",
+        "title": "Show Standing Approvals…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showWorkflowSchedules",
+        "title": "Show Workflow Schedules",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showMemory",
+        "title": "Show What Nimbus Remembers",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showTribal",
+        "title": "Show Repeated Questions…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.searchExtensions",
+        "title": "Search Nimbus Extensions…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.compareAgents",
+        "title": "Compare Agents…",
+        "category": "Nimbus",
+        "icon": "$(split-horizontal)"
+      },
+      {
+        "command": "nimbus.runIndexSql",
+        "title": "Run SQL on the Local Index…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showExtensionRegistries",
+        "title": "Show Extension Registries",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showShares",
+        "title": "Show My Shares",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showShareInbox",
+        "title": "Show Shares Received",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.verifyShareFile",
+        "title": "Verify a Share File",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showStandingApproval",
+        "title": "Show Standing Approval",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showOncallHandoff",
         "title": "Show On-call Handoff",
         "category": "Nimbus"
@@ -617,6 +705,26 @@
         "title": "Show Incident Findings",
         "category": "Nimbus",
         "icon": "$(radio-tower)"
+      },
+      {
+        "command": "nimbus.showIncidentTimelineVersion",
+        "title": "Show an Earlier Timeline…",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showIncidentFindingsAll",
+        "title": "Show Incident Findings, Cleared Too",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showIncidentCascade",
+        "title": "Show Open Cascade",
+        "category": "Nimbus"
+      },
+      {
+        "command": "nimbus.showIncidentDebt",
+        "title": "Show Incident Debt…",
+        "category": "Nimbus"
       },
       {
         "command": "nimbus.refreshIncidents",
@@ -732,6 +840,18 @@
           {
             "name": "blast",
             "description": "Blast radius of changing the current file or a PR"
+          },
+          {
+            "name": "oncall",
+            "description": "The on-call brief: your incidents, /oncall <service>, or /oncall incident <index item id>"
+          },
+          {
+            "name": "standup",
+            "description": "Your standup: /standup [24h, 3d or 7d]"
+          },
+          {
+            "name": "excellence",
+            "description": "How your services are doing: /excellence [service <id> | team <name>] [7d, 30d or 90d]"
           }
         ]
       }
@@ -920,6 +1040,14 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "nimbus.saveWorkflowFromEditor",
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "nimbus.showStandingApproval",
+          "when": "false"
+        },
+        {
           "command": "nimbus.brief.why",
           "when": "editorIsOpen"
         },
@@ -1082,6 +1210,11 @@
       ],
       "view/title": [
         {
+          "command": "nimbus.compareAgents",
+          "when": "view == nimbus.agentsView",
+          "group": "navigation"
+        },
+        {
           "command": "nimbus.refreshAudit",
           "when": "view == nimbus.auditView",
           "group": "navigation"
@@ -1100,6 +1233,21 @@
           "command": "nimbus.refreshSessions",
           "when": "view == nimbus.sessionsView",
           "group": "navigation"
+        },
+        {
+          "command": "nimbus.showMemory",
+          "when": "view == nimbus.sessionsView",
+          "group": "0_memory"
+        },
+        {
+          "command": "nimbus.showShares",
+          "when": "view == nimbus.sessionsView",
+          "group": "0_memory"
+        },
+        {
+          "command": "nimbus.showShareInbox",
+          "when": "view == nimbus.sessionsView",
+          "group": "0_memory"
         },
         {
           "command": "nimbus.clearAllSessions",
@@ -1182,6 +1330,21 @@
           "group": "navigation@2"
         },
         {
+          "command": "nimbus.showIncidentFindingsAll",
+          "when": "view == nimbus.incidentsView",
+          "group": "1_incidents@1"
+        },
+        {
+          "command": "nimbus.showIncidentCascade",
+          "when": "view == nimbus.incidentsView",
+          "group": "1_incidents@2"
+        },
+        {
+          "command": "nimbus.showIncidentDebt",
+          "when": "view == nimbus.incidentsView",
+          "group": "1_incidents@3"
+        },
+        {
           "command": "nimbus.verifyEgress",
           "when": "view == nimbus.egressView",
           "group": "1_egress"
@@ -1204,13 +1367,28 @@
           "group": "1_incident@2"
         },
         {
-          "command": "nimbus.showIncidentFindings",
+          "command": "nimbus.showIncidentTimelineVersion",
           "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident/",
           "group": "1_incident@3"
         },
         {
+          "command": "nimbus.showIncidentFindings",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident/",
+          "group": "1_incident@4"
+        },
+        {
+          "command": "nimbus.showIncidentFindingsAll",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident/",
+          "group": "1_incident@5"
+        },
+        {
           "command": "nimbus.brief.oncall",
-          "when": "view == nimbus.incidentsView && viewItem == nimbus.incident.pagerduty",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident\\.pagerduty/",
+          "group": "2_brief"
+        },
+        {
+          "command": "nimbus.showOncallNowFor",
+          "when": "view == nimbus.incidentsView && viewItem =~ /^nimbus\\.incident.*\\.service$/",
           "group": "2_brief"
         },
         {
@@ -1319,6 +1497,16 @@
           "group": "nimbus@1"
         },
         {
+          "command": "nimbus.openWorkflowAsJson",
+          "when": "view == nimbus.workflowsView && viewItem == nimbus.workflow",
+          "group": "7_author@1"
+        },
+        {
+          "command": "nimbus.deleteWorkflow",
+          "when": "view == nimbus.workflowsView && viewItem == nimbus.workflow",
+          "group": "7_author@2"
+        },
+        {
           "command": "nimbus.syncConnector",
           "when": "view == nimbus.connectorsView && viewItem =~ /nimbus.connector.(active|paused)/",
           "group": "inline"
@@ -1359,7 +1547,31 @@
           "group": "nimbus@6"
         }
       ],
+      "explorer/context": [
+        {
+          "command": "nimbus.verifyShareFile",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(json|ya?ml)$/",
+          "group": "nimbus@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "nimbus.saveWorkflowFromEditor",
+          "when": "resourceScheme == untitled && resourceLangId == json",
+          "group": "navigation"
+        }
+      ],
       "editor/context": [
+        {
+          "command": "nimbus.runIndexSql",
+          "when": "editorTextFocus && editorLangId == sql",
+          "group": "nimbus@14"
+        },
+        {
+          "command": "nimbus.verifyShareFile",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(json|ya?ml)$/",
+          "group": "nimbus@9"
+        },
         {
           "command": "nimbus.askAboutSelection",
           "when": "editorHasSelection",
@@ -1731,7 +1943,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
-    "@nimbus-dev/client": "^0.26.0",
+    "@nimbus-dev/client": "^0.27.0",
     "@types/chai": "5",
     "@types/mocha": "10",
     "@types/node": "^26.6.6",

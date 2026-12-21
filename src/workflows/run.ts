@@ -5,8 +5,8 @@ import type { EgressMeta } from "../egress/preflight.js";
 /**
  * The step labels a run will execute, read out of `steps_json`.
  *
- * The Gateway does not parse `steps_json` at save time — a malformed DAG saves
- * cleanly and fails only at run time — so this must tolerate anything and
+ * The Gateway validates the steps at save, but a row stored before it did, or
+ * written outside it, may still not parse — so this must tolerate anything and
  * return `[]` rather than throw. A manifest that cannot render is a manifest
  * that gets skipped.
  */
@@ -59,9 +59,7 @@ export function buildRunManifest(
     "The Gateway expands each step into its own model prompt from the saved workflow; the extension sends only the workflow name and the options above, and never sees the expanded text.",
   ];
   if (steps.length === 0) {
-    omissions.push(
-      "This workflow's steps_json could not be read, so no step list is shown. The Gateway does not validate it at save time — the run may fail.",
-    );
+    omissions.push("This workflow's steps_json could not be read, so no step list is shown.");
   }
 
   return {

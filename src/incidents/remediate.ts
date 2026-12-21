@@ -1,3 +1,5 @@
+import { ADVISORY_TAB_LINE } from "./advisory.js";
+
 // The remediation text for an incident record: command text to copy, never run.
 // Pure: no `vscode`.
 
@@ -8,7 +10,8 @@ export function isRecordId(id: string): boolean {
 }
 
 /** The "act on it at the terminal" section of the record tab. */
-export function remediationMarkdown(id: string): string {
+/** `advisory` true only when the Gateway said so: the commands stay, a sentence is added. */
+export function remediationMarkdown(id: string, advisory = false): string {
   const heading = "## To act on it, at the terminal";
   if (!isRecordId(id)) {
     return `${heading}\n\nThis record's id is not in the expected form; run \`nimbus incident list\` and copy it from there.`;
@@ -20,5 +23,6 @@ export function remediationMarkdown(id: string): string {
     "The Gateway works them out and stores them when you run this. To see what one would do without running it, pick it by its number, replacing N with the proposal's number:",
     `\`\`\`sh\nnimbus incident remediate ${id} --pick N --dry-run\n\`\`\``,
     "To run one, drop --dry-run; you approve it at the terminal. The editor cannot run either.",
+    ...(advisory ? [ADVISORY_TAB_LINE] : []),
   ].join("\n\n");
 }

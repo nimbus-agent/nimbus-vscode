@@ -9,9 +9,13 @@ import { isRecordId, remediationMarkdown } from "./remediate.js";
 const TEXT_MAX = 500;
 const FIELD_MAX = 200;
 
-/** `Incident <id> — timeline.md` for a record id (a safe URI segment), else `Incident timeline.md`. */
-export function timelineTitle(id: string): string {
-  return isRecordId(id) ? `Incident ${id} — timeline.md` : "Incident timeline.md";
+/**
+ * `Incident <id> — timeline.md` for a record id (a safe URI segment), else
+ * `Incident timeline.md`; with a stored version, ` v<N>` before `.md`.
+ */
+export function timelineTitle(id: string, version?: number): string {
+  const v = version === undefined ? "" : ` v${version}`;
+  return isRecordId(id) ? `Incident ${id} — timeline${v}.md` : `Incident timeline${v}.md`;
 }
 
 function str(v: unknown): string {
@@ -29,7 +33,7 @@ function eventLine(e: IncidentTimelineEvent, now: number): string {
   return `${head}: ${proseLine(str(e.text), TEXT_MAX)}${observed}${item}${rule}`;
 }
 
-export function renderTimeline(t: IncidentTimelineResult, now: number): string {
+export function renderTimeline(t: IncidentTimelineResult, now: number, advisory = false): string {
   const parts: string[] = [];
   const version =
     t.version === t.currentVersion
@@ -52,7 +56,7 @@ export function renderTimeline(t: IncidentTimelineResult, now: number): string {
     .map((e) => `- ${eventLine(e, now)}`);
   parts.push(
     lines.length > 0 ? lines.join("\n") : "The record has no timeline events.",
-    remediationMarkdown(str(t.recordId)),
+    remediationMarkdown(str(t.recordId), advisory),
   );
   return `${parts.join("\n\n")}\n`;
 }

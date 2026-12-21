@@ -8602,7 +8602,12 @@ describe("gateway lifecycle and settings wiring", () => {
       label: string;
     }>;
     expect(workflowList).toHaveBeenCalledTimes(1);
-    expect(rows.map((r) => r.label)).toEqual(["No saved workflows"]);
+    expect(rows.map((r) => r.label)).toEqual([
+      "No saved workflows",
+      "Standing approvals",
+      "Suggestions",
+      "Schedules",
+    ]);
     const changed = onViewChange(f, "nimbus.workflowsView");
     cmd(f, "nimbus.refreshWorkflows")();
     expect(changed).toHaveBeenCalledTimes(1);

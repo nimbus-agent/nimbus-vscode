@@ -177,13 +177,22 @@ item below says only "VS Code" is unchecked, that is why.
   while Nimbus was answering") — and an untitled buffer opening the reply as
   text with a note saying why. Nothing here is left unchecked.
 - **Ask Nimbus lens.** The round of 2026-12-14 confirmed a click attaching the
-  right lines. It also found that `export const f = () => …` gets **no lens**:
-  in a file holding two arrow-function consts and one `function`, only the
-  `function` had one, so TypeScript reports those consts as variables, not
-  functions. Arrow-function components therefore have only *Attach Enclosing
-  Function to Ask*, which uses the same symbols and so also misses them. A
-  lens for a variable initialised with a function is a roadmap item. Not
-  checked: lens refresh on large files.
+  right lines and found `export const f = () => …` getting no lens, closed on
+  2026-12-20 (`arrow-const.ts`). The round of 2026-12-21 (Antigravity, demo
+  Gateway) confirmed: lenses on `const`, `export const`, an `async` arrow and
+  a generic `<T,>(x: T) => …` in a `.tsx` file; none on an object, a
+  destructuring default, a getter, `useRef<{ focus: () => void }>`'s member,
+  an `abstract` or `declare` field or a class expression's arrow field; one
+  lens for `const a = () => 1, b = () => 2`; lenses on `handle = () => {}`,
+  `@Input() h = async () => {}` and `{ onClick: () => {} }`; *Attach Enclosing
+  Function to Ask* inside an async arrow const attaching its three lines; and,
+  in a 9,000-line file, lenses at line 4,500 and one appearing on a line typed
+  at the end. `const cb = useCallback(() => 2, [])` shows a lens, but it is the
+  callback's: TypeScript reports the argument as a function of its own
+  (`useCallback() callback`), and the click attaches it, not the `const`. That
+  round found an interface's method signature lensed, now fixed (see
+  `architecture.md`, *Class fields*); `declare function` still gets one.
+  Nothing else is left unchecked.
 - **Faster attaching.** The round of 2026-12-14 drove the `@` dropdown, the
   suggested chip and Search's *Attach to Ask*, in Antigravity. Not yet
   checked:
@@ -415,12 +424,215 @@ incidents. It found and fixed seven defects:
     connected swap: `nimbus.socketPath` is read only on connect, so changing
     it does nothing until *Reconnect to Gateway*, which passes through
     *disconnected*.
-- **The approvals queue (read-only).** Not driven in a real editor yet: a
-  proposal needs an MCP agent with the agent kit. To check: the item appearing
-  within a minute of a proposal; one notification per new proposal and one
-  summary on connect; the tab's commands and *Open in Terminal* typing without
-  running; the item going once the proposal is approved at the terminal; the
-  quick-menu toggle; a Gateway without `approvals.list`.
+- **The approvals queue (read-only).** Driven against a real Gateway 12.7.4 on
+  2026-12-20. A proposal needs three things: `[mcp_sink]` with `enabled = true`
+  and `"action"` in its `kinds` in `nimbus.toml`; a connector whose writes are
+  enabled for both doors at a terminal (`nimbus connector writes enable iac
+  --wave 4 --workdir <dir>`, then `… --door agent --wave 4 --approve
+  iac_terraform_apply`), since without them `describe_actions` lists nothing;
+  and an MCP client calling `propose_action` with `actionType` and `summary`
+  over `nimbus mcp-server --stdio --agent <label>` (whose `tools/list` does not
+  list the capture tools). The demo Gateway refuses both enables
+  (`ERR_DEMO_FORBIDDEN`). Confirmed: the item within 25 s of a proposal and one
+  notification; *Show* with one waiting going straight to its tab (input
+  fenced, both commands as text); *Open in Terminal* typing the command into a
+  `Nimbus` terminal without running it; the item going within a minute of a
+  decline at the terminal; one summary on connect for two already waiting; the
+  quick-menu toggle (off: a new proposal counted with no notification); the
+  list with several waiting; a proposal declined while the list was open
+  saying it was answered or expired and reopening the list; `$(zap)` in a
+  summary shown as text. An `--agent` label allows only lowercase letters,
+  digits and hyphens, so a label cannot carry `$(`. Not yet checked:
+  - a Gateway without `approvals.list`;
+  - the item going after an approval rather than a decline.
+- **Who is on call, by service.** Driven against the demo Gateway on
+  2026-12-20, from a repository whose remote is a catalog service's, with three
+  more services bound to it: one exact by binding, one loose by service name,
+  one loose by schedule name, one with no rotation. Confirmed: the line under
+  the first three services only (names, *you*, *until*), the two loose lines
+  labelled with what they matched, the line opening `On call — <service>.md`
+  led by how it matched, *Show Who Is On Call for…* from the palette (this
+  repository's services first, *Type a name…*), *No rotation matched* with the
+  known names, the binding hint and *Choose Another…*, an incident row with a
+  service offering it and opening that service without a pick, the lines going
+  on disconnect and coming back on reconnect, and file switches showing the
+  lines in about 250–300 ms from the cache. Not yet checked, since the demo has
+  none of them:
+  - *Nobody on call for…*, a stale source, and *next:*;
+  - an incident row without a service offering no entry;
+  - no line on a Gateway with no schedule indexed.
+- **Signed shares.** Driven against the demo Gateway on 2026-12-21. The demo
+  does not refuse the reads, as was expected: it answers with empty lists.
+  Confirmed: *Show My Shares* with nothing current, *Show Shares Received*
+  with nothing received, and *Verify a Share File* on a JSON file that is not
+  a share (a *Not valid* tab with *not a share file*). That round found *Show
+  My Shares* naming *Include expired* with no way to reach it when nothing
+  was current — the entry lived only in a pick that never opened; the
+  message now carries it as a button. Not yet checked, since it needs a share
+  on record and no share can be created on 12.7.4 (see the *Gateway asks*
+  row): a share opening in its tab; *Verify a Share File* on a real share
+  (valid) and on a copy with one character changed (not valid); a received
+  share, which needs a paired peer. The owner's real Gateway had none on
+  record either (2026-12-21).
+- **Browsing extensions.** Driven against the demo Gateway on 2026-12-21:
+  *Search Nimbus Extensions…* asks for a query, offers the two places with
+  their egress sentences, then says *Extensions are not available on a demo
+  Gateway.*; a second run, and *Show Extension Registries*, say so without
+  asking anything. Then against the owner's real Gateway 12.7.4 the same day,
+  which has no registry of its own: *Show Extension Registries* saying none
+  was added and offering `nimbus registry add` to copy, and searches of both
+  places answering *No extension matches "github".* — with the *Try "Your
+  registries and the public registry"* hint only after the narrower search.
+  The public registry held nothing for any query then (`nimbus extension
+  search` at the terminal agreed). Tried again later that day, it answered
+  `com.nimbus.readwise`: the hits pick, then its tab — two versions, the
+  newest scored, the permissions and what that access means fenced, the
+  evidence fenced, *No build provenance matches*, the report link, and
+  `nimbus extension install com.nimbus.readwise` with no `--registry`, it
+  being the public registry. That pass found the quality reading *10000%*: the
+  Gateway scores 0–100 and the editor took it for a fraction; it now reads
+  *quality 100/100 (7/7)*, as the CLI does. Still unchecked: `--registry` for
+  a registry you added, and a verified publisher.
+- **Memory and tribal knowledge.** Driven against the demo Gateway on
+  2026-12-21: *Show What Nimbus Remembers* says the Gateway keeps no episodic
+  memory, twice; *Show Repeated Questions…* shows the status pick on its first
+  run, says tribal knowledge is off once a status is picked, and says it again
+  on a second run without a pick. Then against the owner's real Gateway 12.7.4
+  the same day, with `[memory] episodic = true` and `[tribal] enabled = true`
+  set for the check: memory *on*, 90 days, 0 waiting, *Nothing is
+  remembered*; after one `nimbus ask --session` turn and 30 quiet minutes, one
+  memory, its summary fenced, its session and id, *can be recalled*, and the
+  forget lines (a one-turn memory prints the same time twice as its range);
+  *Show Repeated Questions…* → *All* saying *No repeated questions.* Not yet
+  checked: an address in a summary reading *(an address)*, and tribal counts,
+  which need a watched channel with repeated questions.
+- **Raw SQL panel.** Driven against the demo Gateway on 2026-12-21, from an
+  untitled SQL document: `SELECT count(*) AS n, service FROM item GROUP BY
+  service` as a table (the column is `service`; `source` gives SQLite's *no
+  such column*, shown escaped); a 700-row recursive query saying *500 of more
+  than 500 rows*; `SELECT 1; SELECT 2` refused before any call; `SELECT
+  'delete'` refused by the Gateway with the *anywhere* note; `SELECT * FROM
+  person` with every `canonical_email` reading *(an address)*; and in
+  Restricted Mode the input box opening pre-filled, the newline flattened.
+  Nothing is left unchecked.
+- **Compare agents.** Driven against the demo Gateway on 2026-12-21:
+  *Compare Agents…* pre-filling the question from a selection, the agent pick
+  with *Default agent* and two from `nimbus.agents`, and the preview titled
+  *Send this to 3 Nimbus agents?*, naming all three, with no *Always send
+  here*. The demo has no model, so every agent's section read *Failed: the
+  Gateway refused the request.* — each settled on its own. Then against the
+  owner's real Gateway 12.7.4 with a local model the same day: three answers
+  fenced with their times (1.7–3 s), *Diff Two Answers* asking for one answer
+  and then the other and opening a diff, and *Cancel* on the progress saying
+  *Stopped waiting…* with no tab. An unknown agent did **not** fail: 12.7.4
+  ignores `agent.invoke`'s `agent` — no agent, `oncall` and `no-such-agent`
+  each answered from the same prompt (1,008 tokens in, same model) — so on
+  that Gateway every column is the default agent, and *Ask*'s
+  `nimbus.askAgent` likely does nothing either (a *Gateway asks* row in
+  `ROADMAP.md`).
+- **Workflow authoring.** Driven against the demo Gateway on 2026-12-21:
+  *Open Workflow as JSON…* → *New workflow…*, saved from the title-bar button
+  (the modal said new, 1 model step); reopened (carrying `basedOnUpdatedAt`),
+  changed and saved twice from the same tab (each modal said replace and named
+  the schedule; neither was refused as stale); a `prompt:` step refused before
+  any call; the same text saved again reading *No changes to save*; *Delete
+  Workflow…* from the row's menu emptying the view; and in Restricted Mode a
+  saved `.json` file refused and an untitled one saved. Not yet checked: a
+  saved workflow run (the demo has no model).
+- **Standing approvals.** Driven against the demo Gateway on 2026-12-21, which
+  has no rules: the *Standing approvals* and *Suggestions* groups loading on
+  expand as *No standing approvals* and *No suggestions*, and *Show Standing
+  Approvals…* saying there are none. Then against the owner's real Gateway
+  12.7.4 the same day, with one rule the owner approved at the terminal on a
+  saved, never-run workflow whose one step adds a GitHub label: *Show
+  Standing Approvals…* listing it *live · 0 of 1 actions · expires tomorrow*;
+  its tab naming the four input fields as *a fixed value*, no pinned value,
+  *This rule has not fired*, and show/pause/revoke/audit lines; revoked at the
+  terminal, the pick reading *revoked* and the tab dropping the pause and
+  revoke lines; the *Standing approvals* group listing it, revoked. Not yet
+  checked: fires (the rule never ran), *Suggestions*, and opening a rule
+  revoked between the list and the click.
+- **The day briefs in chat.** Not yet driven in a real editor: Antigravity has
+  no VS Code Chat view, so `@nimbus` needs VS Code itself. In the Chat view,
+  against the demo Gateway, check:
+  - `/oncall`, `/oncall <service>` and `/oncall incident <index item id>`
+    answering in the turn, after a progress line, with the egress footer;
+  - `/standup 3d` and `/excellence service <id> 7d` answering, and
+    `/standup 2d` answering with the usage line and no footer;
+  - an undeclared service offering *How are our services doing?* as a button;
+  - stopping a turn while the brief waits leaving nothing printed after;
+  - `/oncall` with no incident assigned reading the palette's sentence, never
+    the Gateway's `--service` advice.
+- **More of an incident.** Driven against the demo Gateway on 2026-12-21, which
+  has one incident with one version, no cleared finding and no cascade: *Show
+  an Earlier Timeline…* saying the incident has only one version, *Show Open
+  Cascade* saying there is no cascade, and *Show Incident Findings, Cleared
+  Too* opening with *No findings*. A real install is needed for an earlier
+  version's tab, cleared findings under `## Cleared`, and a real cascade group
+  — whose shape, untyped in the client, has never been seen; check which key
+  names its records (the debug log lists a group's keys when none of the
+  three known ones is there). The owner's real install had no
+  incident source connected on 2026-12-21 (no PagerDuty, Sentry, Monte Carlo
+  or Bigeye; Jira fails to sync), so these need a Gateway that has one.
+- **Cost of a service.** Driven against the demo Gateway on 2026-12-21.
+  Confirmed: the line under `payment-service` reading *Cost (14 days): $3,040 ·
+  +20.6% vs the 14 days before* with *latest days provisional* (no icon: the
+  panel draws none, see `architecture.md`); the line opening `Cost —
+  payment-service.md` with the movers table, the deploys near the spike with
+  their pull requests, the gaps and the sources; *Show Cost of a Service…*
+  listing this repository's service first, *Type a name…* with `checkout`
+  labelled a product, a typo giving *Nimbus has no cost lines for chekout.*
+  and *Choose Another…* reopening the pick (it keeps the period already
+  chosen), `checkout-web` reading $0.00 (0.0%), and each period; the line
+  going on disconnect and coming back on reconnect. On that reconnect the
+  demo was re-seeding, its catalog read came back empty and was cached, so
+  the Service section read *No service in the catalog* until *Refresh
+  Services* — a demo restart, not a case a running Gateway meets. Not yet
+  checked: a cold read longer than 2 s leaving the line out until the
+  cache's repaint. On the owner's real Gateway 12.7.4, which has no cost data
+  imported, *Show Cost of a Service…* for `payment-service` said *no cost
+  lines … in the last 14 days or the period before* — `cost.why` answers that
+  case with the same `empty` result as a service with no lines, so the editor
+  cannot say that nothing was imported, as the CLI does.
+- **Schedules, advisory status and incident debt.** Driven against the demo
+  Gateway on 2026-12-21, with a query-only workflow saved there for the run by
+  `nimbus --demo workflow save f5-weekly --file <steps> --schedule "0 8 * * 1"`
+  (a model step cannot be scheduled: `ERR_SCHEDULE_MODEL_STEP`; a query step
+  needs `label` and `query: { service, type, select, limit }`) and deleted
+  after. Confirmed: the *Schedules* group's row reading `f5-weekly · next Mon
+  28 Dec 08:00` and opening `Workflow schedules.md` (a row opens on a real
+  mouse click; a synthetic DOM `click()` only selects it); the delete and save
+  modals naming `0 8 * * 1 (Asia/Jerusalem)`; with `nimbus --demo incident
+  advisory on`, the Incidents view's first row *Advisory mode is on:
+  remediation is refused* after a refresh, the record and timeline tabs keeping
+  both command lines and adding the sentence, and, after `off`, the next
+  timeline tab without it and no view reload; *Show Incident Debt…* for each
+  window, all accepted, the demo answering `none` (1 incident scanned, 0 roots)
+  with one gap. The gap line showed the Gateway's category code
+  (`pr_files_unknown`) before its detail and now shows the detail only, as the
+  CLI does. The demo never fires a schedule (its next fire stays in the past),
+  which showed the *due now* row.
+
+  The rest, the same day. A **blocked scheduled run**, on the owner's real
+  Gateway 12.7.4 with the owner's approval: a workflow of a query step and a
+  `jira_comment_add` write step (input `{ "const": … }` bindings, on an issue
+  key that does not exist), scheduled `*/5 * * * *` (the Gateway refuses more
+  often than every 5 minutes), fired and came back `blocked_on_approval` with no
+  write service switched on; the row read `f5-blocked · waiting for you at Post
+  a comment` with a warning icon, and the tab the step and `nimbus workflow
+  resume <run>`. The tab printed the raw status (`blocked_on_approval`); it now
+  reads as words. The run was discarded (`resume <run> --discard`), the workflow
+  deleted before its next fire and the Gateway stopped. An **older Gateway**: a
+  scratch proxy in front of the demo answering `-32601` for
+  `workflow.scheduleList`, `incident.advisory` and `incident.debt` and passing
+  the rest — the Schedules group and *Show Workflow Schedules* saying the
+  Gateway does not list schedules, no advisory row and no advisory sentence in
+  the record tab, debt asking for a window once and then saying the Gateway has
+  none, the second run saying so with no pick; each method refused exactly once
+  per connection. Still not checked: **debt with symbols**, which needs a
+  Gateway with at least two incident records tied to code in a git-aware root —
+  the demo has one incident and no root, and the owner's install has no incident
+  records at all.
 
 ## Conventions
 

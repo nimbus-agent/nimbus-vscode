@@ -115,7 +115,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
 | `src/approvals/` | The read-only approvals queue. Pure `client.ts` (the `ApprovalsClientLike` seam: `approvalsList` and `approvalsGet` only, and the error classifier that reads the `ERR_*` token from the error's data), `queue-cache.ts` (one list read at a time, as the on-call cache), `item.ts` (the status-bar item), `notify.ts` (which proposals notify), `render.ts` (the pick rows, the detail tab and the command text), `controller.ts` (the polling) and `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *The approvals queue, read-only*. |
-| `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
+| `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*, and *On call — <service>.md*), `service-cache.ts` (`oncall.now({ service })` per service, sharing `now-cache.ts`'s latch), `service-line.ts` (exact vs loose, and the context panel's line), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
 | `src/incidents/` | The Incidents view (`nimbus.incidentsView`, Phase 7, PR 2). Pure `client.ts` (the `IncidentsClientLike` seam: `incidentList` / `incidentGet` / `incidentTimeline` / `incidentFindings` and nothing else), `list.ts` (the two reads merged, one status, rows), `incidents-view.ts` (`createDataView`, the host-held row map, the visible-only refresh), `render-record.ts` / `render-timeline.ts` / `render-findings.ts`, `remediate.ts` (command text, never run) and `errors.ts`, plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. See *On call from the editor (PR 2)*. |
 | `src/briefing/` | The morning briefing (Phase 8, PR 2). `client.ts` (the `BriefingClientLike` seam: `briefingLatest` / `briefingList` / `briefingGet` / `briefingStatus` and nothing else, the error classifier, and the one latch the four methods share), pure `render.ts` (the extension's header, the freshness lines, the Gateway's Markdown fenced, the no-run messages) and `pick.ts` (the earlier-briefings items), plus `commands.ts` over injected deps. No `vscode`, reaches no model, writes nothing, so outside the pre-flight gate. See *Your team and your day (PR 2)*. |
 | `src/tour/` | *Show a Tour…* (Phase 8, PR 2). `client.ts` (`TourClientLike`: `tourPlan` only, and the two refusal sentences), pure `render.ts` (the tab, and `commandBlock`, the allowlist a step's command must pass to be shown), plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. |
@@ -436,6 +436,49 @@ decisions:
   `SymbolInformation[]` shape, which has no parentage, agree with the
   `DocumentSymbol` tree. After it no two candidates share a start line, so one
   lens per candidate is one per line.
+- **Arrow-function consts, from the symbol's own text.** TypeScript reports
+  `const f = () => {}` as a Variable or Constant, so in a JavaScript or
+  TypeScript document such a symbol becomes a function candidate when
+  `arrow-const.ts` judges its text a function. The text is the symbol's exact
+  range, with characters, never whole lines: with several declarators on a
+  line (`const a = 1, b = () => {}`) each declarator's range starts at its own
+  name, and whole lines would judge `b` by `a`'s text. The scan has two
+  phases, both capped at 2,000 characters: find the initialiser's `=` at
+  bracket depth 0 (`<>` counted, since a type annotation can hold
+  `<T = string>` or `(a: number) => void`), then judge only what starts right
+  after it — `function`, an identifier then `=>`, or an optional
+  type-parameter list and a parameter list followed by `=>` or by `:`, a
+  return type and `=>`. It never looks for "the first `=>`", which a type
+  annotation, a constraint or a parameter default can each hold earlier. In a
+  `.jsx`/`.tsx` document a type-parameter list counts only as `<T,>` or
+  `<T extends X>`, the forms TSX requires, so a JSX element is not read as
+  one. A binding element of a destructuring (`const { a = () => {} } = o`,
+  whose range is `a = () => {}`) is not a declaration: the text before it,
+  back to its `const`/`let`/`var`, holds an unclosed `{` or `[`. Rejected:
+  asking TypeScript for each variable's type (a request per variable on every
+  refresh) and a lens on every multi-line variable (objects and arrays).
+  Not covered: wrapped functions (`useCallback(() => …)`) and parenthesised
+  casts (`((x) => x) as T`).
+- **Class fields.** TypeScript reports a class property as a `Property`, and
+  a type member the same way: it walks a call's type arguments, an
+  `as`/`satisfies` type and a class expression's members, all of which come
+  back as `Property` children of a variable, and `h: () => void` starts exactly
+  like `h: () => {}`. So only a class body hands its children the context that
+  lets a `Property` (or `Field`) be a function: by the arrow-const scanner,
+  unless `abstract` or `declare` is among its modifiers (decorators removed;
+  a field *named* `abstract` is not one). An object-literal member with a
+  function value needs no rule: TypeScript already reports it as a `Method`.
+  A first version also gave `Property` members after a value's `=` or `:` a
+  lens; the final review found it lensed only type members
+  (`useRef<{ focus: () => void }>`), and it was dropped. A flat provider
+  carries no parents, so no field gets a lens there. A class expression's
+  arrow fields get none (confirmed in a real editor, 2026-12-21). A TypeScript
+  interface's method signatures arrive as `Method` and got a lens, a
+  signature with nothing to ask about; the real-editor pass of 2026-12-21 found
+  it, and an `Interface` parent now lenses none of its members — in JavaScript
+  and TypeScript only, since a Java or C# interface method can have a body.
+  `declare function f(): void` still gets one: it arrives as a plain
+  `Function`, and telling it from a real one would mean reading its text.
 - **The lens carries an address; the click re-resolves.** A lens drawn before an
   edit can be clicked after it. The click re-fetches symbols and re-matches on
   `(container, name, kind)`: a candidate overlapping the recorded range (nearest
@@ -2191,6 +2234,129 @@ logged beyond counts and error messages: a read names people.
   service filter and the other sections would read as "nothing happened" when
   they were never asked.
 
+## Who is on call, by service
+
+The context panel's Service section, *Show Who Is On Call for…* and an
+incident row ask `oncall.now({ service })` for one service. Like the chip, it
+reads the local index, reaches no model and writes nothing, so it sits outside
+the pre-flight gate. The owner's two moments are "something is going wrong"
+and "a client needs a change fast", so the answer sits where they already are,
+with no pick first.
+
+- **A read per service, not the chip's answer regrouped.** Grouping the chip's
+  unfiltered shifts by their `serviceIds` / `serviceNames` was rejected: it sees
+  only services PagerDuty links to a schedule, not the Gateway's own
+  `[ci.service.<id>]` bindings, so many repositories would show nothing when
+  there is an answer.
+- **The cache.** `src/oncall/service-cache.ts`, beside the chip's: keyed by the
+  exact string sent, 5-minute TTL, one read in flight per key, a 30 s backoff
+  per key, at most 50 keys. It shares the chip's `oncall.now` latch, so both
+  caches are cleared in the same place — on connect and *Refresh Services*
+  (`dropServiceCaches`) and on disconnect, where the chip's own clear lifts the
+  shared latch. The connection is checked before a stored read is reused. A
+  `-32602` is logged there, once per read, since the panel's Service section is
+  uncached and re-collected on every tick.
+- **Exact and loose matches.** The Gateway's `resolvedVia` names the step that
+  matched, not whether it matched by equality or containment (its
+  `service_name` and `schedule_or_policy` steps fall back to "contains"). The
+  editor decides: `binding` and `service_id` are exact; the other two are exact
+  only when a returned shift (current or next) carries a name equal to the
+  term, trimmed and case-insensitive. Anything else is **loose**, and is shown
+  rather than hidden (the owner's pick), labelled with what it matched —
+  `On call (schedule "Payroll primary"): Dana` — so a wrong match is visible at
+  a glance; with no matching name to show it reads *loose match*. The
+  Gateway's order (its `index/oncall-now-query.ts`): the first step that finds
+  any shift wins — a `[ci.service.<id>]` binding whose id equals the term, a
+  PagerDuty service id equal to it, a PagerDuty service name equal to or
+  containing it, then a schedule or policy name equal to or containing it,
+  all case-insensitive.
+- **The panel line.** One sibling row after each of the first three services,
+  counted apart from the deploy checks, awaited in `serviceSection` like them
+  but for at most 2 s (`ONCALL_LINE_WAIT_MS`): a slow read leaves the line out
+  and the section transient, and keeps filling its cache for the next tick, so
+  a wedged Gateway cannot blank the owner rows until the client times out.
+  `ok` reads *On call: <at most two names, then +N> (until <time>)* with
+  *next: <name>*; `none_on_call` *Nobody on call for <service>* (a warning
+  icon); `no_match` *No rotation matched to <service>*; a stale source adds
+  *schedule data may be old*. `no_data`, an older Gateway, a disconnect and a
+  `-32602` give no row — saying "no schedule" under every service is noise,
+  and a `-32602` is the editor's bug, not news. Any other failure is a
+  transient *Couldn't read who is on call*.
+- **Names.** An e-mail-shaped or blank `userName` reads *someone (name not
+  shown)*, in the panel and in both on-call tabs (the unfiltered tab gained
+  this too); several such people read *N people (names not shown)* in the
+  panel rather than collapsing into one; `userEmail` is never read. An unknown
+  `resolvedVia` counts as loose in the tab as in the panel.
+- **The incident entry.** A row whose `service` is a term the read accepts gets
+  `.service` on its `contextValue`; the On-call brief's clause became a regex
+  on `.pagerduty` so it still matches. The command is the palette's own
+  *Show Who Is On Call for…*: the handler resolves the service from the view's
+  last load by the row's id, never the payload, and a row no longer there falls
+  through to the pick.
+
+## Cost of a service
+
+A line under each of the first three services in the context panel's Service
+section, and *Show Cost of a Service…* (`nimbus.showCostFor`, `src/cost/`),
+both from `cost.why`: the last 14 days against the 14 before, the spike day,
+what moved and the deploys and flag changes near it. It reads the local
+index, reaches no model and writes nothing, so it sits outside the pre-flight
+gate. The moment it serves is "this service got more expensive — what
+changed?", answered where the code is, without a billing console.
+
+- **A panel line plus a tab.** A palette-only tab was rejected: nothing would
+  say the cost had moved unless you thought to ask. A badge on the Deploy check
+  row was rejected too: it mixes "is it safe to ship" with "what does it cost",
+  and the deploy check is per service and branch while cost is per service.
+- **The cache.** `src/cost/cache.ts`: keyed by target and period, a 30-minute
+  TTL (cost lines arrive at most daily, but a sync can land mid-day), one read
+  in flight per key, a 30 s backoff per key, at most 50 keys, the connection
+  checked before a stored read is reused. A `-32602` — no cost line or rule
+  names the target — is an answer, cached for the TTL; its message lists every
+  product and service the Gateway knows, so it is logged at debug only and
+  never shown. `-32601` and `ERR_COST_FORBIDDEN_CLIENT` (read from the error's
+  `data.code` first) latch `cost.why` until reconnect, with distinct messages.
+  It is cleared in `dropServiceCaches` and on disconnect, and a read that
+  finishes after a clear asks again through the live client. A palette read is
+  `uncached`: it never enters the map unless it is a report, so a run of typed
+  typos cannot evict the panel's keys.
+- **The panel line's timing.** The Service section is uncached in the
+  controller and re-collected on every tick, so the cost reads start in the
+  same `Promise.all` as the deploy checks and the on-call reads, each bounded
+  at 2 s. A read still running then leaves the line out; when it lands, the
+  cache's `onDidFill` asks the panel to re-collect, so the line shows without
+  the next cursor move.
+- **The line.** The currency with the largest current amount, ties by code,
+  then *+N more currencies*. `change` 0 reads *unchanged* (checked before a
+  null percent, so nothing-both-periods is not "new"); a null percent with a
+  current amount *new this period*. A rise of 20 % or more sets the row's
+  icon id to `warning` — a threshold to revisit after use, not a setting — but
+  the context panel draws no icons (`src/context/webview/render.ts`), so today
+  nothing shows it: the percent is what the reader sees. A product can answer
+  for a service's name (the Gateway prefers a product of the same name), so
+  that line says `product "<name>"` rather than pass a product's spend off as
+  the service's. `empty: true`, an empty `byCurrency`, an unknown name, an
+  older Gateway and a disconnect give no row: "no cost lines" must never read
+  as "costs nothing". Any other failure is a transient *Couldn't read the
+  cost*. A catalog id the Gateway would refuse (blank, over 64 characters, a
+  control or format character) is never sent.
+- **The tab.** `Cost — <name>.md`, the extension's own Markdown from the typed
+  report: per currency the comparison, the spike day, a partial-coverage
+  sentence when either period has days without lines, the movers table and
+  the unassigned cost; then per service the deploys (with *near the spike*
+  and their pull requests), flag changes (their environments labelled as the
+  flag's, not the ones that changed), owners, gaps, *not bound in
+  nimbus.toml*, and how many services the Gateway did not read; then sources,
+  exclusions, notes and attribution. Every Gateway string is escaped onto one
+  line; a link is written only for a URL `safeExternalUrl` accepts. An owner
+  or pull-request author that is e-mail-shaped, blank or unresolved reads
+  *someone (name not shown)*, several *N people (names not shown)*, and an
+  attribution line holding an address (it can name the user who ran a
+  warehouse query) is replaced.
+- **What stays at the terminal.** Writing a cost report and sending it to a
+  channel; no file under `src/` names those methods, which
+  `test/unit/egress-choke-point.test.ts` checks.
+
 ## On call from the editor (PR 2)
 
 The Incidents view and its three tabs read `incident.list`, `incident.get`,
@@ -2341,6 +2507,312 @@ owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
   `undo`, the runbooks, the advisory switch) is refused by the Gateway to an
   `editor` connection and not typed by the client. `egress-choke-point.test.ts`
   keeps `createTerminal` and `sendText` out of `src/incidents/`.
+
+### Signed shares
+
+A session can become a signed share — its transcript or tool-call recipe,
+redacted, approved by the owner, signed by the Gateway, and written to a file,
+POSTed to the configured HTTP sink, or sent to a federation peer. The editor
+reads shares and verifies share files (`src/share/`); it does not create one.
+
+- **Creating is not offered.** The roadmap planned `share.create` from the
+  editor behind the pre-flight gate. The call blocks on the owner's consent,
+  which arrives as `share.approvalRequest` (not typed by the client) and is
+  answered by `share.approvalRespond` (deliberately not typed, since the Gateway
+  does not gate it by connection kind). The first design kept creation at the
+  terminal instead, typing `nimbus share create …` for the user; the final
+  review read the 12.7.4 binaries and found the CLI and the desktop app listen
+  for no share consent either, so the command would wait out the Gateway's
+  120 s owner prompt and come back rejected — and a relative `--out` resolves
+  against the Gateway process's directory, not the terminal's. A command that
+  cannot succeed is not shipped; creating a share waits on the Gateway and
+  client asks in `docs/ROADMAP.md`.
+- **Verify sends bytes, never a path.** `share.verify` would read a path or fetch
+  a URL on the Gateway's side. The seam types only `{ bytesB64 }`; the editor
+  reads the saved file (at most 2 MB) and says when the editor holds unsaved
+  changes.
+- **The tabs.** A share is the user's own conversation, a received one a peer's:
+  each turn is fenced with addresses replaced, params and recipes are redacted
+  JSON, each block is cut, and the tab stops between blocks so no fence is left
+  open. The redaction set is counted, not listed — it is what was hidden. A
+  received share opens with *not verified*: its origin is what it claims, and a
+  signing key that differs from the claimed origin key is called out.
+- **Not used:** replay (it runs the share's tool calls against the owner's
+  connectors), prune (deletes), the public key (creates a keypair on its first
+  call).
+
+### Browsing extensions
+
+*Search Nimbus Extensions…* and *Show Extension Registries* (`src/extensions/`)
+read the Gateway's extension registries; installing stays at the terminal.
+
+- **A pick and a tab, not a view.** There is no "list everything": every list is
+  a search, and every search makes the Gateway download the registries' signed
+  indexes. A view that refreshes on its own must never do that; a command the
+  user runs can.
+- **Outside the gate, but said out loud.** The gate is for content the editor
+  sends towards a model. Here no model is reached and the query is matched on the
+  Gateway; what leaves the machine is the Gateway's own request for a registry's
+  index, recorded in its egress ledger — the same footing as *Fetch It Now*. The
+  where-pick says so before the search, and the hits pick before the manifest
+  fetch.
+- **The install command.** `nimbus extension install <id>`, with
+  `--registry <name>` only when `registryList` names that registry: the public
+  registry is not listed, and the CLI resolves it as the bare default. No command
+  for a blocked entry, and none for an id or registry name outside a strict
+  allowlist. The tab says the CLI asks to trust the publisher key and approve the
+  package.
+- **Opaque JSON is fenced and redacted.** Permissions, access, evidence and
+  provenance have no fixed shape, and a signer's identity can carry an e-mail
+  address, so every e-mail-shaped string leaf (and key) is replaced before the
+  JSON is printed, cut at 4,000 characters, and fenced.
+- **Errors say little.** A registry's error text and a Gateway message can carry
+  a URL; they are neither shown nor logged — the tab or message carries the
+  `ERR_` token. The demo's `ERR_DEMO_FORBIDDEN` and a missing method latch the
+  namespace until reconnect.
+
+### Memory and tribal knowledge, read-only
+
+Two palette commands open read-only tabs (`src/memory/`, `src/tribal/`): what
+the Gateway remembers of past conversations (`memory.list`), and the question
+clusters it has seen keep coming up in watched chat channels (`tribal.list`).
+
+- **Tabs, not views.** Both are occasional whole-picture reads, and neither list
+  changes often enough to watch; the container already holds ten views. Memory
+  is also on the Sessions view's title menu, where someone thinking about past
+  conversations will look.
+- **Summaries are shown, redacted.** A metadata-only tab would not tell the user
+  what is kept or what to forget. A summary is model-written text about the
+  user's own conversations, so it is fenced (never live Markdown) and every
+  e-mail address is replaced first — a word that is one, one hidden by an
+  invisible character, and one spread with spaces around its `@` and dots.
+  `redactAddresses` deliberately has no whole-text fallback: deleting every space
+  of a paragraph makes `asked @dana about auth.ts` look like an address.
+- **A question is one escaped line.** It is third-party chat text: one line,
+  addresses replaced, cut at 300 characters, escaped.
+- **One page of memory.** 500 memories, the client's maximum, sorted newest
+  first in the tab; anything past it is counted and pointed at
+  `nimbus memory list`, rather than paging a tab into megabytes.
+- **Latches.** A demo Gateway (`ERR_MEMORY_UNAVAILABLE`), a refused connection
+  kind (`ERR_MEMORY_FORBIDDEN_CLIENT`) and a missing method change only with a
+  restart or reconnect, so each is latched; the first is information, not a
+  warning. Tribal knowledge answers `-32601` when `[tribal] enabled` is off, which
+  needs a Gateway restart to change, so it is latched too, checked before the
+  status pick. The tokens are read from the error's `data.code` first
+  (`rpcDataToken`, now shared with the standing approvals).
+- **Writes stay at the terminal.** `memory.forget` is served to `cli` and `ui`
+  connections only and is not typed; the tribal writes are not typed either. The
+  memory tab shows `nimbus memory forget <id>` as text to copy.
+
+### The Raw SQL panel
+
+*Run SQL on the Local Index…* (`src/sql/`).
+
+- **The rule it revisits.** `querySql(` was banned from `src/` so that no
+  feature depends on the index's schema. That still holds: the user writes the
+  SQL, the extension never does, and the guard test now pins the one call site
+  (`src/sql/client.ts`) and its one importer.
+- **The Gateway's guard, and what the editor adds.** The Gateway runs one
+  `SELECT`/`WITH` on a read-only connection in a worker, refuses write
+  keywords anywhere (even in a string — the editor says so when it refuses),
+  allows only read-only pragma functions, and stops at 30 s. It has no row
+  cap, so the editor wraps the statement in `SELECT * FROM (…) LIMIT 501`
+  after its own scan has checked there is exactly one statement, outside
+  quotes and comments, starting with `SELECT` or `WITH`, with every comment,
+  quote and bracket closed — an unclosed `/*` would swallow the wrapper's
+  `) LIMIT` and let every row through. A SQLite error comes back as `-32603`
+  carrying SQLite's message, which is shown.
+- **What the tab shows.** This reads everything the typed views filter —
+  message bodies, people, pinned approval values — so the tab says so first.
+  Addresses are replaced in every cell and header; each cell is one line, cut
+  at 200; a BLOB reads `(blob)`. Neither the SQL nor any error message is
+  logged.
+- **Restricted Mode.** An editor's SQL only pre-fills the input box, so a
+  `.sql` file a repository ships never runs without being confirmed. The input
+  box is one line and drops line breaks, so the pre-fill is flattened first:
+  a `--` comment becomes `/* … */`, whitespace one space.
+- **Not done:** a grid, a schema browser, saved queries.
+
+### Compare agents
+
+*Compare Agents…* (`src/compare/`, `gateRawFanOut` in `gated-client.ts`).
+
+- **One preview, always.** The text every agent receives is shown once, with
+  every agent named and the number of requests stated; the kind `"compare"`
+  joins the pre-mortem's always-prompt set, so up to four model calls a click
+  are never silent. N modals for N agents was rejected.
+- **One client, parallel, each on its own.** The client is resolved after the
+  preview; the calls run in parallel with a 120 s timeout; one failing does not
+  hide the others. `agentInvoke` takes no signal, so a cancel stops the
+  *waiting* — the message says the requests may still finish.
+- **Model output is fenced.** Each answer is shown in a fence sized past its
+  own backticks, with line controls stripped and cut at 20,000 characters, so
+  it cannot add headings, links or a fake section. A failure is a fixed
+  sentence by class; the Gateway's message may echo the prompt and is never
+  shown or logged.
+- **Restricted Mode.** `nimbus.agents` is a restricted configuration: a
+  repository's settings cannot pick where the question goes.
+- **The agent choice may not be applied.** Gateway 12.7.4 ignores
+  `agent.invoke`'s `agent` (seen 2026-12-21: no agent, `oncall` and an unknown
+  id each answered from the same prompt), and nothing in an answer says which
+  agent gave it. The preview and the tab therefore always carry one sentence
+  saying the answers may differ only by chance (owner ruling 2026-12-21).
+  Hiding the command until the Gateway honours `agent` was rejected: the
+  comparison still works for one agent asked several times, and the sentence
+  costs nothing once the Gateway is fixed. A Gateway ask in `ROADMAP.md`.
+- **Not done:** streaming each answer as it comes, follow-ups, and a
+  model-judged ranking.
+
+### Workflow authoring
+
+*Open Workflow as JSON…*, *Save Workflow from This Editor* and *Delete
+Workflow…* (`src/workflows/authoring.ts`, `authoring-commands.ts`).
+
+- **The Gateway validates.** The roadmap held authoring back because
+  `steps_json` was opaque at save time. Since the Gateway's Phase 10 it is not:
+  `parseWorkflowSteps` runs at `workflow.save` and again at every run, refusing
+  an unknown key, a forbidden write tool or a bad reference with `-32602`. The
+  client's JSDoc still says it does not parse — a stale comment. The editor
+  shows the Gateway's refusal (one line, escaped) and checks only the shape it
+  needs to count steps, plus the one mistake the Gateway forgives silently: a
+  model step with no `run` prompt is *dropped*, not refused.
+- **JSON, not YAML.** The CLI reads YAML; a bundled YAML parser was rejected.
+  A JSON document of the same shape (`name`, `description`, `steps`) is valid
+  YAML, so the CLI takes what the editor writes.
+- **What a save does that the user cannot see.** A save never keeps a schedule,
+  and only a `cli` or `ui` connection may set one; the editor cannot read
+  schedules either (`workflow.scheduleList` is untyped). A save that changes
+  the steps changes the hash standing approvals are bound to, makes a blocked
+  run unresumable and resets learned suggestions. The modal states each of
+  these whenever it could apply — the schedule as an *if* — and counts the
+  live or paused standing approvals by name.
+- **What is sent.** The name, description and steps parsed before the modal,
+  never the buffer as it is after. `workflowList` is read again just before the
+  save; a workflow that appeared, vanished or changed `updated_at` meanwhile
+  stops it (a conditional save is a Gateway ask). A document *Open Workflow as
+  JSON…* wrote carries `basedOnUpdatedAt`, the version it was opened from; if
+  the workflow has changed or gone since, the save stops before the modal, so
+  an old tab cannot silently replace a terminal edit (the CLI ignores the key).
+  A document nested more than 64 levels is refused before any recursion. One client is pinned; there
+  is no Retry, since a timed-out save may have landed.
+- **Restricted Mode.** Only an untitled document can be saved, so a file a
+  repository ships cannot become a workflow by a click.
+
+### Standing approvals, read-only
+
+A standing approval lets a saved workflow's write step run without a prompt,
+inside a scope the owner approved once at the terminal. The Workflows view shows
+them (`src/standing/`, groups in `src/sidebar/workflows-view.ts`).
+
+- **The four reads only.** `standing.list`, `show`, `fires` and `suggestions`.
+  Creating and resuming widen what runs unprompted and need the CLI's consent;
+  the Gateway does not gate pausing, revoking or dismissing by connection kind,
+  so the editor never sends any of the five. The tab offers them as text to copy,
+  by state (`pause` for a live rule, `resume` for a paused one, `revoke` for
+  either), for an id matching `sr_` plus 16 hex digits only.
+- **No scope values.** A pinned value may be a recipient, a name, a message or a
+  secret, and hiding only e-mail-shaped strings would miss most of them. The tab
+  names each input field and its kind of binding (a fixed value, a column of an
+  earlier step's result, part of a report) and points to `nimbus approve show`.
+- **Lazy groups, fenced.** Both groups load on expand, so opening the view costs
+  no standing read. A connection change bumps a sequence; an answer from before
+  it fills nothing and latches nothing, and a newer rules load wins over an older
+  one. A row carries only its key, resolved against the last load.
+- **One client per open.** The rule and its fires are read in parallel through
+  the client that listed it; a replaced client stops the open. A not-found from
+  either read refreshes the view and is never retried; any other failure of the
+  fires alone still opens the tab, saying the history could not be read.
+
+### Schedules, read-only
+
+`workflow.scheduleList` (client 0.27.0) in a *Schedules* group after
+*Suggestions*, and *Show Workflow Schedules* (`nimbus.showWorkflowSchedules`)
+into `Workflow schedules.md` (`src/workflows/schedules.ts`,
+`schedule-commands.ts`). One read, no model, so outside the gate.
+
+- **A row says when, or that it waits for you.** `name · next Mon 28 Dec 08:00`
+  through `formatWallTime`, as standing rows say *expires …*, rather than a new
+  *in 3h* formatter; a past `nextFireAt` reads *due now*; a run blocked on an
+  approval reads *waiting for you at <step>* (or *waiting for you*) with a warning
+  icon, since a scheduled run never asks and is the one thing worth noticing.
+  Rejected: schedules as row descriptions on the workflow rows, too easy to miss.
+- **No row keys.** Each row opens the one tab; there is nothing per row to resolve.
+- **Writes stay at the terminal.** The tab offers `nimbus workflow resume <run>`
+  as text to copy, only for a run id matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`
+  (no leading `-`); setting and clearing a schedule are named, never sent.
+  `workflowUnschedule` and `workflowResume` appear in no file under `src/`
+  (`test/unit/egress-choke-point.test.ts`).
+- **The modals name the schedule.** `workflow.list` already returns `schedule` and
+  `schedule_tz`, so the save and delete modals read the row they already have,
+  three ways: a schedule is named in plain text (a modal renders no Markdown),
+  `null` drops the line, and an absent field (an older Gateway) keeps the old
+  *if this workflow runs on a schedule* line.
+
+### More of an incident
+
+Three read-only commands beside the record, timeline and findings tabs, all local
+records that reach no model and write nothing, so outside the gate:
+
+- ***Show an Earlier Timeline…*** (`nimbus.showIncidentTimelineVersion`, the row
+  menu and the palette): `incident.get` for the stored versions, then
+  `incident.timeline({ id, version })`. The pick offers integer versions below
+  the record's current one, deduped, newest first, with when each was assembled —
+  the first version is what the pager knew. One version reads a message, not a
+  pick. The versions belong to the Gateway that answered, so a connection
+  replaced before the pick stops there. A `-32602` on the versioned read — a
+  version pruned between the two reads — says that version is no longer stored,
+  never that the record is gone, and never the Gateway's text. The tab title
+  takes the version the Gateway answered.
+- ***Show Incident Findings, Cleared Too*** (`nimbus.showIncidentFindingsAll`, the
+  title overflow and the row menu): `incident.findings({ all: true, limit: 500 })`,
+  open findings first as before, then `## Cleared`, grouped by kind, newest
+  cleared first, each with when it cleared. A finding without `clearedAtMs` counts
+  as open.
+- ***Show Open Cascade*** (`nimbus.showIncidentCascade`, the title overflow):
+  `incident.list({ open: true, cascade: true, limit: 200 })` into
+  `Incident cascade.md`. Four outcomes are told apart, and only a non-empty list
+  opens a tab: no incident source, a Gateway that sends no `groups` key, `null`
+  (it could not read the open records) and none. A group is **untyped** in the
+  client, so it is only ever shown fenced — its own `markdown` when it has one,
+  else its JSON, 8,000 characters each, at most 50 groups. The incidents a group
+  names (under `records`, `ids` or `recordIds`, as strings or `{ id }`) are listed
+  above it with titles from the same read; a group naming none logs its top-level
+  keys, never their values, at debug. Rejected: cascade groups as tree rows, which
+  would be built from guessed fields.
+
+### Advisory status and incident debt
+
+Two more reads (client 0.27.0), both local state and no model, so outside the gate.
+
+- **Advisory mode refuses running, not listing.** `incident.advisory` refuses a
+  remediation run and an undo; `remediate` and `--dry-run` still work. So the
+  record and timeline tabs (the earlier-version one too) keep both command lines
+  and add *Advisory mode is on: running a remediation is refused until `nimbus
+  incident advisory off`.* Each tab reads the status itself beside its own read,
+  so a switch flipped at the terminal shows without a view reload (checked
+  against the demo on 2026-12-21). The Incidents view reads it with each load,
+  whatever the list's status, and puts *Advisory mode is on: remediation is
+  refused* first. Only `true` claims anything: off, `ERR_REMEDIATION_UNAVAILABLE`,
+  a failure or an older Gateway (`-32601`, latched apart from the incident reads)
+  shows nothing. Switching it stays at the terminal; `incidentAdvisorySet` appears
+  in no file under `src/`.
+- ***Show Incident Debt…*** (`nimbus.showIncidentDebt`, palette and the Incidents
+  title overflow, `src/incidents/debt.ts` + `debt-commands.ts`): code tied to
+  several incidents and untouched for a long time. The Gateway runs `git log` over
+  its own roots, so the pick says so, and the call waits 120 s (each root can cost
+  three 30 s `git` calls). `since` must exceed `untouched` or the Gateway answers
+  `none` (`window_too_short`), so the windows are *Last 90 days*
+  `{ since: 90, untouched: 30 }`, *Last year* `{}` and *Last 2 years*
+  `{ since: 730 }`. The tab names each symbol, its file **and root** (so one
+  relative path under two roots is not confused), its incident count, last touch
+  (or *before the history read*) and incident titles, escaped with addresses
+  replaced; the Gateway caps titles at 10, so *N more* is `incidentCount −
+  incidents.length`. Gaps show their detail, not the category, which is the
+  Gateway's internal code (its CLI omits it too). A file is text, not a link: its
+  root is on the Gateway's machine, and opening it would need the secret scan's
+  containment checks. The refusals are classified in the debt command itself and
+  latch only debt: `ERR_DEBT_UNAVAILABLE` information, `ERR_INCIDENT_FORBIDDEN_CLIENT`
+  and `-32601` warnings.
 
 ## Your team and your day (PR 1)
 
@@ -2682,3 +3154,40 @@ The accepted cost: a handle after a word with a dot later, such as `Ping
 @dana.r`, matches and falls back to the surface's no-name text. Free Gateway
 text — gap notes, reasons, evidence titles, catalog errors, the briefing body —
 is not screened (owner ruling 2026-12-15).
+
+### The day briefs in chat
+
+`/oncall`, `/standup` and `/excellence` in the `@nimbus` participant
+(`src/chat-participant/day-briefs.ts`) answer the on-call brief, *My standup* and
+*How are our services doing?* in the chat turn.
+
+- **Three commands, not one.** Rejected: a single `/brief <name> …`, since VS
+  Code lists slash commands with their descriptions and one opaque command
+  hides what exists; and handing off to the palette as the whole answer, since
+  the point is the answer in the conversation (a button to the palette is kept
+  only where a pick is needed).
+- **Record, not prompt.** `gate.ts` prompts when the *extension* chooses what is
+  sent. Here the editor sends only what the user typed (a service, an index item
+  id, a window) or nothing (`{}`). Who "you" are is worked out by the Gateway on
+  its own machine (`me_person_id`, else `git config user.email`), never in the
+  workspace, so Restricted Mode is not involved. The ledger row carries the same
+  metadata the palette's preview would, self-lookup omission included. A modal
+  would interrupt the chat turn for content the editor did not choose.
+- **Same params, same sentences.** The palette's `oncallMeta` / `standupMeta` /
+  `excellenceMeta`, its renderers and its refusal sentences are reused; the wire
+  objects are built from named fields in `gateRawParticipantBriefs`. A rejected
+  argument gets the usage line alone, never the input echoed back. An
+  undeclared service gets a sentence and a button for the palette's flow, which
+  has the scope pick chat lacks.
+- **Stopping a turn abandons, not cancels.** The three briefs take no signal, so
+  a turn stopped in Chat drops the call: nothing is printed after, a late answer
+  or failure is swallowed, and no egress footer is written. A cancellable brief
+  is a client ask.
+- **Not a stream.** No client method streams a brief; the turn shows a progress
+  line and the whole answer. A streamed brief is a client ask.
+- **Chat history keeps it.** Unlike a tab, a chat reply persists in VS Code's
+  chat history, names in it included. On-call names that are addresses read
+  *someone (name not shown)* here and in the palette's tab.
+- **Deliberately not done.** No `/negotiate` — the contribution record is a
+  document for a review, not a conversation answer; and the chat path does not
+  register you as *you* for the people card, as the palette's standup does.

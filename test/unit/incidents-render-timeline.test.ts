@@ -103,3 +103,15 @@ describe("renderTimeline", () => {
     expect(() => renderTimeline(badEv, NOW)).not.toThrow();
   });
 });
+
+describe("timelineTitle with a version", () => {
+  it("names the version, keeping the record-id guard", () => {
+    expect(timelineTitle("inc_0123456789abcdef", 2)).toBe(
+      "Incident inc_0123456789abcdef — timeline v2.md",
+    );
+    expect(timelineTitle("bad id", 2)).toBe("Incident timeline v2.md");
+    expect(timelineTitle("inc_0123456789abcdef")).toBe(
+      "Incident inc_0123456789abcdef — timeline.md",
+    );
+  });
+});

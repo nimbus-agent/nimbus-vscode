@@ -15,7 +15,7 @@ export type OncallChoice =
 
 export type OncallTarget =
   | { kind: "me" }
-  | { kind: "incident"; incidentId: string; title: string }
+  | { kind: "incident"; incidentId: string; title?: string }
   | { kind: "service"; service: string };
 
 type IncidentList =
@@ -102,6 +102,12 @@ export function oncallParams(t: OncallTarget): OncallParams {
   }
 }
 
+function incidentInput(id: string, title: string | undefined): string {
+  const shown = title === undefined ? "" : plainLine(title, 80);
+  const idText = plainLine(id, 200);
+  return shown === "" ? `incident: ${idText}` : `incident: ${shown} (${idText})`;
+}
+
 export function oncallMeta(t: OncallTarget): EgressMeta {
   switch (t.kind) {
     case "me":
@@ -115,7 +121,7 @@ export function oncallMeta(t: OncallTarget): EgressMeta {
       return {
         action: "On-call brief",
         files: [],
-        inputs: [`incident: ${plainLine(t.title, 80)} (${plainLine(t.incidentId, 200)})`],
+        inputs: [incidentInput(t.incidentId, t.title)],
         omissions: [],
       };
     case "service":

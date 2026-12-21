@@ -1,11 +1,14 @@
-import type { IncidentSummary } from "@nimbus-dev/client";
+import type { IncidentSummary, IncidentVersion } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
 import { plainLine } from "../markdown-text.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
+import { formatTabTime } from "../sidebar/relative-time.js";
+import { readAdvisory } from "./advisory.js";
 import type { IncidentsClientLike } from "./client.js";
 import { classifyIncidentError, type IncidentMethod, latchedIncident } from "./errors.js";
 import { CONNECTION_CHANGED, type IncidentsView } from "./incidents-view.js";
 import { type IncidentLoad, incidentPickText, NO_DATA_ROW, NONE_ROW } from "./list.js";
+import { CASCADE_READ_LIMIT, CASCADE_TITLE, cascadeOutcome } from "./render-cascade.js";
 import {
   FINDINGS_LIMIT,
   type FindingsScope,
@@ -23,6 +26,10 @@ import { renderTimeline, timelineTitle } from "./render-timeline.js";
 export const RECORD_PROGRESS = "Reading the incident record…";
 export const TIMELINE_PROGRESS = "Reading the incident timeline…";
 export const FINDINGS_PROGRESS = "Reading the incident findings…";
+export const CASCADE_PROGRESS = "Reading the open incidents…";
+export const VERSION_PICK = "Which earlier version?";
+export const ONE_VERSION = "This incident has only one version of its timeline.";
+export const VERSION_GONE = "That version of the timeline is no longer stored.";
 export const PICK_PLACEHOLDER = "Pick an incident";
 
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
@@ -45,6 +52,9 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
   showRecord(arg?: unknown): Promise<void>;
   showTimeline(arg?: unknown): Promise<void>;
   showFindings(arg?: unknown): Promise<void>;
+  showTimelineVersion(arg?: unknown): Promise<void>;
+  showFindingsAll(arg?: unknown): Promise<void>;
+  showCascade(): Promise<void>;
   refresh(): void;
 } {
   /** Before any load or pick: a latched or disconnected Gateway is told, not asked. */
@@ -132,6 +142,7 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     c: IncidentsClientLike,
     method: IncidentMethod,
     what: string,
+    invalidMessage?: string,
   ): Promise<boolean> {
     // An answer from a connection that has since been replaced says
     // nothing about this one: neither latch it nor re-send there.
@@ -142,6 +153,10 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
       return false;
     }
     const f = classifyIncidentError(e, method, deps.latch, deps.log);
+    if (invalidMessage !== undefined && (f.kind === "notFound" || f.kind === "invalid")) {
+      void deps.warn(invalidMessage);
+      return false;
+    }
     switch (f.kind) {
       case "unsupported":
       case "notFound":
@@ -171,6 +186,7 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     what: string,
     origin: IncidentsClientLike | undefined,
     call: (c: IncidentsClientLike) => Promise<T>,
+    invalidMessage?: string,
   ): Promise<T | undefined> {
     for (;;) {
       const c = resolveClient(method, origin);
@@ -178,10 +194,15 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
       try {
         return await deps.withProgress(progress, () => call(c));
       } catch (e) {
-        const shouldRetry = await handleReadError(e, c, method, what);
+        const shouldRetry = await handleReadError(e, c, method, what, invalidMessage);
         if (!shouldRetry) return undefined;
       }
     }
+  }
+
+  /** Read beside each tab's own read, so a switch flipped at the terminal shows at once. Never rejects. */
+  function advisoryOf(c: IncidentsClientLike): Promise<boolean> {
+    return readAdvisory(c, deps.latch, deps.log);
   }
 
   async function showRecord(arg?: unknown): Promise<void> {
@@ -189,16 +210,17 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     const origin = deps.client();
     const s = await target(arg);
     if (s === undefined) return;
-    const r = await read("incident.get", RECORD_PROGRESS, "record", origin, (c) =>
-      c.incidentGet(s.id),
+    const got = await read("incident.get", RECORD_PROGRESS, "record", origin, (c) =>
+      Promise.all([c.incidentGet(s.id), advisoryOf(c)]),
     );
-    if (r === undefined) return;
+    if (got === undefined) return;
+    const [r, advisory] = got;
     if (r.record === null) {
       // Its Gateway parts are clamped inside; the sentence is kept whole.
       void deps.info(recordMissingMessage(r));
       return;
     }
-    await deps.open(recordTitle(s.id), renderRecord(r.record, deps.now()));
+    await deps.open(recordTitle(s.id), renderRecord(r.record, deps.now(), advisory));
   }
 
   async function showTimeline(arg?: unknown): Promise<void> {
@@ -206,14 +228,19 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     const origin = deps.client();
     const s = await target(arg);
     if (s === undefined) return;
-    const r = await read("incident.timeline", TIMELINE_PROGRESS, "timeline", origin, (c) =>
-      c.incidentTimeline({ id: s.id }),
+    const got = await read("incident.timeline", TIMELINE_PROGRESS, "timeline", origin, (c) =>
+      Promise.all([c.incidentTimeline({ id: s.id }), advisoryOf(c)]),
     );
-    if (r === undefined) return;
-    await deps.open(timelineTitle(s.id), renderTimeline(r, deps.now()));
+    if (got === undefined) return;
+    const [r, advisory] = got;
+    await deps.open(timelineTitle(s.id), renderTimeline(r, deps.now(), advisory));
   }
 
   async function showFindings(arg?: unknown): Promise<void> {
+    await findings(arg, false);
+  }
+
+  async function findings(arg: unknown, includeCleared: boolean): Promise<void> {
     if (unavailable("incident.findings")) return;
     let scope: FindingsScope = { kind: "all" };
     // Only a scope taken from an incident ties the read to its connection.
@@ -225,16 +252,107 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
       scope = s.service === null ? { kind: "unmapped" } : { kind: "service", service: s.service };
     }
     const r = await read("incident.findings", FINDINGS_PROGRESS, "findings", origin, (c) =>
-      c.incidentFindings({ limit: FINDINGS_LIMIT }),
+      c.incidentFindings(
+        includeCleared ? { all: true, limit: FINDINGS_LIMIT } : { limit: FINDINGS_LIMIT },
+      ),
     );
     if (r === undefined) return;
-    await deps.open(findingsTitle(scope), renderFindings(r, scope, deps.now()));
+    await deps.open(
+      findingsTitle(scope, includeCleared),
+      renderFindings(r, scope, deps.now(), includeCleared),
+    );
+  }
+
+  /** Integer versions from 1 up to, not including, the current one: deduped, newest first. */
+  function earlierVersions(
+    versions: readonly IncidentVersion[],
+    current: number,
+  ): IncidentVersion[] {
+    const seen = new Set<number>();
+    const out: IncidentVersion[] = [];
+    for (const v of versions) {
+      const n = v.version;
+      if (!Number.isInteger(n) || n < 1 || n >= current || seen.has(n)) continue;
+      seen.add(n);
+      out.push(v);
+    }
+    return out.sort((a, b) => b.version - a.version);
+  }
+
+  async function showTimelineVersion(arg?: unknown): Promise<void> {
+    if (unavailable("incident.get") || unavailable("incident.timeline")) return;
+    const origin = deps.client();
+    const s = await target(arg);
+    if (s === undefined) return;
+    const g = await read("incident.get", RECORD_PROGRESS, "record", origin, (c) =>
+      c.incidentGet(s.id),
+    );
+    if (g === undefined) return;
+    if (g.record === null) {
+      void deps.info(recordMissingMessage(g));
+      return;
+    }
+    // The versions belong to the Gateway that answered: once it is replaced,
+    // a version number means nothing to the new one.
+    const now = deps.client();
+    if (now !== origin) {
+      if (now === undefined) void deps.info(NOT_CONNECTED);
+      else void deps.warn(CONNECTION_CHANGED);
+      return;
+    }
+    const versions = earlierVersions(
+      Array.isArray(g.record.versions) ? g.record.versions : [],
+      g.record.summary.version,
+    );
+    if (versions.length === 0) {
+      void deps.info(ONE_VERSION);
+      return;
+    }
+    const at = deps.now();
+    const picked = await deps.pick(
+      versions.map((v) => ({
+        label: `Version ${v.version}`,
+        description: `assembled ${formatTabTime(at, v.assembledAtMs)}`,
+        version: v.version,
+      })),
+      { placeHolder: VERSION_PICK },
+    );
+    if (picked === undefined) return;
+    const got = await read(
+      "incident.timeline",
+      TIMELINE_PROGRESS,
+      "timeline",
+      origin,
+      (c) =>
+        Promise.all([c.incidentTimeline({ id: s.id, version: picked.version }), advisoryOf(c)]),
+      VERSION_GONE,
+    );
+    if (got === undefined) return;
+    const [r, advisory] = got;
+    await deps.open(timelineTitle(s.id, r.version), renderTimeline(r, deps.now(), advisory));
+  }
+
+  async function showCascade(): Promise<void> {
+    if (unavailable("incident.list")) return;
+    const r = await read("incident.list", CASCADE_PROGRESS, "list", undefined, (c) =>
+      c.incidentList({ open: true, cascade: true, limit: CASCADE_READ_LIMIT }),
+    );
+    if (r === undefined) return;
+    const o = cascadeOutcome(r, deps.log);
+    if (o.kind === "message") {
+      void deps.info(o.text);
+      return;
+    }
+    await deps.open(CASCADE_TITLE, o.markdown);
   }
 
   return {
     showRecord,
     showTimeline,
     showFindings,
+    showTimelineVersion,
+    showFindingsAll: (arg?: unknown) => findings(arg, true),
+    showCascade,
     refresh: () => deps.view.refresh(),
   };
 }

@@ -76,6 +76,7 @@ import {
   toggleNimbusBooleanSetting,
 } from "./codelens/real-code-lens.js";
 import type { CommandUi } from "./command-ui.js";
+import { createCompareCommands } from "./compare/commands.js";
 import { type AutoStarter, createAutoStarter } from "./connection/auto-start.js";
 import { type ConnectionState, createConnectionManager } from "./connection/connection-manager.js";
 import { buildIndexHealth, type IndexHealth } from "./connection/index-health.js";
@@ -92,6 +93,8 @@ import { isUnconfigured } from "./connectors/rows.js";
 import { createDebouncer } from "./context/debounce.js";
 import { parsePreflightPrefill, parseServiceArg, parseTermArg } from "./context/protocol.js";
 import { openFileAt, registerContextView } from "./context/real-context-view.js";
+import { createCostCache } from "./cost/cache.js";
+import { createCostCommands } from "./cost/commands.js";
 import { DIAGNOSTIC_COMMANDS, diagnosticActionsFor } from "./diagnostics/actions.js";
 import { createDiagnosticCommands } from "./diagnostics/commands.js";
 import { buildDiagnosticContext } from "./diagnostics/context.js";
@@ -99,6 +102,7 @@ import { normalizeDiagnosticMessage } from "./diagnostics/normalize.js";
 import { registerDiagnosticCodeActions } from "./diagnostics/real-provider.js";
 import { createEgressGate } from "./egress/gate.js";
 import {
+  cancellableRunnerFrom,
   GatewayNotConnected,
   gateCheckedAskStream,
   gateLazyAskStream,
@@ -107,6 +111,7 @@ import {
   gateRawAgentInvoke,
   gateRawAskStream,
   gateRawBriefs,
+  gateRawFanOut,
   gateRawParticipantBriefs,
   gateRawWorkflowRun,
   gateTeamDayBriefs,
@@ -116,6 +121,7 @@ import {
 import { droppedRoots } from "./egress/leak-check.js";
 import { renderFullEgress } from "./egress/preflight.js";
 import { createPreflightSkipStore } from "./egress/skip-store.js";
+import { createExtensionsCommands } from "./extensions/commands.js";
 import { showFlags } from "./flags/commands.js";
 import { createFlagHover } from "./flags/flag-hover.js";
 import { createFlagsCache } from "./flags/flags-cache.js";
@@ -127,14 +133,17 @@ import { createTypedConfirmSurface } from "./hitl/hitl-typed.js";
 import { showIacDrift } from "./iac/commands.js";
 import { createIacDriftCache } from "./iac/drift-cache.js";
 import { createIncidentCommands } from "./incidents/commands.js";
+import { createDebtCommand } from "./incidents/debt-commands.js";
 import { classifyIncidentError, latchedIncident } from "./incidents/errors.js";
 import { createIncidentsView, createVisibilityRefresh } from "./incidents/incidents-view.js";
 import type { LmToolsDeps } from "./lm-tools/lm-tools.js";
 import { registerNimbusLmTools } from "./lm-tools/real-lm-tools.js";
 import { createLogger, errMsg, type Logger } from "./logging.js";
+import { createMemoryCommands } from "./memory/commands.js";
 import { createOncallChipController } from "./oncall/chip.js";
 import { createOncallCommands } from "./oncall/commands.js";
 import { createOncallNowCache } from "./oncall/now-cache.js";
+import { createOncallServiceCache } from "./oncall/service-cache.js";
 import { createPeopleCommands } from "./people/commands.js";
 import { createKnownPeople, ownershipPeople } from "./people/known-people.js";
 import { createPersonCache } from "./people/person-cache.js";
@@ -191,6 +200,8 @@ import { ownerSummary } from "./services/owners.js";
 import { repoUrn, servicesForRepo } from "./services/repo-urn.js";
 import { createSessionCommands } from "./sessions/commands.js";
 import { createSettings } from "./settings.js";
+import { createShareCommands } from "./share/commands.js";
+import { shareFileFromArg } from "./share/file-arg.js";
 import { type Agent, parseAgents } from "./sidebar/agents.js";
 import { createAgentsView } from "./sidebar/agents-view.js";
 import { formatAuditDetail } from "./sidebar/audit.js";
@@ -210,12 +221,15 @@ import type { SessionSummary } from "./sidebar/sessions.js";
 import { createSessionsView } from "./sidebar/sessions-view.js";
 import { applyThemeIcons, type SidebarView } from "./sidebar/tree-view.js";
 import { createWorkflowsView } from "./sidebar/workflows-view.js";
+import { createIndexSqlCommands } from "./sql/commands.js";
+import { createStandingCommands } from "./standing/commands.js";
 import {
   createEgressStatusBarController,
   type EgressBadgeInputs,
 } from "./status-bar/egress-status-bar-item.js";
 import { createStatusBarController, type StatusBarInputs } from "./status-bar/status-bar-item.js";
 import { createTourCommands } from "./tour/commands.js";
+import { createTribalCommands } from "./tribal/commands.js";
 import { uniqueScheme } from "./unique-scheme.js";
 import type {
   CancellationTokenLike,
@@ -229,7 +243,9 @@ import type {
   WorkspaceFolderLike,
 } from "./vscode-shim.js";
 import { PROGRESS_LOCATION_NOTIFICATION } from "./vscode-shim.js";
+import { createWorkflowAuthoringCommands } from "./workflows/authoring-commands.js";
 import { createWorkflowCommands, type WorkflowRunTarget } from "./workflows/commands.js";
+import { createScheduleCommands } from "./workflows/schedule-commands.js";
 
 // Newest-N indexed items pulled for the Index view. The Gateway returns them
 // already ordered; we cap to keep the tree responsive (cf. the search handler).
@@ -1265,6 +1281,22 @@ export function activateWithDeps(
     log,
     latch: unsupportedLatch,
   });
+  // Who is on call for one service: the context panel's lines and the narrowed
+  // tab. It shares the chip cache's latch, so the two are always cleared together.
+  const oncallServiceCache = createOncallServiceCache({
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    now: () => Date.now(),
+    log,
+    latch: unsupportedLatch,
+  });
+  // A service's cost: the context panel's lines and *Show Cost of a Service…*.
+  // Its own latch key; cleared with the other service caches and on disconnect.
+  const costCache = createCostCache({
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    now: () => Date.now(),
+    log,
+    latch: unsupportedLatch,
+  });
   const oncallChip = createOncallChipController({
     item: deps.window.createStatusBarItem(2, 97),
     cache: oncallCache,
@@ -1416,6 +1448,9 @@ export function activateWithDeps(
       return;
     }
     oncallChip.disconnected();
+    // The chip's disconnect cleared its cache and so the shared latch.
+    oncallServiceCache.clear();
+    costCache.clear();
     approvals.disconnected();
     if (s.kind === "disconnected" && settings.autoStartGateway() && !autoStartInFlight) {
       beginAutoStart(s.socketPath);
@@ -1525,9 +1560,19 @@ export function activateWithDeps(
   });
   // Read-only: workflowList / workflowListRuns reach no model, so this view
   // stays clear of the egress pre-flight gate by construction.
+  // The live client, or undefined unless connected; read per call, never captured.
+  // Declared here, before the first view that reads it.
+  const connectedClient = (): NimbusClient | undefined =>
+    connection.current().kind === "connected" ? nimbus() : undefined;
+  // The standing-approval reads (standing.list / show / fires / suggestions)
+  // and the schedules read also reach no model and write nothing; the latch is
+  // the per-connection one.
   const workflowsView = createWorkflowsView({
     connection,
-    getClient: () => nimbus(),
+    getClient: connectedClient,
+    standing: connectedClient,
+    schedules: connectedClient,
+    latch: unsupportedLatch,
   });
   const gitApi = deps.git ?? createRealGitApi(log);
   // The forge repository a path (a file, or a repository root) belongs to, read
@@ -1583,9 +1628,6 @@ export function activateWithDeps(
   // this, since Your branch does not hand the registry an empty list on
   // reconnect; it only stops resolving its old rows.
   const knownPeople = createKnownPeople();
-  // The live client, or undefined unless connected; read per call, never captured.
-  const connectedClient = (): NimbusClient | undefined =>
-    connection.current().kind === "connected" ? nimbus() : undefined;
   const personCache = createPersonCache({
     client: connectedClient,
     now: () => Date.now(),
@@ -1595,6 +1637,8 @@ export function activateWithDeps(
     personCache.clear();
     iacDriftCache.clear();
     oncallCache.clear();
+    oncallServiceCache.clear();
+    costCache.clear();
     catalogCache.clear();
     deployCheckCache.clear();
     flagsCache.clear();
@@ -1785,6 +1829,10 @@ export function activateWithDeps(
       ),
   });
   ctx.subscriptions.push(catalogCache.onDidFill(() => branchView.refresh()));
+  // A cost read that outlived the panel's 2 s wait lands here: repaint so its
+  // line shows without waiting for the next cursor move. recollect() no-ops
+  // while the panel is hidden, disabled or disposed.
+  ctx.subscriptions.push(costCache.onDidFill(() => contextView?.recollect()));
 
   // onDidChange fires on every working-tree update (a keystroke's save, a
   // stage), so a repository ticks the watcher only when what the watcher
@@ -1993,6 +2041,8 @@ export function activateWithDeps(
     services: {
       catalog: catalogCache,
       deploy: deployCheckCache,
+      oncall: { get: (service) => oncallServiceCache.get(service) },
+      cost: { get: (service) => costCache.get(service, "14d") },
       repoUrn: async (repoRoot) => {
         const forge = await forgeForRoot(repoRoot);
         return forge === undefined ? undefined : repoUrn(forge);
@@ -2597,8 +2647,117 @@ export function activateWithDeps(
     client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
     latch: unsupportedLatch,
     firstDeclaredService,
+    readNowFor: (service, opts) => oncallServiceCache.get(service, opts),
+    services: servicePickCatalog,
   });
   register("nimbus.showOncallNow", () => oncallCommands.showNow());
+  // From an incident row, the service comes from the view's own last load,
+  // never from the payload; a row no longer in it falls through to the pick.
+  register("nimbus.showOncallNowFor", (arg) => {
+    const service = incidents.resolve(arg)?.service;
+    return oncallCommands.showNowFor(service == null ? arg : { service });
+  });
+  const costCommands = createCostCommands({
+    ...commandUi,
+    read: (target, period, opts) => costCache.get(target, period, opts),
+    client: () => (connection.current().kind === "connected" ? nimbus() : undefined),
+    latch: unsupportedLatch,
+    services: servicePickCatalog,
+  });
+  register("nimbus.showCostFor", (arg) => costCommands.showCostFor(arg));
+  // Standing approvals: the four reads only, no model, so outside the gate.
+  const standingCommands = createStandingCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    resolve: (key) => workflowsView.resolveStandingRule(key),
+    refreshView: () => workflowsView.refresh(),
+  });
+  register("nimbus.showStandingApprovals", () => standingCommands.showAll());
+  register("nimbus.showStandingApproval", (arg) => standingCommands.showOne(arg));
+  // Workflow schedules: one read, no model, so outside the gate. Unscheduling
+  // and resuming a blocked run stay at the terminal.
+  const scheduleCommands = createScheduleCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showWorkflowSchedules", () => scheduleCommands.show());
+  const memoryCommands = createMemoryCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showMemory", () => memoryCommands.show());
+  const tribalCommands = createTribalCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showTribal", () => tribalCommands.show());
+  const extensionsCommands = createExtensionsCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.searchExtensions", () => extensionsCommands.search());
+  register("nimbus.showExtensionRegistries", () => extensionsCommands.showRegistries());
+  const indexSqlCommands = createIndexSqlCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    editorSql: () => {
+      const editor = deps.window.activeTextEditor;
+      if (editor === undefined) return undefined;
+      const selectionText = editor.selection.isEmpty
+        ? ""
+        : editor.document.getText(editor.selection);
+      return {
+        languageId: editor.document.languageId,
+        selectionText,
+        text: editor.document.getText(),
+      };
+    },
+    isTrusted: () => deps.workspace.isTrusted,
+  });
+  register("nimbus.runIndexSql", () => indexSqlCommands.run());
+  const compareCommands = createCompareCommands({
+    ...commandUi,
+    connected: () => connection.current().kind === "connected",
+    agents: () => settings.agents(),
+    selection: () => {
+      const editor = deps.window.activeTextEditor;
+      if (editor === undefined || editor.selection.isEmpty) return undefined;
+      return editor.document.getText(editor.selection);
+    },
+    pickMany: async (items, placeHolder) => {
+      const picked = await deps.window.showQuickPick(items, { placeHolder, canPickMany: true });
+      return picked === undefined ? undefined : [...picked];
+    },
+    fanOut: gateRawFanOut(
+      () => nimbus(),
+      egressGate,
+      cancellableRunnerFrom(runWithCancellableProgress),
+      () => Date.now(),
+    ),
+    openSettings: () => {
+      void deps.commands.executeCommand("workbench.action.openSettings", "nimbus.agents");
+    },
+    openDiff: (title, left, right) => openDiff({ title, left, right, fileName: "answer.md" }),
+    noteTransportFailure: (e) => connection.noteTransportFailure(e),
+  });
+  register("nimbus.compareAgents", () => compareCommands.compare());
+  const shareCommands = createShareCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    fileFromArg: (arg) =>
+      shareFileFromArg(arg, deps.window.activeTextEditor, deps.workspace.textDocuments),
+    readFile: (path, max) => readRegularFile(path, max),
+  });
+  register("nimbus.showShares", () => shareCommands.showShares());
+  register("nimbus.showShareInbox", () => shareCommands.showInbox());
+  register("nimbus.verifyShareFile", (arg) => shareCommands.verify(arg));
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 
@@ -2631,7 +2790,20 @@ export function activateWithDeps(
   register("nimbus.showIncidentRecord", (arg) => incidentCommands.showRecord(arg));
   register("nimbus.showIncidentTimeline", (arg) => incidentCommands.showTimeline(arg));
   register("nimbus.showIncidentFindings", (arg) => incidentCommands.showFindings(arg));
+  register("nimbus.showIncidentTimelineVersion", (arg) =>
+    incidentCommands.showTimelineVersion(arg),
+  );
+  register("nimbus.showIncidentFindingsAll", (arg) => incidentCommands.showFindingsAll(arg));
+  register("nimbus.showIncidentCascade", () => incidentCommands.showCascade());
   register("nimbus.refreshIncidents", () => incidentCommands.refresh());
+  // Incident debt: `git log` on the Gateway's machine over its own roots, no
+  // model and nothing written, so outside the gate.
+  const debtCommand = createDebtCommand({
+    ...commandUi,
+    client: incidentsClient,
+    latch: unsupportedLatch,
+  });
+  register("nimbus.showIncidentDebt", () => debtCommand.show());
 
   // The On-call brief: gated under "brief", with the client resolved only
   // after the preview clears. The bare pick lists the open PagerDuty records,
@@ -4262,6 +4434,28 @@ export function activateWithDeps(
     workflowsView.refresh();
   });
 
+  const workflowAuthoring = createWorkflowAuthoringCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    activeDocument: () => {
+      const doc = deps.window.activeTextEditor?.document;
+      return doc === undefined ? undefined : { text: doc.getText(), scheme: doc.uri.scheme };
+    },
+    isTrusted: () => deps.workspace.isTrusted,
+    openUntitled: (fileName, content) => openUntitled({ fileName, content }),
+    confirm: async (message, detail, button) =>
+      (await deps.window.showWarningMessage(message, { modal: true, detail }, button)) === button,
+    refreshView: () => workflowsView.refresh(),
+  });
+  register("nimbus.openWorkflowAsJson", (...args) =>
+    workflowAuthoring.open(workflowTargetFrom(args[0])),
+  );
+  register("nimbus.saveWorkflowFromEditor", () => workflowAuthoring.save());
+  register("nimbus.deleteWorkflow", (...args) =>
+    workflowAuthoring.remove(workflowTargetFrom(args[0])),
+  );
+
   register("nimbus.openIndexItem", async (...args) => {
     // Primary-click command: args[0] is the IndexItem we put in the row's
     // command.arguments. Re-validate it defensively through parseIndexRow.
@@ -4402,6 +4596,9 @@ export function activateWithDeps(
     citationLimit: 5,
     reconnectCommand: "nimbus.troubleshootConnection",
     log,
+    latch: unsupportedLatch,
+    now: () => Date.now(),
+    safeUrl: safeExternalUrl,
   };
   const registerParticipant = deps.registerChatParticipant ?? registerNimbusChatParticipant;
   ctx.subscriptions.push(registerParticipant({ deps: participantDeps, log }));

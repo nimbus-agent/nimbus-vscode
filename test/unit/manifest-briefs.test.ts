@@ -66,7 +66,8 @@ describe("extension manifest: briefs", () => {
       expect(palette.find((e) => e.command === spec.command)).toBeUndefined();
       expect(editorContext.find((e) => e.command === spec.command)).toBeUndefined();
       expect(itemContext.filter((e) => e.command === spec.command).map((e) => e.when)).toEqual([
-        "view == nimbus.incidentsView && viewItem == nimbus.incident.pagerduty",
+        // A regex since rows with a service carry `.service` after `.pagerduty`.
+        String.raw`view == nimbus.incidentsView && viewItem =~ /^nimbus\.incident\.pagerduty/`,
       ]);
     }
   });

@@ -65,8 +65,8 @@ export const EXCELLENCE_WINDOW_PLACEHOLDER = "Over which window?";
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const RETRY = "Retry";
 const NOTIFY_MAX = 80;
-const IDENTITY_TOKEN = "ERR_STANDUP_IDENTITY_UNRESOLVED";
-const NOT_DECLARED = "is not a declared service";
+export const STANDUP_IDENTITY_TOKEN = "ERR_STANDUP_IDENTITY_UNRESOLVED";
+export const NOT_DECLARED = "is not a declared service";
 
 export type TeamDayId = "standup" | "negotiate" | "excellence";
 
@@ -333,7 +333,7 @@ async function fail(
   }
   // A token is matched before any code; the Gateway's own text names the
   // wrong config key, so it is logged and never shown.
-  if (info.id === "standup" && rpcErrorToken(e) === IDENTITY_TOKEN) {
+  if (info.id === "standup" && rpcErrorToken(e) === STANDUP_IDENTITY_TOKEN) {
     deps.log.info(`${info.method} refused: ${oneLine(errMsg(e))}`);
     void deps.warn(STANDUP_IDENTITY_UNRESOLVED);
     return "stop";

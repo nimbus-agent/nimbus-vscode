@@ -1,4 +1,10 @@
-import type { JanitorParams, PreflightParams } from "@nimbus-dev/client";
+import type {
+  ExcellenceParams,
+  JanitorParams,
+  OncallParams,
+  PreflightParams,
+  StandupParams,
+} from "@nimbus-dev/client";
 import { describe, expect, test } from "vitest";
 
 import type { EgressGate, GateDecision } from "../../src/egress/gate.js";
@@ -17,6 +23,7 @@ import {
   isEgressCancelled,
   type NegotiateSelfParams,
   ONCALL_TIMEOUT_MS,
+  PARTICIPANT_DAY_TIMEOUT_MS,
   PREMORTEM_TIMEOUT_MS,
   type RawBriefClient,
   type RawOncallClient,
@@ -394,6 +401,9 @@ describe("gateRawParticipantBriefs", () => {
     const gate = fakeGate("send");
     const calls: Array<[string, unknown]> = [];
     const client: RawParticipantBriefClient = {
+      agentsOncall: async () => ({}) as never,
+      agentsStandup: async () => ({}) as never,
+      agentsExcellence: async () => ({}) as never,
       agentsCatchup: async (p) => {
         calls.push(["catchup", p]);
         return {} as never;
@@ -823,5 +833,77 @@ describe("gateTeamDayBriefs", () => {
     const g = gateTeamDayBriefs(() => fakeClient("A", calls), fakeGate("send"));
     await g.excellence({ service: "pay", extra: 1 } as never, META_TD, "t");
     expect(calls[0]?.[2]).toEqual({ service: "pay" });
+  });
+});
+
+describe("gateRawParticipantBriefs: the day briefs", () => {
+  function setup() {
+    const gate = fakeGate("cancel");
+    let checked = 0;
+    const wrapped: EgressGate = {
+      ...gate,
+      check: async (k, p, m) => {
+        checked++;
+        return gate.check(k, p, m);
+      },
+    };
+    const calls: unknown[] = [];
+    const client = {
+      agentsOncall: async (p: unknown, o: unknown) => {
+        calls.push(["oncall", p, o]);
+        return { kind: "oncall" };
+      },
+      agentsStandup: async (p: unknown, o: unknown) => {
+        calls.push(["standup", p, o]);
+        return { kind: "standup" };
+      },
+      agentsExcellence: async (p: unknown, o: unknown) => {
+        calls.push(["excellence", p, o]);
+        return { kind: "excellence" };
+      },
+    } as unknown as RawParticipantBriefClient;
+    return {
+      gate,
+      calls,
+      briefs: gateRawParticipantBriefs(client, wrapped),
+      checked: () => checked,
+    };
+  }
+
+  test("each records once, sends only its named fields, waits 120 s, never prompts", async () => {
+    const t = setup();
+    const meta: EgressMeta = { action: "x", files: [], omissions: [] };
+    await t.briefs.oncall({ service: "pay", personId: "p1" } as unknown as OncallParams, meta);
+    await t.briefs.standup({ sinceMs: 5, extra: 1 } as unknown as StandupParams, meta);
+    await t.briefs.excellence(
+      { team: "Core", windowDays: 7, other: 2 } as unknown as ExcellenceParams,
+      meta,
+    );
+    const o = { timeoutMs: PARTICIPANT_DAY_TIMEOUT_MS };
+    expect(PARTICIPANT_DAY_TIMEOUT_MS).toBe(120_000);
+    expect(t.calls).toEqual([
+      ["oncall", { service: "pay" }, o],
+      ["standup", { sinceMs: 5 }, o],
+      ["excellence", { team: "Core", windowDays: 7 }, o],
+    ]);
+    expect(t.checked()).toBe(0);
+    expect(t.gate.recorded.map((r) => [r.kind, r.prompt])).toEqual([
+      ["participant", '{\n  "service": "pay"\n}'],
+      ["participant", '{\n  "sinceMs": 5\n}'],
+      ["participant", '{\n  "team": "Core",\n  "windowDays": 7\n}'],
+    ]);
+  });
+
+  test("an incident and an empty ask send exactly that", async () => {
+    const t = setup();
+    const meta: EgressMeta = { action: "x", files: [], omissions: [] };
+    await t.briefs.oncall({ incidentId: "pagerduty:Q1" }, meta);
+    await t.briefs.oncall({}, meta);
+    await t.briefs.excellence({}, meta);
+    expect(t.calls.map((c) => (c as unknown[])[1])).toEqual([
+      { incidentId: "pagerduty:Q1" },
+      {},
+      {},
+    ]);
   });
 });

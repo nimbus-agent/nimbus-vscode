@@ -220,6 +220,27 @@ describe("incidents reach no gated call", () => {
     ).toEqual([]);
   });
 
+  test("no file under src/ names the advisory switch, unscheduling or resuming a workflow", () => {
+    // Needles built with join so this file does not trip other greps.
+    const needles = [
+      ["incident", "AdvisorySet"].join(""),
+      ["incident", "advisorySet"].join("."),
+      ["workflow", "Unschedule"].join(""),
+      ["workflow", "unschedule"].join("."),
+      ["workflow", "Resume"].join(""),
+      ["workflow", "resume"].join("."),
+    ];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(
+      offenders,
+      "these writes stay at the terminal: the editor shows schedules and advisory mode, never changes them",
+    ).toEqual([]);
+  });
+
   test("no file under src/incidents/ imports the gate or makes a gated call", () => {
     const offenders: string[] = [];
     for (const file of listTsFiles(INCIDENTS)) {
@@ -273,8 +294,18 @@ describe("the contribution record is about you only", () => {
 // The morning briefing, the tour and Show Person read the local index and reach
 // no model, so they sit outside the gate. Nothing under their folders may reach
 // a gated call, import the choke point, or run anything in a terminal.
-describe("briefing, tour and people reach no gated call", () => {
-  const DIRS = ["briefing", "tour", "people"].map((d) => join(SRC, d));
+describe("briefing, tour, people and cost reach no gated call", () => {
+  const DIRS = [
+    "briefing",
+    "tour",
+    "people",
+    "cost",
+    "standing",
+    "memory",
+    "tribal",
+    "extensions",
+    "share",
+  ].map((d) => join(SRC, d));
   const files = (): string[] => DIRS.flatMap((d) => listTsFiles(d));
 
   test("no file under src/briefing/, src/tour/ or src/people/ imports the gate or makes a gated call", () => {
@@ -299,7 +330,91 @@ describe("briefing, tour and people reach no gated call", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("the scan sees the briefing, tour and people files", () => {
+  test("no file under src/ names the cost report methods", () => {
+    // cost.report.* writes a report and delivers it to a channel: the terminal's job.
+    const needles = [["cost", "Report"].join(""), ["cost", "report"].join(".")];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("no file under src/ names a standing-approval write", () => {
+    // Creating, resuming, pausing, revoking and dismissing stay at the terminal;
+    // the Gateway does not gate the last three by connection kind.
+    const verbs = ["Add", "Pause", "Resume", "Revoke", "DismissSuggestion"];
+    const needles = [
+      ...verbs.map((v) => ["standing", v].join("")),
+      ...verbs.map((v) => ["standing", v[0]?.toLowerCase() + v.slice(1)].join(".")),
+    ];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(needles).toContain(["standing", "dismissSuggestion"].join("."));
+    expect(offenders).toEqual([]);
+  });
+
+  test("no file under src/ names a memory or tribal-knowledge write", () => {
+    // Forgetting, and starting, stopping, scanning, dismissing or capturing a
+    // question cluster, stay at the terminal.
+    const tribal = ["Start", "Stop", "Scan", "Dismiss", "Capture"];
+    const needles = [
+      ["memory", "Forget"].join(""),
+      ["memory", "forget"].join("."),
+      ...tribal.map((v) => ["tribal", v].join("")),
+      ...tribal.map((v) => ["tribal", v.toLowerCase()].join(".")),
+    ];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(needles).toHaveLength(12);
+    expect(needles).toContain(["tribal", "capture"].join("."));
+    expect(offenders).toEqual([]);
+  });
+
+  test("no file under src/ names an extension-registry write", () => {
+    // Adding, refreshing and removing a registry, installing and cloning a
+    // source pin a trust root, write the database or install code: the terminal's.
+    const verbs = ["Add", "Refresh", "Remove", "Install", "CloneSource"];
+    const needles = [
+      ...verbs.map((v) => ["registry", v].join("")),
+      ...verbs.map((v) => ["registry", v[0]?.toLowerCase() + v.slice(1)].join(".")),
+    ];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(needles).toHaveLength(10);
+    expect(needles).toContain(["registry", "cloneSource"].join("."));
+    expect(offenders).toEqual([]);
+  });
+
+  test("no file under src/ names a share write or the share consent", () => {
+    // Creating, replaying, pruning, the signing key, and the owner's consent
+    // and its answer stay at the terminal.
+    const verbs = ["Create", "Replay", "Prune", "Pubkey", "ApprovalRespond", "ApprovalRequest"];
+    const needles = [
+      ...verbs.map((v) => ["share", v].join("")),
+      ...verbs.map((v) => ["share", v[0]?.toLowerCase() + v.slice(1)].join(".")),
+    ];
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
+    expect(needles).toHaveLength(12);
+    expect(needles).toContain(["share", "approvalRespond"].join("."));
+    expect(offenders).toEqual([]);
+  });
+
+  test("the scan sees the briefing, tour, people, cost, standing, memory, tribal, extensions and share files", () => {
     for (const d of DIRS) expect(listTsFiles(d).length, d).toBeGreaterThan(0);
   });
 });

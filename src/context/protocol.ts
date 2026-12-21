@@ -54,6 +54,8 @@ export const ROW_COMMAND_IDS = {
   branchView: "nimbus.branchView.focus",
   connectorsView: "nimbus.connectorsView.focus",
   showIacDrift: "nimbus.showIacDrift",
+  showOncallNowFor: "nimbus.showOncallNowFor",
+  showCostFor: "nimbus.showCostFor",
 } as const;
 
 export function allowedCommandIds(): ReadonlySet<string> {

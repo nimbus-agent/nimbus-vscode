@@ -182,6 +182,10 @@ export interface WindowApi {
   }): Thenable<string | undefined>;
   showQuickPick<T extends QuickPickItemLike>(
     items: readonly T[],
+    opts: { placeHolder?: string; canPickMany: true },
+  ): Thenable<T[] | undefined>;
+  showQuickPick<T extends QuickPickItemLike>(
+    items: readonly T[],
     opts?: { placeHolder?: string; matchOnDescription?: boolean; matchOnDetail?: boolean },
   ): Thenable<T | undefined>;
   createQuickPick<T extends QuickPickItemLike>(): QuickPickLike<T>;
