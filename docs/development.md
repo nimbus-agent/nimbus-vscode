@@ -472,25 +472,34 @@ incidents. It found and fixed seven defects:
   on record and no share can be created on 12.7.4 (see the *Gateway asks*
   row): a share opening in its tab; *Verify a Share File* on a real share
   (valid) and on a copy with one character changed (not valid); a received
-  share, which needs a paired peer.
+  share, which needs a paired peer. The owner's real Gateway had none on
+  record either (2026-12-21).
 - **Browsing extensions.** Driven against the demo Gateway on 2026-12-21:
   *Search Nimbus Extensions…* asks for a query, offers the two places with
   their egress sentences, then says *Extensions are not available on a demo
   Gateway.*; a second run, and *Show Extension Registries*, say so without
-  asking anything. Not yet checked, on a real install: a search of *Your
-  registries and the public registry* (an outbound fetch by the Gateway —
-  check it lands in the egress ledger), an entry's tab, the install line
-  (`--registry` only for a registry you added), the fenced permissions, and
-  *Show Extension Registries*.
+  asking anything. Then against the owner's real Gateway 12.7.4 the same day,
+  which has no registry of its own: *Show Extension Registries* saying none
+  was added and offering `nimbus registry add` to copy, and searches of both
+  places answering *No extension matches "github".* — with the *Try "Your
+  registries and the public registry"* hint only after the narrower search.
+  The public registry held nothing for any query (`nimbus extension search`
+  at the terminal agreed), so still unchecked: a hits pick, an entry's tab,
+  the install line (`--registry` only for a registry you added) and the
+  fenced permissions.
 - **Memory and tribal knowledge.** Driven against the demo Gateway on
   2026-12-21: *Show What Nimbus Remembers* says the Gateway keeps no episodic
   memory, twice; *Show Repeated Questions…* shows the status pick on its first
   run, says tribal knowledge is off once a status is picked, and says it again
-  on a second run without a pick. Not yet checked, on a real install with
-  `[memory] episodic = true` and a few finished chats: the summaries, the
-  status lines and an address in a summary reading *(an address)*; with
-  `[tribal] enabled = true` and a watched channel: the status pick and the
-  counts.
+  on a second run without a pick. Then against the owner's real Gateway 12.7.4
+  the same day, with `[memory] episodic = true` and `[tribal] enabled = true`
+  set for the check: memory *on*, 90 days, 0 waiting, *Nothing is
+  remembered*; after one `nimbus ask --session` turn and 30 quiet minutes, one
+  memory, its summary fenced, its session and id, *can be recalled*, and the
+  forget lines (a one-turn memory prints the same time twice as its range);
+  *Show Repeated Questions…* → *All* saying *No repeated questions.* Not yet
+  checked: an address in a summary reading *(an address)*, and tribal counts,
+  which need a watched channel with repeated questions.
 - **Raw SQL panel.** Driven against the demo Gateway on 2026-12-21, from an
   untitled SQL document: `SELECT count(*) AS n, service FROM item GROUP BY
   service` as a table (the column is `service`; `source` gives SQLite's *no
@@ -505,9 +514,16 @@ incidents. It found and fixed seven defects:
   with *Default agent* and two from `nimbus.agents`, and the preview titled
   *Send this to 3 Nimbus agents?*, naming all three, with no *Always send
   here*. The demo has no model, so every agent's section read *Failed: the
-  Gateway refused the request.* — each settled on its own. Not yet checked,
-  on a Gateway with a model: the answers fenced, *Diff Two Answers*, a cancel
-  while waiting (no tab), and an unknown agent failing while the others stand.
+  Gateway refused the request.* — each settled on its own. Then against the
+  owner's real Gateway 12.7.4 with a local model the same day: three answers
+  fenced with their times (1.7–3 s), *Diff Two Answers* asking for one answer
+  and then the other and opening a diff, and *Cancel* on the progress saying
+  *Stopped waiting…* with no tab. An unknown agent did **not** fail: 12.7.4
+  ignores `agent.invoke`'s `agent` — no agent, `oncall` and `no-such-agent`
+  each answered from the same prompt (1,008 tokens in, same model) — so on
+  that Gateway every column is the default agent, and *Ask*'s
+  `nimbus.askAgent` likely does nothing either (a *Gateway asks* row in
+  `ROADMAP.md`).
 - **Workflow authoring.** Driven against the demo Gateway on 2026-12-21:
   *Open Workflow as JSON…* → *New workflow…*, saved from the title-bar button
   (the modal said new, 1 model step); reopened (carrying `basedOnUpdatedAt`),
@@ -520,16 +536,16 @@ incidents. It found and fixed seven defects:
 - **Standing approvals.** Driven against the demo Gateway on 2026-12-21, which
   has no rules: the *Standing approvals* and *Suggestions* groups loading on
   expand as *No standing approvals* and *No suggestions*, and *Show Standing
-  Approvals…* saying there are none. A real install with one rule
-  (`nimbus approve add --workflow <name> --step <n>`) is needed for the rest:
-  - the group listing live first, and a row opening `Standing approval —
-    <workflow>.md`;
-  - the tab's Scope naming fields without values, the fires newest first, and
-    the terminal lines matching the rule's state;
-  - *Show Standing Approvals…* from the palette with the view closed;
-  - a rule revoked at the terminal after the list: opening it says it is gone
-    and the view refreshes;
-  - *Suggestions* after approving the same step a few times.
+  Approvals…* saying there are none. Then against the owner's real Gateway
+  12.7.4 the same day, with one rule the owner approved at the terminal on a
+  saved, never-run workflow whose one step adds a GitHub label: *Show
+  Standing Approvals…* listing it *live · 0 of 1 actions · expires tomorrow*;
+  its tab naming the four input fields as *a fixed value*, no pinned value,
+  *This rule has not fired*, and show/pause/revoke/audit lines; revoked at the
+  terminal, the pick reading *revoked* and the tab dropping the pause and
+  revoke lines; the *Standing approvals* group listing it, revoked. Not yet
+  checked: fires (the rule never ran), *Suggestions*, and opening a rule
+  revoked between the list and the click.
 - **The day briefs in chat.** Not yet driven in a real editor: Antigravity has
   no VS Code Chat view, so `@nimbus` needs VS Code itself. In the Chat view,
   against the demo Gateway, check:
@@ -549,7 +565,9 @@ incidents. It found and fixed seven defects:
   version's tab, cleared findings under `## Cleared`, and a real cascade group
   — whose shape, untyped in the client, has never been seen; check which key
   names its records (the debug log lists a group's keys when none of the
-  three known ones is there).
+  three known ones is there). The owner's real install had no
+  incident source connected on 2026-12-21 (no PagerDuty, Sentry, Monte Carlo
+  or Bigeye; Jira fails to sync), so these need a Gateway that has one.
 - **Cost of a service.** Driven against the demo Gateway on 2026-12-21.
   Confirmed: the line under `payment-service` reading *Cost (14 days): $3,040 ·
   +20.6% vs the 14 days before* with *latest days provisional* (no icon: the
@@ -565,7 +583,11 @@ incidents. It found and fixed seven defects:
   the Service section read *No service in the catalog* until *Refresh
   Services* — a demo restart, not a case a running Gateway meets. Not yet
   checked: a cold read longer than 2 s leaving the line out until the
-  cache's repaint, and no line at all on a real install with no cost source.
+  cache's repaint. On the owner's real Gateway 12.7.4, which has no cost data
+  imported, *Show Cost of a Service…* for `payment-service` said *no cost
+  lines … in the last 14 days or the period before* — `cost.why` answers that
+  case with the same `empty` result as a service with no lines, so the editor
+  cannot say that nothing was imported, as the CLI does.
 
 ## Conventions
 
