@@ -40,7 +40,7 @@ function header(r: StandingRuleView, now: number): string[] {
       : proseLine(r.workflowName, TEXT_MAX);
   const lines = [
     `- **Workflow:** ${workflow}, step ${r.stepIndex + 1}`,
-    `- **Runs:** ${proseLine(r.actionType, TEXT_MAX)} through ${inlineCode(plainLine(r.toolId, TEXT_MAX))}, without a prompt`,
+    `- **Runs:** ${proseLine(r.actionType, TEXT_MAX)} through ${inlineCode(plainLine(r.toolId, TEXT_MAX))}${r.state === "live" ? ", without a prompt" : ""}`,
     `- **State:** ${proseLine(String(r.state), 40)} · ${r.actionsUsed} of ${r.maxActions} actions used`,
     `- **When:** ${proseLine(windowText(r), TEXT_MAX)}`,
     `- **Created:** ${formatTabTime(now, r.createdAt)} · **expires:** ${formatTabTime(now, r.expiresAt)}`,

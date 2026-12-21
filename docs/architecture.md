@@ -2652,6 +2652,14 @@ clusters it has seen keep coming up in watched chat channels (`tribal.list`).
   shown or logged.
 - **Restricted Mode.** `nimbus.agents` is a restricted configuration: a
   repository's settings cannot pick where the question goes.
+- **The agent choice may not be applied.** Gateway 12.7.4 ignores
+  `agent.invoke`'s `agent` (seen 2026-12-21: no agent, `oncall` and an unknown
+  id each answered from the same prompt), and nothing in an answer says which
+  agent gave it. The preview and the tab therefore always carry one sentence
+  saying the answers may differ only by chance (owner ruling 2026-12-21).
+  Hiding the command until the Gateway honours `agent` was rejected: the
+  comparison still works for one agent asked several times, and the sentence
+  costs nothing once the Gateway is fixed. A Gateway ask in `ROADMAP.md`.
 - **Not done:** streaming each answer as it comes, follow-ups, and a
   model-judged ranking.
 

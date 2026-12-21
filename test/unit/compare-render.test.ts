@@ -1,6 +1,6 @@
 import { JsonRpcError } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
-import { agentChoices } from "../../src/compare/picks.js";
+import { AGENT_CHOICE_CAVEAT, agentChoices } from "../../src/compare/picks.js";
 import { compareTitle, renderCompare, replyText } from "../../src/compare/render.js";
 import type { FanOutResult } from "../../src/egress/gated-client.js";
 
@@ -40,6 +40,11 @@ describe("renderCompare", () => {
     expect(out).toContain("No reply.");
     expect(out).not.toContain(SECRET);
     expect(out).toContain("1.2 s");
+  });
+
+  it("says, before the answers, that the agent choice may not be applied", () => {
+    expect(out.indexOf(AGENT_CHOICE_CAVEAT)).toBeGreaterThan(-1);
+    expect(out.indexOf(AGENT_CHOICE_CAVEAT)).toBeLessThan(out.indexOf("## Default agent"));
   });
 
   it("a reply cannot leave its fence", () => {

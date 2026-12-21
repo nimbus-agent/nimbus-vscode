@@ -74,6 +74,16 @@ describe("renderMemory", () => {
     expect(out).toContain("cannot be recalled");
   });
 
+  it("a memory whose turns share one time shows that time once", () => {
+    const at = NOW - 2 * H;
+    const out = renderMemory(
+      result({ memories: [mem(1, { startedAt: at, endedAt: at, turnCount: 1 })] }),
+      NOW,
+    );
+    expect(out).toContain("- 2h ago (2026-12-20T10:00:00.000Z) · 1 turn");
+    expect(out).not.toContain(") to 2h ago");
+  });
+
   it("a long summary is cut", () => {
     const out = renderMemory(
       result({ memories: [mem(1, { summary: `${"a".repeat(2_500)}TAIL` })] }),

@@ -34,10 +34,13 @@ function memoryBlock(m: StoredMemory, now: number): string[] {
   const id = MEMORY_ID.test(m.id) ? inlineCode(m.id) : "id not shown";
   const summary = stripLineControls(redactAddresses(m.summary), SUMMARY_MAX);
   const fence = fenceFor(summary);
+  const started = formatTabTime(now, m.startedAt);
+  const ended = formatTabTime(now, m.endedAt);
+  const span = started === ended ? ended : `${started} to ${ended}`;
   return [
-    `### ${formatTabTime(now, m.endedAt)}`,
+    `### ${ended}`,
     "",
-    `- ${formatTabTime(now, m.startedAt)} to ${formatTabTime(now, m.endedAt)} · ${plural(m.turnCount, "turn", "turns")} · ${m.embedded ? "can be recalled" : "cannot be recalled (no embedding)"}`,
+    `- ${span} · ${plural(m.turnCount, "turn", "turns")} · ${m.embedded ? "can be recalled" : "cannot be recalled (no embedding)"}`,
     `- Session ${inlineCode(plainLine(redactAddresses(m.sessionId), 200))} · ${id}`,
     "",
     fence,

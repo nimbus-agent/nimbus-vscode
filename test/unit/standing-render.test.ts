@@ -25,6 +25,13 @@ describe("renderStandingRule", () => {
     expect(out).toContain("2 of 5");
   });
 
+  it("only a live rule says its write runs without a prompt", () => {
+    expect(renderStandingRule(rule({ state: "live" }), [], NOW)).toContain("without a prompt");
+    for (const state of ["paused", "revoked", "expired", "exhausted"] as const) {
+      expect(renderStandingRule(rule({ state }), [], NOW)).not.toContain("without a prompt");
+    }
+  });
+
   it("a deleted workflow shows its pinned hash's start", () => {
     const out = renderStandingRule(rule({ workflowName: null }), [], NOW);
     expect(out).toContain("deleted workflow");

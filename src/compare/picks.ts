@@ -9,6 +9,15 @@ const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const LABEL_MAX = 80;
 const DEFAULT_DISPLAY = "Default agent (the Gateway's default)";
 
+/**
+ * Gateway 12.7.4 ignores `agent.invoke`'s `agent`: seen 2026-12-21, no agent,
+ * `oncall` and an unknown id each answered from the same prompt. The editor
+ * cannot tell from an answer which agent gave it, so it says so every time
+ * (a Gateway ask in docs/ROADMAP.md).
+ */
+export const AGENT_CHOICE_CAVEAT =
+  "Some Gateways, 12.7.4 among them, do not apply the agent choice and answer every request with their default agent, so the answers may differ only by chance.";
+
 export type AgentChoice = {
   /** The pick's label, escaped for a Quick Pick. */
   label: string;
@@ -80,6 +89,7 @@ export function compareMeta(choices: readonly AgentChoice[]): EgressMeta {
     inputs: choices.map((c) => c.display),
     omissions: [
       `The same text is sent as ${n} separate requests, one per agent, and the Gateway records each in its egress ledger.`,
+      AGENT_CHOICE_CAVEAT,
     ],
   };
 }
