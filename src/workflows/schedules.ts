@@ -27,6 +27,9 @@ export function isRunId(id: string): boolean {
   return RUN_ID.test(id);
 }
 
+/** A run status as words: `blocked_on_approval` reads *blocked on approval*. */
+const words = (status: string): string => status.replaceAll("_", " ");
+
 export function scheduleLabel(e: WorkflowScheduleEntry): string {
   return plainLine(e.name, TEXT_MAX);
 }
@@ -51,7 +54,8 @@ export function scheduleIcon(e: WorkflowScheduleEntry): string {
 export function scheduleTooltip(e: WorkflowScheduleEntry, now: number): string {
   const last =
     e.lastFireAt === null ? "never fired" : `last fired ${formatWallTime(now, e.lastFireAt)}`;
-  const status = e.lastRunStatus === null ? "" : `, last run ${plainLine(e.lastRunStatus, 60)}`;
+  const status =
+    e.lastRunStatus === null ? "" : `, last run ${plainLine(words(e.lastRunStatus), 60)}`;
   return `${plainLine(e.schedule, TEXT_MAX)} (${plainLine(e.timezone, 80)}) · ${last}${status}`;
 }
 
@@ -62,7 +66,7 @@ function section(e: WorkflowScheduleEntry, now: number): string[] {
     `- **Schedule:** ${inlineCode(plainLine(e.schedule, TEXT_MAX))} in ${inlineCode(plainLine(e.timezone, 80))}`,
     `- **Next:** ${e.nextFireAt === null ? "not due" : formatTabTime(now, e.nextFireAt)}`,
     `- **Last fired:** ${e.lastFireAt === null ? "never" : formatTabTime(now, e.lastFireAt)}`,
-    `- **Last run:** ${e.lastRunStatus === null ? "none yet" : proseLine(e.lastRunStatus, 60)}`,
+    `- **Last run:** ${e.lastRunStatus === null ? "none yet" : proseLine(words(e.lastRunStatus), 60)}`,
   ];
   if (e.blockedRunId === null) return out;
   const step =

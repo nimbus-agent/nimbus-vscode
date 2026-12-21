@@ -74,6 +74,12 @@ describe("renderSchedules", () => {
     expect(out).toContain("## daily");
   });
 
+  it("a run status reads as words, in the tab and the tooltip", () => {
+    const e = entry({ lastRunStatus: "blocked_on_approval" });
+    expect(renderSchedules([e], NOW)).toContain("**Last run:** blocked on approval");
+    expect(scheduleTooltip(e, NOW)).toContain("last run blocked on approval");
+  });
+
   it("a blocked run gets the resume line only for a safe run id", () => {
     const ok = renderSchedules([entry({ blockedRunId: "run_1", blockedStepLabel: "post" })], NOW);
     expect(ok).toContain("nimbus workflow resume run_1");
