@@ -223,3 +223,16 @@ describe("commandBlock", () => {
     expect(commandBlock(undefined as unknown as string)).toBe(COMMAND_HIDDEN);
   });
 });
+
+describe("a tour aimed at a folder", () => {
+  it("names the root as one line of inline code, whatever it holds", () => {
+    const md = renderTour(plan({ root: "/w/a`b\n# Injected" }), NOW);
+    expect(md).toContain("This tour is aimed at ");
+    expect(md).not.toContain("\n# Injected");
+    expect(md).not.toContain("not about the folder open here");
+  });
+
+  it("an empty root is treated as no root", () => {
+    expect(renderTour(plan({ root: "" }), NOW)).toContain("not about the folder open here");
+  });
+});

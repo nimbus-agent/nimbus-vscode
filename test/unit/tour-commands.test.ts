@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { CommandUi } from "../../src/command-ui.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { TOUR_METHOD, TOUR_NO_INDEX, TOUR_UNSUPPORTED } from "../../src/tour/client.js";
-import { createTourCommands, TOUR_PROGRESS } from "../../src/tour/commands.js";
+import {
+  createTourCommands,
+  ROOT_NOT_CONFIGURED,
+  TOUR_PROGRESS,
+  WHOLE_INDEX,
+} from "../../src/tour/commands.js";
 import { renderTour, TOUR_TITLE } from "../../src/tour/render.js";
 
 const NOW = new Date(2026, 11, 15, 10, 0, 0).getTime();
@@ -20,6 +25,8 @@ function setup(
     replaceOnFailure?: "client" | "none";
     /** What the connection becomes while a read succeeds: a new client, or none. */
     replaceOnSuccess?: "client" | "none";
+    /** Folder 0's path, as the editor would send it. */
+    folder?: string;
   } = {},
 ) {
   const steps = [...(o.steps ?? [PLAN])];
@@ -79,6 +86,7 @@ function setup(
     ...ui,
     client: () => current as typeof client | undefined,
     latch,
+    folder: () => o.folder,
   });
   return { cmds, calls, msgs, opened, logs, progress, latch };
 }
@@ -247,5 +255,46 @@ describe("tour commands", () => {
     await t.cmds.show();
     expect(t.logs).toContain("tour.plan failed (code -32000)");
     expect(t.logs.join("\n")).not.toContain("SECRET_MSG");
+  });
+
+  it("sends folder 0 as the root, and a scoped tour says which folder it is about", async () => {
+    const scoped = { ...PLAN, root: "C:\\work\\app" } as TourPlanResult;
+    const t = setup({ folder: "C:\\work\\app", steps: [scoped] });
+    await t.cmds.show();
+    expect(t.calls).toEqual([{ root: "C:\\work\\app" }]);
+    expect(t.opened[0]?.body).toContain("`C:\\work\\app`");
+    expect(t.opened[0]?.body).not.toContain("not about the folder open here");
+  });
+
+  it("an older Gateway that ignores the root gets the whole-index statement", async () => {
+    const t = setup({ folder: "/work/app" });
+    await t.cmds.show();
+    expect(t.calls).toEqual([{ root: "/work/app" }]);
+    expect(t.opened[0]?.body).toContain("not about the folder open here");
+  });
+
+  it("a folder under no configured root offers the whole-index tour, and it plans that", async () => {
+    const refused = Object.assign(new Error("ERR_TOUR_ROOT_NOT_CONFIGURED: x"), {
+      code: -32602,
+      data: { code: "ERR_TOUR_ROOT_NOT_CONFIGURED" },
+    });
+    const t = setup({ folder: "/elsewhere", steps: [refused, PLAN], buttons: [WHOLE_INDEX] });
+    await t.cmds.show();
+    expect(t.msgs).toEqual([{ level: "info", text: ROOT_NOT_CONFIGURED, items: [WHOLE_INDEX] }]);
+    expect(t.calls).toEqual([{ root: "/elsewhere" }, {}]);
+    expect(t.opened).toHaveLength(1);
+    expect(t.latch.get(TOUR_METHOD)).toBeUndefined();
+    expect(t.logs.join("\n")).not.toContain("/elsewhere");
+  });
+
+  it("dismissing that offer plans nothing more and opens nothing", async () => {
+    const refused = Object.assign(new Error("ERR_TOUR_ROOT_NOT_CONFIGURED: x"), {
+      code: -32602,
+      data: { code: "ERR_TOUR_ROOT_NOT_CONFIGURED" },
+    });
+    const t = setup({ folder: "/elsewhere", steps: [refused] });
+    await t.cmds.show();
+    expect(t.calls).toHaveLength(1);
+    expect(t.opened).toEqual([]);
   });
 });

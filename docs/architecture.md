@@ -3074,12 +3074,19 @@ touches a terminal (`createTerminal`, `sendText`).
 
 ### The tour
 
-- **Not about this folder, and said so.** `tour.plan` takes no repository: its
-  first step picks code from the first of the Gateway's configured roots that
-  has indexed code, and the rest read the whole index. The tab says that
-  plainly under its header (owner ruling 3). A tour of one repository is a
-  Gateway ask.
-- **`{}` and everything it returns.** The Gateway's three steps, then `more`
+- **Aimed at this folder when the Gateway can, and said so.** Folder 0's path
+  goes as `root` when it is a `file:` folder (client 0.29.0); a Gateway that
+  honours it scopes *Why this code exists* and *Who owns this code* to it and
+  echoes `root`, and the tab then names that folder, in inline code, as what
+  those two steps are about. A plan with no `root` (no folder open, or an
+  older Gateway that ignores the parameter) gets the original statement: the
+  first step picks code from the first configured root with indexed code, and
+  the rest read the whole index (owner ruling 3). A folder under none of the
+  Gateway's configured roots is refused with `data.code`
+  `ERR_TOUR_ROOT_NOT_CONFIGURED`; that is said as information, not an error,
+  with *Show the Whole-Index Tour*, which plans `{}`. It is neither latched nor
+  retried, and the path is never logged.
+- **Everything it returns.** The Gateway's three steps, then `more`
   under *More, if you want them:* and `skipped` under *Not in this tour:*,
   numbered on, so every step the Gateway found is in the tab and there is no
   size prompt. Each title and reason is escaped: the on-call step's reason is an

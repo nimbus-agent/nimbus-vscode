@@ -16,6 +16,11 @@ const TITLE_MAX = 200;
 const PROSE_MAX = 500;
 const COMMAND_MAX = 1_000;
 
+/** A scoped tour's statement; `root` is the Gateway's normalised form of the folder that was sent. */
+function scopedStatement(root: string): string {
+  return `This tour is aimed at ${inlineCode(oneLine(root))} where it reads code: *Why this code exists* and *Who owns this code* pick from that folder. Every other step reads the whole index. Each step is a command to run at the terminal; the editor does not run them.`;
+}
+
 const STATEMENT =
   "This tour is not about the folder open here. Its first step, when there is one, picks code from the first of the Gateway's configured roots that has indexed code; every other step reads the whole index. Each step is a command to run at the terminal; the editor does not run them.";
 
@@ -149,7 +154,7 @@ export function renderTour(r: TourPlanResult, now: number): string {
   const out: string[] = [
     "# A tour of what Nimbus has indexed",
     `Planned ${formatTabTime(now, t0)}.`,
-    STATEMENT,
+    isRec(r) && typeof r.root === "string" && r.root !== "" ? scopedStatement(r.root) : STATEMENT,
   ];
 
   let n = 0;

@@ -2919,6 +2919,12 @@ export function activateWithDeps(
     ...commandUi,
     client: connectedClient,
     latch: unsupportedLatch,
+    folder: () => {
+      const uri = deps.workspace.workspaceFolders?.[0]?.uri;
+      return uri === undefined || (uri.scheme !== undefined && uri.scheme !== "file")
+        ? undefined
+        : uri.fsPath;
+    },
   });
   register("nimbus.showTour", () => tour.show());
   // A reviewer row resolves only through the view's map of its last load;
