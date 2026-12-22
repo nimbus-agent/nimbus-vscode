@@ -1318,7 +1318,8 @@ export function activateWithDeps(
 
   // The approvals queue: approvals.list reads the Gateway's queue of writes
   // outside agents proposed, and reaches no model, so it sits outside the
-  // egress gate. Read on connect, every minute and on focus; approving stays
+  // egress gate. Read on connect, on focus, on approvals.changed and as a
+  // proposal lapses, with a poll behind them; approving stays
   // at the terminal. Notices go to the commands, built further down.
   let announceApproval: (n: ApprovalsNotice) => void = () => {};
   const approvalsCache = createApprovalsQueueCache({
@@ -1339,6 +1340,10 @@ export function activateWithDeps(
       const handle = setInterval(fn, ms);
       return { dispose: () => clearInterval(handle) };
     },
+    after: (ms, fn) => {
+      const handle = setTimeout(fn, ms);
+      return { dispose: () => clearTimeout(handle) };
+    },
     announce: (n) => announceApproval(n),
   });
   ctx.subscriptions.push({ dispose: () => approvals.dispose() });
@@ -1353,6 +1358,7 @@ export function activateWithDeps(
   let hitlSubscription: DisposableLike | undefined;
   let connectorConfigSubscription: DisposableLike | undefined;
   let egressSubscription: DisposableLike | undefined;
+  let approvalsSubscription: DisposableLike | undefined;
   // Re-point the push subscriptions at the client this connection produced.
   // Both are torn down first: the old ones belong to a client that is gone, and
   // leaving them attached would double-deliver every request after a reconnect.
@@ -1373,6 +1379,8 @@ export function activateWithDeps(
       latestHeadId = ev.headId;
       egressFeed.trigger();
     });
+    disposeQuietly(approvalsSubscription);
+    approvalsSubscription = c.subscribeApprovalsChanged((ev) => approvals.changed(ev));
   };
 
   // Fire-and-forget: the caller is a state listener and must not be held open
@@ -1475,6 +1483,7 @@ export function activateWithDeps(
       },
     },
     { dispose: () => disposeQuietly(egressSubscription) },
+    { dispose: () => disposeQuietly(approvalsSubscription) },
   );
 
   const cfgSub = deps.workspace.onDidChangeConfiguration((e) => {
