@@ -6,6 +6,8 @@ import type { TextEditorLike } from "../vscode-shim.js";
 
 import type { Core } from "./core.js";
 
+// Ask, Search and Attach Selection all act on the editor's selection, and
+// refuse the same way when there is none to act on.
 export const SELECT_TEXT_FIRST = "Nimbus: select text first.";
 
 export function selectionReader(core: Core): () => TextEditorLike | undefined {

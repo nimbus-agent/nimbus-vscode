@@ -17,6 +17,21 @@ import type { ServiceCaches } from "./service-caches.js";
 import type { StatusPolling } from "./status-polling.js";
 import type { YourBranch } from "./your-branch.js";
 
+// The Connectors view's wording and severity, so a sync reads the same
+// wherever it was started.
+function reportOutcomes(
+  window: Core["window"],
+  outcomes: Awaited<ReturnType<typeof syncNow>>["outcomes"],
+): void {
+  for (const { service, outcome } of outcomes) {
+    if (outcome.kind === "applied") continue;
+    const text = describeOutcome("Syncing", service, outcome);
+    if (outcome.kind === "failed") void window.showErrorMessage(text);
+    else if (outcome.kind === "unreachable") void window.showWarningMessage(text);
+    else void window.showInformationMessage(text, {});
+  }
+}
+
 export function registerBranchSyncCommands(deps: {
   core: Core;
   branch: YourBranch;
@@ -49,6 +64,17 @@ export function registerBranchSyncCommands(deps: {
   // sync STARTS, so syncNow polls each connector's status until it settles
   // (bounded), and only then is the watcher asked to re-read the index.
   let branchSyncInFlight = false;
+  // connectorListStatus returns every service the Gateway knows, so the
+  // unconfigured ones are dropped — otherwise github_actions would always
+  // look configured.
+  const configuredServices = async (): Promise<string[]> => {
+    try {
+      return (await connectorOps.list()).filter((c) => !isUnconfigured(c)).map((c) => c.serviceId);
+    } catch (e) {
+      log.warn(`Your branch: connectorListStatus failed: ${errMsg(e)}`);
+      return [];
+    }
+  };
   register("nimbus.branch.syncNow", async () => {
     if (branchSyncInFlight) {
       void window.showInformationMessage("Nimbus: Sync Branch Now is already running.", {});
@@ -56,17 +82,7 @@ export function registerBranchSyncCommands(deps: {
     }
     branchSyncInFlight = true;
     try {
-      // connectorListStatus returns every service the Gateway knows, so the
-      // unconfigured ones are dropped — otherwise github_actions would always
-      // look configured.
-      let configured: string[] = [];
-      try {
-        configured = (await connectorOps.list())
-          .filter((c) => !isUnconfigured(c))
-          .map((c) => c.serviceId);
-      } catch (e) {
-        log.warn(`Your branch: connectorListStatus failed: ${errMsg(e)}`);
-      }
+      const configured = await configuredServices();
       const current = branchWatcher.current();
       const services = servicesToSync(current, configured);
       if (services.length === 0) {
@@ -89,15 +105,7 @@ export function registerBranchSyncCommands(deps: {
             sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
           }),
       );
-      // The Connectors view's wording and severity, so a sync reads the same
-      // wherever it was started.
-      for (const { service, outcome } of result.outcomes) {
-        if (outcome.kind === "applied") continue;
-        const text = describeOutcome("Syncing", service, outcome);
-        if (outcome.kind === "failed") void window.showErrorMessage(text);
-        else if (outcome.kind === "unreachable") void window.showWarningMessage(text);
-        else void window.showInformationMessage(text, {});
-      }
+      reportOutcomes(window, result.outcomes);
       const after = branchWatcher.current();
       deployCheckCache.invalidate(after.kind === "ready" ? after.branch : undefined);
       await branchWatcher.tick();

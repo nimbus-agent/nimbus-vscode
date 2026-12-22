@@ -51,6 +51,9 @@ export function createServiceCaches(core: Core) {
     latch: unsupportedLatch,
   });
 
+  // The service catalog and deploy checks: read-only Gateway calls that reach
+  // no model, so outside the egress gate. Built once; the context panel, hover,
+  // branch view and reconnect handling share these.
   const catalogCache = createCatalogCache({ client: connectedClient, now: () => Date.now(), log });
   const deployCheckCache = createDeployCheckCache({
     client: connectedClient,

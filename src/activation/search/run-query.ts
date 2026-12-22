@@ -17,6 +17,8 @@ import type { QuickPickLike, WindowApi } from "../../vscode-shim.js";
 const SEARCH_EMPTY_HINT =
   'No results — "Nimbus: Troubleshoot Connection" shows the index\'s health.';
 
+type RankedResults = Awaited<ReturnType<NimbusClient["searchRanked"]>>;
+
 export interface QueryRunnerDeps {
   readonly qp: QuickPickLike<SearchPick>;
   readonly client: Pick<NimbusClient, "searchRanked">;
@@ -71,6 +73,29 @@ export function createQueryRunner(deps: QueryRunnerDeps): (value: string) => Pro
     return deps.emptyText ?? "No matching index records";
   };
 
+  const showRows = (
+    rows: RankedResults,
+    filters: string,
+    nothingCameBack: boolean,
+    lead: SearchPick[],
+  ): void => {
+    const picks = buildPicks(rows, deps.exclude);
+    decoratePicks(picks);
+    const plainEmpty =
+      nothingCameBack && mode === "search" && filters === "" && deps.emptyText === undefined;
+    const empty = emptySearchLabel(filters, plainEmpty);
+    qp.items = [...lead, ...(picks.length > 0 ? picks : [statusPick(empty)])];
+  };
+
+  /** False once the picker has closed or a newer keystroke has taken over. */
+  const isCurrent = (mine: number): boolean => !deps.isDisposed() && mine === seq;
+
+  const showFailure = (e: unknown): void => {
+    log.error(`nimbus.search failed: ${errMsg(e)}`);
+    qp.items = [];
+    void window.showErrorMessage(`Nimbus search failed: ${errMsg(e)}`);
+  };
+
   return async (value) => {
     const mine = ++seq;
     const q = value.trim();
@@ -92,26 +117,14 @@ export function createQueryRunner(deps: QueryRunnerDeps): (value: string) => Pro
     qp.busy = true;
     try {
       const rows = await client.searchRanked({ ...params, limit: deps.limit() });
-      if (deps.isDisposed() || mine !== seq) return; // pick closed, or a newer keystroke won
-      const picks = buildPicks(rows, deps.exclude);
-      decoratePicks(picks);
+      if (!isCurrent(mine)) return; // pick closed, or a newer keystroke won
       // Nothing at all came back for a plain search (not rows a caller's
       // `exclude` removed): point at the troubleshooter's index health.
-      const plainEmpty =
-        mode === "search" &&
-        parsedCleanly &&
-        filters === "" &&
-        deps.emptyText === undefined &&
-        rows.length === 0;
-      const empty = emptySearchLabel(filters, plainEmpty);
-      qp.items = [...lead, ...(picks.length > 0 ? picks : [statusPick(empty)])];
+      showRows(rows, filters, parsedCleanly && rows.length === 0, lead);
     } catch (e) {
-      if (deps.isDisposed() || mine !== seq) return;
-      log.error(`nimbus.search failed: ${errMsg(e)}`);
-      qp.items = [];
-      void window.showErrorMessage(`Nimbus search failed: ${errMsg(e)}`);
+      if (isCurrent(mine)) showFailure(e);
     } finally {
-      if (!deps.isDisposed() && mine === seq) qp.busy = false;
+      if (isCurrent(mine)) qp.busy = false;
     }
   };
 }

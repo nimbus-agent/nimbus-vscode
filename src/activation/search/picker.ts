@@ -21,6 +21,7 @@ import type { ChooseFilter } from "./filters.js";
 import { createHistoryRows } from "./history-rows.js";
 import { createPreviewController } from "./preview-controller.js";
 import { createQueryRunner } from "./run-query.js";
+import { wireTitleButtons } from "./title-buttons.js";
 
 // Type-to-search debounce.
 const SEARCH_DEBOUNCE_MS = 200;
@@ -124,22 +125,6 @@ export function createSearchRunner(deps: SearchDeps): RunSearch {
         });
     };
 
-    // Title-bar buttons. A click arrives as the very object put in `buttons`,
-    // so dispatch is by identity — and a stale object (one replaced since)
-    // matches nothing. Preview is the one button every mode carries; a mode's
-    // own buttons go ahead of it.
-    let previewButton = preview.button();
-    const filterButton = { iconPath: themeIcon("filter"), tooltip: "Filter…" };
-    const saveButton = { iconPath: themeIcon("star-empty"), tooltip: "Save this search" };
-    const renderButtons = (): void => {
-      previewButton = preview.button();
-      const buttons: unknown[] = [];
-      if (mode === "search") buttons.push(filterButton, saveButton);
-      buttons.push(previewButton);
-      qp.buttons = buttons;
-    };
-    renderButtons();
-
     const history = createHistoryRows({
       qp,
       history: searchHistory,
@@ -149,10 +134,13 @@ export function createSearchRunner(deps: SearchDeps): RunSearch {
       isDisposed: picker.isDisposed,
     });
 
-    qp.onDidTriggerButton((button) => {
-      if (button === previewButton) preview.toggle(renderButtons);
-      else if (mode === "search" && button === filterButton) openFilter();
-      else if (mode === "search" && button === saveButton) void history.saveTyped();
+    wireTitleButtons({
+      qp,
+      mode,
+      themeIcon,
+      preview,
+      openFilter,
+      save: () => void history.saveTyped(),
     });
     // VS Code highlights the first row of every new result set, so this also
     // previews the top hit once results land.

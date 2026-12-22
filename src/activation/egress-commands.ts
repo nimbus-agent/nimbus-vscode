@@ -9,6 +9,14 @@ import type { Core } from "./core.js";
 import type { EditorHost } from "./editor-host.js";
 import type { Openers } from "./openers.js";
 
+/** A signed proof over the window; an open end is left out, not sent as undefined. */
+function proveParams(window: { since?: number | undefined; until?: number | undefined }) {
+  const params: { since?: number; until?: number; sign: boolean } = { sign: true };
+  if (window.since !== undefined) params.since = window.since;
+  if (window.until !== undefined) params.until = window.until;
+  return params;
+}
+
 export function registerEgressCommands(deps: {
   core: Core;
   saveJson: Openers["saveJson"];
@@ -57,10 +65,7 @@ export function registerEgressCommands(deps: {
     const preset = presets.find((p) => p.label === pick.label);
     if (preset === undefined) return;
     try {
-      const params: { since?: number; until?: number; sign: boolean } = { sign: true };
-      if (preset.since !== undefined) params.since = preset.since;
-      if (preset.until !== undefined) params.until = preset.until;
-      const result = await client.egressProveWindow(params);
+      const result = await client.egressProveWindow(proveParams(preset));
       const doc = buildProofDocument(result, Date.now());
       const saved = await saveJson(doc.filename, doc.content);
       if (saved === undefined) return;
