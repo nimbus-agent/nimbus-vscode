@@ -4,6 +4,7 @@ import type { IncidentSummary, OncallBrief } from "@nimbus-dev/client";
 import type { OncallBriefDeps } from "../../../src/briefs/oncall-command.js";
 import type { CommandUi } from "../../../src/command-ui.js";
 import { createUnsupportedLatch, type UnsupportedLatch } from "../../../src/rpc-errors.js";
+import { recordDialogs } from "./fake-dialogs.js";
 
 export const NOW = Date.parse("2026-12-15T12:00:00Z");
 export const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
@@ -91,13 +92,7 @@ export function setup(
   const events: string[] = [];
   let listCalls = 0;
 
-  const msg =
-    (kind: string) =>
-    async (m: string, ...items: string[]) => {
-      messages.push([kind, m, items]);
-      events.push(kind);
-      return items.length > 0 ? buttons.shift() : undefined;
-    };
+  const msg = recordDialogs(messages, buttons, events);
   const log = (m: string) => {
     logs.push(m);
   };

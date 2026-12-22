@@ -1,6 +1,6 @@
 // The panel, streams and client a ChatController test drives.
 
-import type { AskStreamHandle, StreamEvent } from "@nimbus-dev/client";
+import type { AskStreamHandle } from "@nimbus-dev/client";
 import { vi } from "vitest";
 import type { ChatClientLike, createChatController } from "../../../src/chat/chat-controller.js";
 import { type ChatPanel, createNoopChatPanel } from "../../../src/chat/chat-panel.js";
@@ -31,23 +31,6 @@ export function pendingStream(streamId = "s1"): {
     },
   };
   return { handle: handle as unknown as AskStreamHandle, cancel };
-}
-
-// A stream handle that yields a fixed list of events, then completes.
-export function streamOf(events: StreamEvent[], streamId = "s1"): AskStreamHandle {
-  return {
-    streamId,
-    cancel: vi.fn(async () => undefined),
-    [Symbol.asyncIterator](): AsyncIterator<StreamEvent> {
-      let i = 0;
-      return {
-        async next(): Promise<IteratorResult<StreamEvent>> {
-          if (i >= events.length) return { value: undefined as never, done: true };
-          return { value: events[i++] as StreamEvent, done: false };
-        },
-      };
-    },
-  } as unknown as AskStreamHandle;
 }
 
 export function capturingPanel(): { panel: ChatPanel; posted: unknown[] } {

@@ -9,8 +9,9 @@ import {
   fakeChatClient,
   pendingStream,
   postedTypes,
-  streamOf,
 } from "./helpers/chat-controller-fakes.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
+import { streamOf } from "./helpers/stream-of.js";
 
 // A stream handle whose cancel() itself stays unresolved (awaiting the same
 // gate as the iterator) until the test calls releaseCancel(). Unlike
@@ -73,7 +74,7 @@ describe("ChatController", () => {
 
   test("a stream error event posts an error message and logs it", async () => {
     const { panel, posted } = capturingPanel();
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const log = spyLogger();
     const ctrl = createChatController(
       baseDeps(
         fakeChatClient({
@@ -338,7 +339,7 @@ describe("ChatController", () => {
 
   test("start() surfaces a synchronous askStream failure as an error message", async () => {
     const { panel, posted } = capturingPanel();
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const log = spyLogger();
     const ctrl = createChatController(
       baseDeps(
         fakeChatClient({
@@ -436,7 +437,7 @@ describe("ChatController", () => {
     const gate = new Promise<void>((r) => {
       throwNow = r;
     });
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const log = spyLogger();
     const handle = {
       streamId: "s7",
       cancel: vi.fn(async () => undefined),

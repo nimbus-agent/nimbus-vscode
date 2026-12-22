@@ -7,14 +7,8 @@ import { describe, expect, test, vi } from "vitest";
 import { commands, ThemeIcon } from "vscode";
 import { activate, activateWithDeps } from "../../../src/extension.js";
 import type { ExtensionContextLike } from "../../../src/vscode-shim.js";
-import {
-  cmd,
-  FakeMemento,
-  flush,
-  makeFixture,
-  teardown,
-  waitForConnect,
-} from "./activation-fixture.js";
+import { FakeMemento } from "../helpers/fake-memento.js";
+import { cmd, flush, makeFixture, teardown, waitForConnect } from "./activation-fixture.js";
 import { type ClientLike, makeFakeClient } from "./fake-gateway-client.js";
 
 describe("activateWithDeps", () => {

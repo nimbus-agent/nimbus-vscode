@@ -7,21 +7,9 @@ import { branchRows, deployCheckArgs } from "../../src/branch/rows.js";
 import type { BranchState } from "../../src/branch/state.js";
 import type { DeployCheck } from "../../src/services/deploy-check.js";
 import { cand, entry, NOW, ready, reviews } from "./helpers/branch-row-fixtures.js";
+import { serviceView } from "./helpers/service-view.js";
 
-function svc(id: string): ServiceView {
-  return {
-    id,
-    declared: true,
-    sources: [],
-    repos: [],
-    owners: [],
-    system: null,
-    lifecycle: null,
-    catalogRef: null,
-    codeowners: "none",
-    notes: [],
-  };
-}
+const svc = (id: string): ServiceView => serviceView({ id, declared: true });
 
 const okResult = {
   verdict: "ok",

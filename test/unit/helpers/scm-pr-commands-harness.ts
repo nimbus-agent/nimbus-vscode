@@ -2,7 +2,6 @@
 
 import type { BranchState } from "../../../src/branch/state.js";
 import type { EgressMeta } from "../../../src/egress/preflight.js";
-import type { Logger } from "../../../src/logging.js";
 import {
   type ChangedFile,
   type GitApiLike,
@@ -13,14 +12,10 @@ import {
 import { createPrCommands, type PrCommandDeps } from "../../../src/scm/pr-commands.js";
 import type { TemplateFs } from "../../../src/scm/template.js";
 import type { WindowApi } from "../../../src/vscode-shim.js";
+import { silentLog } from "./fake-loggers.js";
 
 export const ROOT = "/w/repo";
-const log: Logger = {
-  error: () => undefined,
-  warn: () => undefined,
-  info: () => undefined,
-  debug: () => undefined,
-};
+const log = silentLog;
 
 export interface RepoOpts {
   branch?: string | undefined;

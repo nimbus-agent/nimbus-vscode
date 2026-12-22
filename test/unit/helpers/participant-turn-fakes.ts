@@ -1,6 +1,5 @@
 // A chat turn: the response sink, the client, the dependencies and the request.
 
-import type { AskStreamHandle, StreamEvent } from "@nimbus-dev/client";
 import { vi } from "vitest";
 import type {
   CancellationLike,
@@ -12,23 +11,7 @@ import type {
 } from "../../../src/chat-participant/participant-types.js";
 import type { ParticipantBriefs } from "../../../src/egress/gated-client.js";
 import { createUnsupportedLatch } from "../../../src/rpc-errors.js";
-
-// A stream handle that yields a fixed list of events, then completes.
-export function streamOf(events: StreamEvent[], streamId = "s1"): AskStreamHandle {
-  return {
-    streamId,
-    cancel: vi.fn(async () => undefined),
-    [Symbol.asyncIterator](): AsyncIterator<StreamEvent> {
-      let i = 0;
-      return {
-        async next(): Promise<IteratorResult<StreamEvent>> {
-          if (i >= events.length) return { value: undefined as never, done: true };
-          return { value: events[i++] as StreamEvent, done: false };
-        },
-      };
-    },
-  } as unknown as AskStreamHandle;
-}
+import { streamOf } from "./stream-of.js";
 
 // A capturing fake sink.
 export function fakeSink(): {

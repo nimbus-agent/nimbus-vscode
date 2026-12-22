@@ -1,19 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { describe, expect, test } from "vitest";
-
-// Stage 1 exposed typed methods for what the extension used to reach via raw
-// SQL. Guard the call shape (`querySql(`), not the bare identifier, so a
-// leftover import alone cannot satisfy the test in reverse.
-function listTsFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...listTsFiles(p));
-    else if (entry.name.endsWith(".ts")) out.push(p);
-  }
-  return out;
-}
+import { listTsFiles } from "./helpers/source-scan.js";
 
 // The one deliberate exception is the Raw SQL panel: the user writes the SQL,
 // and src/sql/client.ts is its only call site. No extension feature may build

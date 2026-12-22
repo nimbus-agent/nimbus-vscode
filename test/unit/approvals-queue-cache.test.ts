@@ -9,8 +9,8 @@ import {
   classifyApprovalsError,
 } from "../../src/approvals/client.js";
 import { createApprovalsQueueCache } from "../../src/approvals/queue-cache.js";
-import type { Logger } from "../../src/logging.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
 const proposal = (id: string, extra: Partial<ApprovalProposal> = {}): ApprovalProposal => ({
   id,
@@ -35,7 +35,7 @@ function setup(impl: () => Promise<{ proposals: ApprovalProposal[] }>) {
     approvalsGet: vi.fn(),
   };
   const latch = createUnsupportedLatch();
-  const log: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+  const log = spyLogger();
   let have: ApprovalsClientLike | undefined = client;
   const cache = createApprovalsQueueCache({ client: () => have, now: () => t, log, latch });
   return {

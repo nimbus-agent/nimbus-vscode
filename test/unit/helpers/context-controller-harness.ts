@@ -5,6 +5,7 @@ import { createController } from "../../../src/context/controller.js";
 import type { SignalSection, SignalSpec } from "../../../src/context/signals.js";
 import { buildSnapshot, type ContextSnapshot } from "../../../src/context/snapshot.js";
 import type { Logger } from "../../../src/logging.js";
+import { silentLog } from "./fake-loggers.js";
 
 export const editor = {
   path: "src/a.ts",
@@ -18,12 +19,7 @@ export const editor = {
 export const snap = (generation: number, line = 1): ContextSnapshot =>
   buildSnapshot({ generation, editor: { ...editor, line } });
 
-export const silentLog = {
-  error: () => undefined,
-  warn: () => undefined,
-  info: () => undefined,
-  debug: () => undefined,
-};
+export { silentLog };
 
 // Records every line logged, prefixed the way the real Logger prefixes them,
 // so a test can assert on cadence output the same way a human reads the

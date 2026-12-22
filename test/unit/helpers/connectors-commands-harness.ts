@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import { createConnectorCommands } from "../../../src/connectors/commands.js";
 import type { ConnectorOps } from "../../../src/connectors/connector-client.js";
 import { CONNECTOR_CONTEXT } from "../../../src/connectors/rows.js";
+import { loggerInto } from "./fake-loggers.js";
 
 export const SENTINEL = "ghp_SUPER_SECRET_VALUE";
 
@@ -60,12 +61,7 @@ export function harness(
     ...over.window,
   };
   const refresh = vi.fn();
-  const log = {
-    info: (m: string) => logged.push(m),
-    warn: (m: string) => logged.push(m),
-    error: (m: string) => logged.push(m),
-    debug: (m: string) => logged.push(m),
-  };
+  const log = loggerInto(logged);
   const commands = createConnectorCommands({
     window: window as never,
     ops,

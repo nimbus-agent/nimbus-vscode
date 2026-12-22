@@ -2,14 +2,9 @@ import type { AskStreamHandle, AskStreamOptions, StreamEvent } from "@nimbus-dev
 import { describe, expect, test, vi } from "vitest";
 import { runParticipantTurn } from "../../src/chat-participant/participant.js";
 import type { CancellationLike } from "../../src/chat-participant/participant-types.js";
-import {
-  deps,
-  fakeClient,
-  fakeSink,
-  noCancel,
-  req,
-  streamOf,
-} from "./helpers/participant-turn-fakes.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
+import { deps, fakeClient, fakeSink, noCancel, req } from "./helpers/participant-turn-fakes.js";
+import { streamOf } from "./helpers/stream-of.js";
 
 describe("runParticipantTurn", () => {
   test("disconnected → friendly note + reconnect button, no stream started", async () => {
@@ -277,7 +272,7 @@ describe("runParticipantTurn", () => {
 
   test("an error event surfaces a message and logs it", async () => {
     const f = fakeSink();
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const log = spyLogger();
     const client = fakeClient({
       askStream: () => streamOf([{ type: "error", code: "E", message: "kaboom" }]),
     });

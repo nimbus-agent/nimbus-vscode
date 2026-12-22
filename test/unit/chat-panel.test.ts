@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { createNoopChatPanel } from "../../src/chat/chat-panel.js";
+import { silentLog } from "./helpers/fake-loggers.js";
 
 describe("createNoopChatPanel", () => {
   test("is inert: no panel, never visible or active, postMessage resolves true", async () => {
@@ -31,7 +32,7 @@ describe("createRealChatPanelFactory focus handling", () => {
   test("a new panel is created with preserveFocus, and a reveal forwards it", async () => {
     const { window, ViewColumn } = await import("./vscode-stub.js");
     const { createRealChatPanelFactory } = await import("../../src/chat/real-chat-panel.js");
-    const log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+    const log = silentLog;
     const before = window.webviewPanels.length;
     const factory = createRealChatPanelFactory(log as never);
     const panel = factory.createOrReveal({ preserveFocus: true });

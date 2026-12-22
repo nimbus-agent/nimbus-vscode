@@ -10,7 +10,6 @@ import {
   type OncallBrief,
   type StandupBrief,
 } from "@nimbus-dev/client";
-import { vi } from "vitest";
 import {
   ONCALL_AGENT_UNSUPPORTED,
   ONCALL_TIMEOUT_MESSAGE,
@@ -30,6 +29,7 @@ import type {
   ParticipantRequest,
 } from "../../src/chat-participant/participant-types.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
 const NOW = Date.parse("2026-12-20T12:00:00Z");
 const safeUrl = (u: string): string | undefined => (u.startsWith("https://") ? u : undefined);
@@ -149,7 +149,7 @@ function harness(briefs: Partial<ParticipantClientLike["briefs"]> = {}) {
       ...briefs,
     },
   } as unknown as ParticipantClientLike;
-  const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+  const log = spyLogger();
   const latch = createUnsupportedLatch();
   const deps = { latch, now: () => NOW, safeUrl, log };
   const s = sinkOf();

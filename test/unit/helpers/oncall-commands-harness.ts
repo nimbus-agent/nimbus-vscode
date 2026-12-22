@@ -5,6 +5,7 @@ import type { CommandUi } from "../../../src/command-ui.js";
 import { createOncallCommands, type OncallCommandDeps } from "../../../src/oncall/commands.js";
 import type { OncallRead } from "../../../src/oncall/now-cache.js";
 import { createUnsupportedLatch } from "../../../src/rpc-errors.js";
+import { recordDialogs } from "./fake-dialogs.js";
 
 type InputOpts = Parameters<CommandUi["input"]>[0];
 
@@ -32,12 +33,7 @@ export function setup(
   const messages: Array<[string, string, string[]]> = [];
   const progress: string[] = [];
   const logs: string[] = [];
-  const msg =
-    (kind: string) =>
-    async (m: string, ...items: string[]) => {
-      messages.push([kind, m, items]);
-      return items.length > 0 ? buttons.shift() : undefined;
-    };
+  const msg = recordDialogs(messages, buttons);
   const reads: OncallRead[] = [];
   const forReads = [...(o.forReads ?? [])];
   const forCalls: Array<[string, unknown]> = [];

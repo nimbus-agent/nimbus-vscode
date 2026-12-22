@@ -18,6 +18,7 @@ import {
 } from "../../../src/incidents/commands.js";
 import { type IncidentLoad, rowId } from "../../../src/incidents/list.js";
 import { createUnsupportedLatch, type UnsupportedLatch } from "../../../src/rpc-errors.js";
+import { recordDialogs } from "./fake-dialogs.js";
 
 export const NOW = Date.parse("2026-12-15T12:00:00Z");
 export const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
@@ -194,13 +195,7 @@ export function setup(
   const opened: Array<[string, string]> = [];
   const messages: Array<[string, string, string[]]> = [];
   const progress: string[] = [];
-  const msg =
-    (kind: string) =>
-    async (m: string, ...items: string[]) => {
-      messages.push([kind, m, items]);
-      events.push(kind);
-      return items.length > 0 ? buttons.shift() : undefined;
-    };
+  const msg = recordDialogs(messages, buttons, events);
   const deps: IncidentCommandDeps = {
     pick: (async (items: readonly { label: string; description?: string }[], opts) => {
       pickCalls.push({

@@ -2,19 +2,10 @@ import { describe, expect, test, vi } from "vitest";
 
 import { createEgressGate, SKIP_LABEL } from "../../src/egress/gate.js";
 import { createPreflightSkipStore } from "../../src/egress/skip-store.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
+import { FakeMemento } from "./helpers/fake-memento.js";
 
-const silentLog = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-
-function memento() {
-  const store = new Map<string, unknown>();
-  return {
-    get: <T>(key: string): T | undefined => store.get(key) as T | undefined,
-    update: async (key: string, value: unknown): Promise<void> => {
-      if (value === undefined) store.delete(key);
-      else store.set(key, value);
-    },
-  };
-}
+const silentLog = spyLogger();
 
 const meta = { action: "Explain Problem", files: [], omissions: [] };
 
@@ -24,7 +15,7 @@ describe("the diagnostic egress kind", () => {
   });
 
   test("round-trips its own skip key, independently of the other kinds", async () => {
-    const skips = createPreflightSkipStore(memento());
+    const skips = createPreflightSkipStore(new FakeMemento());
     await skips.setSkipped("diagnostic");
     expect(skips.isSkipped("diagnostic")).toBe(true);
     expect(skips.isSkipped("brief")).toBe(false);
@@ -37,7 +28,7 @@ describe("the diagnostic egress kind", () => {
     const gate = createEgressGate({
       window: { showWarningMessage },
       openReadonly: vi.fn(),
-      skips: createPreflightSkipStore(memento()),
+      skips: createPreflightSkipStore(new FakeMemento()),
       isTrusted: () => true,
       roots: () => [],
       log: silentLog,
@@ -50,7 +41,7 @@ describe("the diagnostic egress kind", () => {
     const gate = createEgressGate({
       window: { showWarningMessage: vi.fn().mockResolvedValue(undefined) },
       openReadonly: vi.fn(),
-      skips: createPreflightSkipStore(memento()),
+      skips: createPreflightSkipStore(new FakeMemento()),
       isTrusted: () => true,
       roots: () => [],
       log: silentLog,

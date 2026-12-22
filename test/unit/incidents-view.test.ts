@@ -12,11 +12,11 @@ import {
   RENDER_APPLIED_MS,
 } from "../../src/incidents/incidents-view.js";
 import { rowId } from "../../src/incidents/list.js";
-import type { Logger } from "../../src/logging.js";
 import { createUnsupportedLatch, type UnsupportedLatch } from "../../src/rpc-errors.js";
+import { silentLog } from "./helpers/fake-loggers.js";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
-const log: Logger = { error: () => {}, warn: () => {}, info: () => {}, debug: () => {} };
+const log = silentLog;
 
 function sum(over: Partial<IncidentSummary> & { id: string }): IncidentSummary {
   return {

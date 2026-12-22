@@ -17,6 +17,7 @@ import {
   type ShareCreateDeps,
 } from "../../../src/share/create-commands.js";
 import type { SessionSummary } from "../../../src/sidebar/sessions.js";
+import { loggerInto } from "./fake-loggers.js";
 
 const SESSION: SessionSummary = {
   sessionId: "s1",
@@ -118,12 +119,7 @@ export function setup(o: Opts = {}) {
       messages.push([kind, m, items]);
       return o.buttons?.[m];
     };
-  const log = {
-    error: (m: string) => logs.push(m),
-    warn: (m: string) => logs.push(m),
-    info: (m: string) => logs.push(m),
-    debug: (m: string) => logs.push(m),
-  };
+  const log = loggerInto(logs);
   const latch = createUnsupportedLatch();
   const deps: ShareCreateDeps = {
     pick: (async (items: readonly { label: string }[], opts: { placeHolder: string }) => {

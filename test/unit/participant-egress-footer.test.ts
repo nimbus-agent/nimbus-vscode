@@ -2,6 +2,7 @@
 
 import { describe, expect, test, vi } from "vitest";
 import { runParticipantTurn } from "../../src/chat-participant/participant.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 import { deps, fakeClient, fakeSink, noCancel, req } from "./helpers/participant-turn-fakes.js";
 
 describe("egress delta footer", () => {
@@ -60,7 +61,7 @@ describe("egress delta footer", () => {
     // "after" count there is no delta to state, and a guessed zero would be the
     // one false receipt this footer exists to prevent.
     const f = fakeSink();
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const log = spyLogger();
     let reads = 0;
     await runParticipantTurn(
       req({ prompt: "q" }),

@@ -10,8 +10,9 @@ import {
 } from "../../../src/extension.js";
 import type { IndexItem } from "../../../src/sidebar/index.js";
 import type { ExtensionContextLike } from "../../../src/vscode-shim.js";
+import { FakeMemento } from "../helpers/fake-memento.js";
 import { window as stubWindow, workspace as stubWorkspace } from "../vscode-stub.js";
-import { cmd, FakeMemento, makeFixture, waitForConnect } from "./activation-fixture.js";
+import { cmd, makeFixture, waitForConnect } from "./activation-fixture.js";
 import { makeFakeClient } from "./fake-gateway-client.js";
 
 describe("createSourceOpener", () => {

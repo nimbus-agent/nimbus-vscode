@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   classifyIncidentError,
   INCIDENT_METHODS,
@@ -8,9 +8,10 @@ import {
   TIMELINE_NOT_FOUND,
 } from "../../src/incidents/errors.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
 const rpc = (code: number, message: string) => Object.assign(new Error(message), { code });
-const logger = () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() });
+const logger = spyLogger;
 
 describe("classifyIncidentError", () => {
   test("-32601 is unsupported and latched under that method only", () => {

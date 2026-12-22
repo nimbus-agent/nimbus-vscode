@@ -7,15 +7,11 @@ import {
 } from "../../src/incidents/advisory.js";
 import { remediationMarkdown } from "../../src/incidents/remediate.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { loggerInto } from "./helpers/fake-loggers.js";
 
 const ID = "inc_0123456789abcdef";
 const logs: string[] = [];
-const log = {
-  error: (m: string) => logs.push(m),
-  warn: (m: string) => logs.push(m),
-  info: (m: string) => logs.push(m),
-  debug: (m: string) => logs.push(m),
-};
+const log = loggerInto(logs);
 const client = (a: () => Promise<{ advisory: boolean }>) => {
   let calls = 0;
   return {

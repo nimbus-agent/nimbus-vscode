@@ -10,6 +10,7 @@ import type { ScopeList } from "../../../src/briefs/excellence-input.js";
 import { createTeamDayCommands, type TeamDayDeps } from "../../../src/briefs/team-day-commands.js";
 import type { CommandUi } from "../../../src/command-ui.js";
 import { createUnsupportedLatch, type UnsupportedLatch } from "../../../src/rpc-errors.js";
+import { recordDialogs } from "./fake-dialogs.js";
 
 export const NOW = Date.parse("2026-12-15T12:00:00Z");
 export const RETRY = "Retry";
@@ -72,13 +73,7 @@ export function setup(
   const events: string[] = [];
   let servicesCalls = 0;
 
-  const msg =
-    (kind: string) =>
-    async (m: string, ...items: string[]) => {
-      messages.push([kind, m, items]);
-      events.push(kind);
-      return items.length > 0 ? buttons.shift() : undefined;
-    };
+  const msg = recordDialogs(messages, buttons, events);
   const log = (level: string) => (m: string) => {
     logs.push([level, m]);
   };

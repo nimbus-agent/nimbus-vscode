@@ -7,8 +7,9 @@ import {
   capturingPanel,
   fakeChatClient,
   postedTypes,
-  streamOf,
 } from "./helpers/chat-controller-fakes.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
+import { streamOf } from "./helpers/stream-of.js";
 
 describe("ChatController — client-minted session ids", () => {
   // Gateway 12.7.4 answers a streamed Ask with done.sessionId "" and creates a
@@ -122,7 +123,7 @@ describe("ChatController — client-minted session ids", () => {
 
   test("a failed id write is logged and the reply still streams", async () => {
     const { panel, posted } = capturingPanel();
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const log = spyLogger();
     const ctrl = createChatController(
       baseDeps(
         fakeChatClient({

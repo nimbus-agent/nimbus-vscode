@@ -11,9 +11,9 @@ import {
 } from "vscode";
 import { DIAGNOSTIC_COMMANDS } from "../../../src/diagnostics/actions.js";
 import { activateWithDeps, createSearchPreview } from "../../../src/extension.js";
-import type { Logger } from "../../../src/logging.js";
 import type { RankedResult } from "../../../src/search.js";
 import { renderSearchPreview } from "../../../src/search-preview.js";
+import { spyLogger } from "../helpers/fake-loggers.js";
 import { window as stubWindow } from "../vscode-stub.js";
 import { cmd, deferred, flush, makeFixture, waitForConnect } from "./activation-fixture.js";
 import { makeFakeClient } from "./fake-gateway-client.js";
@@ -207,12 +207,7 @@ describe("search modes and the preview", () => {
 });
 
 describe("createSearchPreview", () => {
-  const silentLog = (): Logger => ({
-    error: vi.fn(),
-    warn: vi.fn(),
-    info: vi.fn(),
-    debug: vi.fn(),
-  });
+  const silentLog = spyLogger;
 
   test("one fixed URI for every item; a plain-text preview tab that keeps focus", async () => {
     const register = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");

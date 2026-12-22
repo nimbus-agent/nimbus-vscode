@@ -1,10 +1,10 @@
 import type { IacDriftFinding } from "@nimbus-dev/client";
 import { describe, expect, it, vi } from "vitest";
 import { createIacDriftCache, type IacClientLike } from "../../src/iac/drift-cache.js";
-import type { Logger } from "../../src/logging.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
-const log: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+const log = spyLogger();
 const finding: IacDriftFinding = {
   workdir: "/a",
   checkedAt: 1,

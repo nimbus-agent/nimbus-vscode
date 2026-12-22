@@ -8,7 +8,7 @@ import {
   type CascadeOutcome,
   cascadeOutcome,
 } from "../../src/incidents/render-cascade.js";
-import type { Logger } from "../../src/logging.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
 const summary = (id: string, title: string): IncidentSummary => ({
   id,
@@ -35,7 +35,7 @@ function result(groups: unknown, records = RECORDS): IncidentListResult {
   };
 }
 
-const log = (): Logger => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() });
+const log = spyLogger;
 
 function tab(o: CascadeOutcome): string {
   if (o.kind !== "tab") throw new Error(`expected a tab, got ${JSON.stringify(o)}`);

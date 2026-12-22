@@ -1,14 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   BRIEFING_METHODS,
   BRIEFING_UNSUPPORTED,
   classifyBriefingError,
   latchedBriefing,
 } from "../../src/briefing/client.js";
-import type { Logger } from "../../src/logging.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
-const log = (): Logger => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
+const log = spyLogger;
 const rpc = (code: number, message: string): Error => Object.assign(new Error(message), { code });
 
 describe("classifyBriefingError", () => {

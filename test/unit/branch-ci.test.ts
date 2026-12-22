@@ -1,6 +1,7 @@
 import type { IndexedItem, QueryItemsCursor, RefCandidate } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { type CiConclusion, type CiQueryLike, chooseRun, isFinal } from "../../src/branch/ci.js";
+import { queryFake } from "./helpers/ci-query-fake.js";
 
 const T = 1_700_000_000_000;
 
@@ -17,19 +18,6 @@ function item(key: string, rawMeta?: Record<string, unknown>): IndexedItem {
     name: key,
     ...(rawMeta ? { rawMeta } : {}),
   } as IndexedItem;
-}
-
-function fake(items: IndexedItem[]): { client: CiQueryLike; calls: unknown[] } {
-  const calls: unknown[] = [];
-  return {
-    calls,
-    client: {
-      queryItems: async (p) => {
-        calls.push(p);
-        return { items };
-      },
-    },
-  };
 }
 
 const meta = (conclusion: string, headSha = "sha-new", repo = "o/r") => ({
@@ -60,13 +48,13 @@ const at = (key: string, t: number, rawMeta: Record<string, unknown>): IndexedIt
 
 describe("chooseRun", () => {
   it("is undefined with no candidates, without a query", async () => {
-    const { client, calls } = fake([]);
+    const { client, calls } = queryFake([]);
     expect(await chooseRun(client, [])).toBeUndefined();
     expect(calls).toEqual([]);
   });
 
   it("reads each distinct timestamp exactly, in the newest run's service", async () => {
-    const { client, calls } = fake([]);
+    const { client, calls } = queryFake([]);
     await chooseRun(client, [
       cand("a", T + 5),
       cand("b", T),
@@ -85,7 +73,7 @@ describe("chooseRun", () => {
 
   it("a push's runs read as one build: success only when every run succeeded", async () => {
     const runs = [cand("cla", T), cand("ci", T), cand("lint", T)];
-    const { client } = fake([
+    const { client } = queryFake([
       item("cla", meta("success")),
       item("ci", meta("success")),
       item("lint", meta("success")),
@@ -95,7 +83,7 @@ describe("chooseRun", () => {
 
   it("any failed run makes the build failed, and that run is the one shown", async () => {
     const runs = [cand("cla", T), cand("ci", T), cand("lint", T)];
-    const { client } = fake([
+    const { client } = queryFake([
       item("cla", meta("success")),
       item("ci", meta("failure")),
       item("lint", meta("running")),
@@ -105,7 +93,7 @@ describe("chooseRun", () => {
 
   it("running beats cancelled and success; cancelled beats success", async () => {
     const runs = [cand("a", T), cand("b", T), cand("c", T)];
-    const one = fake([
+    const one = queryFake([
       item("a", meta("success")),
       item("b", meta("cancelled")),
       item("c", meta("running")),
@@ -114,7 +102,7 @@ describe("chooseRun", () => {
       candidate: runs[2],
       conclusion: "running",
     });
-    const two = fake([item("a", meta("success")), item("b", meta("cancelled"))]);
+    const two = queryFake([item("a", meta("success")), item("b", meta("cancelled"))]);
     expect(await chooseRun(two.client, runs)).toEqual({
       candidate: runs[1],
       conclusion: "cancelled",
@@ -123,7 +111,7 @@ describe("chooseRun", () => {
 
   it("only the newest run's commit counts: an older push's failure is history", async () => {
     const runs = [cand("new", T + 10), cand("old", T)];
-    const { client } = fake([
+    const { client } = queryFake([
       item("new", meta("success", "sha-new")),
       item("old", meta("failure", "sha-old")),
     ]);
@@ -132,12 +120,12 @@ describe("chooseRun", () => {
 
   it("a skipped or unrecognised run is left out, unless nothing else is known", async () => {
     const runs = [cand("skip", T + 1), cand("ci", T)];
-    const mixed = fake([item("skip", meta("skipped")), item("ci", meta("success"))]);
+    const mixed = queryFake([item("skip", meta("skipped")), item("ci", meta("success"))]);
     expect(await chooseRun(mixed.client, runs)).toEqual({
       candidate: runs[1],
       conclusion: "success",
     });
-    const allSkipped = fake([item("skip", meta("skipped")), item("ci", meta("neutral"))]);
+    const allSkipped = queryFake([item("skip", meta("skipped")), item("ci", meta("neutral"))]);
     expect(await chooseRun(allSkipped.client, runs)).toEqual({
       candidate: runs[0],
       conclusion: "unknown",
@@ -146,7 +134,7 @@ describe("chooseRun", () => {
 
   it("without a headSha (an older Gateway or client), falls back to the newest run alone", async () => {
     const runs = [cand("new", T + 1), cand("old", T)];
-    const { client } = fake([
+    const { client } = queryFake([
       item("new", { conclusion: "success" }),
       item("old", { conclusion: "failure" }),
     ]);
@@ -155,11 +143,11 @@ describe("chooseRun", () => {
 
   it("with no rawMeta at all, the newest run reads unknown", async () => {
     const runs = [cand("new", T)];
-    expect(await chooseRun(fake([item("new")]).client, runs)).toEqual({
+    expect(await chooseRun(queryFake([item("new")]).client, runs)).toEqual({
       candidate: runs[0],
       conclusion: "unknown",
     });
-    expect(await chooseRun(fake([]).client, runs)).toEqual({
+    expect(await chooseRun(queryFake([]).client, runs)).toEqual({
       candidate: runs[0],
       conclusion: "unknown",
     });
@@ -167,7 +155,7 @@ describe("chooseRun", () => {
 
   it("matches on indexPrimaryKey, and ignores items that are not candidates", async () => {
     const runs = [cand("ci", T)];
-    const { client } = fake([item("stranger", meta("failure")), item("ci", meta("success"))]);
+    const { client } = queryFake([item("stranger", meta("failure")), item("ci", meta("success"))]);
     expect(await chooseRun(client, runs)).toEqual({ candidate: runs[0], conclusion: "success" });
   });
 
@@ -244,7 +232,7 @@ describe("chooseRun", () => {
 
   it("takes the commit from the newest run that has one", async () => {
     const runs = [cand("nometa", T + 2), cand("ci", T + 1), cand("old", T)];
-    const { client } = fake([
+    const { client } = queryFake([
       item("ci", meta("success", "sha-new")),
       item("old", meta("failure", "sha-old")),
     ]);
@@ -253,7 +241,7 @@ describe("chooseRun", () => {
 
   it("skipped runs on the push's commit (a bot's comment) do not hide its build", async () => {
     const runs = [cand("cla-skip", T + 9), cand("cla-skip2", T + 8), cand("ci", T)];
-    const { client } = fake([
+    const { client } = queryFake([
       item("cla-skip", meta("skipped", "sha-main")),
       item("cla-skip2", meta("skipped", "sha-main")),
       item("ci", meta("success", "sha-main")),
