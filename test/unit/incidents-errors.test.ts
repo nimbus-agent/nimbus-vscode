@@ -11,8 +11,6 @@ import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { spyLogger } from "./helpers/fake-loggers.js";
 
 const rpc = (code: number, message: string) => Object.assign(new Error(message), { code });
-const logger = spyLogger;
-
 describe("classifyIncidentError", () => {
   test("-32601 is unsupported and latched under that method only", () => {
     const latch = createUnsupportedLatch();
@@ -20,7 +18,7 @@ describe("classifyIncidentError", () => {
       rpc(-32601, "Method not found"),
       "incident.list",
       latch,
-      logger(),
+      spyLogger(),
     );
     expect(f).toEqual({ kind: "unsupported", message: INCIDENTS_UNSUPPORTED });
     expect(latchedIncident("incident.list", latch)).toBe(INCIDENTS_UNSUPPORTED);
@@ -33,7 +31,7 @@ describe("classifyIncidentError", () => {
       rpc(-32000, "ERR_INCIDENT_FORBIDDEN_CLIENT: no"),
       "incident.get",
       latch,
-      logger(),
+      spyLogger(),
     );
     expect(f).toEqual({ kind: "unsupported", message: INCIDENTS_FORBIDDEN });
     for (const m of INCIDENT_METHODS) expect(latchedIncident(m, latch)).toBe(INCIDENTS_FORBIDDEN);
@@ -41,7 +39,7 @@ describe("classifyIncidentError", () => {
 
   test("an unrecognised -32000 is failed and latches nothing", () => {
     const latch = createUnsupportedLatch();
-    const f = classifyIncidentError(rpc(-32000, "boom"), "incident.list", latch, logger());
+    const f = classifyIncidentError(rpc(-32000, "boom"), "incident.list", latch, spyLogger());
     expect(f).toEqual({ kind: "failed", message: "boom" });
     for (const m of INCIDENT_METHODS) expect(latchedIncident(m, latch)).toBeUndefined();
   });
@@ -51,7 +49,7 @@ describe("classifyIncidentError", () => {
       rpc(-32602, "ERR_INCIDENT_NOT_FOUND: x"),
       "incident.timeline",
       createUnsupportedLatch(),
-      logger(),
+      spyLogger(),
     );
     expect(f).toEqual({ kind: "notFound", message: TIMELINE_NOT_FOUND });
   });
@@ -61,7 +59,7 @@ describe("classifyIncidentError", () => {
       rpc(-32602, "ERR_INCIDENT_AMBIGUOUS: two\nmatches"),
       "incident.get",
       createUnsupportedLatch(),
-      logger(),
+      spyLogger(),
     );
     expect(f).toEqual({ kind: "invalid", message: "ERR_INCIDENT_AMBIGUOUS: two matches" });
   });
@@ -71,7 +69,7 @@ describe("classifyIncidentError", () => {
       new Error("socket closed"),
       "incident.findings",
       createUnsupportedLatch(),
-      logger(),
+      spyLogger(),
     );
     expect(f).toEqual({ kind: "failed", message: "socket closed" });
   });
@@ -81,13 +79,13 @@ describe("classifyIncidentError", () => {
       new Error("bad\nthing\u0007here"),
       "incident.list",
       createUnsupportedLatch(),
-      logger(),
+      spyLogger(),
     );
     expect(f).toEqual({ kind: "failed", message: "bad thing here" });
   });
 
   test("invalid and not-found logs carry the token, not the message", () => {
-    const log = logger();
+    const log = spyLogger();
     classifyIncidentError(
       rpc(-32602, "ERR_INCIDENT_AMBIGUOUS: item-123, item-456"),
       "incident.get",

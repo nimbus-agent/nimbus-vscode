@@ -207,15 +207,13 @@ describe("search modes and the preview", () => {
 });
 
 describe("createSearchPreview", () => {
-  const silentLog = spyLogger;
-
   test("one fixed URI for every item; a plain-text preview tab that keeps focus", async () => {
     const register = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
     const open = vi.spyOn(vscodeWorkspace, "openTextDocument");
     const showDoc = vi.spyOn(vscodeWindow, "showTextDocument");
     try {
       const ctx = { subscriptions: [] as Array<{ dispose(): void }> };
-      const preview = createSearchPreview(ctx, silentLog());
+      const preview = createSearchPreview(ctx, spyLogger());
       await preview.show("first");
       await preview.show("second");
       expect(register).toHaveBeenCalledTimes(1);
@@ -245,7 +243,7 @@ describe("createSearchPreview", () => {
     const open = vi.spyOn(vscodeWorkspace, "openTextDocument");
     const showDoc = vi.spyOn(vscodeWindow, "showTextDocument");
     try {
-      const preview = createSearchPreview({ subscriptions: [] }, silentLog());
+      const preview = createSearchPreview({ subscriptions: [] }, spyLogger());
       await preview.show("first");
       const uri = open.mock.calls[0]?.[0] as { toString(): string };
       const provider = register.mock.calls[0]?.[1] as {
@@ -271,7 +269,7 @@ describe("createSearchPreview", () => {
     const open = vi.spyOn(vscodeWorkspace, "openTextDocument");
     const saved = stubWindow.tabGroups;
     try {
-      const preview = createSearchPreview({ subscriptions: [] }, silentLog());
+      const preview = createSearchPreview({ subscriptions: [] }, spyLogger());
       await preview.show("x");
       const uri = open.mock.calls[0]?.[0] as Uri;
       const mine = { input: new TabInputText(uri), isPreview: true, isPinned: false };
@@ -306,7 +304,7 @@ describe("createSearchPreview", () => {
     })) as never);
     const saved = stubWindow.tabGroups;
     try {
-      const preview = createSearchPreview({ subscriptions: [] }, silentLog());
+      const preview = createSearchPreview({ subscriptions: [] }, spyLogger());
       await preview.show("x");
       const uri = open.mock.calls[0]?.[0] as Uri;
       // VS Code ignores preview:true with enablePreview off: the tab is not a preview.
@@ -332,7 +330,7 @@ describe("createSearchPreview", () => {
     const open = vi.spyOn(vscodeWorkspace, "openTextDocument");
     const saved = stubWindow.tabGroups;
     try {
-      const log = silentLog();
+      const log = spyLogger();
       const preview = createSearchPreview({ subscriptions: [] }, log);
       await preview.show("x");
       const uri = open.mock.calls[0]?.[0] as Uri;
@@ -366,7 +364,7 @@ describe("createSearchPreview", () => {
         tabs.push({ input: new TabInputText(uri), isPreview: true, isPinned: false });
         return undefined;
       }) as never);
-      const preview = createSearchPreview({ subscriptions: [] }, silentLog());
+      const preview = createSearchPreview({ subscriptions: [] }, spyLogger());
       const showing = preview.show("x");
       const closing = preview.close();
       await flush();

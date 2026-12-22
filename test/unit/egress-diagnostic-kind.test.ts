@@ -5,7 +5,7 @@ import { createPreflightSkipStore } from "../../src/egress/skip-store.js";
 import { spyLogger } from "./helpers/fake-loggers.js";
 import { FakeMemento } from "./helpers/fake-memento.js";
 
-const silentLog = spyLogger();
+const log = spyLogger();
 
 const meta = { action: "Explain Problem", files: [], omissions: [] };
 
@@ -31,7 +31,7 @@ describe("the diagnostic egress kind", () => {
       skips: createPreflightSkipStore(new FakeMemento()),
       isTrusted: () => true,
       roots: () => [],
-      log: silentLog,
+      log,
     });
     expect(await gate.check("diagnostic", "the payload", meta)).toBe("send");
     expect(showWarningMessage).toHaveBeenCalled();
@@ -44,7 +44,7 @@ describe("the diagnostic egress kind", () => {
       skips: createPreflightSkipStore(new FakeMemento()),
       isTrusted: () => true,
       roots: () => [],
-      log: silentLog,
+      log,
     });
     expect(await gate.check("diagnostic", "the payload", meta)).toBe("cancel");
   });
