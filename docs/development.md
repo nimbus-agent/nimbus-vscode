@@ -642,7 +642,8 @@ incidents. It found and fixed seven defects:
   demo was re-seeding, its catalog read came back empty and was cached, so
   the Service section read *No service in the catalog* until *Refresh
   Services* — a demo restart, not a case a running Gateway meets. Not yet
-  checked: a cold read longer than 2 s leaving the line out until the
+  checked: the spike day and the deploy near it on the line (added later; the
+  demo seeds both for `payment-service`), and a cold read longer than 2 s leaving the line out until the
   cache's repaint. On the owner's real Gateway 12.7.4, which has no cost data
   imported, *Show Cost of a Service…* for `payment-service` said *no cost
   lines … in the last 14 days or the period before* — `cost.why` answers that

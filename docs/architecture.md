@@ -2360,6 +2360,14 @@ changed?", answered where the code is, without a billing console.
   at 2 s. A read still running then leaves the line out; when it lands, the
   cache's `onDidFill` asks the panel to re-collect, so the line shows without
   the next cursor move.
+- **A deploy near the spike.** When the currency shown rose by 20 % or more, the
+  line's detail names its spike day and one successful deploy within a day of it:
+  the latest on the day, else the latest the day before, else the earliest the
+  day after. The days are compared here and not read from `nearSpike`, which with
+  several currencies is about the earliest spike of any of them. It says *deploy
+  near it*, never *nearest* or *caused by*, and never that there was none: the
+  Gateway returns at most ten deploys for each of three services. No pull-request
+  title or author is shown.
 - **The line.** The currency with the largest current amount, ties by code,
   then *+N more currencies*. `change` 0 reads *unchanged* (checked before a
   null percent, so nothing-both-periods is not "new"); a null percent with a
