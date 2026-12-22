@@ -1,4 +1,9 @@
-import type { RegistryInfoFull, RegistrySearchHit, RegistrySearchResult } from "@nimbus-dev/client";
+import type {
+  RegistryInfoFull,
+  RegistryListResult,
+  RegistrySearchHit,
+  RegistrySearchResult,
+} from "@nimbus-dev/client";
 import { RETRY, readWithRetry, readyClient, tellRefusal } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
 import { isEmailShaped } from "../email-shaped.js";
@@ -141,6 +146,34 @@ function replaced(deps: ExtensionsCommandDeps, origin: ExtensionsClientLike): bo
   return true;
 }
 
+/** Says why the entry could not be read; true when the user asked to retry. */
+async function entryUnread(
+  deps: ExtensionsCommandDeps,
+  origin: ExtensionsClientLike,
+  read: PromiseSettledResult<unknown>,
+): Promise<boolean> {
+  if (read.status === "rejected") return failed(deps, read.reason, origin, "info");
+  deps.log.warn("registry.info answered without versions");
+  return offerRetry(deps, FAILED.info);
+}
+
+async function showEntry(
+  deps: ExtensionsCommandDeps,
+  hit: RegistrySearchHit,
+  full: RegistryInfoFull,
+  list: PromiseSettledResult<RegistryListResult>,
+): Promise<void> {
+  if (list.status === "rejected") {
+    deps.log.debug(`registry.list failed (${extensionsErrorToken(list.reason) ?? "no token"})`);
+  }
+  const listed =
+    list.status === "fulfilled" ? new Set(list.value.registries.map((r) => r.name)) : undefined;
+  await deps.open(
+    extensionTitle(hit.name, hit.id),
+    renderExtension(full, shownName(hit), hit.blocked, listed, deps.now(), deps.safeUrl),
+  );
+}
+
 async function openEntry(
   deps: ExtensionsCommandDeps,
   origin: ExtensionsClientLike,
@@ -159,26 +192,11 @@ async function openEntry(
       ]),
     );
     if (replaced(deps, origin)) return;
-    if (read.status === "rejected") {
-      if (await failed(deps, read.reason, origin, "info")) continue;
+    if (read.status === "fulfilled" && "versions" in read.value) {
+      await showEntry(deps, hit, read.value, list);
       return;
     }
-    if (!("versions" in read.value)) {
-      deps.log.warn("registry.info answered without versions");
-      if (await offerRetry(deps, FAILED.info)) continue;
-      return;
-    }
-    if (list.status === "rejected") {
-      deps.log.debug(`registry.list failed (${extensionsErrorToken(list.reason) ?? "no token"})`);
-    }
-    const listed =
-      list.status === "fulfilled" ? new Set(list.value.registries.map((r) => r.name)) : undefined;
-    const full: RegistryInfoFull = read.value;
-    await deps.open(
-      extensionTitle(hit.name, hit.id),
-      renderExtension(full, name, hit.blocked, listed, deps.now(), deps.safeUrl),
-    );
-    return;
+    if (!(await entryUnread(deps, origin, read))) return;
   }
 }
 
