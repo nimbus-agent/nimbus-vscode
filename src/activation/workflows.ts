@@ -45,7 +45,7 @@ export function createWorkflowRuns(deps: {
   // stopping egress respectively).
   const workflowOutput = window.createOutputChannel("Nimbus Workflow Runs");
   ctx.subscriptions.push(workflowOutput);
-  const workflowCommands = createWorkflowCommands({
+  return createWorkflowCommands({
     listWorkflows: async () => {
       const client = nimbus();
       if (client === undefined) throw new Error("Nimbus: not connected to the Gateway.");
@@ -63,8 +63,6 @@ export function createWorkflowRuns(deps: {
     window: window,
     log,
   });
-
-  return workflowCommands;
 }
 
 export function registerWorkflowCommands(deps: {

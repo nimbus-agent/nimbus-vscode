@@ -39,6 +39,9 @@ export function createEditorCommands(deps: {
   const { gitApi } = deps.forge;
   const { openReadonlyJson, openUntitled, openDraft, openDiff, writeClipboard } = deps.openers;
 
+  // Your branch: Suggest a fix and Draft reply, both model calls under the
+  // "review" gate kind. The client is resolved at call time, so a reconnect
+  // never leaves these holding a closed one.
   const reviewCommands = createReviewCommands({
     state: () => branchWatcher.current(),
     invoke: () => {

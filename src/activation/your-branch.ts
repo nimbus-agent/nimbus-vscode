@@ -11,7 +11,7 @@ import { createWalkController, type StepPresenter } from "../branch/walk-control
 import { createBranchWatcher } from "../branch/watcher.js";
 import { sameFile } from "../briefs/params.js";
 import type { GitApiLike } from "../scm/git-types.js";
-import { createThreadActions, NO_THREAD } from "./branch-threads.js";
+import { createThreadActions } from "./branch-threads.js";
 import type { ContextSlot } from "./context-slot.js";
 import type { Core } from "./core.js";
 import type { ActivateDeps } from "./deps.js";
@@ -116,8 +116,8 @@ export function createYourBranch(deps: {
       )?.label,
     onAction: (action, key) => {
       if (action === "open") return openThreadOnForge(key);
-      // Built further down, after the openers it needs; only ever called later,
-      // from a Quick Pick the user answers.
+      // The review actions are built after this; only ever called later, from a
+      // Quick Pick the user answers.
       if (action === "draft") return draftReply(key);
       return setThreadHandled(key, action === "mark", false, "walk");
     },
@@ -178,7 +178,6 @@ export function createYourBranch(deps: {
     setThreadHandled,
     openThreadOnForge,
     setShowHandled,
-    noThreadMessage: NO_THREAD,
   };
 }
 

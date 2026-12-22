@@ -50,7 +50,7 @@ export function createHitl(core: Core, session: ChatSession, status: StatusPolli
     fallback: createToastSurface(window),
   });
 
-  const hitlRouter = createHitlRouter({
+  return createHitlRouter({
     chatPanelVisibleAndFocused: () => {
       const p = chatPanelFactory.current();
       return p?.isVisible() === true && p.isActive();
@@ -84,6 +84,4 @@ export function createHitl(core: Core, session: ChatSession, status: StatusPolli
     },
     alwaysModal: () => settings.hitlAlwaysModal(),
   });
-
-  return hitlRouter;
 }

@@ -10,7 +10,15 @@ import { buildIndexMetadataBlock, type IndexItem } from "../sidebar/index.js";
 import type { ChatSession } from "./chat-session.js";
 import type { Core } from "./core.js";
 
-export function createIndexAttach(core: Core, chatPanelFactory: ChatSession["panels"]) {
+export function createIndexAttach(
+  core: Core,
+  chatPanelFactory: ChatSession["panels"],
+): (
+  ctl: ChatController,
+  item: IndexItem,
+  known: string,
+  opts?: { preserveFocus?: boolean },
+) => Promise<void> {
   const { window, settings, log, nimbus } = core;
 
   /** A named search for the item's snippet; `known` when it yields none. */
@@ -52,7 +60,7 @@ export function createIndexAttach(core: Core, chatPanelFactory: ChatSession["pan
   // prepended AHEAD of whatever the user actually typed — the user's own
   // text must read last, as the instruction, matching every other
   // attachment.
-  const attachIndexItem = async (
+  return async (
     ctl: ChatController,
     item: IndexItem,
     known: string,
@@ -81,6 +89,4 @@ export function createIndexAttach(core: Core, chatPanelFactory: ChatSession["pan
     // happened.
     chatPanelFactory.current()?.reveal(opts);
   };
-
-  return attachIndexItem;
 }

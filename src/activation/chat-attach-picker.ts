@@ -80,7 +80,7 @@ export function createAttachPicker(deps: {
   // showing files only; without this row that looks identical to "the index
   // has nothing for this workspace", which is a different and much less
   // actionable fact.
-  const attachPicker = async (): Promise<void> => {
+  return async () => {
     // Unfocused, as Search's attach button opens it: a panel created with
     // focus takes it as its webview loads, which closes the Quick Pick shown
     // below. Attaching reveals the panel, with focus, once a pick is made.
@@ -129,6 +129,4 @@ export function createAttachPicker(deps: {
       await attachIndexItem(ctl, chosen.item, chosen.snippet);
     }
   };
-
-  return attachPicker;
 }

@@ -13,7 +13,7 @@ export const SELECT_TEXT_FIRST = "Nimbus: select text first.";
 export function selectionReader(core: Core): () => TextEditorLike | undefined {
   const { window } = core;
 
-  const selectionEditor = (): TextEditorLike | undefined => {
+  return () => {
     const editor = window.activeTextEditor;
     if (editor === undefined || editor.selection.isEmpty) {
       void window.showErrorMessage(SELECT_TEXT_FIRST);
@@ -21,6 +21,4 @@ export function selectionReader(core: Core): () => TextEditorLike | undefined {
     }
     return editor;
   };
-
-  return selectionEditor;
 }

@@ -25,8 +25,6 @@ export function registerDiagnostics(deps: {
   const { ctx, window, workspace, settings, log, nimbus, register } = core;
   const { openReadonlyJson, openDiff } = deps.openers;
 
-  // Wired here rather than beside the other seams above because it is the one
-  // surface that reuses runSearch, which is defined just above this point.
   const diagnosticCommands = createDiagnosticCommands({
     client: () => {
       const client = nimbus();

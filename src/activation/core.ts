@@ -132,10 +132,7 @@ export function createCore(ctx: ExtensionContextLike, deps: ActivateDeps, editor
   // call site needs the full NimbusClient. Narrow it in one place.
   const nimbus = (): NimbusClient | undefined => connection.client() as NimbusClient | undefined;
 
-  // Read-only: workflowList / workflowListRuns reach no model, so this view
-  // stays clear of the egress pre-flight gate by construction.
   // The live client, or undefined unless connected; read per call, never captured.
-  // Declared here, before the first view that reads it.
   const connectedClient = (): NimbusClient | undefined =>
     connection.current().kind === "connected" ? nimbus() : undefined;
 

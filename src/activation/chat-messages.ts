@@ -164,14 +164,9 @@ export function createChatMessageHandler(deps: {
     },
   };
 
-  const handleWebviewMessage = async (
-    type: string,
-    msg: Record<string, unknown>,
-  ): Promise<void> => {
+  return async (type: string, msg: Record<string, unknown>): Promise<void> => {
     const handler = messageHandlers[type];
     if (handler === undefined) return;
     await handler(msg);
   };
-
-  return handleWebviewMessage;
 }

@@ -24,10 +24,8 @@ export function createServiceCaches(core: Core) {
   // connection may be a different Gateway, so it is cleared beside the caches.
   const unsupportedLatch = createUnsupportedLatch();
 
-  // The on-call chip: oncall.now reads the local index and reaches no model, so
-  // it sits outside the egress gate. Built above resubscribe(), which tells it of
-  // connector-config changes. It reads on connect, every 5 minutes, on focus and
-  // on those changes; its reads are never logged, since they name people.
+  // oncall.now reads the local index and reaches no model, so it sits outside
+  // the egress gate. Its reads are never logged, since they name people.
   const oncallCache = createOncallNowCache({
     client: connectedClient,
     now: () => Date.now(),

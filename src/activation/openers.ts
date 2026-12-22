@@ -19,9 +19,6 @@ export function createOpeners(core: Core, deps: ActivateDeps, editor: EditorHost
     await (injectedUntitled ?? realUntitled)(opts);
   };
   const openDiff = deps.openDiff ?? editor.diffOpener(ctx);
-  // Your branch: Suggest a fix and Draft reply, both model calls under the
-  // "review" gate kind. The client is resolved at call time, so a reconnect
-  // never leaves these holding a closed one.
   const writeClipboard = deps.writeClipboard ?? editor.writeClipboard;
 
   // The real opener hands back a reader of the live buffer, so Copy and open

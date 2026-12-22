@@ -104,6 +104,8 @@ export function createSidebarViews(deps: {
     activeAgentId: deps.activeAgent,
   });
 
+  // Read-only: workflowList / workflowListRuns reach no model, so this view
+  // stays clear of the egress pre-flight gate by construction.
   // The standing-approval reads (standing.list / show / fires / suggestions)
   // and the schedules read also reach no model and write nothing; the latch is
   // the per-connection one.

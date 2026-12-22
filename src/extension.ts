@@ -60,7 +60,6 @@ import { createStatusPolling } from "./activation/status-polling.js";
 import { registerStoreCommands } from "./activation/store-commands.js";
 import { registerTroubleshooter } from "./activation/troubleshoot-command.js";
 import {
-  createStatusQuickActions,
   registerRowCommands,
   registerViewCommands,
 } from "./activation/view-commands.js";
@@ -196,7 +195,6 @@ export function activateWithDeps(
     runWithCancellableProgress,
   });
   registerHovers({ core, egressRoots, branch, forge, caches, overrides: deps });
-  const quickActions = createStatusQuickActions(core);
 
   // Commands.
   registerStoreCommands({
@@ -308,7 +306,7 @@ export function activateWithDeps(
     openReadonlyJson,
   });
   registerTroubleshooter(core);
-  registerViewCommands({ core, out, quickActions, views, chooseFilter });
+  registerViewCommands({ core, out, views, chooseFilter });
   registerWorkflowCommands({
     core,
     runs: workflowRuns,

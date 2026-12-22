@@ -146,5 +146,5 @@ export function registerSideViews(deps: {
   contextPanel.set(contextView);
   ctx.subscriptions.push(contextView);
 
-  return { incidents, incidentsClient: connectedClient, versionGate };
+  return { incidents, versionGate };
 }

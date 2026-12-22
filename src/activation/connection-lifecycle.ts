@@ -37,15 +37,14 @@ export function createGatewayStarter(
   overrides: Pick<ActivateDeps, "autoStarter" | "spawnProcess">,
 ): AutoStarter {
   const spawnProcess = overrides.spawnProcess ?? nodeSpawn;
-  const autoStart =
+  return (
     overrides.autoStarter ??
     createAutoStarter({
       spawn: (cmd, args) => spawnProcess(cmd, args, { detached: true, stdio: "ignore" }),
       pingSocket,
       log,
-    });
-
-  return autoStart;
+    })
+  );
 }
 
 export function watchConnection(deps: {

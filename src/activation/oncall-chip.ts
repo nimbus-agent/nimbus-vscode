@@ -1,6 +1,6 @@
 /**
- * The on-call status-bar chip: a local-index read on connect, on a timer, on focus
- * and on connector changes. No model is reached.
+ * The on-call status-bar chip: a local-index read on connect, every 5 minutes, on
+ * focus and on connector changes. No model is reached.
  */
 
 import { createOncallChipController } from "../oncall/chip.js";

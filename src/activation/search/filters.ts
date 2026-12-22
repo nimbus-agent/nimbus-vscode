@@ -116,7 +116,7 @@ export function createSearchFilters(
 
   // `noun` words the pickers for the surface asking: Search (the default) or
   // the Index view's Filter command. Only the wording differs.
-  const chooseFilter = async (
+  return async (
     value: string,
     seen: { services: string[]; types: string[] },
     opts?: { noun?: "search" | "index" },
@@ -154,8 +154,6 @@ export function createSearchFilters(
         return await chooseModifiedFilter(value, things);
     }
   };
-
-  return chooseFilter;
 }
 
 export type ChooseFilter = ReturnType<typeof createSearchFilters>;

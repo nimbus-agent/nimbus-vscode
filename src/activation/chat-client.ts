@@ -43,7 +43,7 @@ export function createGatedChatClient(
     if (live === undefined) throw new Error(NOT_CONNECTED_MESSAGE);
     return live;
   };
-  const gatedChatClient: ChatClientLike = {
+  return {
     // `gateLazyAskStream` rather than resolving the client and invoking the
     // raw stream method here: that call shape must stay inside the choke
     // point, which `egress-choke-point.test.ts` proves by scanning this file
@@ -60,6 +60,4 @@ export function createGatedChatClient(
     cancelStream: async (streamId) => requireLive().cancelStream(streamId),
     getSessionTranscript: async (params) => requireLive().getSessionTranscript(params),
   };
-
-  return gatedChatClient;
 }

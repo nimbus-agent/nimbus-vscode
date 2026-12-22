@@ -46,7 +46,7 @@ export function registerShareCommands(deps: {
     versionGate,
     platform: process.platform,
     defaultFolder: () => workspace.workspaceFolders?.[0]?.uri.fsPath ?? homedir(),
-    // A native Save dialog, as createProofSaver uses; the path is only a default.
+    // A native Save dialog, as the proof saver uses; the path is only a default.
     saveDialog: async ({ defaultPath, yaml }) =>
       editor.showSaveDialog(defaultPath, yaml ? { YAML: ["yaml", "yml"] } : { JSON: ["json"] }),
     confirm: (title, detail, ...buttons) =>

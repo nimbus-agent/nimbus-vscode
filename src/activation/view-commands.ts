@@ -15,23 +15,9 @@ import type { Core } from "./core.js";
 import type { Openers } from "./openers.js";
 import type { SidebarViews } from "./sidebar-views.js";
 
-export function createStatusQuickActions(core: Core) {
-  const { window, commands, settings } = core;
-
-  const quickActions = createQuickActions({
-    window: window,
-    commands: commands,
-    codeLensEnabled: settings.codeLensEnabled,
-    approvalsNotify: settings.approvalsNotify,
-  });
-
-  return quickActions;
-}
-
 export function registerViewCommands(deps: {
   core: Core;
   out: { show(preserveFocus?: boolean): void };
-  quickActions: ReturnType<typeof createQuickActions>;
   views: SidebarViews;
   chooseFilter: (
     value: string,
@@ -39,9 +25,16 @@ export function registerViewCommands(deps: {
     opts: { noun: "index" },
   ) => Promise<string>;
 }): void {
-  const { core, out, quickActions, chooseFilter } = deps;
-  const { window, commands, log, nimbus, register } = core;
+  const { core, out, chooseFilter } = deps;
+  const { window, commands, settings, log, nimbus, register } = core;
   const { auditView, refreshEgress, sessionsView, indexView } = deps.views;
+
+  const quickActions = createQuickActions({
+    window,
+    commands,
+    codeLensEnabled: settings.codeLensEnabled,
+    approvalsNotify: settings.approvalsNotify,
+  });
 
   register("nimbus.openLogs", () => {
     out.show(true);

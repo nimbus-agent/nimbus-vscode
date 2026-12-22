@@ -15,7 +15,7 @@ export function createCommandUi(
 ): CommandUi {
   const { window, log } = core;
 
-  const commandUi: CommandUi = {
+  return {
     pick: (items, opts) => window.showQuickPick(items, opts),
     input: ({ prompt, value, validateInput }) =>
       window.showInputBox({ prompt, value, validateInput }),
@@ -28,6 +28,4 @@ export function createCommandUi(
     safeUrl: safeExternalUrl,
     log,
   };
-
-  return commandUi;
 }

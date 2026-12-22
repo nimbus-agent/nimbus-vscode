@@ -5,7 +5,7 @@
 import { openDeployCheck } from "../branch/deploy-check-commands.js";
 import { safeExternalUrl } from "../branch/safety.js";
 import { markSource } from "../branch/shown.js";
-
+import { NO_THREAD } from "./branch-threads.js";
 import type { Core } from "./core.js";
 import type { EditorCommands } from "./editor-commands.js";
 import type { Openers } from "./openers.js";
@@ -22,7 +22,6 @@ export function registerBranchCommands(deps: {
   const { core, branch, reviewCommands, openReadonlyJson } = deps;
   const { window, log, register, openExternalUrl } = core;
   const { walk, setThreadHandled, openThreadOnForge, setShowHandled } = branch;
-  const NO_THREAD = branch.noThreadMessage;
   const { catalog: catalogCache, deployCheck: deployCheckCache } = deps.caches;
 
   // Your branch's commands. openUrl takes a row's argument, which comes from a

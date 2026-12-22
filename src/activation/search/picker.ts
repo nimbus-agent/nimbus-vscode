@@ -71,7 +71,7 @@ export function createSearchRunner(deps: SearchDeps): RunSearch {
   const { core, searchPreview, searchHistory, chooseFilter, themeIcon } = deps;
   const { ctx, window, settings, log, nimbus } = core;
 
-  const runSearch: RunSearch = (initialValue, opts) => {
+  function runSearch(initialValue?: string, opts?: SearchOptions): void {
     const client = nimbus();
     if (client === undefined) {
       void window.showErrorMessage("Nimbus: not connected to Gateway.");
@@ -224,7 +224,7 @@ export function createSearchRunner(deps: SearchDeps): RunSearch {
 
     seedPicker(picker, initialValue, opts?.rawValue, runQuery, history.render);
     qp.show();
-  };
+  }
 
   return runSearch;
 }
