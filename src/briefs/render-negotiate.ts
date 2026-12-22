@@ -16,7 +16,7 @@ export const OTHER_SUBJECT =
   "Nimbus returned a contribution record about someone other than you. The editor shows only your own; nothing of it was opened.";
 
 export const UNRESOLVED_SELF =
-  "Nimbus could not tell which indexed person you are, so no contribution could be counted — not a record of nothing. The contribution record finds you only through `git config user.email` on the Gateway's machine — make it the address your commits use — or through an OS user name equal to your indexed GitHub login. It does not read `me_person_id` under `[user]` yet, so setting that, which fixes your standup, does not fix this.";
+  "Nimbus could not tell which indexed person you are, so no contribution could be counted — not a record of nothing. The contribution record finds you through `me_person_id` under `[user]` in the Gateway's nimbus.toml (`nimbus people list` shows your id), which needs Gateway 12.14.0 or later; else through `git config user.email` on the Gateway's machine — make it the address your commits use — or an OS user name equal to your indexed GitHub login.";
 
 const NOT_MEASURED = "Could not be measured — the data gaps below say why.";
 const DAY_MS = 86_400_000;

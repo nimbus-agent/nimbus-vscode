@@ -2958,23 +2958,22 @@ structured brief, never the Gateway's prose.
   counted: *N owners listed by e-mail address*, after any named owners. Free
   Gateway text is not screened and can contain an address: gap notes, lane
   reasons, evidence titles, catalog errors and the briefing body.
-- **Who you are, and why the contribution record says `me_person_id` does not
-  apply.** The three briefs resolve you differently on Gateway 12.7.4, and the
-  tabs say so rather than printing *nothing happened* over *Nimbus does not know
-  who you are*. The **standup** uses `me_person_id` under `[user]`, then `git
-  config user.email` on the Gateway's machine, and never the OS user name. The
-  **contribution record** uses `git config user.email`, then the OS user name
-  matched against an indexed GitHub login, and passes no override, so it does
-  **not** read `me_person_id`. Its unresolved sentence says so (setting the key,
-  which fixes the standup, does not fix this), and the Gateway's own
-  `missing_user_identity` gap, which advises that key, is kept out of the tab
-  and logged. The **On-call brief** uses `me_person_id`, then `git config
-  user.email`. An `os` source is described as a guess, and an override id with
-  no person row says a section may be empty for that reason. Gateway asks for
-  both gaps are in `docs/ROADMAP.md`.
+- **Who you are.** The briefs resolve you differently, and the tabs say so rather
+  than printing *nothing happened* over *Nimbus does not know who you are*. The
+  **standup** and the **On-call brief** use `me_person_id` under `[user]`, then
+  `git config user.email` on the Gateway's machine, and never the OS user name.
+  The **contribution record** adds a third step, the OS user name matched against
+  an indexed GitHub login, and reads `me_person_id` only on Gateway 12.14.0 or
+  later. Its unresolved sentence names that version rather than asking the
+  Gateway for its own: the tab is the same on both, and the git address works on
+  either. The Gateway's own `missing_user_identity` gap is kept out of the tab
+  and logged, since the sentence already says what to do. An `os` source is
+  described as a guess, and an override id with no person row says a section may
+  be empty for that reason.
 - **The standup's own refusal.** `ERR_STANDUP_IDENTITY_UNRESOLVED` is matched on
-  the token alone, before any code; its message names `[user] mePersonId`, which
-  the Gateway's parser ignores (the key is `me_person_id`), so the extension's
+  the token alone, before any code; before Gateway 12.14.0
+  its message named `[user] mePersonId`, which that parser ignores (the key is
+  `me_person_id`), so the extension's
   warning replaces it and the Gateway's text is logged at info only.
 - **The Phase 7 correction.** The On-call brief's identity warning and its
   *Incidents assigned to me* detail said `[user] mePersonId`, and the detail
