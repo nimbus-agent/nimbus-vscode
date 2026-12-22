@@ -1,5 +1,5 @@
 import net from "node:net";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { openEditorClient } from "../../src/connection/open-client.js";
 import { createFakeGateway, type FakeGateway } from "../ui/fake-gateway.js";
@@ -60,6 +60,55 @@ describe("fake gateway", () => {
       expect(gw.requests().map((r) => r.method)).toContain("session.declareKind");
     } finally {
       await client.close();
+    }
+  });
+
+  // A pipe hands over whatever bytes it has, so a chunk can end inside a
+  // character. The two writes are separate events: the second waits for the
+  // first to have been read.
+  test("reads a request whose multi-byte character is split across two chunks", async () => {
+    gw = createFakeGateway();
+    await gw.start();
+    const name = "déploiement — ✓";
+    const line = Buffer.from(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "workflow.listRuns", params: { workflowName: name } })}\n`,
+    );
+    const cut = line.indexOf(Buffer.from("✓")) + 1;
+    const sock = net.connect(gw.socketPath);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        sock.once("error", reject);
+        sock.once("data", () => resolve());
+        sock.once("connect", () => {
+          sock.write(line.subarray(0, cut));
+          setTimeout(() => sock.write(line.subarray(cut)), 50);
+        });
+      });
+    } finally {
+      sock.destroy();
+    }
+    expect(gw.requests().map((r) => r.params)).toEqual([{ workflowName: name }]);
+  });
+
+  test("names a method it does not model, once, and still answers it", async () => {
+    const log = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    try {
+      gw = createFakeGateway();
+      await gw.start();
+      const client = await openEditorClient(gw.socketPath);
+      try {
+        await client.workflowList();
+        await client.connectorListStatus().catch(() => undefined);
+        await client.connectorListStatus().catch(() => undefined);
+      } finally {
+        await client.close();
+      }
+      const lines = log.mock.calls.map(([text]) => String(text));
+      expect(lines.filter((l) => l.startsWith("[fake-gateway]"))).toEqual([
+        "[fake-gateway] no canned answer for connector.listStatus — replying {}\n",
+      ]);
+    } finally {
+      log.mockRestore();
     }
   });
 

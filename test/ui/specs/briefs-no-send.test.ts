@@ -1,8 +1,8 @@
 import { expect } from "chai";
-import { EditorView, InputBox, ModalDialog, VSBrowser, Workbench } from "vscode-extension-tester";
+import { EditorView, InputBox, VSBrowser, Workbench } from "vscode-extension-tester";
 
-import { fake, modelBoundMethods } from "../helpers/gateway.js";
-import { waitForModal } from "../helpers/modal.js";
+import { fake, modelBoundMethods, waitForRequest } from "../helpers/gateway.js";
+import { dismissPrompts, waitForModal } from "../helpers/modal.js";
 import { openFixtureFile } from "../helpers/open-file.js";
 
 // validateInput runs on VS Code's own debounce after the input changes, so the
@@ -47,13 +47,17 @@ const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 // recently focused editor by the time a LATER case runs, which is not the
 // fixture file — so re-focus it explicitly first, or the sentinel silently
 // has no valid ref and no modal ever appears.
+//
+// It returns only once its own request is recorded. Without that wait the list
+// can still be empty when the caller reads it.
 async function sendSentinel(): Promise<void> {
   await openFixtureFile(FIXTURE_FILE);
   await runCommand("Nimbus: Who knew this code?");
   await (await waitForModal()).pushButton("Send");
+  await waitForRequest("agents.ghost");
 }
 
-describe("briefs that never send", () => {
+describe("cancelling a brief sends nothing", () => {
   before(async () => {
     await VSBrowser.instance.waitForWorkbench();
     await openFixtureFile(FIXTURE_FILE);
@@ -61,28 +65,9 @@ describe("briefs that never send", () => {
 
   // Reset AFTER each case, not before: a failing test leaves the fake's state
   // intact for inspection, and a queued error can never leak into a later case.
-  //
-  // Same rationale as briefs-gated.test.ts's afterEach: a case that fails
-  // between opening an InputBox/ModalDialog and dismissing it leaves that
-  // prompt open, which the next case would otherwise inherit. Both dismissals
-  // are best-effort and deliberately skip InputBox.create()'s built-in wait
-  // (default 5s) — `new InputBox()` does a plain findElement with no wait,
-  // same as ModalDialog's getMessage() below, so a clean run (nothing open)
-  // doesn't pay a timeout on every case.
   afterEach(async () => {
     fake().reset();
-    try {
-      await new InputBox().cancel();
-    } catch {
-      // no input box open — the common case.
-    }
-    try {
-      const dialog = new ModalDialog();
-      await dialog.getMessage();
-      await dialog.pushButton("Cancel");
-    } catch {
-      // no modal open — the common case.
-    }
+    await dismissPrompts();
   });
 
   after(async () => {

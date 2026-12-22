@@ -2,6 +2,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 
 import { ASK_REPLY } from "./fixtures/ask.js";
 import { BRIEF_BY_AGENT, WHY_PEEK } from "./fixtures/briefs.js";
@@ -145,6 +146,7 @@ export function createFakeGateway(): FakeGateway {
   const recorded: RecordedRequest[] = [];
   const queuedErrors = new Map<string, string>();
   const sockets = new Set<net.Socket>();
+  const unmodelled = new Set<string>();
   let server: net.Server | undefined;
 
   const pendingRuns = new Map<string, PendingRun>();
@@ -375,6 +377,12 @@ export function createFakeGateway(): FakeGateway {
       return;
     }
 
+    // Permissive on purpose, but said once per method: a method the extension
+    // has started to call shows up in the run output instead of passing for `{}`.
+    if (!Object.hasOwn(CANNED, method) && !unmodelled.has(method)) {
+      unmodelled.add(method);
+      process.stdout.write(`[fake-gateway] no canned answer for ${method} — replying {}\n`);
+    }
     send(sock, { jsonrpc: "2.0", id: req.id, result: CANNED[method] ?? {} });
   };
 
@@ -400,8 +408,11 @@ export function createFakeGateway(): FakeGateway {
           sockets.add(sock);
           sock.on("close", () => sockets.delete(sock));
           let buf = "";
-          sock.on("data", (chunk) => {
-            buf += chunk.toString();
+          // A chunk can end inside a multi-byte character; the decoder holds
+          // the partial one until the rest arrives.
+          const decoder = new StringDecoder("utf8");
+          sock.on("data", (chunk: Buffer) => {
+            buf += decoder.write(chunk);
             const lines = buf.split("\n");
             buf = lines.pop() ?? "";
             for (const line of lines) if (line.trim().length > 0) handle(sock, line);
