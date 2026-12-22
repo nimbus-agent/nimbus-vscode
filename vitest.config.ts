@@ -3,6 +3,9 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["test/unit/**/*.test.ts"],
+    // 5 s locally keeps a hang loud. A worker on the Windows runner can lose whole
+    // seconds to scheduling: a test that takes half a second there once took 10.7 s.
+    testTimeout: process.env.CI ? 30_000 : 5_000,
     // Default environment is node; webview tests opt into jsdom via a
     // `// @vitest-environment jsdom` docblock (environmentMatchGlobs was
     // removed in vitest 4).

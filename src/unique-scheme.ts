@@ -1,4 +1,4 @@
-// Shared by every virtual-document opener (extension.ts's and the review
+// Shared by every virtual-document opener (those in src/activation/ and the review
 // thread documents in src/branch/real-branch.ts): the instance count must be
 // one map for the whole extension, or two modules could hand out the same
 // scheme. Pure: it imports nothing.

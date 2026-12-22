@@ -1,7 +1,6 @@
 import { safeExternalUrl } from "./branch/safety.js";
 import type { RankedResult } from "./search.js";
-
-const DAY_MS = 86_400_000;
+import { formatAge } from "./sidebar/relative-time.js";
 
 // Everything below U+0020 except \n and \t, plus DEL and the C1 range.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
@@ -15,19 +14,6 @@ function oneLine(s: string): string {
   return stripControl(s).replace(/\s+/g, " ").trim();
 }
 
-function relative(deltaMs: number): string {
-  if (deltaMs < 0) return "in the future";
-  const days = Math.floor(deltaMs / DAY_MS);
-  if (days < 1) return "today";
-  if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
-  if (days < 365) {
-    const m = Math.floor(days / 30);
-    return `${m} month${m === 1 ? "" : "s"} ago`;
-  }
-  const y = Math.floor(days / 365);
-  return `${y} year${y === 1 ? "" : "s"} ago`;
-}
-
 /** Plain-text preview of one search result; never HTML, never a command. */
 export function renderSearchPreview(r: RankedResult, now: number): string {
   const lines: string[] = [oneLine(r.name)];
@@ -37,7 +23,7 @@ export function renderSearchPreview(r: RankedResult, now: number): string {
   if (r.modifiedAt !== undefined) {
     const d = new Date(r.modifiedAt);
     if (!Number.isNaN(d.getTime())) {
-      meta.push(`modified ${d.toISOString().slice(0, 10)} (${relative(now - r.modifiedAt)})`);
+      meta.push(`modified ${d.toISOString().slice(0, 10)} (${formatAge(now - r.modifiedAt)})`);
     }
   }
   const metaLine = meta.filter((m) => m.length > 0).join(" · ");

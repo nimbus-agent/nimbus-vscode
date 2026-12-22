@@ -1,5 +1,6 @@
 import type { FlagsListParams, FlagsListResult, ServiceView } from "@nimbus-dev/client";
 import { errMsg } from "../logging.js";
+import { repoServiceItems, type ServiceItem } from "../service-pick.js";
 import { isInvalidParams } from "../services/deploy-check.js";
 import { renderFlagList } from "./render-list.js";
 
@@ -22,8 +23,6 @@ export interface ShowFlagsDeps {
   safeUrl(u: string): string | undefined;
 }
 
-type Item = { label: string; service?: string; description?: string };
-
 /** `nimbus.showFlags`: local-index read, no model, so outside the egress gate. */
 export async function showFlags(deps: ShowFlagsDeps): Promise<void> {
   if (deps.client() === undefined) {
@@ -31,21 +30,7 @@ export async function showFlags(deps: ShowFlagsDeps): Promise<void> {
     return;
   }
   const catalog = await deps.services();
-  const seen = new Set<string>();
-  const items: Item[] = [];
-  const add = (list: readonly ServiceView[], description: string | undefined): void => {
-    for (const s of list) {
-      if (!s.declared || seen.has(s.id)) continue;
-      seen.add(s.id);
-      items.push({
-        label: s.id,
-        service: s.id,
-        ...(description === undefined ? {} : { description }),
-      });
-    }
-  };
-  add(catalog?.repo ?? [], "this repository");
-  add(catalog?.all ?? [], undefined);
+  const items: ServiceItem[] = repoServiceItems(catalog, (service) => service.declared);
   items.push({ label: ALL_FLAGS });
   const picked = await deps.window.showQuickPick(items, { placeHolder: "Which service's flags?" });
   if (picked === undefined) return;

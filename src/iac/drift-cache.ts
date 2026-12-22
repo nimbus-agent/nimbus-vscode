@@ -1,6 +1,7 @@
 import type { IacDriftFinding, IacDriftLatestResult } from "@nimbus-dev/client";
 import { jsonRpcErrorCode } from "@nimbus-dev/client";
 import { errMsg, type Logger } from "../logging.js";
+import { type Attempt, createReadSlot } from "../read-slot.js";
 import { isMethodNotFound, rpcErrorToken, type UnsupportedLatch } from "../rpc-errors.js";
 
 // One `iacDriftLatest()` per connection: 5-minute TTL, in-flight coalescing, an
@@ -47,41 +48,27 @@ function unsupportedText(e: unknown): string | undefined {
 }
 
 export function createIacDriftCache(deps: IacDriftCacheDeps): IacDriftCache {
-  let entry: { findings: readonly IacDriftFinding[]; at: number } | undefined;
-  let inflight: Promise<IacDriftRead> | undefined;
-  let failure: { result: IacDriftRead; at: number } | undefined;
-  let epoch = 0;
-  // An ordinary and a `fresh` read can overlap in one epoch: a completed read
-  // is applied only if it started after the last one applied, so an older read
-  // finishing last never overwrites a newer result (or its backoff).
-  let started = 0;
-  let applied = 0;
-  const mayApply = (mine: number, seq: number): boolean => {
-    if (mine !== epoch || seq <= applied) return false;
-    applied = seq;
-    return true;
-  };
+  type Findings = readonly IacDriftFinding[];
+  const slot = createReadSlot<Findings, IacDriftRead>();
 
-  const fetchOnce = async (client: IacClientLike): Promise<IacDriftRead> => {
-    const mine = epoch;
-    const seq = ++started;
+  const fetchOnce = async (
+    client: IacClientLike,
+    attempt: Attempt<Findings, IacDriftRead>,
+  ): Promise<IacDriftRead> => {
     try {
       const r = await client.iacDriftLatest();
-      if (mayApply(mine, seq)) {
-        entry = { findings: r.findings, at: deps.now() };
-        failure = undefined;
-      }
+      attempt.succeeded(r.findings, deps.now());
       return { kind: "ok", findings: r.findings };
     } catch (e) {
       const text = unsupportedText(e);
       if (text !== undefined) {
         deps.log.info(`iac drift: ${text} Not asking again until reconnect.`);
-        if (mine === epoch) deps.latch.set(METHOD, text);
+        if (attempt.current()) deps.latch.set(METHOD, text);
         return { kind: "unsupported", message: text };
       }
       deps.log.warn(`iac drift read failed: ${errMsg(e)}`);
       const result: IacDriftRead = { kind: "failed", message: errMsg(e) };
-      if (mayApply(mine, seq)) failure = { result, at: deps.now() };
+      attempt.failed(result, deps.now());
       return result;
     }
   };
@@ -92,30 +79,23 @@ export function createIacDriftCache(deps: IacDriftCacheDeps): IacDriftCache {
       if (latched !== undefined) return { kind: "unsupported", message: latched };
       const forced = opts?.fresh === true;
       if (!forced) {
-        if (entry !== undefined && deps.now() - entry.at < TTL_MS) {
-          return { kind: "ok", findings: entry.findings };
+        const stored = slot.stored();
+        if (stored !== undefined && deps.now() - stored.at < TTL_MS) {
+          return { kind: "ok", findings: stored.value };
         }
+        const failure = slot.failure();
         if (failure !== undefined && deps.now() - failure.at < FAILURE_BACKOFF_MS) {
-          return failure.result;
+          return failure.read;
         }
+        const inflight = slot.inflight();
         if (inflight !== undefined) return await inflight;
       }
       const client = deps.client();
       if (client === undefined) return { kind: "disconnected" };
-      const mine = epoch;
-      const p = fetchOnce(client);
-      inflight = p;
-      try {
-        return await p;
-      } finally {
-        if (mine === epoch && inflight === p) inflight = undefined;
-      }
+      return await slot.run((attempt) => fetchOnce(client, attempt));
     },
     clear: () => {
-      epoch++;
-      entry = undefined;
-      inflight = undefined;
-      failure = undefined;
+      slot.clear();
       deps.latch.delete(METHOD);
     },
   };

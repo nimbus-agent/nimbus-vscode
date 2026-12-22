@@ -125,7 +125,7 @@ aliased to a stub (`test/unit/vscode-stub.ts`) in
 [`vitest.config.ts`](../vitest.config.ts), so tests exercise the real `src/`
 logic without a running editor — this is the payoff of keeping the logic behind
 the narrow `*Like` interfaces in [`src/vscode-shim.ts`](../src/vscode-shim.ts)
-and confining the real `vscode` import to `src/extension.ts` and the ten
+and confining the real `vscode` import to `src/extension.ts` and the eleven
 `real-*.ts` adapters. Because the alias applies to every test, an adapter *can*
 be unit-tested too where that is worth it
 (`test/unit/diagnostics-provider.test.ts`, `briefs-real-hover.test.ts`,

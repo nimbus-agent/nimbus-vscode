@@ -4,7 +4,7 @@ import { createAttachmentCache } from "../../src/chat/attachment-cache.js";
 import { buildAttachedContext } from "../../src/chat/attachments.js";
 import type { OpenTextDocumentLike } from "../../src/vscode-shim.js";
 
-// Exercises the wiring `extension.ts` delegates to: openTextDocument resolving
+// Exercises what `activation/chat-attachments.ts` delegates to: openTextDocument resolving
 // a real document, the containment rejection, and a failed open, without
 // going through activateWithDeps. This is the cheapest honest seam: real inputs (an injected openTextDocument), real output (the
 // cache, and — via buildAttachedContext — the actual payload a chip carries).

@@ -1,7 +1,9 @@
 import type { ServiceView } from "@nimbus-dev/client";
+import { NOT_CONNECTED, RETRY, readyClient } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
-import { noCodicons, oneLine, plainLine } from "../markdown-text.js";
+import { oneLine, plainLine } from "../markdown-text.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
+import { pickServiceName } from "../service-pick.js";
 import type { CostGetOptions, CostRead } from "./cache.js";
 import { COST_WHY_METHOD, type CostPeriod, validateCostTarget } from "./client.js";
 
@@ -31,10 +33,7 @@ export const PERIODS: ReadonlyArray<{ label: string; period: CostPeriod }> = [
   { label: "Last 90 days", period: "90d" },
 ];
 
-const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
-const RETRY = "Retry";
 const CHOOSE_ANOTHER = "Choose Another…";
-const TYPE_A_NAME = "Type a name…";
 const SERVICE_PICK = "The cost of which service?";
 const PERIOD_PICK = "Over which period?";
 const NAME_PROMPT = "A service or product name, as the Gateway's cost lines and rules name it";
@@ -48,103 +47,109 @@ export function costArg(arg: unknown): string | undefined {
   return v.trim();
 }
 
+function pickService(deps: CostCommandDeps): Promise<string | undefined> {
+  return pickServiceName(deps, {
+    placeHolder: SERVICE_PICK,
+    prompt: NAME_PROMPT,
+    validate: validateCostTarget,
+    maxLabel: 64,
+    listable: (id) => validateCostTarget(id) === undefined,
+  });
+}
+
+/** `fromPalette`: a panel row reads through the panel's cache; the palette always reads fresh. */
+type Asked = { target: string; period: CostPeriod; fromPalette: boolean };
+
+/** The row's service over 14 days, or a service and then a period, asked for. */
+async function whatToShow(deps: CostCommandDeps, arg: unknown): Promise<Asked | undefined> {
+  const given = costArg(arg);
+  if (given !== undefined) return { target: given, period: "14d", fromPalette: false };
+  if (readyClient(deps, COST_WHY_METHOD) === undefined) return undefined;
+  const target = await pickService(deps);
+  if (target === undefined) return undefined;
+  const picked = await deps.pick(PERIODS, { placeHolder: PERIOD_PICK });
+  return picked === undefined ? undefined : { target, period: picked.period, fromPalette: true };
+}
+
+function readOptions(fromPalette: boolean, retry: boolean): CostGetOptions | undefined {
+  if (fromPalette) return { uncached: true, ignoreBackoff: true };
+  return retry ? { ignoreBackoff: true } : undefined;
+}
+
+async function openCost(
+  deps: CostCommandDeps,
+  name: string,
+  r: Extract<CostRead, { kind: "ok" }>,
+): Promise<void> {
+  if (r.result.empty) {
+    void deps.info(emptyCostMessage(name, r.result));
+    return;
+  }
+  await deps.open(
+    costTitle(name),
+    renderCost(r.result, (u) => deps.safeUrl(u)),
+  );
+}
+
+/** The service to read instead, when the Gateway has no cost lines for `name`. */
+async function anotherService(deps: CostCommandDeps, name: string): Promise<string | undefined> {
+  const choice = await deps.warn(
+    `Nimbus has no cost lines for ${plainLine(name, 64)}.`,
+    CHOOSE_ANOTHER,
+  );
+  return choice === CHOOSE_ANOTHER ? pickService(deps) : undefined;
+}
+
+/** Says why the cost could not be read; true when the user asked to retry. */
+async function unanswered(
+  deps: CostCommandDeps,
+  r: Extract<CostRead, { kind: "disconnected" | "unsupported" | "failed" }>,
+): Promise<boolean> {
+  switch (r.kind) {
+    case "disconnected":
+      void deps.info(NOT_CONNECTED);
+      return false;
+    case "unsupported":
+      void deps.warn(r.message);
+      return false;
+    case "failed": {
+      const choice = await deps.warn(
+        `Nimbus: could not read the cost: ${oneLine(r.message)}`,
+        RETRY,
+      );
+      return choice === RETRY;
+    }
+  }
+}
+
+async function showCostFor(deps: CostCommandDeps, arg: unknown): Promise<void> {
+  const asked = await whatToShow(deps, arg);
+  if (asked === undefined) return;
+  const { period, fromPalette } = asked;
+  let target = asked.target;
+  let retry = false;
+  for (;;) {
+    const name = target;
+    const opts = readOptions(fromPalette, retry);
+    retry = false;
+    const r = await deps.withProgress(PROGRESS, () => deps.read(name, period, opts));
+    if (r.kind === "ok") {
+      await openCost(deps, name, r);
+      return;
+    }
+    if (r.kind === "unknown-target") {
+      const next = await anotherService(deps, name);
+      if (next === undefined) return;
+      target = next;
+      continue;
+    }
+    retry = await unanswered(deps, r);
+    if (!retry) return;
+  }
+}
+
 export function createCostCommands(deps: CostCommandDeps): {
   showCostFor(arg?: unknown): Promise<void>;
 } {
-  async function pickService(): Promise<string | undefined> {
-    const catalog = await deps.services();
-    const seen = new Set<string>();
-    const items: Array<{ label: string; service?: string }> = [];
-    for (const s of [...(catalog?.repo ?? []), ...(catalog?.all ?? [])]) {
-      if (seen.has(s.id) || validateCostTarget(s.id) !== undefined) continue;
-      seen.add(s.id);
-      items.push({ label: noCodicons(plainLine(s.id, 64)), service: s.id });
-    }
-    items.push({ label: TYPE_A_NAME });
-    const picked = await deps.pick(items, { placeHolder: SERVICE_PICK });
-    if (picked === undefined) return undefined;
-    if (picked.service !== undefined) return picked.service;
-    const typed = await deps.input({
-      prompt: NAME_PROMPT,
-      value: "",
-      validateInput: validateCostTarget,
-    });
-    return typed?.trim();
-  }
-
-  async function pickPeriod(): Promise<CostPeriod | undefined> {
-    const picked = await deps.pick(PERIODS, { placeHolder: PERIOD_PICK });
-    return picked?.period;
-  }
-
-  async function showCostFor(arg?: unknown): Promise<void> {
-    let target = costArg(arg);
-    let period: CostPeriod = "14d";
-    // A panel row reads through the panel's cache; the palette always reads fresh.
-    const fromPalette = target === undefined;
-    if (target === undefined) {
-      const latched = deps.latch.get(COST_WHY_METHOD);
-      if (latched !== undefined) {
-        void deps.warn(latched);
-        return;
-      }
-      if (deps.client() === undefined) {
-        void deps.info(NOT_CONNECTED);
-        return;
-      }
-      target = await pickService();
-      if (target === undefined) return;
-      const p = await pickPeriod();
-      if (p === undefined) return;
-      period = p;
-    }
-    let retry = false;
-    for (;;) {
-      const name = target;
-      let opts: CostGetOptions | undefined;
-      if (fromPalette) opts = { uncached: true, ignoreBackoff: true };
-      else if (retry) opts = { ignoreBackoff: true };
-      retry = false;
-      const r = await deps.withProgress(PROGRESS, () => deps.read(name, period, opts));
-      switch (r.kind) {
-        case "ok":
-          if (r.result.empty) {
-            void deps.info(emptyCostMessage(name, r.result));
-            return;
-          }
-          await deps.open(
-            costTitle(name),
-            renderCost(r.result, (u) => deps.safeUrl(u)),
-          );
-          return;
-        case "unknown-target": {
-          const choice = await deps.warn(
-            `Nimbus has no cost lines for ${plainLine(name, 64)}.`,
-            CHOOSE_ANOTHER,
-          );
-          if (choice !== CHOOSE_ANOTHER) return;
-          const next = await pickService();
-          if (next === undefined) return;
-          target = next;
-          continue;
-        }
-        case "disconnected":
-          void deps.info(NOT_CONNECTED);
-          return;
-        case "unsupported":
-          void deps.warn(r.message);
-          return;
-        case "failed": {
-          const choice = await deps.warn(
-            `Nimbus: could not read the cost: ${oneLine(r.message)}`,
-            RETRY,
-          );
-          if (choice !== RETRY) return;
-          retry = true;
-        }
-      }
-    }
-  }
-
-  return { showCostFor };
+  return { showCostFor: (arg?: unknown) => showCostFor(deps, arg) };
 }

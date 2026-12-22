@@ -60,3 +60,19 @@ export function localDateStamp(ms: number): string | undefined {
   const d = new Date(ms);
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
+
+const AGE_DAY_MS = 86_400_000;
+
+/** An age in the largest whole unit, from "today" up to years. */
+export function formatAge(deltaMs: number): string {
+  if (deltaMs < 0) return "in the future";
+  const days = Math.floor(deltaMs / AGE_DAY_MS);
+  if (days < 1) return "today";
+  if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
+  if (days < 365) {
+    const m = Math.floor(days / 30);
+    return `${m} month${m === 1 ? "" : "s"} ago`;
+  }
+  const y = Math.floor(days / 365);
+  return `${y} year${y === 1 ? "" : "s"} ago`;
+}

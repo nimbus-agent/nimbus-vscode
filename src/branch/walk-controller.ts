@@ -92,6 +92,50 @@ function shortPath(path: string): string {
   return (path.split(/\r?\n/)[0] ?? "").slice(0, 80);
 }
 
+function cardInput(deps: WalkControllerDeps, w: Walk, t: ReviewThread, drift: boolean): CardInput {
+  const visible = visibleThreads(w.threads, w.marks, deps.showHandled());
+  const at = visible.findIndex((v) => v.key === t.key);
+  // A hidden active thread (just marked handled) still renders, counted as
+  // one more than the visible ones and placed after the visible threads that
+  // precede it in the canonical order — so position never exceeds count.
+  let position = at + 1;
+  let count = visible.length;
+  if (at < 0) {
+    const visibleKeys = new Set(visible.map((v) => v.key));
+    const own = Math.max(
+      w.threads.findIndex((v) => v.key === t.key),
+      0,
+    );
+    const before = w.threads.slice(0, own);
+    position = before.filter((v) => visibleKeys.has(v.key)).length + 1;
+    count = visible.length + 1;
+  }
+  return {
+    thread: t,
+    position,
+    count,
+    state: handledState(t, w.marks),
+    now: deps.now(),
+    service: w.s.forge.service,
+    drift,
+    hasUrl: safeExternalUrl(t.root.url) !== undefined || safeExternalUrl(w.s.pr?.url) !== undefined,
+    canFix: canSuggestFix(w.s.repoRoot, t),
+  };
+}
+
+// The fallback document's buttons that act on the thread it shows.
+const DOCUMENT_ACTIONS = new Map<string, "draft" | "mark" | "unmark">([
+  [DRAFT, "draft"],
+  [MARK, "mark"],
+  [UNMARK, "unmark"],
+]);
+
+// Never Suggest a fix: this document is shown exactly when there is no line to diff.
+function fallbackItems(input: CardInput, open: string): string[] {
+  const toggle = input.state === "handled" ? UNMARK : MARK;
+  return [DRAFT, toggle, ...(input.hasUrl ? [open] : []), PREVIOUS, NEXT];
+}
+
 export function createWalkController(deps: WalkControllerDeps): WalkController {
   let active: (ActiveStep & { target: string }) | undefined;
   // Each present() takes a ticket; a slower, older one must not overwrite a newer step.
@@ -106,38 +150,6 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
     shownByKey.set(t.key, { prKey: prKeyOf(w.s.forge.service, w.s.pr.id), thread: t });
   };
 
-  const cardInput = (w: Walk, t: ReviewThread, drift: boolean): CardInput => {
-    const visible = visibleThreads(w.threads, w.marks, deps.showHandled());
-    const at = visible.findIndex((v) => v.key === t.key);
-    // A hidden active thread (just marked handled) still renders, counted as
-    // one more than the visible ones and placed after the visible threads that
-    // precede it in the canonical order — so position never exceeds count.
-    let position = at + 1;
-    let count = visible.length;
-    if (at < 0) {
-      const visibleKeys = new Set(visible.map((v) => v.key));
-      const own = Math.max(
-        w.threads.findIndex((v) => v.key === t.key),
-        0,
-      );
-      const before = w.threads.slice(0, own);
-      position = before.filter((v) => visibleKeys.has(v.key)).length + 1;
-      count = visible.length + 1;
-    }
-    return {
-      thread: t,
-      position,
-      count,
-      state: handledState(t, w.marks),
-      now: deps.now(),
-      service: w.s.forge.service,
-      drift,
-      hasUrl:
-        safeExternalUrl(t.root.url) !== undefined || safeExternalUrl(w.s.pr?.url) !== undefined,
-      canFix: canSuggestFix(w.s.repoRoot, t),
-    };
-  };
-
   const setActive = (step: (ActiveStep & { target: string }) | undefined): void => {
     active = step;
     pending = undefined;
@@ -148,21 +160,18 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
     deps.presenter.clear();
     setActive({ key: t.key, drift: false, target: w.target });
     remember(w, t);
-    const input = cardInput(w, t, false);
+    const input = cardInput(deps, w, t, false);
     await deps.presenter.showDocument(DOC_TITLE, conversationDocument(input));
     if (ticket !== seq) return;
-    const toggle = input.state === "handled" ? UNMARK : MARK;
     const open = `Open on ${forgeLabel(w.s.forge.service)}`;
-    // Never Suggest a fix: this document is shown exactly when there is no line to diff.
-    const items = [DRAFT, toggle, ...(input.hasUrl ? [open] : []), PREVIOUS, NEXT];
-    const picked = await deps.pickAction(items);
+    const picked = await deps.pickAction(fallbackItems(input, open));
     if (picked === undefined || ticket !== seq) return;
     if (picked === NEXT) await next();
     else if (picked === PREVIOUS) await previous();
-    else if (picked === DRAFT) await deps.onAction("draft", t.key);
-    else if (picked === MARK) await deps.onAction("mark", t.key);
-    else if (picked === UNMARK) await deps.onAction("unmark", t.key);
-    else if (picked === open) await deps.onAction("open", t.key);
+    else {
+      const action = picked === open ? "open" : DOCUMENT_ACTIONS.get(picked);
+      if (action !== undefined) await deps.onAction(action, t.key);
+    }
   };
 
   const present = async (w: Walk, t: ReviewThread): Promise<void> => {
@@ -240,7 +249,7 @@ export function createWalkController(deps: WalkControllerDeps): WalkController {
       const t = w.threads.find((x) => x.key === a.key);
       if (t === undefined) return undefined;
       remember(w, t);
-      return renderCard(cardInput(w, t, a.drift));
+      return renderCard(cardInput(deps, w, t, a.drift));
     },
     shown: (key) => shownByKey.get(key),
     onStateChange: (s) => {

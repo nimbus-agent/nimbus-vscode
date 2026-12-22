@@ -1,6 +1,7 @@
 import type { TribalClusterStatus, TribalListResult } from "@nimbus-dev/client";
+import { latchedReadFailed, NOT_CONNECTED, readWithRetry, readyClient } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
-import { isMethodNotFound, rpcDataToken, type UnsupportedLatch } from "../rpc-errors.js";
+import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
 import { TRIBAL_METHOD, TRIBAL_OFF, type TribalClientLike } from "./client.js";
 import { renderTribal, tribalTitle } from "./render.js";
 
@@ -9,11 +10,9 @@ import { renderTribal, tribalTitle } from "./render.js";
 // changes only with a restart, so it is latched until reconnect. The log carries
 // a code or token only. No `vscode`.
 
-const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const PICK_PLACEHOLDER = "Which repeated questions?";
 const PROGRESS = "Reading the repeated questions…";
 const FAILED = "Nimbus could not read the repeated questions.";
-const RETRY = "Retry";
 
 type StatusPick = { label: string; status?: TribalClusterStatus };
 
@@ -31,55 +30,36 @@ export interface TribalCommandDeps extends CommandUi {
 }
 
 export function createTribalCommands(deps: TribalCommandDeps): { show(): Promise<void> } {
-  async function read(
-    origin: TribalClientLike,
-    status: TribalClusterStatus | undefined,
-  ): Promise<TribalListResult | undefined> {
-    for (;;) {
-      try {
-        return await deps.withProgress(PROGRESS, () =>
-          origin.tribalList(status === undefined ? {} : { status }),
-        );
-      } catch (e) {
-        const replaced = deps.client() !== origin;
-        deps.log.warn(
-          `tribal.list failed (${rpcDataToken(e) ?? (isMethodNotFound(e) ? "-32601" : "no token")}${replaced ? ", connection replaced" : ""})`,
-        );
-        if (replaced) return undefined;
-        if (isMethodNotFound(e)) {
-          deps.latch.set(TRIBAL_METHOD, TRIBAL_OFF);
-          void deps.info(TRIBAL_OFF);
-          return undefined;
-        }
-        if ((await deps.error(FAILED, RETRY)) !== RETRY) return undefined;
-        if (deps.client() !== origin) return undefined;
-      }
-    }
-  }
-
   return {
     async show(): Promise<void> {
-      const latched = deps.latch.get(TRIBAL_METHOD);
-      if (latched !== undefined) {
-        void deps.info(latched);
-        return;
-      }
-      if (deps.client() === undefined) {
-        void deps.info(NOT_CONNECTED);
-        return;
-      }
+      if (readyClient(deps, TRIBAL_METHOD, TRIBAL_OFF) === undefined) return;
       const picked = await deps.pick(PICKS, { placeHolder: PICK_PLACEHOLDER });
       if (picked === undefined) return;
+      // The pick was open for as long as the user liked: ask for the client again.
       const origin = deps.client();
       if (origin === undefined) {
         void deps.info(NOT_CONNECTED);
         return;
       }
-      const list = await read(origin, picked.status);
+      const { status } = picked;
+      const list: TribalListResult | undefined = await readWithRetry(
+        deps,
+        PROGRESS,
+        () => origin.tribalList(status === undefined ? {} : { status }),
+        (e) =>
+          latchedReadFailed(deps, e, {
+            method: "tribal.list",
+            latchKey: TRIBAL_METHOD,
+            origin,
+            refusal: (err) => (isMethodNotFound(err) ? TRIBAL_OFF : undefined),
+            quiet: TRIBAL_OFF,
+            failed: FAILED,
+          }),
+      );
       if (list === undefined) return;
       await deps.open(
-        tribalTitle(picked.status),
-        renderTribal(list, picked.status !== undefined, deps.now(), deps.safeUrl),
+        tribalTitle(status),
+        renderTribal(list, status !== undefined, deps.now(), deps.safeUrl),
       );
     },
   };

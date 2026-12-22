@@ -6,30 +6,19 @@
 // Pure: everything it touches arrives through BranchWatcherDeps, so the
 // adapter (real-branch.ts) owns the vscode side.
 
-import type {
-  ItemsResolveRefParams,
-  ItemsResolveRefResult,
-  ItemsReviewsResult,
-  RefCandidate,
-} from "@nimbus-dev/client";
 import type { GitRepositoryLike } from "../scm/git-types.js";
-import { findRepoByRoot, repoContaining, repoLabel } from "../scm/repo-select.js";
-import { type CiQueryLike, chooseRun } from "./ci.js";
-import { readPrDraft } from "./draft.js";
-import { chooseRemote, type ForgeRepo, parseRemote } from "./remote.js";
-import type { BranchIdle, BranchReviews, BranchRun, BranchState } from "./state.js";
-import { buildThreads } from "./threads.js";
+import { repoLabel } from "../scm/repo-select.js";
+import type { BranchIdle, BranchState } from "./state.js";
+import { errorText, isMethodNotFound, isReviewsForbidden } from "./watcher/errors.js";
+import { type BranchClientLike, createBranchReader, type Fetched } from "./watcher/read.js";
+import { createTargetResolver, type Target, targetKey } from "./watcher/target.js";
 
-/** Structural: the real `NimbusClient` satisfies it. */
-export interface BranchClientLike extends CiQueryLike {
-  itemsResolveRef(p: ItemsResolveRefParams): Promise<ItemsResolveRefResult>;
-  itemsReviews(id: string): Promise<ItemsReviewsResult>;
-}
+export type { BranchClientLike } from "./watcher/read.js";
 
 export interface BranchWatcherDeps {
   /** undefined ⇒ disconnected. */
   client(): BranchClientLike | undefined;
-  /** extension.ts caches the resolved GitApiLike; [] until it resolves. */
+  /** activation/your-branch.ts caches the resolved GitApiLike; [] until it resolves. */
   repositories(): readonly GitRepositoryLike[];
   /** undefined for untitled/virtual/no editor. */
   activeFileName(): string | undefined;
@@ -39,7 +28,7 @@ export interface BranchWatcherDeps {
   log: { debug(m: string): void; warn(m: string): void };
   /**
    * Hears every Gateway read failure that was not superseded, after the state
-   * has been published. extension.ts hands it to the connection manager, which
+   * has been published. activation/your-branch.ts hands it to the connection manager, which
    * tells a dead transport from a call that merely failed.
    */
   onReadError?(e: unknown): void;
@@ -76,101 +65,57 @@ export const IDLE_POLL_MS = 300_000;
 
 type Latch = Extract<BranchIdle, { kind: "gateway-too-old" | "reviews-forbidden" }>;
 
-type Target =
-  | { kind: "idle"; reason: BranchIdle }
-  | {
-      kind: "ready";
-      client: BranchClientLike;
-      repo: GitRepositoryLike;
-      branch: string;
-      forge: ForgeRepo;
-    };
-
-interface Fetched {
-  readonly pr: RefCandidate | undefined;
-  readonly prDraft: boolean | undefined;
-  readonly run: BranchRun | undefined;
-  readonly reviews: BranchReviews | undefined;
-}
-
-/** Best effort: the text between `@` / `//` and the next `:` or `/`. */
-function hostOf(url: string): string {
-  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/]*@)?([^/:]+)/i.exec(url.trim());
-  return (m?.[1] ?? url).toLowerCase();
-}
-
-function errorText(e: unknown): string {
-  if (e instanceof Error) return e.message;
-  if (typeof e === "object" && e !== null) {
-    const message: unknown = (e as { message?: unknown }).message;
-    if (typeof message === "string") return message;
-  }
-  return String(e);
-}
-
-function isMethodNotFound(e: unknown): boolean {
-  if (typeof e === "object" && e !== null && (e as { code?: unknown }).code === -32601) {
-    return true;
-  }
-  return errorText(e).includes("Method not found");
-}
-
-function isReviewsForbidden(e: unknown): boolean {
-  const code: unknown =
-    typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
-  return (
-    code === "ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT" ||
-    errorText(e).includes("ERR_ITEMS_REVIEWS_FORBIDDEN_CLIENT")
-  );
-}
-
 /** The state minus `checkedAt`, for "did anything a subscriber cares about change". */
 function fingerprint(s: BranchState): string {
   return JSON.stringify({ ...s, checkedAt: 0 });
 }
 
-function targetKey(repoRoot: string, branch: string): string {
-  return `${repoRoot}\u0000${branch}`;
+/**
+ * A subscriber's failure is its own: it must not be reported as a Gateway
+ * error, stop the timer, or keep the other subscribers from hearing.
+ */
+function createSubscribers(log: { warn(m: string): void }) {
+  const listeners = new Set<(s: BranchState) => void>();
+  return {
+    add(l: (s: BranchState) => void): { dispose(): void } {
+      listeners.add(l);
+      return { dispose: () => listeners.delete(l) };
+    },
+    notify(s: BranchState): void {
+      for (const l of new Set(listeners)) {
+        try {
+          l(s);
+        } catch (e) {
+          log.warn(`Your branch: a subscriber failed: ${errorText(e)}`);
+        }
+      }
+    },
+    clear: () => listeners.clear(),
+  };
 }
 
 export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
   // Before the first tick nothing has been read; "disconnected" is what the
   // watcher can honestly say until a client and a repository are in hand.
   let state: BranchState = { kind: "idle", reason: { kind: "disconnected" }, checkedAt: 0 };
-  const listeners = new Set<(s: BranchState) => void>();
-  const tickListeners = new Set<(s: BranchState) => void>();
+  const listeners = createSubscribers(deps.log);
+  const tickListeners = createSubscribers(deps.log);
   let timer: { dispose(): void } | undefined;
   let latched: Latch | undefined;
   let disposed = false;
   let generation = 0;
   let inflight: { key: string; gen: number; promise: Promise<void> } | undefined;
-  // The last repository resolved, kept when focus moves to an untitled,
-  // virtual or diff editor (repoContaining cannot choose among several then).
-  let lastRepoRoot: string | undefined;
-  // One entry: there is one current PR at a time. Converting a draft to ready
-  // updates the PR, so a changed modified_at reads again.
-  let draftCache: { id: string; modifiedAt: number; value: boolean | undefined } | undefined;
-
-  // A subscriber's failure is its own: it must not be reported as a Gateway
-  // error, stop the timer, or keep the other subscribers from hearing.
-  function notify(set: ReadonlySet<(s: BranchState) => void>, s: BranchState): void {
-    for (const l of new Set(set)) {
-      try {
-        l(s);
-      } catch (e) {
-        deps.log.warn(`Your branch: a subscriber failed: ${errorText(e)}`);
-      }
-    }
-  }
+  const resolveTarget = createTargetResolver<BranchClientLike>(deps);
+  const reader = createBranchReader(deps.log);
 
   function publish(next: BranchState): void {
     const changed = fingerprint(next) !== fingerprint(state);
     state = next;
-    if (changed) notify(listeners, next);
+    if (changed) listeners.notify(next);
   }
 
   function ticked(): void {
-    notify(tickListeners, state);
+    tickListeners.notify(state);
   }
 
   function arm(ms: number): void {
@@ -182,102 +127,9 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     }, ms);
   }
 
-  function pickRepo(): GitRepositoryLike | undefined {
-    const repos = deps.repositories();
-    const file = deps.activeFileName();
-    const containing = file === undefined ? undefined : repoContaining(repos, file);
-    if (containing !== undefined) {
-      // Remembered whether or not the target turns out ready (a detached
-      // HEAD in repo B must still keep B when focus moves to an untitled tab).
-      lastRepoRoot = containing.rootPath;
-      return containing;
-    }
-    // The first repository is the fallback only when nothing was resolved yet
-    // (or the last one has since closed).
-    const last = lastRepoRoot === undefined ? undefined : findRepoByRoot(repos, lastRepoRoot);
-    return last ?? repos[0];
-  }
-
-  function resolveTarget(): Target {
-    const client = deps.client();
-    if (client === undefined) return { kind: "idle", reason: { kind: "disconnected" } };
-    const repo = pickRepo();
-    if (repo === undefined) return { kind: "idle", reason: { kind: "no-repo" } };
-    const branch = repo.branch();
-    if (branch === undefined) return { kind: "idle", reason: { kind: "detached" } };
-    const remote = chooseRemote(repo.remotes(), repo.upstreamRemote());
-    if (remote?.fetchUrl === undefined) return { kind: "idle", reason: { kind: "no-remote" } };
-    const forge = parseRemote(remote.fetchUrl, deps.forgeHosts());
-    if (forge === undefined) {
-      return { kind: "idle", reason: { kind: "unknown-host", host: hostOf(remote.fetchUrl) } };
-    }
-    return { kind: "ready", client, repo, branch, forge };
-  }
-
   function currentKey(): string | undefined {
     const t = resolveTarget();
     return t.kind === "ready" ? targetKey(t.repo.rootPath, t.branch) : undefined;
-  }
-
-  // Read on every tick with a PR: review comments are separate child items in
-  // the index, so a new comment need not touch the PR row's modified_at — a
-  // cache keyed on it would leave the threads stale.
-  async function loadReviews(
-    client: BranchClientLike,
-    pr: RefCandidate,
-  ): Promise<BranchReviews | undefined> {
-    const res = await client.itemsReviews(pr.id);
-    if (!res.found) return undefined;
-    return {
-      reviews: res.reviews,
-      reviewsTruncated: res.reviewsTruncated,
-      threads: buildThreads(res.comments),
-      truncated: res.truncated,
-    };
-  }
-
-  // Its own failure is not the tick's: logged, unknown for this tick, and not
-  // cached, so the next tick asks again.
-  async function draftOf(
-    client: BranchClientLike,
-    pr: RefCandidate | undefined,
-    forge: ForgeRepo,
-    gen: number,
-  ): Promise<boolean | undefined> {
-    if (pr === undefined || forge.service !== "github") return undefined;
-    if (draftCache?.id === pr.id && draftCache.modifiedAt === pr.modified_at) {
-      return draftCache.value;
-    }
-    try {
-      const value = await readPrDraft(client, pr);
-      // Fenced by the tick's generation: a tick that reset() (or a newer tick)
-      // superseded must not refill the cache — its read may even have started
-      // after the reset, on the old connection.
-      if (gen === generation) draftCache = { id: pr.id, modifiedAt: pr.modified_at, value };
-      return value;
-    } catch (e) {
-      deps.log.debug(`Branch: draft read failed: ${errorText(e)}`);
-      return undefined;
-    }
-  }
-
-  async function fetchBranch(
-    client: BranchClientLike,
-    branch: string,
-    forge: ForgeRepo,
-    gen: number,
-  ): Promise<Fetched> {
-    const [prRes, runRes] = await Promise.all([
-      client.itemsResolveRef({ branch, repo: forge.repo, service: forge.service, type: "pr" }),
-      client.itemsResolveRef({ branch, repo: forge.repo, type: "ci_run" }),
-    ]);
-    const pr = prRes.found ? prRes.match : undefined;
-    const [run, reviews, prDraft] = await Promise.all([
-      runRes.found ? chooseRun(client, runRes.candidates) : undefined,
-      pr === undefined ? undefined : loadReviews(client, pr),
-      draftOf(client, pr, forge, gen),
-    ]);
-    return { pr, prDraft, run, reviews };
   }
 
   function latch(reason: Latch, message: string): void {
@@ -289,7 +141,10 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     deps.log.debug(`Branch: idle (${reason.kind}); polling stopped until reconnect`);
   }
 
-  async function runTick(target: Extract<Target, { kind: "ready" }>, gen: number): Promise<void> {
+  async function runTick(
+    target: Extract<Target<BranchClientLike>, { kind: "ready" }>,
+    gen: number,
+  ): Promise<void> {
     const { client, repo, branch, forge } = target;
     const key = targetKey(repo.rootPath, branch);
     const label = `${repoLabel(repo)}@${branch}`;
@@ -306,7 +161,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     // a subscriber, arm) must never be mistaken for a Gateway failure.
     let fetched: Fetched;
     try {
-      fetched = await fetchBranch(client, branch, forge, gen);
+      fetched = await reader.fetch(client, branch, forge, () => gen === generation);
     } catch (e) {
       if (isStale()) return;
       onFailure(target, label, e);
@@ -345,7 +200,11 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
     }
   }
 
-  function onFailure(target: Extract<Target, { kind: "ready" }>, label: string, e: unknown): void {
+  function onFailure(
+    target: Extract<Target<BranchClientLike>, { kind: "ready" }>,
+    label: string,
+    e: unknown,
+  ): void {
     const { repo, branch, forge } = target;
     if (isMethodNotFound(e)) {
       latch(
@@ -409,14 +268,8 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
 
   return {
     current: () => state,
-    onChange(l) {
-      listeners.add(l);
-      return { dispose: () => listeners.delete(l) };
-    },
-    onTick(l) {
-      tickListeners.add(l);
-      return { dispose: () => tickListeners.delete(l) };
-    },
+    onChange: (l) => listeners.add(l),
+    onTick: (l) => tickListeners.add(l),
     tick,
     fresh() {
       if (latched !== undefined) return state;
@@ -437,7 +290,7 @@ export function createBranchWatcher(deps: BranchWatcherDeps): BranchWatcher {
       // re-latch on) what the dead connection said.
       generation++;
       inflight = undefined;
-      draftCache = undefined;
+      reader.forget();
     },
     dispose() {
       disposed = true;

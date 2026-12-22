@@ -8,6 +8,7 @@ import {
   safeTitlePart,
   stripLineControls,
 } from "../markdown-text.js";
+import { trimEndWhile } from "../trim-chars.js";
 import { ROW_LIMIT, SQL_MAX } from "./query.js";
 
 // Pure: the Raw SQL panel's tab and its error sentences. Every cell and header
@@ -29,8 +30,15 @@ export function cellText(v: unknown): string {
 
 export function sqlTitle(sql: string): string {
   const firstLine = sql.split("\n").find((l) => l.trim() !== "") ?? "";
-  const part = safeTitlePart(firstLine).replace(/[;\s]+$/, "");
+  const part = trimEndWhile(safeTitlePart(firstLine), /[;\s]/);
   return part === "" ? "Index SQL.md" : `Index SQL — ${part}.md`;
+}
+
+function rowCount(total: number, shown: number): string {
+  if (total > ROW_LIMIT) {
+    return `${ROW_LIMIT} of more than ${ROW_LIMIT} rows; add a LIMIT or a WHERE to see the rest.`;
+  }
+  return `${shown} ${shown === 1 ? "row" : "rows"}.`;
 }
 
 export function renderRows(sql: string, rows: readonly Record<string, unknown>[]): string {
@@ -42,20 +50,17 @@ export function renderRows(sql: string, rows: readonly Record<string, unknown>[]
     out.push("No rows.");
     return `${out.join("\n")}\n`;
   }
-  out.push(
-    rows.length > ROW_LIMIT
-      ? `${ROW_LIMIT} of more than ${ROW_LIMIT} rows; add a LIMIT or a WHERE to see the rest.`
-      : `${shown.length} ${shown.length === 1 ? "row" : "rows"}.`,
-    "",
-  );
+  out.push(rowCount(rows.length, shown.length), "");
   const columns: string[] = [];
   for (const row of shown)
     for (const k of Object.keys(row)) if (!columns.includes(k)) columns.push(k);
   const cols = columns.slice(0, COLUMN_MAX);
   if (columns.length > COLUMN_MAX)
     out.push(`${columns.length - COLUMN_MAX} more columns not shown.`, "");
-  out.push(`| ${cols.map((c) => proseLine(redactAddresses(c), CELL_MAX) || " ").join(" | ")} |`);
-  out.push(`| ${cols.map(() => "---").join(" | ")} |`);
+  out.push(
+    `| ${cols.map((c) => proseLine(redactAddresses(c), CELL_MAX) || " ").join(" | ")} |`,
+    `| ${cols.map(() => "---").join(" | ")} |`,
+  );
   for (const row of shown) out.push(`| ${cols.map((c) => cellText(row[c]) || " ").join(" | ")} |`);
   return `${out.join("\n")}\n`;
 }

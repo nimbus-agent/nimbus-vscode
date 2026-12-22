@@ -1,6 +1,7 @@
 import type { OncallNowParams, OncallNowResult } from "@nimbus-dev/client";
 import { jsonRpcErrorCode } from "@nimbus-dev/client";
 import { errMsg, type Logger } from "../logging.js";
+import { type Attempt, createReadSlot } from "../read-slot.js";
 import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
 
 // One `oncallNow()` read at a time per connection: a caller-chosen maximum age,
@@ -45,36 +46,21 @@ export interface OncallNowCacheDeps {
 }
 
 export function createOncallNowCache(deps: OncallNowCacheDeps): OncallNowCache {
-  let entry: { result: OncallNowResult; at: number } | undefined;
-  let good: { result: OncallNowResult; at: number } | undefined;
-  let inflight: Promise<OncallRead> | undefined;
-  let failure: { result: OncallRead; at: number } | undefined;
-  let epoch = 0;
-  // A completed read is applied only if it started after the last one applied.
-  let started = 0;
-  let applied = 0;
-  const mayApply = (mine: number, seq: number): boolean => {
-    if (mine !== epoch || seq <= applied) return false;
-    applied = seq;
-    return true;
-  };
+  const slot = createReadSlot<OncallNowResult, OncallRead>();
 
-  const fetchOnce = async (client: OncallClientLike): Promise<OncallRead> => {
-    const mine = epoch;
-    const seq = ++started;
+  const fetchOnce = async (
+    client: OncallClientLike,
+    attempt: Attempt<OncallNowResult, OncallRead>,
+  ): Promise<OncallRead> => {
     try {
       const result = await client.oncallNow();
       const at = deps.now();
-      if (mayApply(mine, seq)) {
-        entry = { result, at };
-        good = { result, at };
-        failure = undefined;
-      }
+      attempt.succeeded(result, at);
       return { kind: "ok", result, at };
     } catch (e) {
       if (isMethodNotFound(e)) {
         deps.log.info("oncall: the Gateway has no oncall.now. Not asking again until reconnect.");
-        if (mine === epoch) deps.latch.set(ONCALL_NOW_METHOD, ONCALL_NOW_UNSUPPORTED);
+        if (attempt.current()) deps.latch.set(ONCALL_NOW_METHOD, ONCALL_NOW_UNSUPPORTED);
         return { kind: "unsupported", message: ONCALL_NOW_UNSUPPORTED };
       }
       deps.log.warn(`oncall read failed: ${errMsg(e)}`);
@@ -83,7 +69,7 @@ export function createOncallNowCache(deps: OncallNowCacheDeps): OncallNowCache {
         message: errMsg(e),
         code: jsonRpcErrorCode(e) ?? undefined,
       };
-      if (mayApply(mine, seq)) failure = { result: read, at: deps.now() };
+      attempt.failed(read, deps.now());
       return read;
     }
   };
@@ -94,35 +80,30 @@ export function createOncallNowCache(deps: OncallNowCacheDeps): OncallNowCache {
       if (latched !== undefined) return { kind: "unsupported", message: latched };
       // A failure is always newer than the stored read (a success clears it),
       // so the stored read is reused only when no refresh has failed since.
-      if (failure === undefined && entry !== undefined && deps.now() - entry.at < opts.maxAgeMs) {
-        return { kind: "ok", result: entry.result, at: entry.at };
+      const failure = slot.failure();
+      const stored = slot.stored();
+      if (failure === undefined && stored !== undefined && deps.now() - stored.at < opts.maxAgeMs) {
+        return { kind: "ok", result: stored.value, at: stored.at };
       }
       if (
         opts.ignoreBackoff !== true &&
         failure !== undefined &&
         deps.now() - failure.at < ONCALL_BACKOFF_MS
       ) {
-        return failure.result;
+        return failure.read;
       }
+      const inflight = slot.inflight();
       if (inflight !== undefined) return await inflight;
       const client = deps.client();
       if (client === undefined) return { kind: "disconnected" };
-      const mine = epoch;
-      const p = fetchOnce(client);
-      inflight = p;
-      try {
-        return await p;
-      } finally {
-        if (mine === epoch && inflight === p) inflight = undefined;
-      }
+      return await slot.run((attempt) => fetchOnce(client, attempt));
     },
-    lastGood: () => good,
+    lastGood: () => {
+      const stored = slot.stored();
+      return stored === undefined ? undefined : { result: stored.value, at: stored.at };
+    },
     clear: () => {
-      epoch++;
-      entry = undefined;
-      good = undefined;
-      inflight = undefined;
-      failure = undefined;
+      slot.clear();
       deps.latch.delete(ONCALL_NOW_METHOD);
     },
   };

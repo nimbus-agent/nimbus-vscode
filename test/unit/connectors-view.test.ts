@@ -135,7 +135,7 @@ describe("the connectors view", () => {
     expect(await view.getChildren(foreign)).toEqual([]);
   });
 
-  test("with no clock injected — as extension.ts builds it — ages come from the real clock", async () => {
+  test("with no clock injected — as the extension builds it — ages come from the real clock", async () => {
     const view = createConnectorsView({
       connection,
       ops: ops({ list: vi.fn(async () => [status({ lastSyncAt: Date.now() - 3 * 3_600_000 })]) }),

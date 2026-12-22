@@ -1,6 +1,6 @@
 // Quick Ask replies as a diff: reading a reply's code, the lines a diff
-// replaces, and what to do with a reply. Pure — no `vscode`, no I/O; the
-// nimbus.quickAsk handler in extension.ts executes what this decides.
+// replaces, and what to do with a reply. Pure — no `vscode`, no I/O;
+// activation/quick-ask/ executes what this decides.
 
 import { sameFile } from "./briefs/params.js";
 import { lineStartOffsets } from "./diagnostics/context.js";

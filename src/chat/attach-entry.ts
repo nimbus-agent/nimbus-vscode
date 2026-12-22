@@ -3,22 +3,14 @@
 // on the composer. Host-only (it uses node:path) but never imports `vscode`:
 // every editor or disk touch arrives through AttachEntryDeps.
 
-import path from "node:path";
 import type { Logger } from "../logging.js";
-import { errMsg } from "../logging.js";
 import { isSecretPath } from "../scm/diff.js";
 import type { IndexItem } from "../sidebar/index.js";
+import { createMentions } from "./attach-entry/mentions.js";
+import { isInsideRel, lexicalRel, pathFor, toSlash } from "./attach-entry/paths.js";
 import type { Attachment } from "./attachments.js";
-import type { ExtensionToWebview, IndexState, MentionItem } from "./chat-protocol.js";
+import type { ExtensionToWebview } from "./chat-protocol.js";
 import { checkDropUri, type DropSkip, describeSkips } from "./drop.js";
-import {
-  MENTION_FILE_LIMIT,
-  MENTION_INDEX_LIMIT,
-  MENTION_INDEX_MIN_QUERY,
-  MENTION_KEY_RE,
-  MENTION_QUERY_MAX,
-  rankFileCandidates,
-} from "./mention.js";
 
 export type AttachFileResult =
   | "attached"
@@ -87,45 +79,6 @@ export interface AttachEntry {
   reset(): void;
 }
 
-const FILE_LIST_TTL_MS = 30_000;
-
-type PathApi = typeof path.posix;
-
-type StoredRow = { kind: "file"; rel: string } | { kind: "index"; hit: IndexHit };
-
-// Pick the path flavour from the root's own shape rather than the host OS, so a
-// Windows root is compared case-insensitively wherever this runs (and tests
-// behave the same on every platform).
-function pathFor(root: string): PathApi {
-  return /^[A-Za-z]:[\\/]/.test(root) || root.startsWith("\\\\") ? path.win32 : path.posix;
-}
-
-function toSlash(p: string): string {
-  return p.replaceAll("\\", "/");
-}
-
-/** `rel` (from path.relative) names something strictly inside the base. */
-function isInsideRel(p: PathApi, rel: string): boolean {
-  if (rel === "" || rel === ".." || p.isAbsolute(rel)) return false;
-  return !rel.startsWith("../") && !rel.startsWith("..\\");
-}
-
-/** Repo-relative `/` path of `abs` when it lies lexically inside `root`. */
-function lexicalRel(root: string, abs: string): string | undefined {
-  const p = pathFor(root);
-  const rel = p.relative(root, abs);
-  return isInsideRel(p, rel) ? toSlash(rel) : undefined;
-}
-
-/** Present and non-empty: the one test for an optional hit field, everywhere. */
-function present(v: string | undefined): v is string {
-  return v !== undefined && v !== "";
-}
-
-function describeHit(hit: IndexHit): string {
-  return present(hit.itemType) ? `${hit.service} · ${hit.itemType}` : hit.service;
-}
-
 function partitionDropEntries(
   entries: readonly DropEntry[],
   root: string | undefined,
@@ -153,9 +106,6 @@ function attachResultToSkip(result: AttachFileResult): DropSkip | undefined {
 }
 
 export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
-  let highestSeq = -1;
-  let stored: { seq: number; rows: Map<string, StoredRow> } | undefined;
-  let fileCache: { root: string; at: number; rels: string[] } | undefined;
   let tracked: string | undefined;
   let gen = 0;
   // Advanced by reset(). Every operation captures it before its first await
@@ -210,102 +160,12 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
     return added ? "attached" : "duplicate";
   }
 
-  async function fileRels(root: string): Promise<string[]> {
-    const now = deps.now();
-    if (fileCache?.root === root && now - fileCache.at < FILE_LIST_TTL_MS) {
-      return fileCache.rels;
-    }
-    const all = await deps.listFiles();
-    const rels: string[] = [];
-    for (const abs of all) {
-      const rel = lexicalRel(root, abs);
-      if (rel !== undefined) rels.push(rel);
-    }
-    fileCache = { root, at: now, rels };
-    return rels;
-  }
-
-  async function searchMentionIndex(
-    query: string,
-  ): Promise<{ indexState: IndexState; hits: readonly IndexHit[] }> {
-    if (query.length < MENTION_INDEX_MIN_QUERY) return { indexState: "skipped", hits: [] };
-    try {
-      const r = await deps.searchRanked(query, MENTION_INDEX_LIMIT);
-      if (r === undefined) return { indexState: "unavailable", hits: [] };
-      return { indexState: "ok", hits: r.slice(0, MENTION_INDEX_LIMIT) };
-    } catch (e) {
-      deps.log.warn(`mention: index search failed: ${errMsg(e)}`);
-      return { indexState: "unavailable", hits: [] };
-    }
-  }
-
-  function buildMentionResults(
-    seq: number,
-    files: readonly string[],
-    hits: readonly IndexHit[],
-  ): { rows: Map<string, StoredRow>; items: MentionItem[] } {
-    const rows = new Map<string, StoredRow>();
-    const items: MentionItem[] = [];
-    let n = 0;
-    for (const rel of files) {
-      const key = `m${seq}:${n++}`;
-      rows.set(key, { kind: "file", rel });
-      items.push({ key, kind: "file", label: rel, description: "" });
-    }
-    for (const hit of hits) {
-      const key = `m${seq}:${n++}`;
-      rows.set(key, { kind: "index", hit });
-      items.push({ key, kind: "index", label: hit.name, description: describeHit(hit) });
-    }
-    return { rows, items };
-  }
-
-  async function mentionQuery(seq: number, query: string): Promise<void> {
-    if (!Number.isInteger(seq) || seq < 0 || seq < highestSeq) return;
-    if (query.length > MENTION_QUERY_MAX) return;
-    highestSeq = seq;
-    const at = epoch;
-
-    const root = deps.root();
-    let files: string[] = [];
-    if (root !== undefined) {
-      try {
-        const activeRel = tracked === undefined ? undefined : lexicalRel(root, tracked);
-        files = rankFileCandidates(await fileRels(root), query, MENTION_FILE_LIMIT, activeRel);
-      } catch (e) {
-        deps.log.warn(`mention: listing files failed: ${errMsg(e)}`);
-      }
-    }
-
-    const { indexState, hits } = await searchMentionIndex(query);
-    if (at !== epoch || seq !== highestSeq) return;
-    const { rows, items } = buildMentionResults(seq, files, hits);
-    stored = { seq, rows };
-    deps.post({ type: "mentionResults", seq, items, indexState });
-  }
-
-  async function mentionPick(key: string): Promise<void> {
-    const row = MENTION_KEY_RE.test(key) ? stored?.rows.get(key) : undefined;
-    if (row === undefined) {
-      deps.log.debug(`mention: ignoring unknown or stale key ${key.slice(0, 40)}`);
-      return;
-    }
-    if (row.kind === "file") {
-      const root = deps.root();
-      if (root === undefined) return;
-      await attachFilePath(pathFor(root).join(root, row.rel));
-      return;
-    }
-    const { hit } = row;
-    const item: IndexItem = {
-      id: hit.indexPrimaryKey,
-      name: hit.name,
-      service: hit.service,
-      ...(present(hit.itemType) ? { itemType: hit.itemType } : {}),
-      ...(present(hit.url) ? { url: hit.url } : {}),
-    };
-    await deps.attachIndexItem(item, hit.semanticSnippet ?? "");
-  }
+  const mentions = createMentions({
+    deps,
+    epoch: () => epoch,
+    tracked: () => tracked,
+    attach: (absPath) => attachFilePath(absPath),
+  });
 
   function postSuggestion(): void {
     gen++;
@@ -358,14 +218,13 @@ export function createAttachEntry(deps: AttachEntryDeps): AttachEntry {
 
   function reset(): void {
     epoch++;
-    stored = undefined;
-    highestSeq = -1;
+    mentions.reset();
   }
 
   return {
     attachFilePath,
-    mentionQuery,
-    mentionPick,
+    mentionQuery: mentions.query,
+    mentionPick: mentions.pick,
     setActiveEditor,
     documentClosed,
     postSuggestion,

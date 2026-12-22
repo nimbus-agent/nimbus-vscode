@@ -1,6 +1,5 @@
 import type { CostWhyParams, CostWhyResult } from "@nimbus-dev/client";
-import { jsonRpcErrorData } from "@nimbus-dev/client";
-import { rpcErrorToken } from "../rpc-errors.js";
+import { rpcDataToken } from "../rpc-errors.js";
 
 // The cost seam: `cost.why` and nothing else. Writing a cost report and
 // sending it to a channel stay at the terminal. A local-index read that
@@ -19,15 +18,8 @@ export const COST_UNSUPPORTED =
 export const COST_FORBIDDEN = "The Gateway refuses cost reads from the editor.";
 export const COST_FORBIDDEN_TOKEN = "ERR_COST_FORBIDDEN_CLIENT";
 
-/** A Gateway error's `ERR_*` token: the error's `data.code` first, then `rpcErrorToken`. */
-export function costErrorToken(e: unknown): string | undefined {
-  const data = jsonRpcErrorData(e);
-  if (typeof data === "object" && data !== null) {
-    const code: unknown = (data as { code?: unknown }).code;
-    if (typeof code === "string" && code.startsWith("ERR_")) return code;
-  }
-  return rpcErrorToken(e);
-}
+/** A Gateway error's `ERR_*` token: the error's `data.code` first. */
+export const costErrorToken: (e: unknown) => string | undefined = rpcDataToken;
 
 /** Why `v` cannot be sent as a cost target, or undefined when it can. */
 export function validateCostTarget(v: string): string | undefined {

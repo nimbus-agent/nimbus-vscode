@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { commands as declaredCommands } from "./helpers/manifest.js";
 
-// A command registered in extension.ts but undeclared here is invisible in the
+// A command registered in code but undeclared here is invisible in the
 // Command Palette — the only way most people will ever reach these two.
 describe("extension manifest: pre-flight commands", () => {
   const declared = declaredCommands;

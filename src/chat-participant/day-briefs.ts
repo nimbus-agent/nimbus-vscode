@@ -148,6 +148,14 @@ export function parseExcellence(arg: string): Parsed<ExcellenceParams> {
     const only = all.length === 1 ? excellenceWindow(keyword) : undefined;
     return only === undefined ? usage(EXCELLENCE_USAGE) : excellence({ kind: "all" }, only);
   }
+  return scopedExcellence(keyword, values, fallback);
+}
+
+function scopedExcellence(
+  keyword: "service" | "team",
+  values: readonly string[],
+  fallback: WindowChoice,
+): Parsed<ExcellenceParams> {
   // A trailing window token counts as the window only when a value is left
   // before it: `team 30d` names a team called 30d.
   const trailing = values.length > 1 ? excellenceWindow(values.at(-1)) : undefined;
@@ -300,14 +308,14 @@ const ONCALL_IDENTITY_TOKEN = "ERR_ONCALL_IDENTITY_UNRESOLVED";
 const ONCALL_IDENTITY_IN_CHAT =
   'Nimbus could not tell which indexed person you are, so it cannot find the incidents assigned to you. Set me_person_id under [user] in nimbus.toml ("nimbus people list" shows yours), or ask for one with `/oncall <service>` or `/oncall incident <index item id>`.';
 
-/** What chat says for a failure, and the button that follows it, if any. */
-function failureText(id: DayId, e: unknown, params: unknown, deps: DayBriefDeps): Failure {
+/** The Gateway's answer to the request itself; undefined when the failure was not one. */
+function refusalText(
+  id: DayId,
+  e: unknown,
+  params: unknown,
+  deps: DayBriefDeps,
+): Failure | undefined {
   const info = DAY[id];
-  if (isMethodNotFound(e)) {
-    deps.log.info(`${info.method} is not on this Gateway; latched`);
-    deps.latch.set(info.method, info.unsupported);
-    return { text: info.unsupported };
-  }
   const token = rpcErrorToken(e);
   if (id === "oncall") {
     const refusal = oncallRefusal(token, params as OncallParams);
@@ -320,17 +328,28 @@ function failureText(id: DayId, e: unknown, params: unknown, deps: DayBriefDeps)
     deps.log.info(`${info.method} refused: ${oneLine(errMsg(e))}`);
     return { text: STANDUP_IDENTITY_UNRESOLVED };
   }
-  if (jsonRpcErrorCode(e) === -32602) {
-    deps.log.info(`${info.method} rejected the request: ${oneLine(errMsg(e))}`);
-    const service = (params as ExcellenceParams).service;
-    if (id === "excellence" && service !== undefined && errMsg(e).includes(NOT_DECLARED)) {
-      return {
-        text: `${proseLine(service, 64)} is not declared in the Gateway's config, so Nimbus cannot measure it. Choose another service:`,
-        button: { title: briefSpec("excellence").label, command: EXCELLENCE_COMMAND },
-      };
-    }
-    return { text: ARGUMENT_REFUSED };
+  if (jsonRpcErrorCode(e) !== -32602) return undefined;
+  deps.log.info(`${info.method} rejected the request: ${oneLine(errMsg(e))}`);
+  const service = (params as ExcellenceParams).service;
+  if (id === "excellence" && service !== undefined && errMsg(e).includes(NOT_DECLARED)) {
+    return {
+      text: `${proseLine(service, 64)} is not declared in the Gateway's config, so Nimbus cannot measure it. Choose another service:`,
+      button: { title: briefSpec("excellence").label, command: EXCELLENCE_COMMAND },
+    };
   }
+  return { text: ARGUMENT_REFUSED };
+}
+
+/** What chat says for a failure, and the button that follows it, if any. */
+function failureText(id: DayId, e: unknown, params: unknown, deps: DayBriefDeps): Failure {
+  const info = DAY[id];
+  if (isMethodNotFound(e)) {
+    deps.log.info(`${info.method} is not on this Gateway; latched`);
+    deps.latch.set(info.method, info.unsupported);
+    return { text: info.unsupported };
+  }
+  const refused = refusalText(id, e, params, deps);
+  if (refused !== undefined) return refused;
   if (e instanceof AgentTimeoutError) {
     deps.log.warn(`${info.method} timed out`);
     return {

@@ -9,7 +9,7 @@ import {
 /**
  * The two ways a function reaches Ask: a lens click, and *Attach Enclosing
  * Function to Ask*. Both end in the same `selection` attachment *Attach
- * Selection to Ask* produces, via `attach` — the wiring in extension.ts shares
+ * Selection to Ask* produces, via `attach` — activation/attach-commands.ts shares
  * one helper between all three, so path and line base cannot drift.
  */
 export interface FunctionAttachDeps {

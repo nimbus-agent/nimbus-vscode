@@ -1,4 +1,4 @@
-import type { StandingFire, StandingRuleView, StandingScopeEntry } from "@nimbus-dev/client";
+import type { StandingFire, StandingRuleView } from "@nimbus-dev/client";
 import { inlineCode, plainLine, proseLine, safeTitlePart } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { isRuleId } from "./client.js";
@@ -20,7 +20,7 @@ function isIndex(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0;
 }
 
-function scopeKind(entry: StandingScopeEntry | unknown): string {
+function scopeKind(entry: unknown): string {
   if (typeof entry !== "object" || entry === null) return "an unrecognised scope entry";
   if ("const" in entry) return "a fixed value";
   const e = entry as { query?: unknown; column?: unknown; report?: unknown; part?: unknown };
@@ -62,8 +62,10 @@ function scopeSection(r: StandingRuleView): string[] {
     out.push(`- ${inlineCode(plainLine(field, TEXT_MAX))}: ${scopeKind(entry)}`);
   }
   out.push("", "The pinned values are not shown here.");
-  if (isRuleId(r.id))
-    out.push(`To see them, run ${inlineCode(`nimbus approve show ${r.id}`)} at the terminal.`);
+  if (isRuleId(r.id)) {
+    const command = inlineCode(`nimbus approve show ${r.id}`);
+    out.push(`To see them, run ${command} at the terminal.`);
+  }
   return out;
 }
 

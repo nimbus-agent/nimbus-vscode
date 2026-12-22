@@ -98,7 +98,8 @@ export function installLines(
       `No install command is shown: Nimbus could not read your registries, so it cannot tell whether this entry needs \`--registry\`. At the terminal, \`nimbus extension info ${id}\` names where it would come from.`,
     ];
   }
-  const base = `nimbus extension install ${id}${listed.has(registry) ? ` --registry ${registry}` : ""}`;
+  const from = listed.has(registry) ? ` --registry ${registry}` : "";
+  const base = `nimbus extension install ${id}${from}`;
   const hasStable = versions.some((v) => v.channel === "stable");
   const hasBeta = versions.some((v) => v.channel === "beta");
   const lines: string[] = [];

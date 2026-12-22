@@ -5,7 +5,7 @@ import type {
   CostWhyEmpty,
   CostWhyReport,
 } from "@nimbus-dev/client";
-import { isEmailShaped, nameOr } from "../email-shaped.js";
+import { hasLooseAddress, isEmailShaped, nameOr } from "../email-shaped.js";
 import { inlineCode, mdLink, plainLine, proseLine, safeTitlePart } from "../markdown-text.js";
 import { currenciesByAmount, formatAmount } from "./line.js";
 
@@ -44,11 +44,16 @@ function windowText(w: CostWhyReport["range"]): string {
   return `${proseLine(w.label, 60)} (${day(w.fromDay)} to ${day(w.toDay)})`;
 }
 
+function changeText(changePct: number | null): string {
+  if (changePct === null) return "new";
+  const sign = changePct > 0 ? "+" : "";
+  return `${sign}${changePct.toFixed(1)}%`;
+}
+
 function currencySection(r: CostWhyReport, code: string): string[] {
   const c = r.byCurrency[code];
   if (c === undefined) return [];
-  const pct =
-    c.changePct === null ? "new" : `${c.changePct > 0 ? "+" : ""}${c.changePct.toFixed(1)}%`;
+  const pct = changeText(c.changePct);
   const out = [
     `## ${proseLine(code, 20)}`,
     "",
@@ -145,8 +150,9 @@ function contextSection(
     out.push("Flag changes:", "");
     for (const f of c.flags) {
       const envs = f.environments.map((e) => proseLine(e, 40)).join(", ");
+      const has = envs === "" ? "" : `; has environments: ${envs}`;
       out.push(
-        `- ${inlineCode(plainLine(f.key, 128))} ${proseLine(f.name, 120)} (${proseLine(f.service, 40)}), changed ${utc(f.changedAtMs)}${envs === "" ? "" : `; has environments: ${envs}`}`,
+        `- ${inlineCode(plainLine(f.key, 128))} ${proseLine(f.name, 120)} (${proseLine(f.service, 40)}), changed ${utc(f.changedAtMs)}${has}`,
       );
     }
     if (c.flagsTruncated > 0) out.push(`- +${c.flagsTruncated} more flags`);
@@ -179,13 +185,12 @@ function sourcesSection(r: CostWhyReport): string[] {
   return out.length === 0 ? [] : ["## Sources", "", ...out, ""];
 }
 
+function targetKind(kind: string): string {
+  return kind === "product" || kind === "service" ? kind : proseLine(kind, 20);
+}
+
 export function renderCost(r: CostWhyReport, safeUrl: (u: string) => string | undefined): string {
-  const kind =
-    r.target.kind === "product"
-      ? "product"
-      : r.target.kind === "service"
-        ? "service"
-        : proseLine(r.target.kind, 20);
+  const kind = targetKind(r.target.kind);
   const out = [
     `Cost of ${kind} ${inlineCode(plainLine(r.target.name, 64))}: ${windowText(r.range)} compared with ${windowText(r.previous)}.`,
     "",
@@ -217,7 +222,7 @@ export function renderCost(r: CostWhyReport, safeUrl: (u: string) => string | un
       "",
       ...r.attribution.map(
         (a) =>
-          `- ${isEmailShaped(a) || /\S+@\S+\.\S+/.test(a) ? PERSON_LINE_HIDDEN : proseLine(a, 300)}`,
+          `- ${isEmailShaped(a) || hasLooseAddress(a) ? PERSON_LINE_HIDDEN : proseLine(a, 300)}`,
       ),
       "",
     );

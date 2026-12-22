@@ -58,12 +58,6 @@ function payloadOf(item: SidebarItem): WorkflowPayload | undefined {
   return typeof name === "string" ? { workflowName: name } : undefined;
 }
 
-/**
- * Read-only Workflows view: one row per saved workflow, its recent runs
- * underneath. Runs load on expand rather than up front — eager children would
- * cost one `workflow.listRuns` round trip per saved workflow every time the
- * view opens, for rows nobody looked at.
- */
 export const STANDING_RULES_GROUP = "nimbus.standing.rules";
 export const STANDING_SUGGESTIONS_GROUP = "nimbus.standing.suggestions";
 export const STANDING_RULE_CONTEXT = "nimbus.standingRule";
@@ -106,7 +100,7 @@ const STANDING_GROUPS: readonly SidebarItem[] = [
   },
 ];
 
-export function createWorkflowsView(deps: {
+export interface WorkflowsViewDeps {
   connection: SidebarConnection;
   getClient: () => WorkflowsClientLike | undefined;
   /** Supplied, the view adds the standing-approval groups. */
@@ -116,105 +110,185 @@ export function createWorkflowsView(deps: {
   latch?: UnsupportedLatch;
   runLimit?: number;
   now?: () => number;
-}): WorkflowsView {
-  const now = (): number => (deps.now ?? Date.now)();
-  // Declared before createDataView: the connection can report synchronously
-  // on subscribe, which runs onConnectionChange during construction.
-  let connectionSeq = 0;
-  let rulesSeq = 0;
-  let rules = new Map<string, StandingRuleView>();
+}
 
+/** What the rows read through: the view's dependencies, its connection count and its clock. */
+interface ViewReads {
+  deps: WorkflowsViewDeps;
+  connection(): number;
+  now(): number;
+}
+
+/** The schedules, read on expand; fenced like the standing reads. Each row opens the one tab. */
+async function scheduleRows(view: ViewReads): Promise<SidebarItem[]> {
+  const { deps } = view;
+  const latched = deps.latch?.get(SCHEDULES_METHOD);
+  if (latched !== undefined) return [{ label: latched, iconId: "info" }];
+  const client = deps.schedules?.();
+  if (client === undefined) return [NOT_CONNECTED_ROW];
+  const mine = view.connection();
+  try {
+    const { schedules } = await client.workflowScheduleList();
+    if (mine !== view.connection()) return [];
+    if (schedules.length === 0) return [{ label: NO_SCHEDULES.replace(/\.$/, ""), iconId: "info" }];
+    const at = view.now();
+    return schedules.map((e) => ({
+      label: scheduleLabel(e),
+      description: scheduleDescription(e, at),
+      tooltip: scheduleTooltip(e, at),
+      iconId: scheduleIcon(e),
+      command: {
+        command: SHOW_WORKFLOW_SCHEDULES,
+        title: "Show Workflow Schedules",
+        arguments: [],
+      },
+    }));
+  } catch (err) {
+    if (mine !== view.connection()) return [];
+    if (isMethodNotFound(err)) {
+      deps.latch?.set(SCHEDULES_METHOD, SCHEDULES_UNSUPPORTED);
+      return [{ label: SCHEDULES_UNSUPPORTED, iconId: "info" }];
+    }
+    return [errorRow("Failed to load schedules", err)];
+  }
+}
+
+/** One standing read, fenced: a stale answer fills nothing and latches nothing. */
+async function standingRead<T>(
+  view: ViewReads,
+  read: (c: StandingClientLike) => Promise<T>,
+  show: (v: T) => SidebarItem[],
+  failure: string,
+  onFresh?: (v: T) => void,
+): Promise<SidebarItem[]> {
+  const { deps } = view;
+  const latched = deps.latch?.get(STANDING_METHOD);
+  if (latched !== undefined) return [{ label: latched, iconId: "info" }];
+  const client = deps.standing?.();
+  if (client === undefined) return [NOT_CONNECTED_ROW];
+  const mine = view.connection();
+  try {
+    const v = await read(client);
+    if (mine !== view.connection()) return [];
+    onFresh?.(v);
+    return show(v);
+  } catch (err) {
+    if (mine !== view.connection()) return [];
+    if (isMethodNotFound(err)) {
+      deps.latch?.set(STANDING_METHOD, STANDING_UNSUPPORTED);
+      return [{ label: STANDING_UNSUPPORTED, iconId: "info" }];
+    }
+    return [errorRow(failure, err)];
+  }
+}
+
+function ruleItems(list: readonly StandingRuleView[], clock: () => number): SidebarItem[] {
+  if (list.length === 0) return [{ label: "No standing approvals", iconId: "info" }];
+  const now = clock();
+  return orderRules(list).map((r) => {
+    const key = `${RULE_KEY_PREFIX}${r.id}`;
+    return {
+      id: key,
+      label: ruleLabel(r),
+      description: ruleDescription(r, now),
+      tooltip: ruleTooltip(r, now),
+      iconId: ruleIcon(String(r.state)),
+      contextValue: STANDING_RULE_CONTEXT,
+      command: {
+        command: SHOW_STANDING_APPROVAL,
+        title: "Show Standing Approval",
+        arguments: [key],
+      },
+    };
+  });
+}
+
+function suggestionRows(view: ViewReads): Promise<SidebarItem[]> {
+  return standingRead(
+    view,
+    (c) => c.standingSuggestions(),
+    ({ suggestions }) =>
+      suggestions.length === 0
+        ? [{ label: "No suggestions", iconId: "info" }]
+        : suggestions.map((s) => ({
+            label: suggestionLabel(s),
+            description: suggestionDescription(s),
+            tooltip: suggestionTooltip(s),
+            iconId: "lightbulb",
+          })),
+    "Failed to load suggestions",
+  );
+}
+
+/** A saved workflow's recent runs; a row this view did not build keeps its own children. */
+async function runRows(view: ViewReads, item: SidebarItem): Promise<SidebarItem[]> {
+  const { deps } = view;
+  const payload = payloadOf(item);
+  // A row we did not build (or a run row) has no name to fetch against.
+  if (payload === undefined) return item.children ?? [];
+  const client = deps.getClient();
+  if (client === undefined) return [NOT_CONNECTED_ROW];
+  try {
+    const { runs } = await client.workflowListRuns({
+      workflowName: payload.workflowName,
+      limit: deps.runLimit ?? DEFAULT_RUN_LIMIT,
+    });
+    if (runs.length === 0) return [{ label: "Never run", iconId: "info" }];
+    const at = view.now();
+    return runs.map((r) => runToItem(r, at));
+  } catch (err) {
+    // Scoped to this workflow's children: one workflow's unreadable history
+    // must not blank the whole view.
+    return [errorRow("Failed to load runs", err)];
+  }
+}
+
+/** The top level: the saved workflows, then whichever groups the view was given. */
+async function topRows(view: ViewReads): Promise<SidebarItem[]> {
+  const { deps } = view;
   const withGroups = (rows: SidebarItem[]): SidebarItem[] => [
     ...rows,
     ...(deps.standing === undefined ? [] : STANDING_GROUPS),
     ...(deps.schedules === undefined ? [] : [SCHEDULES_GROUP_ROW]),
   ];
-
-  /** The schedules, read on expand; fenced like the standing reads. Each row opens the one tab. */
-  async function scheduleRows(): Promise<SidebarItem[]> {
-    const latched = deps.latch?.get(SCHEDULES_METHOD);
-    if (latched !== undefined) return [{ label: latched, iconId: "info" }];
-    const client = deps.schedules?.();
-    if (client === undefined) return [NOT_CONNECTED_ROW];
-    const mine = connectionSeq;
-    try {
-      const { schedules } = await client.workflowScheduleList();
-      if (mine !== connectionSeq) return [];
-      if (schedules.length === 0)
-        return [{ label: NO_SCHEDULES.replace(/\.$/, ""), iconId: "info" }];
-      const at = now();
-      return schedules.map((e) => ({
-        label: scheduleLabel(e),
-        description: scheduleDescription(e, at),
-        tooltip: scheduleTooltip(e, at),
-        iconId: scheduleIcon(e),
-        command: {
-          command: SHOW_WORKFLOW_SCHEDULES,
-          title: "Show Workflow Schedules",
-          arguments: [],
-        },
-      }));
-    } catch (err) {
-      if (mine !== connectionSeq) return [];
-      if (isMethodNotFound(err)) {
-        deps.latch?.set(SCHEDULES_METHOD, SCHEDULES_UNSUPPORTED);
-        return [{ label: SCHEDULES_UNSUPPORTED, iconId: "info" }];
-      }
-      return [errorRow("Failed to load schedules", err)];
+  const client = deps.getClient();
+  if (client === undefined) return [NOT_CONNECTED_ROW];
+  try {
+    const { workflows } = await client.workflowList();
+    if (workflows.length === 0) {
+      return withGroups([{ label: "No saved workflows", iconId: "info" }]);
     }
+    const at = view.now();
+    return withGroups(workflows.map((w) => workflowToItem(w, at)));
+  } catch (err) {
+    return withGroups([errorRow("Failed to load workflows", err)]);
   }
+}
 
-  /** One standing read, fenced: a stale answer fills nothing and latches nothing. */
-  async function standingRead<T>(
-    read: (c: StandingClientLike) => Promise<T>,
-    show: (v: T) => SidebarItem[],
-    failure: string,
-    onFresh?: (v: T) => void,
-  ): Promise<SidebarItem[]> {
-    const latched = deps.latch?.get(STANDING_METHOD);
-    if (latched !== undefined) return [{ label: latched, iconId: "info" }];
-    const client = deps.standing?.();
-    if (client === undefined) return [NOT_CONNECTED_ROW];
-    const mine = connectionSeq;
-    try {
-      const v = await read(client);
-      if (mine !== connectionSeq) return [];
-      onFresh?.(v);
-      return show(v);
-    } catch (err) {
-      if (mine !== connectionSeq) return [];
-      if (isMethodNotFound(err)) {
-        deps.latch?.set(STANDING_METHOD, STANDING_UNSUPPORTED);
-        return [{ label: STANDING_UNSUPPORTED, iconId: "info" }];
-      }
-      return [errorRow(failure, err)];
-    }
-  }
+/**
+ * Read-only Workflows view: one row per saved workflow, its recent runs
+ * underneath. Runs load on expand rather than up front — eager children would
+ * cost one `workflow.listRuns` round trip per saved workflow every time the
+ * view opens, for rows nobody looked at.
+ */
+export function createWorkflowsView(deps: WorkflowsViewDeps): WorkflowsView {
+  // Declared before createDataView: the connection can report synchronously
+  // on subscribe, which runs onConnectionChange during construction.
+  let connectionSeq = 0;
+  let rulesSeq = 0;
+  let rules = new Map<string, StandingRuleView>();
+  const reads: ViewReads = {
+    deps,
+    connection: () => connectionSeq,
+    now: () => (deps.now ?? Date.now)(),
+  };
 
   function ruleRows(): Promise<SidebarItem[]> {
     const seq = ++rulesSeq;
     return standingRead(
+      reads,
       (c) => c.standingList(),
-      ({ rules: list }) => {
-        if (list.length === 0) return [{ label: "No standing approvals", iconId: "info" }];
-        const at = now();
-        return orderRules(list).map((r) => {
-          const key = `${RULE_KEY_PREFIX}${r.id}`;
-          return {
-            id: key,
-            label: ruleLabel(r),
-            description: ruleDescription(r, at),
-            tooltip: ruleTooltip(r, at),
-            iconId: ruleIcon(String(r.state)),
-            contextValue: STANDING_RULE_CONTEXT,
-            command: {
-              command: SHOW_STANDING_APPROVAL,
-              title: "Show Standing Approval",
-              arguments: [key],
-            },
-          };
-        });
-      },
+      ({ rules: list }) => ruleItems(list, reads.now),
       "Failed to load standing approvals",
       ({ rules: list }) => {
         // A newer expand on the same connection wins over an older one.
@@ -224,66 +298,20 @@ export function createWorkflowsView(deps: {
     );
   }
 
-  function suggestionRows(): Promise<SidebarItem[]> {
-    return standingRead(
-      (c) => c.standingSuggestions(),
-      ({ suggestions }) =>
-        suggestions.length === 0
-          ? [{ label: "No suggestions", iconId: "info" }]
-          : suggestions.map((s) => ({
-              label: suggestionLabel(s),
-              description: suggestionDescription(s),
-              tooltip: suggestionTooltip(s),
-              iconId: "lightbulb",
-            })),
-      "Failed to load suggestions",
-    );
-  }
-
   const view = createDataView({
     connection: deps.connection,
     onConnectionChange: () => {
       connectionSeq++;
       rules = new Map();
     },
-    loadData: async () => {
-      const client = deps.getClient();
-      if (client === undefined) return [NOT_CONNECTED_ROW];
-      try {
-        const { workflows } = await client.workflowList();
-        if (workflows.length === 0) {
-          return withGroups([{ label: "No saved workflows", iconId: "info" }]);
-        }
-        const at = now();
-        return withGroups(workflows.map((w) => workflowToItem(w, at)));
-      } catch (err) {
-        return withGroups([errorRow("Failed to load workflows", err)]);
-      }
-    },
+    loadData: () => topRows(reads),
     loadChildren: async (item) => {
-      if (deps.schedules !== undefined && item.id === SCHEDULES_GROUP) return scheduleRows();
+      if (deps.schedules !== undefined && item.id === SCHEDULES_GROUP) return scheduleRows(reads);
       if (deps.standing !== undefined && item.id === STANDING_RULES_GROUP) return ruleRows();
       if (deps.standing !== undefined && item.id === STANDING_SUGGESTIONS_GROUP) {
-        return suggestionRows();
+        return suggestionRows(reads);
       }
-      const payload = payloadOf(item);
-      // A row we did not build (or a run row) has no name to fetch against.
-      if (payload === undefined) return item.children ?? [];
-      const client = deps.getClient();
-      if (client === undefined) return [NOT_CONNECTED_ROW];
-      try {
-        const { runs } = await client.workflowListRuns({
-          workflowName: payload.workflowName,
-          limit: deps.runLimit ?? DEFAULT_RUN_LIMIT,
-        });
-        if (runs.length === 0) return [{ label: "Never run", iconId: "info" }];
-        const at = now();
-        return runs.map((r) => runToItem(r, at));
-      } catch (err) {
-        // Scoped to this workflow's children: one workflow's unreadable history
-        // must not blank the whole view.
-        return [errorRow("Failed to load runs", err)];
-      }
+      return runRows(reads, item);
     },
   });
   return Object.assign(view, {

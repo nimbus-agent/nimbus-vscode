@@ -32,11 +32,16 @@ export function formatAmount(amount: number, currency: string): string {
   }
 }
 
+function byCode(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
 /** Currency codes, largest current amount first, ties by code. */
 export function currenciesByAmount(byCurrency: CostWhyReport["byCurrency"]): string[] {
   return Object.keys(byCurrency).sort((a, b) => {
     const d = (byCurrency[b]?.current ?? 0) - (byCurrency[a]?.current ?? 0);
-    return d !== 0 ? d : a < b ? -1 : a > b ? 1 : 0;
+    return d !== 0 ? d : byCode(a, b);
   });
 }
 
@@ -60,7 +65,8 @@ export function costLine(read: CostRead): CostLine | undefined {
       ? `Cost (14 days, product "${plainLine(r.target.name, 40)}")`
       : "Cost (14 days)";
   const more = codes.length - 1;
-  const tail = more === 0 ? "" : ` · +${more} more ${more === 1 ? "currency" : "currencies"}`;
+  const noun = more === 1 ? "currency" : "currencies";
+  const tail = more === 0 ? "" : ` · +${more} more ${noun}`;
   const label = `${head}: ${plainLine(formatAmount(c.current, code), 40)} · ${movement(c)}${tail}`;
   const provisional =
     r.provisionalFrom !== null || r.freshness.some((f) => f.provisionalFrom !== null);

@@ -110,183 +110,208 @@ function fetchMissText(r: Exclude<FetchResult, { status: "indexed" }>): string {
   }
 }
 
-export function createOpenReference(deps: OpenReferenceDeps): () => Promise<void> {
-  const info = (msg: string, ...items: string[]): Thenable<string | undefined> =>
-    deps.window.showInformationMessage(msg, {}, ...items);
+function info(
+  deps: OpenReferenceDeps,
+  msg: string,
+  ...items: string[]
+): Thenable<string | undefined> {
+  return deps.window.showInformationMessage(msg, {}, ...items);
+}
 
-  /** Runs one Gateway call; a failure is reported here and comes back as `undefined`. */
-  const attempt = async <T>(verb: string, call: () => Promise<T>): Promise<T | undefined> => {
-    try {
-      return await call();
-    } catch (e) {
-      if (isJsonRpcError(e) && e.code === METHOD_NOT_FOUND) {
-        void info(`Nimbus: this Gateway can't ${verb} — update Nimbus.`);
-        return undefined;
-      }
-      if (!isJsonRpcError(e)) deps.noteTransportFailure(e);
-      const rawMessage = errMsg(e);
-      let end = rawMessage.length;
-      while (end > 0 && rawMessage[end - 1] === ".") end -= 1;
-      const message = rawMessage.slice(0, end);
-      deps.log.warn(`openReference: couldn't ${verb}: ${message}`);
-      void deps.window.showWarningMessage(`Nimbus: couldn't ${verb}: ${message}.`);
+/** Runs one Gateway call; a failure is reported here and comes back as `undefined`. */
+async function attempt<T>(
+  deps: OpenReferenceDeps,
+  verb: string,
+  call: () => Promise<T>,
+): Promise<T | undefined> {
+  try {
+    return await call();
+  } catch (e) {
+    if (isJsonRpcError(e) && e.code === METHOD_NOT_FOUND) {
+      void info(deps, `Nimbus: this Gateway can't ${verb} — update Nimbus.`);
       return undefined;
     }
-  };
+    if (!isJsonRpcError(e)) deps.noteTransportFailure(e);
+    const rawMessage = errMsg(e);
+    let end = rawMessage.length;
+    while (end > 0 && rawMessage[end - 1] === ".") end -= 1;
+    const message = rawMessage.slice(0, end);
+    deps.log.warn(`openReference: couldn't ${verb}: ${message}`);
+    void deps.window.showWarningMessage(`Nimbus: couldn't ${verb}: ${message}.`);
+    return undefined;
+  }
+}
 
-  const openUrl = async (raw: string): Promise<void> => {
-    const url = safeExternalUrl(raw);
-    if (url === undefined) {
-      void deps.window.showWarningMessage(NOT_WEB);
-      return;
-    }
-    await deps.openExternalUrl(url);
-  };
+async function openUrl(deps: OpenReferenceDeps, raw: string): Promise<void> {
+  const url = safeExternalUrl(raw);
+  if (url === undefined) {
+    void deps.window.showWarningMessage(NOT_WEB);
+    return;
+  }
+  await deps.openExternalUrl(url);
+}
 
-  const openItem = async (item: Item): Promise<void> => {
-    if (item.url === null) {
-      void info(
-        `"${item.title}" (${item.service}) is in the local index, but has no link to open.`,
-      );
-      return;
-    }
-    await openUrl(item.url);
-  };
+async function openItem(deps: OpenReferenceDeps, item: Item): Promise<void> {
+  if (item.url === null) {
+    void info(
+      deps,
+      `"${item.title}" (${item.service}) is in the local index, but has no link to open.`,
+    );
+    return;
+  }
+  await openUrl(deps, item.url);
+}
 
-  /** A message whose only button opens `url` in the browser, when it is a web address. */
-  const offerBrowser = async (msg: string, url: string | undefined): Promise<void> => {
-    const safe = safeExternalUrl(url);
-    const choice = await (safe === undefined ? info(msg) : info(msg, OPEN_IN_BROWSER));
-    if (choice === OPEN_IN_BROWSER && safe !== undefined) await deps.openExternalUrl(safe);
-  };
+/** A message whose only button opens `url` in the browser, when it is a web address. */
+async function offerBrowser(
+  deps: OpenReferenceDeps,
+  msg: string,
+  url: string | undefined,
+): Promise<void> {
+  const safe = safeExternalUrl(url);
+  const choice = await (safe === undefined ? info(deps, msg) : info(deps, msg, OPEN_IN_BROWSER));
+  if (choice === OPEN_IN_BROWSER && safe !== undefined) await deps.openExternalUrl(safe);
+}
 
-  const pickCandidate = async (items: readonly Item[], truncated: boolean): Promise<void> => {
-    const rows: CandidatePick[] = items.map((item) => ({
-      label: `${item.title} · ${item.service} · ${item.type}`,
-      item,
-    }));
-    // A separator: shown, never selectable.
-    if (truncated) rows.push({ label: MORE_MATCHES, kind: -1 });
-    const picked = await deps.window.showQuickPick(rows, {
-      placeHolder: "Several indexed items match — pick one",
-      matchOnDescription: true,
-    });
-    if (picked?.item !== undefined) await openItem(picked.item);
-  };
+async function pickCandidate(
+  deps: OpenReferenceDeps,
+  items: readonly Item[],
+  truncated: boolean,
+): Promise<void> {
+  const rows: CandidatePick[] = items.map((item) => ({
+    label: `${item.title} · ${item.service} · ${item.type}`,
+    item,
+  }));
+  // A separator: shown, never selectable.
+  if (truncated) rows.push({ label: MORE_MATCHES, kind: -1 });
+  const picked = await deps.window.showQuickPick(rows, {
+    placeHolder: "Several indexed items match — pick one",
+    matchOnDescription: true,
+  });
+  if (picked?.item !== undefined) await openItem(deps, picked.item);
+}
 
-  const fetchThenOpen = async (url: string): Promise<void> => {
-    const client = deps.client();
-    if (client === undefined) {
-      void deps.window.showWarningMessage(NOT_CONNECTED);
-      return;
-    }
-    const fetched = await attempt(FETCH_VERB, () =>
-      Promise.resolve(
-        deps.window.withProgress(
-          { location: PROGRESS_LOCATION_NOTIFICATION, title: "Fetching…" },
-          () => client.itemsFetch(url),
-        ),
+async function fetchThenOpen(deps: OpenReferenceDeps, url: string): Promise<void> {
+  const client = deps.client();
+  if (client === undefined) {
+    void deps.window.showWarningMessage(NOT_CONNECTED);
+    return;
+  }
+  const fetched = await attempt(deps, FETCH_VERB, () =>
+    Promise.resolve(
+      deps.window.withProgress(
+        { location: PROGRESS_LOCATION_NOTIFICATION, title: "Fetching…" },
+        () => client.itemsFetch(url),
       ),
-    );
-    if (fetched === undefined) return;
-    if (fetched.status !== "indexed") {
-      void info(fetchMissText(fetched));
-      return;
-    }
-    const again = await attempt(RESOLVE_VERB, () => client.itemsResolveUrl(url));
-    if (again === undefined) return;
-    if (again.found) await openItem(again.item);
-    else await offerBrowser(NOT_INDEXED, url);
-  };
+    ),
+  );
+  if (fetched === undefined) return;
+  if (fetched.status !== "indexed") {
+    void info(deps, fetchMissText(fetched));
+    return;
+  }
+  const again = await attempt(deps, RESOLVE_VERB, () => client.itemsResolveUrl(url));
+  if (again === undefined) return;
+  if (again.found) await openItem(deps, again.item);
+  else await offerBrowser(deps, NOT_INDEXED, url);
+}
 
-  const resolveUrl = async (client: ReferenceClient, url: string): Promise<void> => {
-    const r = await attempt(RESOLVE_VERB, () => client.itemsResolveUrl(url));
-    if (r === undefined) return;
-    if (r.found) {
-      await openItem(r.item);
-      return;
-    }
-    if (r.reason === "ambiguous") {
-      if (r.candidates.length > 0) await pickCandidate(r.candidates, r.truncated);
-      else await offerBrowser(TOO_MANY, url);
-      return;
-    }
-    if (r.reason === "not_indexed" && r.fetchable) {
-      const choice = await info(`${NOT_INDEXED} ${FETCH_NOTE}`, FETCH_NOW);
-      if (choice === FETCH_NOW) await fetchThenOpen(url);
-      return;
-    }
-    await offerBrowser(NOT_INDEXED, url);
-  };
+async function resolveUrl(
+  deps: OpenReferenceDeps,
+  client: ReferenceClient,
+  url: string,
+): Promise<void> {
+  const r = await attempt(deps, RESOLVE_VERB, () => client.itemsResolveUrl(url));
+  if (r === undefined) return;
+  if (r.found) {
+    await openItem(deps, r.item);
+    return;
+  }
+  if (r.reason === "ambiguous") {
+    if (r.candidates.length > 0) await pickCandidate(deps, r.candidates, r.truncated);
+    else await offerBrowser(deps, TOO_MANY, url);
+    return;
+  }
+  if (r.reason === "not_indexed" && r.fetchable) {
+    const choice = await info(deps, `${NOT_INDEXED} ${FETCH_NOTE}`, FETCH_NOW);
+    if (choice === FETCH_NOW) await fetchThenOpen(deps, url);
+    return;
+  }
+  await offerBrowser(deps, NOT_INDEXED, url);
+}
 
-  const resolveNumber = async (
-    client: ReferenceClient,
-    n: number,
-    forge: ReferenceForge,
-    refRepo: string | undefined,
-  ): Promise<void> => {
-    // A cross-repo reference names its own repository; the remote supplies the rest.
-    const repo = refRepo ?? forge.repo;
-    const r = await attempt(RESOLVE_VERB, () =>
-      client.itemsResolveRef({ number: n, service: forge.service, repo, type: "pr" }),
-    );
-    if (r === undefined) return;
-    const forgeUrl = forgeItemUrl({ host: forge.host, service: forge.service, repo }, n);
-    if (r.found) {
-      // A placeholder the Gateway indexed with no link (12.7.4 holds PRs as
-      // title "PR #172", url null) still names a PR in a known repository, so
-      // the forge's own address for it is the link to open.
-      const safe = r.match.url === null ? safeExternalUrl(forgeUrl) : undefined;
-      if (safe !== undefined) {
-        await deps.openExternalUrl(safe);
-        return;
-      }
-      await openItem(r.match);
+async function resolveNumber(
+  deps: OpenReferenceDeps,
+  client: ReferenceClient,
+  n: number,
+  forge: ReferenceForge,
+  refRepo: string | undefined,
+): Promise<void> {
+  // A cross-repo reference names its own repository; the remote supplies the rest.
+  const repo = refRepo ?? forge.repo;
+  const r = await attempt(deps, RESOLVE_VERB, () =>
+    client.itemsResolveRef({ number: n, service: forge.service, repo, type: "pr" }),
+  );
+  if (r === undefined) return;
+  const forgeUrl = forgeItemUrl({ host: forge.host, service: forge.service, repo }, n);
+  if (r.found) {
+    // A placeholder the Gateway indexed with no link (12.7.4 holds PRs as
+    // title "PR #172", url null) still names a PR in a known repository, so
+    // the forge's own address for it is the link to open.
+    const safe = r.match.url === null ? safeExternalUrl(forgeUrl) : undefined;
+    if (safe !== undefined) {
+      await deps.openExternalUrl(safe);
       return;
     }
-    // In the forge's own words: GitLab calls it a merge request, written !n.
-    const what = forge.service === "gitlab" ? `merge request !${n}` : `pull request #${n}`;
-    await offerBrowser(`No ${what} in the local index for ${repo}.`, forgeUrl);
-  };
+    await openItem(deps, r.match);
+    return;
+  }
+  // In the forge's own words: GitLab calls it a merge request, written !n.
+  const what = forge.service === "gitlab" ? `merge request !${n}` : `pull request #${n}`;
+  await offerBrowser(deps, `No ${what} in the local index for ${repo}.`, forgeUrl);
+}
 
-  const referenceIn = (editor: TextEditorLike, ctx: ReferenceContext): Reference | undefined => {
-    if (!editor.selection.isEmpty) {
-      return parseReferenceText(editor.document.getText(editor.selection), ctx);
-    }
-    const { line, character } = editor.selection.active;
-    return findReferenceAt(editor.document.lineAt(line).text, character, ctx);
-  };
+function referenceIn(editor: TextEditorLike, ctx: ReferenceContext): Reference | undefined {
+  if (!editor.selection.isEmpty) {
+    return parseReferenceText(editor.document.getText(editor.selection), ctx);
+  }
+  const { line, character } = editor.selection.active;
+  return findReferenceAt(editor.document.lineAt(line).text, character, ctx);
+}
 
-  return async () => {
-    const client = deps.client();
-    if (client === undefined) {
-      void deps.window.showWarningMessage(NOT_CONNECTED);
-      return;
-    }
-    const editor = deps.activeEditor();
-    if (editor === undefined) {
-      void info(NO_REFERENCE);
-      return;
-    }
-    // Only a file on disk has a repository, and so a remote.
-    const forge =
-      editor.document.uri.scheme === "file"
-        ? await deps.forgeFor(editor.document.fileName)
-        : undefined;
-    const kind = forgeKind(forge);
-    const ref = referenceIn(editor, { languageId: editor.document.languageId, forge: kind });
-    if (ref === undefined) {
-      void info(NO_REFERENCE);
-      return;
-    }
-    if (ref.kind === "url") {
-      await resolveUrl(client, ref.url);
-      return;
-    }
-    if (forge === undefined || (kind !== "github" && kind !== "gitlab")) {
-      void info(NO_REMOTE);
-      return;
-    }
-    await resolveNumber(client, ref.n, forge, ref.repo);
-  };
+async function openReferenced(deps: OpenReferenceDeps): Promise<void> {
+  const client = deps.client();
+  if (client === undefined) {
+    void deps.window.showWarningMessage(NOT_CONNECTED);
+    return;
+  }
+  const editor = deps.activeEditor();
+  if (editor === undefined) {
+    void info(deps, NO_REFERENCE);
+    return;
+  }
+  // Only a file on disk has a repository, and so a remote.
+  const forge =
+    editor.document.uri.scheme === "file"
+      ? await deps.forgeFor(editor.document.fileName)
+      : undefined;
+  const kind = forgeKind(forge);
+  const ref = referenceIn(editor, { languageId: editor.document.languageId, forge: kind });
+  if (ref === undefined) {
+    void info(deps, NO_REFERENCE);
+    return;
+  }
+  if (ref.kind === "url") {
+    await resolveUrl(deps, client, ref.url);
+    return;
+  }
+  if (forge === undefined || (kind !== "github" && kind !== "gitlab")) {
+    void info(deps, NO_REMOTE);
+    return;
+  }
+  await resolveNumber(deps, client, ref.n, forge, ref.repo);
+}
+
+export function createOpenReference(deps: OpenReferenceDeps): () => Promise<void> {
+  return () => openReferenced(deps);
 }

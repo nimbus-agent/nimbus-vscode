@@ -1,14 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import type { AskStreamHandle, AskStreamOptions, StreamEvent } from "@nimbus-dev/client";
+import type { AskStreamHandle, AskStreamOptions } from "@nimbus-dev/client";
 
 import { errMsg, type Logger } from "../logging.js";
-import {
-  type AttachedContext,
-  type Attachment,
-  buildAttachedContext,
-  type ResolvedAttachment,
-} from "./attachments.js";
+import type { Attachment } from "./attachments.js";
+import { createAttachmentTray } from "./chat-controller/attachment-tray.js";
+import { consumeStream } from "./chat-controller/stream.js";
 import type { ChatPanel } from "./chat-panel.js";
 import type { ExtensionToWebview } from "./chat-protocol.js";
 import type { SessionStore } from "./session-store.js";
@@ -72,22 +69,6 @@ function buildAskStreamOptions(
   return opts;
 }
 
-function buildSubTaskMessage(ev: {
-  subTaskId: string;
-  status: string;
-  progress?: number;
-}): ExtensionToWebview {
-  if (typeof ev.progress === "number") {
-    return {
-      type: "subTask",
-      subTaskId: ev.subTaskId,
-      status: ev.status,
-      progress: ev.progress,
-    };
-  }
-  return { type: "subTask", subTaskId: ev.subTaskId, status: ev.status };
-}
-
 async function persistSessionId(
   sessionStore: ChatControllerDeps["sessionStore"],
   sessionId: string,
@@ -111,69 +92,15 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
   // switched away from, and a started stream invalidates a pending hydrate.
   let generation = 0;
 
-  // Session-scoped, not turn-scoped: "now explain the other half" is the normal
-  // second question, so a turn must not consume its own context.
-  const attached = new Map<string, Attachment>();
-  let attachSeq = 0;
-
   const post = (m: ExtensionToWebview): void => {
     void deps.panel.postMessage(m);
   };
 
-  // The one place a ResolvedAttachment becomes a wire chip, shared by the
-  // "attachments" (with id) and "turnAttachments" (without) posts below, so
-  // there is exactly one mapping to keep in sync with AttachmentOutcome.
-  const wireChipFields = (
-    c: ResolvedAttachment,
-  ): {
-    label: string;
-    detail: string;
-    state: ResolvedAttachment["outcome"]["state"];
-    chars: number;
-  } => ({
-    label: c.label,
-    detail: c.detail,
-    state: c.outcome.state,
-    chars: c.outcome.state === "refused" ? 0 : c.outcome.chars,
+  const tray = createAttachmentTray({
+    post,
+    readFile: deps.readFile,
+    onChanged: () => deps.onAttachmentsChanged?.(),
   });
-
-  // Posts an "attachments" message from an ALREADY-BUILT AttachedContext, so a
-  // caller that just resolved `built` for the prompt can reuse that exact
-  // traversal for the preview instead of triggering a second, possibly
-  // divergent read of the same files. `entries` must be the same
-  // attached-map snapshot `built` was built from (same order), since the id
-  // lookup below zips by identity against it.
-  const postAttachmentsFrom = (
-    built: AttachedContext,
-    entries: ReadonlyArray<readonly [string, Attachment]>,
-    provisional: boolean,
-  ): void => {
-    // Zip by IDENTITY, not by index. Index alignment holds only while
-    // buildAttachedContext returns exactly one chip per input in order — true
-    // today, and a silent mis-mapping tomorrow if it ever filters. A chip whose
-    // id belongs to a different attachment means the remove button deletes the
-    // wrong one, which is the kind of bug nobody suspects the zip for.
-    post({
-      type: "attachments",
-      provisional,
-      totalChars: built.totalChars,
-      chips: built.chips.map((c) => ({
-        id: entries.find(([, a]) => a === c.attachment)?.[0] ?? "",
-        ...wireChipFields(c),
-      })),
-    });
-  };
-
-  // Attach/detach have no already-built context to reuse: build one from the
-  // live attachment set and post it.
-  const postAttachments = (provisional: boolean): void => {
-    const entries = [...attached.entries()];
-    const built = buildAttachedContext(
-      entries.map(([, a]) => a),
-      deps.readFile,
-    );
-    postAttachmentsFrom(built, entries, provisional);
-  };
 
   const hydrate = async (sessionId: string, limit: number): Promise<void> => {
     const gen = generation;
@@ -187,65 +114,6 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       if (superseded()) return;
       post({ type: "emptyState", sub: "no-transcript" });
     }
-  };
-
-  const handleEvent = async (ev: StreamEvent, handle: AskStreamHandle): Promise<boolean> => {
-    if (active !== handle) return true;
-    if (ev.type === "token") {
-      post({ type: "token", text: ev.text });
-      return false;
-    }
-    if (ev.type === "subTaskProgress") {
-      post(buildSubTaskMessage(ev));
-      return false;
-    }
-    if (ev.type === "hitlBatch") {
-      post({
-        type: "hitlInline",
-        requestId: ev.requestId,
-        prompt: ev.prompt,
-        details: ev.details,
-      });
-      return false;
-    }
-    if (ev.type === "done") {
-      post({ type: "done", reply: ev.reply, sessionId: ev.sessionId });
-      // Only persist when this stream is still the active one — a concurrent
-      // resume()/stop()/newConversation() may have superseded it, and a late
-      // "done" must not clobber the session they switched to.
-      if (
-        ev.sessionId.length > 0 &&
-        active === handle &&
-        ev.sessionId !== deps.sessionStore.get()
-      ) {
-        await deps.sessionStore.set(ev.sessionId);
-      }
-      return true;
-    }
-    if (ev.type === "error") {
-      post({ type: "error", message: ev.message });
-      deps.log.error(`Stream error: ${ev.code}: ${ev.message}`);
-      return true;
-    }
-    return false;
-  };
-
-  // Consume the stream: register it for HITL on the first event, dispatch each
-  // event via handleEvent, and report whether any content arrived (a stream that
-  // ends with none produced no answer). Extracted from start() to keep that
-  // function's cognitive complexity in bounds.
-  const consumeStream = async (handle: AskStreamHandle): Promise<boolean> => {
-    let sawContent = false;
-    let registered = false;
-    for await (const ev of handle) {
-      if (ev.type !== "done") sawContent = true;
-      if (!registered && handle.streamId.length > 0) {
-        deps.registerStreamWithHitl(handle.streamId);
-        registered = true;
-      }
-      if (await handleEvent(ev, handle)) break;
-    }
-    return sawContent;
   };
 
   // Leaving the current conversation — for "New conversation" and for resuming
@@ -267,9 +135,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
   // nothing to wait for moves straight on, without an extra await tick that
   // would shift when its follow-up hydrate starts.
   const leaveConversation = (): Promise<void> | undefined => {
-    attached.clear();
-    postAttachments(true);
-    deps.onAttachmentsChanged?.();
+    tray.clear();
     generation += 1;
     if (active === undefined) return undefined;
     const handle = active;
@@ -292,46 +158,17 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       const stored = deps.sessionStore.get();
       const sessionId = stored ?? (deps.newSessionId ?? randomUUID)();
       const opts = buildAskStreamOptions(sessionId, deps.agent);
-      // Resolve now, not at attach time, so a file edited since attaching sends
-      // what the user is actually looking at. The manifest is posted BEFORE the
-      // request goes out: the composer is this surface's pre-flight preview, so
-      // it must show the resolved bytes rather than a stale estimate.
-      //
-      // ONE traversal for the prompt, the resolved-chip post, the permanent
-      // turn record, and the provisional-chip post below — reusing `built`
-      // and `entries` throughout (nothing attaches/detaches synchronously in
-      // between) is what keeps the chips from drifting from the bytes that
-      // actually leave: a second call to buildAttachedContext here could
-      // re-read a file that changed between the two reads.
-      const entries = [...attached.entries()];
-      const built = buildAttachedContext(
-        entries.map(([, a]) => a),
-        deps.readFile,
-      );
-      if (built.chips.length > 0) {
-        postAttachmentsFrom(built, entries, false);
-        post({
-          type: "turnAttachments",
-          chips: built.chips.map(wireChipFields),
-        });
-      }
-      const prompt = built.blocks.length > 0 ? `${built.blocks}\n${input}` : input;
-      // The resolved numbers belong to the turn just sent, and the turn keeps
-      // them. For the composer they are already history: the attachments carry
-      // into the follow-up, where they will be re-read, so anything shown now
-      // is an estimate again. Posting this here rather than on stream-end keeps
-      // it in the same tick as the send, so the chips never visibly flicker.
-      if (built.chips.length > 0) postAttachmentsFrom(built, entries, true);
+      const turn = tray.send(input);
       let handle: AskStreamHandle;
       try {
-        handle = deps.client.askStream(prompt, opts);
+        handle = deps.client.askStream(turn.prompt, opts);
       } catch (e) {
         deps.log.error(`ask: askStream failed to start: ${errMsg(e)}`);
         // The turn manifest above was posted BEFORE this call so the resolved
         // preview would reach the webview ahead of the request — but the
         // request never actually left. Retract it, or the transcript ends up
         // claiming attachments were sent on a turn that never started.
-        if (built.chips.length > 0) {
+        if (turn.posted) {
           post({ type: "turnAttachmentsFailed" });
         }
         post({ type: "userMessage", text: input });
@@ -352,7 +189,10 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       }
       post({ type: "userMessage", text: input });
       try {
-        const sawContent = await consumeStream(handle);
+        const sawContent = await consumeStream(
+          { deps, post, isCurrent: () => active === handle },
+          handle,
+        );
         // A stream that ends without any token/error/HITL event produced no
         // answer — common when the Gateway has no working LLM provider. An
         // empty assistant bubble tells the user nothing, so say so explicitly.
@@ -421,33 +261,8 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       await hydrate(sessionId, limit);
     },
     isStreaming: () => active !== undefined,
-    attach(attachment): boolean {
-      for (const existing of attached.values()) {
-        if (
-          (attachment.kind === "file" &&
-            existing.kind === "file" &&
-            existing.path === attachment.path) ||
-          (attachment.kind === "index" &&
-            existing.kind === "index" &&
-            existing.itemId === attachment.itemId)
-        ) {
-          return false;
-        }
-      }
-      attachSeq += 1;
-      attached.set(`a${attachSeq}`, attachment);
-      postAttachments(true);
-      deps.onAttachmentsChanged?.();
-      return true;
-    },
-    detach(id): void {
-      // An unknown id changes nothing, so it posts nothing and fires no hook.
-      if (!attached.delete(id)) return;
-      postAttachments(true);
-      deps.onAttachmentsChanged?.();
-    },
-    attachments(): readonly Attachment[] {
-      return [...attached.values()];
-    },
+    attach: (attachment) => tray.attach(attachment),
+    detach: (id) => tray.detach(id),
+    attachments: () => tray.attachments(),
   };
 }
