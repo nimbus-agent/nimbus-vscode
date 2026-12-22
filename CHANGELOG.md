@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.34.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.33.0...v0.34.0) (2026-12-22)
+
+
+### Features
+
+* **approvals:** re-read the queue when the Gateway says it changed ([#233](https://github.com/nimbus-agent/nimbus-vscode/issues/233)) ([609b4da](https://github.com/nimbus-agent/nimbus-vscode/commit/609b4dacd55f6768d5a0f487cf08ba2255015157))
+* Share a Session… and record-tab remediation proposals (Gateway 12.13.0) ([#228](https://github.com/nimbus-agent/nimbus-vscode/issues/228)) ([8c537d8](https://github.com/nimbus-agent/nimbus-vscode/commit/8c537d8c875270ef0c75ae155401454c23c72a40))
+* **tour:** aim the tour's code steps at the folder open here ([#232](https://github.com/nimbus-agent/nimbus-vscode/issues/232)) ([81f6775](https://github.com/nimbus-agent/nimbus-vscode/commit/81f6775b5645d07a72fefe5f84a2154f0abbac2a))
+
+
+### Bug Fixes
+
+* **ask:** keep the Attach Context picker open while the Ask panel loads ([#225](https://github.com/nimbus-agent/nimbus-vscode/issues/225)) ([2eaaef1](https://github.com/nimbus-agent/nimbus-vscode/commit/2eaaef1a8ef052799ee0a80b13ca5696b6651431))
+
 ## [0.33.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.32.0...v0.33.0) (2026-12-21)
 
 
