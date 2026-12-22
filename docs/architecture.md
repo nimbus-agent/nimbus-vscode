@@ -3025,8 +3025,8 @@ touches a terminal (`createTerminal`, `sendText`).
 - **Read, never run.** The editor never calls `briefing.runNow` (owner ruling
   2026-12-15): it composes and stores a new run and may raise a desktop
   notification. The client does not type it, `BriefingClientLike` has no slot
-  for it, and the choke-point test fails if either spelling of the name
-  appears anywhere in `src/`. The tab ends with `nimbus briefing now` as text to
+  for it, and `test/unit/egress-choke-point-features.test.ts` fails if either
+  spelling of the name appears anywhere in `src/`. The tab ends with `nimbus briefing now` as text to
   run at the terminal and says why the editor does not run it.
 - **Nothing polls.** Each command reads when run. There is no timer, focus
   listener, chip or context-panel signal, and no `briefing.ready` listener:
