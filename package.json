@@ -651,6 +651,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.shareSession",
+        "title": "Share a Session…",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.verifyShareFile",
         "title": "Verify a Share File",
         "category": "Nimbus"
@@ -1039,6 +1044,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "nimbus.shareSession",
+          "when": "nimbus.connected"
+        },
         {
           "command": "nimbus.saveWorkflowFromEditor",
           "when": "editorIsOpen"
@@ -1435,6 +1444,11 @@
           "command": "nimbus.showToolCalls",
           "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
           "group": "2_view@3"
+        },
+        {
+          "command": "nimbus.shareSession",
+          "when": "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
+          "group": "2_share@1"
         },
         {
           "command": "nimbus.clearSession",

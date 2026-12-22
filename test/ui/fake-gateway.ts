@@ -33,6 +33,12 @@ import {
 //                        (tagged with that streamId) in the same tick, since
 //                        the client registers its notification handlers
 //                        before sending the request.
+//   - share.create      -> holds its response open and sends
+//                        `share.approvalRequest` to the caller only, as
+//                        Gateway 12.13.0 does; `share.approvalRespond` settles
+//                        it `ok` (approved) or `rejected`, and a watchdog
+//                        settles it `rejected` after 130 s, like the
+//                        Gateway's own 120 s prompt.
 
 export interface RecordedRequest {
   method: string;
@@ -65,6 +71,16 @@ function newSocketPath(): string {
   return process.platform === "win32" ? `\\\\.\\pipe\\${name}` : join(tmpdir(), `${name}.sock`);
 }
 
+/** The one session `session.list` answers with; *Share a Session…* picks it. */
+export const SHARE_SESSION = {
+  sessionId: "s-share",
+  lastWriteAt: 1_700_000_000_000,
+  chunkCount: 2,
+  title: "UI share session",
+  pinned: false,
+  pinnedAt: null,
+};
+
 const CANNED: Record<string, unknown> = {
   "agents.whyPeek": WHY_PEEK,
   searchRanked: [],
@@ -73,7 +89,29 @@ const CANNED: Record<string, unknown> = {
   "egress.head": { head: "0".repeat(64), count: 0 },
   queryItems: [],
   "workflow.list": { workflows: WORKFLOWS },
+  // 12.13.0: the editor's share create and record-tab proposals switch on here.
+  "diag.getVersion": { version: "12.13.0", commit: null, buildId: null, uptimeMs: 1 },
+  "session.list": { sessions: [SHARE_SESSION] },
+  "incident.proposals": {
+    recordId: "inc_0123456789abcdef",
+    version: 1,
+    advisory: false,
+    proposals: [],
+    unavailable: [],
+    derived: [],
+  },
 };
+
+/** How long a held `share.create` waits for an answer before it is declined. */
+const SHARE_WATCHDOG_MS = 130_000;
+/** The content hash a fake share is signed with. */
+export const FAKE_SHARE_HASH = "ab".repeat(32);
+
+interface PendingShare {
+  readonly sock: net.Socket;
+  readonly id: number | string | null;
+  timer: ReturnType<typeof setTimeout>;
+}
 
 /**
  * How long a real run waits for a `workflow.cancel` before settling itself.
@@ -110,6 +148,8 @@ export function createFakeGateway(): FakeGateway {
   let server: net.Server | undefined;
 
   const pendingRuns = new Map<string, PendingRun>();
+  const pendingShares = new Map<string, PendingShare>();
+  let shareSeq = 0;
 
   const send = (sock: net.Socket, msg: unknown): void => {
     sock.write(`${JSON.stringify(msg)}\n`);
@@ -140,6 +180,57 @@ export function createFakeGateway(): FakeGateway {
   // then.
   const settleAllRuns = (): void => {
     for (const run of [...pendingRuns.values()]) settleRun(run, CANCELLED_RUN_RESULT);
+  };
+
+  const settleShare = (requestId: string, result: unknown): boolean => {
+    const share = pendingShares.get(requestId);
+    if (share === undefined) return false;
+    pendingShares.delete(requestId);
+    clearTimeout(share.timer);
+    send(share.sock, { jsonrpc: "2.0", id: share.id, result });
+    return true;
+  };
+
+  const settleAllShares = (): void => {
+    for (const requestId of [...pendingShares.keys()])
+      settleShare(requestId, { status: "rejected" });
+  };
+
+  // The consent request goes to the connection that asked, carrying the
+  // destination the editor matches on: the sent path, or null for keep only.
+  const startShare = (sock: net.Socket, id: number | string | null, params: unknown): void => {
+    shareSeq += 1;
+    const requestId = `shr-${shareSeq}`;
+    const sink = (params as { sink?: { path?: unknown } } | null)?.sink;
+    const share: PendingShare = {
+      sock,
+      id,
+      timer: setTimeout(() => settleShare(requestId, { status: "rejected" }), SHARE_WATCHDOG_MS),
+    };
+    pendingShares.set(requestId, share);
+    send(sock, {
+      jsonrpc: "2.0",
+      method: "share.approvalRequest",
+      params: {
+        requestId,
+        sessionId: str(params, "sessionId") ?? "",
+        kind: str(params, "kind") ?? "transcript",
+        preview: { turns: [{ role: "user", text: "hello from the UI suite" }] },
+        redactionSet: ["email"],
+        sink: "file",
+        destination: typeof sink?.path === "string" ? sink.path : null,
+      },
+    });
+  };
+
+  const answerShare = (sock: net.Socket, id: number | string | null, params: unknown): void => {
+    const requestId = str(params, "requestId") ?? "";
+    const approved = (params as { approved?: unknown } | null)?.approved === true;
+    const matched = settleShare(
+      requestId,
+      approved ? { status: "ok", contentHash: FAKE_SHARE_HASH } : { status: "rejected" },
+    );
+    send(sock, { jsonrpc: "2.0", id, result: { matched } });
   };
 
   const startRun = (sock: net.Socket, id: number | string | null, params: unknown): void => {
@@ -253,6 +344,14 @@ export function createFakeGateway(): FakeGateway {
       cancelRun(sock, id, req.params);
       return;
     }
+    if (method === "share.create") {
+      startShare(sock, id, req.params);
+      return;
+    }
+    if (method === "share.approvalRespond") {
+      answerShare(sock, id, req.params);
+      return;
+    }
 
     // The Ask panel's one Gateway round trip: mint a streamId, answer the
     // RPC, then emit exactly the notifications createAskStream listens for —
@@ -319,6 +418,7 @@ export function createFakeGateway(): FakeGateway {
         // Before the sockets go: an outstanding run's watchdog timer would
         // otherwise hold the runner's event loop open past process exit.
         settleAllRuns();
+        settleAllShares();
         for (const sock of sockets) sock.destroy();
         sockets.clear();
         if (server === undefined) return resolve();
@@ -342,6 +442,7 @@ export function createFakeGateway(): FakeGateway {
       // A case that failed mid-run leaves a held request behind; answering it
       // here keeps its error out of the NEXT case.
       settleAllRuns();
+      settleAllShares();
     },
   };
 }

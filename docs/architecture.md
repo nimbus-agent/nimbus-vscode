@@ -2516,20 +2516,51 @@ owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
 A session can become a signed share — its transcript or tool-call recipe,
 redacted, approved by the owner, signed by the Gateway, and written to a file,
 POSTed to the configured HTTP sink, or sent to a federation peer. The editor
-reads shares and verifies share files (`src/share/`); it does not create one.
+reads shares, verifies share files, and on Gateway 12.13.0 or later creates one
+(`src/share/`).
 
-- **Creating is not offered.** The roadmap planned `share.create` from the
-  editor behind the pre-flight gate. The call blocks on the owner's consent,
-  which arrives as `share.approvalRequest` (not typed by the client) and is
-  answered by `share.approvalRespond` (deliberately not typed, since the Gateway
-  does not gate it by connection kind). The first design kept creation at the
-  terminal instead, typing `nimbus share create …` for the user; the final
-  review read the 12.7.4 binaries and found the CLI and the desktop app listen
-  for no share consent either, so the command would wait out the Gateway's
-  120 s owner prompt and come back rejected — and a relative `--out` resolves
-  against the Gateway process's directory, not the terminal's. A command that
-  cannot succeed is not shipped; creating a share waits on the Gateway and
-  client asks in `docs/ROADMAP.md`.
+- **Creating waited on the Gateway.** On 12.7.4 `share.create` blocked on an
+  owner consent that the Gateway broadcast to every connection and that neither
+  the editor, the CLI nor the desktop app answered, so a create waited out the
+  120 s prompt and came back rejected; and `share.approvalRespond` took an
+  answer from any connection. Nimbus#2483 (12.13.0) sends the request only to
+  the connection that asked, lets an editor answer only its own, and requires
+  an absolute file path; client 0.28.0 types the request and drops one from an
+  older Gateway, which carries no `destination`. *Share a Session…* is offered
+  only from 12.13.0 (`src/gateway-version.ts`: `diagGetVersion` once per client
+  object, 3 s, a failure not cached, a prerelease or unparsable version counted
+  as older).
+- **It answers only its own request, even though the Gateway also checks.** A
+  request matches when it arrives while this window's create is in flight and
+  its session, kind, `file` sink and destination (the sent path, compared
+  case-insensitively on Windows, or `null` for *keep only*) equal what was sent;
+  only the first match is asked about, and any other request is never answered.
+  The Gateway's ownership check is the second line, not the only one.
+- **No late approval.** An answer is sent only while the create has not settled
+  and the live client is still the one that sent it — checked at the answer, and
+  again after *Show full preview*'s tab opens and before its second prompt. The
+  create waits 150 s, past the Gateway's 120 s prompt, because the client's
+  default 30 s would give up while an approval could still sign and write.
+- **One at a time.** The lock is taken before the first pick and held until the
+  call has settled and the modal has closed, so a second window prompt never
+  stacks behind the first.
+- **The modal is the preview.** It reaches no model, so it is outside the
+  pre-flight gate; the Gateway's own consent shows the exact redacted body it
+  will sign: the destination, the redaction set **counted**, the expiry, and
+  1,500 characters of the body's string leaves, addresses replaced before the
+  cut, the walk stopping at the cut. *Show full preview* is a fenced JSON tab,
+  then a non-modal *Share* / *Don't share*; Cancel declines.
+- **Only a file, or nothing.** The `peer` and `http` sinks reach outward and
+  stay at the terminal for now. The save dialog's name is the title with path
+  characters removed and `..` collapsed, `session` for an address; a non-`file:`
+  location is refused. *Keep it in Nimbus only* signs and stores it and writes
+  nowhere.
+- **Fixed sentences.** `{ matched: false }`, a failed answer, a rejection (with
+  *never reached the editor* when no request came), a `-32602`, the
+  forbidden-client refusal (by `data.code` or the message prefix), and any other
+  error — which may come after the share was already signed, so it points at
+  *Show My Shares* — each read one sentence; no Gateway message is shown or
+  logged. A failure after the connection changed says that and latches nothing.
 - **Verify sends bytes, never a path.** `share.verify` would read a path or fetch
   a URL on the Gateway's side. The seam types only `{ bytesB64 }`; the editor
   reads the saved file (at most 2 MB) and says when the editor holds unsaved
@@ -2542,7 +2573,7 @@ reads shares and verifies share files (`src/share/`); it does not create one.
   signing key that differs from the claimed origin key is called out.
 - **Not used:** replay (it runs the share's tool calls against the owner's
   connectors), prune (deletes), the public key (creates a keypair on its first
-  call).
+  call). Creating and the consent are named only in `create-client.ts`.
 
 ### Browsing extensions
 
@@ -2816,6 +2847,31 @@ Two more reads (client 0.27.0), both local state and no model, so outside the ga
   containment checks. The refusals are classified in the debt command itself and
   latch only debt: `ERR_DEBT_UNAVAILABLE` information, `ERR_INCIDENT_FORBIDDEN_CLIENT`
   and `-32601` warnings.
+
+### Remediation proposals in the record tab
+
+`incident.proposals` stored each proposal as it listed it, so until 12.13.0 the
+editor never called it and the record tab showed only the
+`nimbus incident remediate` lines. Nimbus#2483 added `store: false` (and makes an
+editor's call never store); the record tab now lists the proposals on 12.13.0 or
+later, read with exactly `{ id, store: false }` — the version gate and the flag
+both, so neither alone stands between opening a tab and a write. A result with no
+`derived` list means the Gateway stored them anyway (the gate was wrong); the tab
+says so and asks for an update rather than showing them.
+
+- The read runs only after `incidentGet` returned a record, in the same progress,
+  under a 30 s race with its timer cleared and a late rejection swallowed; a
+  failure is one sentence in the tab, never a notification, and `-32601` latches
+  the method until reconnect.
+- Three groups: *Stored* (newest first, with a `--pick <prp_id> --dry-run` line
+  for a well-formed id), *Not stored yet* (what running `remediate` would store;
+  no reversibility, which the Gateway does not derive — a Gateway ask), and *Could
+  not be proposed*; 50 rows each with *N more*; every Gateway string escaped with
+  addresses replaced, each input fenced JSON cut at 2,000.
+- The terminal section's wording switches to the `prp_` ids shown above; the
+  advisory sentence stays the tab's own, once.
+- The method is named only in `src/incidents/proposals-client.ts`, every call
+  there sends `{ id, store: false }`, and only `commands.ts` imports it.
 
 ## Your team and your day (PR 1)
 

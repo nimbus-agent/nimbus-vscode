@@ -200,8 +200,10 @@ import { createDeployCheckCache } from "./services/deploy-check.js";
 import { ownerSummary } from "./services/owners.js";
 import { repoUrn, servicesForRepo } from "./services/repo-urn.js";
 import { createSessionCommands } from "./sessions/commands.js";
+import { pickSession } from "./sessions/pick.js";
 import { createSettings } from "./settings.js";
 import { createShareCommands } from "./share/commands.js";
+import { createShareCreateCommands } from "./share/create-commands.js";
 import { shareFileFromArg } from "./share/file-arg.js";
 import { type Agent, parseAgents } from "./sidebar/agents.js";
 import { createAgentsView } from "./sidebar/agents-view.js";
@@ -2765,6 +2767,46 @@ export function activateWithDeps(
   register("nimbus.showShares", () => shareCommands.showShares());
   register("nimbus.showShareInbox", () => shareCommands.showInbox());
   register("nimbus.verifyShareFile", (arg) => shareCommands.verify(arg));
+  // Share a Session…: the editor starts a signed share and answers the
+  // Gateway's consent request for it, and only for it (Gateway 12.13.0).
+  const sessionShareCommands = createShareCreateCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    versionGate,
+    platform: process.platform,
+    defaultFolder: () => deps.workspace.workspaceFolders?.[0]?.uri.fsPath ?? homedir(),
+    // A native Save dialog, as createProofSaver uses; the path is only a default.
+    saveDialog: async ({ defaultPath, yaml }) =>
+      vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.file(defaultPath),
+        filters: yaml ? { YAML: ["yaml", "yml"] } : { JSON: ["json"] },
+      }),
+    confirm: (title, detail, ...buttons) =>
+      deps.window.showWarningMessage(title, { modal: true, detail }, ...buttons),
+    prompt: (message, ...buttons) => deps.window.showWarningMessage(message, {}, ...buttons),
+    fileExists: async (path) => {
+      try {
+        return (await nodeStat(path)).isFile();
+      } catch {
+        return false;
+      }
+    },
+    reveal: (path) => {
+      void deps.commands.executeCommand("revealFileInOS", vscode.Uri.file(path));
+    },
+    showShares: () => {
+      void shareCommands.showShares();
+    },
+    pickSession: (sessions) => pickSession(deps.window, sessions, Date.now()),
+    progress: (title, body) =>
+      Promise.resolve(
+        deps.window.withProgress({ location: PROGRESS_LOCATION_NOTIFICATION, title }, (progress) =>
+          body((message) => progress.report({ message })),
+        ),
+      ),
+  });
+  register("nimbus.shareSession", (arg) => sessionShareCommands.shareSession(arg));
   register("nimbus.showOncallHandoff", () => oncallCommands.showHandoff());
   register("nimbus.showOncallHandoffFor", () => oncallCommands.showHandoffFor());
 
