@@ -148,7 +148,8 @@ describe("renderNegotiate", () => {
     expect(out).toContain(UNRESOLVED_SELF);
     expect(UNRESOLVED_SELF).toContain("git config user.email");
     expect(UNRESOLVED_SELF).toContain("GitHub login");
-    expect(UNRESOLVED_SELF).toContain("me_person_id");
+    // Only Gateway 12.14.0 and later read the key for this brief.
+    expect(UNRESOLVED_SELF).toMatch(/me_person_id.*Gateway 12\.14\.0 or later/);
     expect(out).not.toContain("About:");
     expect(out).not.toContain("Identified by:");
     expect(out).not.toContain("Pull requests authored");
