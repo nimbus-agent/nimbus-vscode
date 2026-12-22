@@ -32,7 +32,7 @@ bun install
 | `bun run watch` | `build --watch` — rebuild on save |
 | `bun run check-bundle` | assert the bundle keeps `vscode` as its only external (run after `build`) |
 | `bun run check-vsix-contents` | assert the `.vsix` ships only allowlisted files (run after `build`) |
-| `bun run check-settings-docs` | assert every `nimbus.*` setting is documented, and that nothing documented has since been removed |
+| `bun run check-settings-docs` | assert every `nimbus.*` setting is documented, its section opening with the type and default, and that nothing documented has since been removed |
 | `bun run clean` | remove build artifacts |
 | `bun run package` | produce a `.vsix` via `vsce` (`--no-dependencies`) |
 

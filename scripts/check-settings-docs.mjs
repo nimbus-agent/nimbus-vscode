@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Guard against settings-doc drift: every `nimbus.*` configuration property the
 // extension contributes (package.json → contributes.configuration.properties)
-// must be documented in docs/settings.md AND listed in the README settings
-// table. This is the invariant that quietly broke when `nimbus.search.limit`
+// must be documented in docs/settings.md, in a section that opens with its type
+// and default, AND listed in the README settings table. This is the invariant that quietly broke when `nimbus.search.limit`
 // and `nimbus.agents` shipped without a docs update. CI runs it on every PR.
 //
 // It intentionally does NOT check command/view IDs (also under the nimbus.*
@@ -24,6 +24,11 @@ const settings = Object.keys(properties).filter((k) => k.startsWith("nimbus."));
 const settingsDoc = readFileSync("docs/settings.md", "utf8");
 const readme = readFileSync("README.md", "utf8");
 
+// Every `### ` section of docs/settings.md, heading line and body, ending at the
+// next heading of the same level or above so the last one does not take in the
+// "Example settings.json" section.
+const sections = settingsDoc.split(/^(?=#{1,3}\s)/m).filter((block) => /^###\s/.test(block));
+
 const failures = [];
 for (const key of settings) {
   // Require the setting in its documented *location*, not merely anywhere in the
@@ -33,6 +38,17 @@ for (const key of settings) {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (!new RegExp(`^###\\s+.*\`${escaped}\``, "m").test(settingsDoc)) {
     failures.push(`docs/settings.md is missing a section for: ${key}`);
+  } else {
+    // The heading exists, so its section must be found and open with the type
+    // and default. Fail closed: a heading with no section is a failure too.
+    const heading = new RegExp(`^###\\s+.*\`${escaped}\``);
+    const section = sections.find((block) => heading.test(block));
+    const body = section?.split(/\r?\n/).slice(1).join("\n").trimStart() ?? "";
+    if (!/^- \*\*Type:\*\* .+ · \*\*Default:\*\* \S/.test(body)) {
+      failures.push(
+        `docs/settings.md section for ${key} does not open with its "- **Type:** … · **Default:** …" bullet`,
+      );
+    }
   }
   if (!new RegExp(`^\\|.*\`${escaped}\`.*\\|`, "m").test(readme)) {
     failures.push(`README.md settings table is missing a row for: ${key}`);
@@ -65,7 +81,7 @@ if (failures.length > 0) {
   console.error("check-settings-docs: FAILED — settings and docs disagree:\n");
   for (const f of failures) console.error(`  - ${f}`);
   console.error(
-    "\nDocument each nimbus.* setting in docs/settings.md (a `### `nimbus.x`` section)\nand add it to the README settings table — and when a setting is renamed or\nremoved, delete both.",
+    "\nDocument each nimbus.* setting in docs/settings.md (a `### `nimbus.x`` section\nopening with a `- **Type:** … · **Default:** …` bullet) and add it to the\nREADME settings table — and when a setting is renamed or\nremoved, delete both.",
   );
   process.exit(1);
 }

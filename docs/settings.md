@@ -118,133 +118,146 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
 
 ### `nimbus.egress.showStatusBarBadge`
 
-`boolean` (default `true`). Shows a second status-bar item while connected: the egress ledger row count plus a `$(check)` that means *the ledger head was read successfully* — not a cryptographic verification. Click it to open the Egress view; run **Verify Egress Ledger** for the offline chain check. Set to `false` to hide the badge. Poll cadence follows [`nimbus.statusBarPollMs`](#nimbusstatusbarpollms).
+- **Type:** boolean · **Default:** `true`
+- Shows a second status-bar item while connected: the egress ledger row count plus a `$(check)` that means *the ledger head was read successfully* — not a cryptographic verification. Click it to open the Egress view; run **Verify Egress Ledger** for the offline chain check. Set to `false` to hide the badge. Poll cadence follows [`nimbus.statusBarPollMs`](#nimbusstatusbarpollms).
 
 ### `nimbus.briefs.showHoverBlame`
 
-`boolean` (default `true`). Hovering a line shows who last changed it, when, the commit subject, and any linked PR or ticket — with a **Why? →** link that opens the full `Why is this here?` brief for that exact line. Backed by `agents.whyPeek`, which is a synchronous git-and-index lookup: it carries no model call, so it is not routed through the pre-flight egress gate. It does fire one IPC request per mouse-rest (after a 150 ms settle, one in flight per file); set to `false` to turn it off. Requires the repo root to be indexed — run `nimbus init` — or the hover finds nothing and stays hidden.
+- **Type:** boolean · **Default:** `true`
+- Hovering a line shows who last changed it, when, the commit subject, and any linked PR or ticket — with a **Why? →** link that opens the full `Why is this here?` brief for that exact line. Backed by `agents.whyPeek`, which is a synchronous git-and-index lookup: it carries no model call, so it is not routed through the pre-flight egress gate. It does fire one IPC request per mouse-rest (after a 150 ms settle, one in flight per file); set to `false` to turn it off. Requires the repo root to be indexed — run `nimbus init` — or the hover finds nothing and stays hidden.
 
 ### `nimbus.flags.showHover`
 
-`boolean` (default `true`). Hovering a word that matches a feature-flag key the local index knows shows the flag's verdict (with the stale rules), its environments, when it last changed, and a link to the provider. Only keys the index returned are matched, for the services your repository declares in `nimbus.toml`; the flag list is read once per service per five minutes (`flags.list`) and `flags.show` runs only for a word that matched. Everything shown is provider data, so it is escaped and the hover carries no command links. Reads the local index only, so it is not routed through the pre-flight egress gate. Set to `false` to turn it off; the hover then does no work at all.
+- **Type:** boolean · **Default:** `true`
+- Hovering a word that matches a feature-flag key the local index knows shows the flag's verdict (with the stale rules), its environments, when it last changed, and a link to the provider. Only keys the index returned are matched, for the services your repository declares in `nimbus.toml`; the flag list is read once per service per five minutes (`flags.list`) and `flags.show` runs only for a word that matched. Everything shown is provider data, so it is escaped and the hover carries no command links. Reads the local index only, so it is not routed through the pre-flight egress gate. Set to `false` to turn it off; the hover then does no work at all.
 
 ### `nimbus.briefs.defaultNamespace`
 
-`string` (default `""`). Prefills the namespace prompt for **Safe to deploy?** (`agents.preflight`), which requires a namespace the extension has no way to derive. It is only a prefill: the prompt still appears and you still confirm it. Nimbus deliberately does not infer the namespace from the branch name or `package.json` — a wrong namespace does not error, it returns a confident `preflight` answer computed for something you never asked about. A namespace you have already typed in this workspace folder takes precedence over this setting.
+- **Type:** string · **Default:** `""`
+- Prefills the namespace prompt for **Safe to deploy?** (`agents.preflight`), which requires a namespace the extension has no way to derive. It is only a prefill: the prompt still appears and you still confirm it. Nimbus deliberately does not infer the namespace from the branch name or `package.json` — a wrong namespace does not error, it returns a confident `preflight` answer computed for something you never asked about. A namespace you have already typed in this workspace folder takes precedence over this setting.
 
 ### `nimbus.connectors.showUnconfigured`
 
-`boolean` (default `false`). Shows services in the **Connectors** view that have
-never been configured. `connector.listStatus` returns every service the Gateway
-knows about, not just the ones you set up — a real Gateway 7.1.0 returned 97, of
-which 74 had never been touched. Those rows carry `healthState:
-"not_configured"` and otherwise look ordinary (`status: "ok"`, a `lastSyncAt`
-that is only the scheduler ticking, zero items), so before this setting existed
-they drew a green tick indistinguishable from a connector that was genuinely
-working. None of them can be registered from the editor either — standing up a
-built-in connector is a CLI job — so they are hidden by default.
-
-Turn it on and they are listed **below** every configured connector, labelled
-`not configured` with a hollow icon, so a connector that needs attention is
-never pushed under rows that cannot be acted on. Nothing is reclassified: a
-connector that has genuinely synced keeps its real status either way, and one
-that is merely empty (`obsidian` with zero items, say) is configured and stays
-visible regardless of this setting.
+- **Type:** boolean · **Default:** `false`
+- Shows services in the **Connectors** view that have
+  never been configured. `connector.listStatus` returns every service the Gateway
+  knows about, not just the ones you set up — a real Gateway 7.1.0 returned 97, of
+  which 74 had never been touched. Those rows carry `healthState:
+  "not_configured"` and otherwise look ordinary (`status: "ok"`, a `lastSyncAt`
+  that is only the scheduler ticking, zero items), so before this setting existed
+  they drew a green tick indistinguishable from a connector that was genuinely
+  working. None of them can be registered from the editor either — standing up a
+  built-in connector is a CLI job — so they are hidden by default.
+- Turn it on and they are listed **below** every configured connector, labelled
+  `not configured` with a hollow icon, so a connector that needs attention is
+  never pushed under rows that cannot be acted on. Nothing is reclassified: a
+  connector that has genuinely synced keeps its real status either way, and one
+  that is merely empty (`obsidian` with zero items, say) is configured and stays
+  visible regardless of this setting.
 
 ### `nimbus.branch.showStatusBarItem`
 
-`boolean` (default `true`). Shows the latest CI run for the branch you are on as
-a status-bar item — `$(sync~spin) CI` while it runs, then `$(check)`, `$(error)`
-or `$(circle-slash)` (cancelled). Its tooltip names the run, its conclusion and
-how long ago the run last changed (*updated …*); clicking it opens the **Your Branch** view. It is
-hidden when the branch has no run in the local index, when the remote is not a
-forge Nimbus indexes, and while disconnected. Like the rest of *Your branch* it
-reads only the local index, so it is as fresh as the CI connector's last sync —
-**Sync Branch Now** asks for a fresh one.
+- **Type:** boolean · **Default:** `true`
+- Shows the latest CI run for the branch you are on as
+  a status-bar item — `$(sync~spin) CI` while it runs, then `$(check)`, `$(error)`
+  or `$(circle-slash)` (cancelled). Its tooltip names the run, its conclusion and
+  how long ago the run last changed (*updated …*); clicking it opens the **Your Branch** view. It is
+  hidden when the branch has no run in the local index, when the remote is not a
+  forge Nimbus indexes, and while disconnected. Like the rest of *Your branch* it
+  reads only the local index, so it is as fresh as the CI connector's last sync —
+  **Sync Branch Now** asks for a fresh one.
 
 ### `nimbus.branch.notifyBuildFinished`
 
-`boolean` (default `true`). Notifies when a CI run for the branch you are on
-reaches a final conclusion — passed, failed or cancelled — with *Open run* and,
-on a failure, *Show Your branch*. It fires only for a change the extension saw
-happen: a run that had already finished when the branch was first seen (at
-startup, after a branch switch, after a reconnect) never notifies, and an
-`unknown` conclusion never does. The message says how long ago the run was
-last updated, which can be well before it reached the editor, since a run is
-only seen once its connector has indexed it. Turning
-this off leaves the status-bar item and the view unchanged.
+- **Type:** boolean · **Default:** `true`
+- Notifies when a CI run for the branch you are on
+  reaches a final conclusion — passed, failed or cancelled — with *Open run* and,
+  on a failure, *Show Your branch*. It fires only for a change the extension saw
+  happen: a run that had already finished when the branch was first seen (at
+  startup, after a branch switch, after a reconnect) never notifies, and an
+  `unknown` conclusion never does. The message says how long ago the run was
+  last updated, which can be well before it reached the editor, since a run is
+  only seen once its connector has indexed it. Turning
+  this off leaves the status-bar item and the view unchanged.
 
 ### `nimbus.branch.forgeHosts`
 
-`object` (default `{}`). Maps extra git hosts to the forge they run, for GitHub
-Enterprise or self-hosted GitLab — for example
-`{ "git.example.com": "gitlab" }`. Values are `github`, `gitlab` or
-`bitbucket`; anything else is ignored. `github.com`, `gitlab.com` and
-`bitbucket.org` are recognised without it. A remote on a host neither list
-knows puts **Your Branch** in a *this remote's host isn't a forge Nimbus
-indexes* state with a link here, rather than an error. In an untrusted
-(Restricted Mode) workspace the workspace-level value is ignored, as for
-[`nimbus.socketPath`](#nimbussocketpath).
+- **Type:** object · **Default:** `{}`
+- Maps extra git hosts to the forge they run, for GitHub
+  Enterprise or self-hosted GitLab — for example
+  `{ "git.example.com": "gitlab" }`. Values are `github`, `gitlab` or
+  `bitbucket`; anything else is ignored. `github.com`, `gitlab.com` and
+  `bitbucket.org` are recognised without it. A remote on a host neither list
+  knows puts **Your Branch** in a *this remote's host isn't a forge Nimbus
+  indexes* state with a link here, rather than an error. In an untrusted
+  (Restricted Mode) workspace the workspace-level value is ignored, as for
+  [`nimbus.socketPath`](#nimbussocketpath).
 
 ### `nimbus.approvals.showStatusBarItem`
 
-`boolean` (default `true`). Shows `$(inbox) N waiting` in the status bar while
-outside agents (over MCP, through the agent kit) have proposed writes waiting
-for your approval, and nothing otherwise. Its tooltip lists them, oldest first,
-with when each expires; clicking it lists them (*Show Waiting Approvals*). The
-queue is read on connect, when the window regains focus, when the Gateway says
-the queue changed and just after a proposal is due to lapse, with a poll behind
-them: every minute, or every ten once the Gateway has sent a change. Each
-read reaches no model; the Gateway marks overdue proposals expired as it reads,
-which adds one audit row per proposal, once. Approving stays at the terminal:
-`nimbus approvals <id>`.
+- **Type:** boolean · **Default:** `true`
+- Shows `$(inbox) N waiting` in the status bar while
+  outside agents (over MCP, through the agent kit) have proposed writes waiting
+  for your approval, and nothing otherwise. Its tooltip lists them, oldest first,
+  with when each expires; clicking it lists them (*Show Waiting Approvals*). The
+  queue is read on connect, when the window regains focus, when the Gateway says
+  the queue changed and just after a proposal is due to lapse, with a poll behind
+  them: every minute, or every ten once the Gateway has sent a change. Each
+  read reaches no model; the Gateway marks overdue proposals expired as it reads,
+  which adds one audit row per proposal, once. Approving stays at the terminal:
+  `nimbus approvals <id>`.
 
 ### `nimbus.approvals.notify`
 
-`boolean` (default `true`). Shows a notification the first time a new proposal
-is seen, with *Show*. Several new in one read share one notification, and on
-connect one notification summarises what is already waiting. Also toggled by
-*Toggle Approval Notifications* and from the status-bar quick menu. The queue is
-still read in the background with this off while the status-bar item is on; with
-both off it is read only when you run *Show Waiting Approvals*.
+- **Type:** boolean · **Default:** `true`
+- Shows a notification the first time a new proposal
+  is seen, with *Show*. Several new in one read share one notification, and on
+  connect one notification summarises what is already waiting. Also toggled by
+  *Toggle Approval Notifications* and from the status-bar quick menu. The queue is
+  still read in the background with this off while the status-bar item is on; with
+  both off it is read only when you run *Show Waiting Approvals*.
 
 ### `nimbus.oncall.showStatusBarItem`
 
-`boolean` (default `true`). Shows who is on call in the status bar, read from
-the PagerDuty or Jira Service Management schedules in the local index —
-`$(bell) On call` when you are, otherwise the person on call (or *N on call*),
-and `$(bell-slash) Nobody on call` on a warning background when nobody is on
-call on any indexed schedule (the Gateway's `none_on_call`). Its tooltip lists the shifts, the next one and how fresh each
-source is; clicking it opens the shift handoff. It is read once on connect,
-then every 5 minutes, when the window regains focus (if the last read is over
-a minute old) and when a connector's configuration changes. It is hidden when
-no schedule is indexed, while disconnected, and when the Gateway has no
-on-call view. Only *Nobody on call* takes the warning background; a
-`$(warning)` icon on the text marks a schedule source that is out of date or a
-read that could not be refreshed. A failed read keeps the last good one, marked
-that way, for up to an hour. It reads only the local index and reaches no model.
-*Nimbus: Show Who Is On Call* works with this off.
+- **Type:** boolean · **Default:** `true`
+- Shows who is on call in the status bar, read from
+  the PagerDuty or Jira Service Management schedules in the local index —
+  `$(bell) On call` when you are, otherwise the person on call (or *N on call*),
+  and `$(bell-slash) Nobody on call` on a warning background when nobody is on
+  call on any indexed schedule (the Gateway's `none_on_call`). Its tooltip lists the shifts, the next one and how fresh each
+  source is; clicking it opens the shift handoff. It is read once on connect,
+  then every 5 minutes, when the window regains focus (if the last read is over
+  a minute old) and when a connector's configuration changes. It is hidden when
+  no schedule is indexed, while disconnected, and when the Gateway has no
+  on-call view. Only *Nobody on call* takes the warning background; a
+  `$(warning)` icon on the text marks a schedule source that is out of date or a
+  read that could not be refreshed. A failed read keeps the last good one, marked
+  that way, for up to an hour. It reads only the local index and reaches no model.
+  *Nimbus: Show Who Is On Call* works with this off.
 
 ### `nimbus.context.enabled`
 
-`boolean` (default `true`). Keeps the **Context** view collecting. The view
-follows the active editor on a short debounce and, while it is expanded and the
-Gateway is connected, asks that **local** Gateway two questions on its own — who
-last touched the cursor line (`agents.whyPeek`) and what in the local index looks
-related (`index.searchRanked`) — sending the repository-relative path, the cursor
-line, and the selected text when there is one. Neither call reaches a model, so
-neither raises a pre-flight preview; clicking one of the briefs it offers does,
-exactly as everywhere else. Collapsing the view already stops collection
-entirely; set this to `false` to stop it while the view is open. The view stays
-in the sidebar and says it is off rather than rendering blank.
+- **Type:** boolean · **Default:** `true`
+- Keeps the **Context** view collecting. The view
+  follows the active editor on a short debounce and, while it is expanded and the
+  Gateway is connected, asks that **local** Gateway two questions on its own — who
+  last touched the cursor line (`agents.whyPeek`) and what in the local index looks
+  related (`index.searchRanked`) — sending the repository-relative path, the cursor
+  line, and the selected text when there is one. Neither call reaches a model, so
+  neither raises a pre-flight preview; clicking one of the briefs it offers does,
+  exactly as everywhere else. Collapsing the view already stops collection
+  entirely; set this to `false` to stop it while the view is open. The view stays
+  in the sidebar and says it is off rather than rendering blank.
 
 ### `nimbus.codeLens.enabled`
 
-`boolean` (default `true`). Shows an **Ask Nimbus** link above each function, method and constructor in a file on disk; clicking it attaches that function's current text to Ask, exactly as *Attach Selection to Ask* would, and nothing is sent until you press Send. Functions nested inside another function get no link of their own. The links come from the language's document symbols, so a language with no extension providing them shows none. The status-bar menu's *Hide Ask Nimbus lenses* entry (or *Nimbus: Toggle Ask Nimbus Lenses*) flips this setting where its current value comes from — the workspace's settings when they override it, otherwise your user settings. *Nimbus: Attach Enclosing Function to Ask* works whether or not the links are shown.
+- **Type:** boolean · **Default:** `true`
+- Shows an **Ask Nimbus** link above each function, method and constructor in a file on disk; clicking it attaches that function's current text to Ask, exactly as *Attach Selection to Ask* would, and nothing is sent until you press Send. Functions nested inside another function get no link of their own. The links come from the language's document symbols, so a language with no extension providing them shows none. The status-bar menu's *Hide Ask Nimbus lenses* entry (or *Nimbus: Toggle Ask Nimbus Lenses*) flips this setting where its current value comes from — the workspace's settings when they override it, otherwise your user settings. *Nimbus: Attach Enclosing Function to Ask* works whether or not the links are shown.
 
 ### `nimbus.diagnostics.showCodeActions`
 
-`boolean` (default `true`). Puts up to three Nimbus actions on the lightbulb for an error or a warning: **Explain this problem**, **Suggest a fix** (shown as a diff you apply yourself — Nimbus never edits your code), and **Find prior occurrences** (a search of the local index for the same error, which reaches no model — offered only when the message normalizes to enough of a query to be worth searching, so some diagnostics show two entries rather than three). `Information` and `Hint` diagnostics are never offered. Where a line carries several diagnostics, exactly one is chosen — highest severity first — so the lightbulb gains at most three entries, never three per diagnostic. The two model-bound actions route through the pre-flight egress gate; all three need a connected Gateway. Set to `false` to turn the lightbulb entries off.
+- **Type:** boolean · **Default:** `true`
+- Puts up to three Nimbus actions on the lightbulb for an error or a warning: **Explain this problem**, **Suggest a fix** (shown as a diff you apply yourself — Nimbus never edits your code), and **Find prior occurrences** (a search of the local index for the same error, which reaches no model — offered only when the message normalizes to enough of a query to be worth searching, so some diagnostics show two entries rather than three). `Information` and `Hint` diagnostics are never offered. Where a line carries several diagnostics, exactly one is chosen — highest severity first — so the lightbulb gains at most three entries, never three per diagnostic. The two model-bound actions route through the pre-flight egress gate; all three need a connected Gateway. Set to `false` to turn the lightbulb entries off.
 
 ### `nimbus.hitlAlwaysModal`
 

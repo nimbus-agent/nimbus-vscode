@@ -244,12 +244,13 @@ cannot then be configured away — Terraform, Dockerfiles, `.github/workflows/*.
 or YAML that looks like Kubernetes/Helm; `filePresetsFor` returns `[]` for anything
 else (`filePresetsFor` in `src/quick-ask-presets.ts`, wired at the `opsPresets`
 call in `src/activation/quick-ask/stream.ts`). And `bun run check-settings-docs` catches **none** of
-this — for each of the 18 `nimbus.*` properties it asserts only that a
-`### \`nimbus.x\`` heading exists in `docs/settings.md` and a `| \`nimbus.x\` |`
+this — for each `nimbus.*` property it asserts only that a
+`### \`nimbus.x\`` section exists in `docs/settings.md`, opening with a
+`- **Type:** … · **Default:** …` bullet, and a `| \`nimbus.x\` |`
 row exists in `README.md` — and, since the quality sweep, that no `### \`nimbus.x\``
 heading or README row names a setting `package.json` does **not** contribute, so a
-rename can no longer leave a stale half behind. Presence in both directions,
-never **content**: the default in the README table, the range in `docs/settings.md`,
+rename can no longer leave a stale half behind. Presence and shape,
+never **content**: whether the stated default is right, the default in the README table, the range in `docs/settings.md`,
 and every word of prose are unchecked.
 
 ## 7. Coverage exclusions live in two files, and drift is now gated
