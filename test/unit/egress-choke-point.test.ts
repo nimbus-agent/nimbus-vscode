@@ -17,13 +17,13 @@ import { CALLS, listTsFiles, SRC } from "./helpers/source-scan.js";
 // Same trick as no-raw-sql-guard.test.ts.
 
 // The choke point itself, plus the five consumer modules. A consumer only ever
-// holds a seam INJECTED by extension.ts, never a real NimbusClient. That is a
-// convention, not a type-level fact: the seam's extra EgressMeta parameter does
-// NOT stop a raw client satisfying it, since TypeScript assigns a function with
-// fewer parameters to one with more. So this list is honour-system, and the
-// assertion below is what carries the weight — what this list must never
-// contain is extension.ts, the one place a real client exists: keeping it out
-// is why a new surface cannot quietly wire an ungated client through.
+// holds a seam INJECTED by the composition root, never a real NimbusClient. That
+// is a convention, not a type-level fact: the seam's extra EgressMeta parameter
+// does NOT stop a raw client satisfying it, since TypeScript assigns a function
+// with fewer parameters to one with more. So this list is honour-system, and the
+// assertion below is what carries the weight — what this list must never contain
+// is a file of the composition root, the one place a real client exists: keeping
+// them out is why a new surface cannot quietly wire an ungated client through.
 const ALLOWED = [
   "egress/gated-client.ts",
   "scm/commands.ts",
@@ -67,6 +67,21 @@ const GATED_BRIEF_CALLS = [
 const UNGATED_BY_DESIGN = [".agentsWhyPeek("];
 const REPO = join(__dirname, "..", "..");
 
+// The composition root: extension.ts and the activation modules it calls. They
+// hold the real client; every other module is handed a seam.
+const ROOT_FILES = [join(SRC, "extension.ts"), ...listTsFiles(join(SRC, "activation"))];
+
+/** Member ACCESS, not a call shape. `.agentsWhy` is a prefix of the exempt `.agentsWhyPeek`. */
+const reaches = (text: string, member: string): boolean =>
+  new RegExp(`${member.replace(".", "\\.")}(?![A-Za-z])`).test(text);
+
+function rootFilesReaching(members: readonly string[]): string[] {
+  return ROOT_FILES.flatMap((file) => {
+    const text = readFileSync(file, "utf8");
+    return members.filter((m) => reaches(text, m)).map((m) => `${file}: ${m}`);
+  });
+}
+
 describe("agent-bound calls have exactly one choke point", () => {
   const norm = (f: string): string => f.slice(REPO.length + 1).replace(/\\/g, "/");
 
@@ -80,17 +95,25 @@ describe("agent-bound calls have exactly one choke point", () => {
     });
   }
 
-  // The invariant that actually matters: extension.ts is the only place holding
-  // a real NimbusClient, so it must reach the agent solely through this module.
+  // The invariant that actually matters: the composition root is the only place
+  // holding a real NimbusClient, so it must reach the agent solely through the
+  // gate module.
   //
   // Checks member ACCESS (".agentInvoke"), not just the call shape, because
   // `client.askStream.bind(client)` would otherwise sail straight past — it was
   // in fact the first thing written here.
-  test("extension.ts never touches the raw client's agent methods", () => {
-    const src = readFileSync(join(SRC, "extension.ts"), "utf8");
-    for (const member of [".agentInvoke", ".askStream", ".workflowRunStream"]) {
-      expect(src).not.toContain(member);
-    }
+  test("the composition root never touches the raw client's agent methods", () => {
+    expect(rootFilesReaching([".agentInvoke", ".askStream", ".workflowRunStream"])).toEqual([]);
+  });
+
+  test("the composition root scan sees the activation modules", () => {
+    expect(ROOT_FILES.length).toBeGreaterThan(40);
+  });
+
+  test("the member check catches a bound method and lets the exempt call through", () => {
+    expect(reaches("client.askStream.bind(client)", ".askStream")).toBe(true);
+    expect(reaches("client.agentsWhy(p)", ".agentsWhy")).toBe(true);
+    expect(reaches("client.agentsWhyPeek(p)", ".agentsWhy")).toBe(false);
   });
 
   // workflowCancel is deliberately NOT guarded: it STOPS egress rather than
@@ -120,16 +143,10 @@ describe("agent-bound calls have exactly one choke point", () => {
     });
   }
 
-  // Checks member ACCESS, not just the call shape, so `client.agentsWhy.bind(…)`
-  // cannot sail past. The boundary matters: `.agentsWhy` is a PREFIX of
-  // `.agentsWhyPeek`, which extension.ts legitimately calls — whyPeek is the
-  // documented gate exemption. A bare substring check flagged it as a violation.
-  test("extension.ts never touches the raw client's gated brief methods", () => {
-    const src = readFileSync(join(SRC, "extension.ts"), "utf8");
-    for (const member of GATED_BRIEF_CALLS.map((c) => c.slice(0, -1))) {
-      const access = new RegExp(`${member.replace(".", "\\.")}(?![A-Za-z])`);
-      expect(access.test(src), `${member} must not be reached directly`).toBe(false);
-    }
+  // The boundary in `reaches` matters here: the root legitimately calls whyPeek,
+  // the documented gate exemption, and a bare substring check flagged it.
+  test("the composition root never touches the raw client's gated brief methods", () => {
+    expect(rootFilesReaching(GATED_BRIEF_CALLS.map((c) => c.slice(0, -1)))).toEqual([]);
   });
 
   test("the choke point really does contain every gated brief call shape", () => {
@@ -153,294 +170,5 @@ describe("agent-bound calls have exactly one choke point", () => {
     }
     const unaccounted = [...found].filter((c) => !GATED_BRIEF_CALLS.includes(c)).sort();
     expect(unaccounted).toEqual(UNGATED_BY_DESIGN);
-  });
-});
-
-// The Incidents view reads the local index and reaches no model, so nothing
-// under src/incidents/ may reach a gated call, import the choke point, or run
-// anything in a terminal. Proposals are read only without storing, through one seam.
-describe("incidents reach no gated call", () => {
-  const INCIDENTS = join(SRC, "incidents");
-
-  test("only the proposals seam names the proposals method, and it never stores", () => {
-    // Needles built with join so this file does not trip other greps.
-    const needles = [["incident", "Proposals"].join(""), ["incident", "proposals"].join(".")];
-    const seam = join(INCIDENTS, "proposals-client.ts");
-    const offenders: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      if (file === seam) continue;
-      const text = readFileSync(file, "utf8");
-      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
-    }
-    expect(offenders, "the proposals method is named only in its seam").toEqual([]);
-
-    const text = readFileSync(seam, "utf8");
-    const calls = text.match(/\.incidentProposals\([^)]*\)/g) ?? [];
-    expect(calls.length).toBeGreaterThan(0);
-    for (const c of calls) {
-      expect(c, "every proposals call sends exactly { id, store: false }").toMatch(
-        /^\.incidentProposals\(\{ id(: \w+)?, store: false \}\)$/,
-      );
-    }
-  });
-
-  test("only the incident commands import the proposals seam", () => {
-    const importers: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      if (/from "\.{1,2}\/(incidents\/)?proposals-client\.js"/.test(readFileSync(file, "utf8")))
-        importers.push(file);
-    }
-    expect(importers).toEqual([join(INCIDENTS, "commands.ts")]);
-  });
-
-  test("no file under src/ names the advisory switch, unscheduling or resuming a workflow", () => {
-    // Needles built with join so this file does not trip other greps.
-    const needles = [
-      ["incident", "AdvisorySet"].join(""),
-      ["incident", "advisorySet"].join("."),
-      ["workflow", "Unschedule"].join(""),
-      ["workflow", "unschedule"].join("."),
-      ["workflow", "Resume"].join(""),
-      ["workflow", "resume"].join("."),
-    ];
-    const offenders: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      const text = readFileSync(file, "utf8");
-      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
-    }
-    expect(
-      offenders,
-      "these writes stay at the terminal: the editor shows schedules and advisory mode, never changes them",
-    ).toEqual([]);
-  });
-
-  test("no file under src/incidents/ imports the gate or makes a gated call", () => {
-    const offenders: string[] = [];
-    for (const file of listTsFiles(INCIDENTS)) {
-      const text = readFileSync(file, "utf8");
-      if (text.includes("egress/gated-client")) offenders.push(`${file}: imports the gate`);
-      for (const call of CALLS) if (text.includes(call)) offenders.push(`${file}: ${call}`);
-      if (/\.agents[A-Z]/.test(text)) offenders.push(`${file}: an agents* call`);
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test("no file under src/incidents/ opens or writes to a terminal", () => {
-    const offenders: string[] = [];
-    for (const file of listTsFiles(INCIDENTS)) {
-      const text = readFileSync(file, "utf8");
-      for (const n of ["createTerminal", "sendText"]) {
-        if (text.includes(n)) offenders.push(`${file}: ${n}`);
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test("the scan sees the incidents files", () => {
-    expect(listTsFiles(INCIDENTS).length).toBeGreaterThan(0);
-  });
-});
-
-// The morning briefing, the tour and Show Person read the local index and reach
-// no model, so they sit outside the gate. Nothing under their folders may reach
-// a gated call, import the choke point, or run anything in a terminal.
-describe("briefing, tour, people and cost reach no gated call", () => {
-  const DIRS = [
-    "briefing",
-    "tour",
-    "people",
-    "cost",
-    "standing",
-    "memory",
-    "tribal",
-    "extensions",
-    "share",
-  ].map((d) => join(SRC, d));
-  const files = (): string[] => DIRS.flatMap((d) => listTsFiles(d));
-
-  test("no file under src/briefing/, src/tour/ or src/people/ imports the gate or makes a gated call", () => {
-    const offenders: string[] = [];
-    for (const file of files()) {
-      const text = readFileSync(file, "utf8");
-      if (text.includes("egress/gated-client")) offenders.push(`${file}: imports the gate`);
-      for (const call of CALLS) if (text.includes(call)) offenders.push(`${file}: ${call}`);
-      if (/\.agents[A-Z]/.test(text)) offenders.push(`${file}: an agents* call`);
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test("no file under src/briefing/, src/tour/ or src/people/ opens or writes to a terminal", () => {
-    const offenders: string[] = [];
-    for (const file of files()) {
-      const text = readFileSync(file, "utf8");
-      for (const n of ["createTerminal", "sendText"]) {
-        if (text.includes(n)) offenders.push(`${file}: ${n}`);
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test("no file under src/ names the cost report methods", () => {
-    // cost.report.* writes a report and delivers it to a channel: the terminal's job.
-    const needles = [["cost", "Report"].join(""), ["cost", "report"].join(".")];
-    const offenders: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      const text = readFileSync(file, "utf8");
-      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test("no file under src/ names a standing-approval write", () => {
-    // Creating, resuming, pausing, revoking and dismissing stay at the terminal;
-    // the Gateway does not gate the last three by connection kind.
-    const verbs = ["Add", "Pause", "Resume", "Revoke", "DismissSuggestion"];
-    const needles = [
-      ...verbs.map((v) => ["standing", v].join("")),
-      ...verbs.map((v) => ["standing", v[0]?.toLowerCase() + v.slice(1)].join(".")),
-    ];
-    const offenders: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      const text = readFileSync(file, "utf8");
-      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
-    }
-    expect(needles).toContain(["standing", "dismissSuggestion"].join("."));
-    expect(offenders).toEqual([]);
-  });
-
-  test("no file under src/ names a memory or tribal-knowledge write", () => {
-    // Forgetting, and starting, stopping, scanning, dismissing or capturing a
-    // question cluster, stay at the terminal.
-    const tribal = ["Start", "Stop", "Scan", "Dismiss", "Capture"];
-    const needles = [
-      ["memory", "Forget"].join(""),
-      ["memory", "forget"].join("."),
-      ...tribal.map((v) => ["tribal", v].join("")),
-      ...tribal.map((v) => ["tribal", v.toLowerCase()].join(".")),
-    ];
-    const offenders: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      const text = readFileSync(file, "utf8");
-      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
-    }
-    expect(needles).toHaveLength(12);
-    expect(needles).toContain(["tribal", "capture"].join("."));
-    expect(offenders).toEqual([]);
-  });
-
-  test("no file under src/ names an extension-registry write", () => {
-    // Adding, refreshing and removing a registry, installing and cloning a
-    // source pin a trust root, write the database or install code: the terminal's.
-    const verbs = ["Add", "Refresh", "Remove", "Install", "CloneSource"];
-    const needles = [
-      ...verbs.map((v) => ["registry", v].join("")),
-      ...verbs.map((v) => ["registry", v[0]?.toLowerCase() + v.slice(1)].join(".")),
-    ];
-    const offenders: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      const text = readFileSync(file, "utf8");
-      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
-    }
-    expect(needles).toHaveLength(10);
-    expect(needles).toContain(["registry", "cloneSource"].join("."));
-    expect(offenders).toEqual([]);
-  });
-
-  test("no file under src/ names replaying, pruning or the signing key", () => {
-    const verbs = ["Replay", "Prune", "Pubkey"];
-    const needles = [
-      ...verbs.map((v) => ["share", v].join("")),
-      ...verbs.map((v) => ["share", v[0]?.toLowerCase() + v.slice(1)].join(".")),
-    ];
-    const offenders: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      const text = readFileSync(file, "utf8");
-      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
-    }
-    expect(needles).toHaveLength(6);
-    expect(offenders).toEqual([]);
-  });
-
-  test("only the create seam names creating a share and its consent", () => {
-    // Needles built with join so this file does not trip other greps.
-    const verbs = ["Create", "ApprovalRespond", "ApprovalRequest"];
-    const needles = [
-      ...verbs.map((v) => ["share", v].join("")),
-      ...verbs.map((v) => ["share", v[0]?.toLowerCase() + v.slice(1)].join(".")),
-    ];
-    const seam = join(SRC, "share", "create-client.ts");
-    const offenders: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      if (file === seam) continue;
-      const text = readFileSync(file, "utf8");
-      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
-    }
-    expect(needles).toContain(["share", "approvalRespond"].join("."));
-    expect(offenders).toEqual([]);
-    const seamText = readFileSync(seam, "utf8");
-    expect(seamText).toContain(["subscribe", "Share", "ApprovalRequest"].join(""));
-  });
-
-  test("only the share-create commands import the create seam", () => {
-    const importers: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      if (/from "(\.{1,2}\/)+(share\/)?create-client\.js"/.test(readFileSync(file, "utf8")))
-        importers.push(file);
-    }
-    expect(importers).toEqual([join(SRC, "share", "create-commands.ts")]);
-  });
-
-  test("the scan sees the briefing, tour, people, cost, standing, memory, tribal, extensions and share files", () => {
-    for (const d of DIRS) expect(listTsFiles(d).length, d).toBeGreaterThan(0);
-  });
-});
-
-// The approvals queue is read-only: an editor connection may list and read
-// proposals, never approve or decline them (the Gateway refuses both, and only
-// a person at a terminal may approve). Nothing under src/approvals/ reaches a
-// gated call or a terminal; the terminal typing lives in extension.ts.
-describe("the approvals queue is read-only", () => {
-  const APPROVALS = join(SRC, "approvals");
-
-  test("no file under src/ names approve or decline", () => {
-    // Needles built with join so this file does not trip other greps.
-    const needles = [
-      ["approvals", "Approve"].join(""),
-      ["approvals", "Decline"].join(""),
-      ["approvals", "approve"].join("."),
-      ["approvals", "decline"].join("."),
-    ];
-    const offenders: string[] = [];
-    for (const file of listTsFiles(SRC)) {
-      const text = readFileSync(file, "utf8");
-      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
-    }
-    expect(offenders, "approving stays at the terminal").toEqual([]);
-  });
-
-  test("no file under src/approvals/ imports the gate or makes a gated call", () => {
-    const offenders: string[] = [];
-    for (const file of listTsFiles(APPROVALS)) {
-      const text = readFileSync(file, "utf8");
-      if (text.includes("egress/gated-client")) offenders.push(`${file}: imports the gate`);
-      for (const call of CALLS) if (text.includes(call)) offenders.push(`${file}: ${call}`);
-      if (/\.agents[A-Z]/.test(text)) offenders.push(`${file}: an agents* call`);
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test("no file under src/approvals/ opens or writes to a terminal", () => {
-    const offenders: string[] = [];
-    for (const file of listTsFiles(APPROVALS)) {
-      const text = readFileSync(file, "utf8");
-      for (const n of ["createTerminal", "sendText"]) {
-        if (text.includes(n)) offenders.push(`${file}: ${n}`);
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test("the scan sees the approvals files", () => {
-    expect(listTsFiles(APPROVALS).length).toBeGreaterThan(0);
   });
 });

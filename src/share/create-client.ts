@@ -15,7 +15,7 @@ import type { SessionSummary } from "../sidebar/sessions.js";
 // lets an editor answer only its own. The create waits up to 150 s, past the
 // Gateway's 120 s prompt, so an approval is never given after the call gave
 // up. Only `create-commands.ts` imports this file;
-// `test/unit/egress-choke-point.test.ts` checks both. No `vscode`.
+// `test/unit/egress-choke-point-features.test.ts` checks both. No `vscode`.
 
 export interface ShareCreateClientLike extends VersionReader {
   sessionList(): Promise<{ sessions: SessionSummary[] }>;

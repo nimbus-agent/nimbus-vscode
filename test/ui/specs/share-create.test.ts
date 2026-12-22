@@ -4,6 +4,7 @@ import { EditorView, InputBox, ModalDialog, VSBrowser, Workbench } from "vscode-
 import { SHARE_SESSION } from "../fake-gateway.js";
 import { fake } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
+import { clearNotifications } from "../helpers/notifications.js";
 
 // Share a Session…: the editor starts a share and answers the Gateway's
 // consent request for it. The fake sends that request only to the caller, as
@@ -63,11 +64,7 @@ describe("Share a Session…", () => {
     } catch {
       // no modal open — the common case.
     }
-    try {
-      await (await new Workbench().openNotificationsCenter()).clearAllNotifications();
-    } catch {
-      // nothing to clear.
-    }
+    await clearNotifications();
     fake().reset();
     await new EditorView().closeAllEditors();
   });
