@@ -51,7 +51,7 @@ function setup(seed: Seed = {}) {
   return { ...f, service, oncallChip, get };
 }
 
-const forge = { service: "github", owner: "acme", repo: "api", host: "github.com" };
+const forge = { service: "github", repo: "acme/api", host: "github.com" };
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -84,6 +84,14 @@ describe("service commands", () => {
     expect(
       setup({ file: "/a.ts", forge, catalog: { services: [] } }).service.firstDeclaredService(),
     ).toBeUndefined();
+  });
+
+  test("the first declared service of the active file's repository wins", () => {
+    const listed = (id: string, declared: boolean) => ({ id, declared, repos: ["github:acme/api"] });
+    const catalog = { services: [listed("adhoc", false), listed("payments", true)] };
+    expect(setup({ file: "/a.ts", forge, catalog }).service.firstDeclaredService()).toBe(
+      "payments",
+    );
   });
 
   test("the pickers and caches are read through the adapters", async () => {

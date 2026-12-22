@@ -18,7 +18,20 @@ vi.mock("../../../src/branch/real-branch.js", () => ({
 import { registerHovers } from "../../../src/activation/hovers.js";
 import { captured, fakeCore } from "./helpers.js";
 
-const forge = { service: "github", owner: "acme", repo: "api", host: "github.com" };
+const forge = { service: "github", repo: "acme/api", host: "github.com" };
+
+// Two services list the repository; only the first is declared in the catalog.
+const services = [
+  { id: "found", declared: false, repos: ["github:acme/api"], owners: [], codeowners: "found" },
+  {
+    id: "payments",
+    declared: true,
+    repos: ["github:acme/api"],
+    owners: [{ value: "team-a", source: "catalog" }],
+    codeowners: "found",
+  },
+  { id: "other", declared: true, repos: ["github:acme/web"], owners: [], codeowners: "found" },
+];
 
 interface Seed {
   client?: unknown;
@@ -58,7 +71,21 @@ describe("hovers", () => {
     expect(override).toHaveBeenCalledTimes(1);
   });
 
-  test("the flag hover finds declared services, fetching a cold catalog", async () => {
+  test("the flag hover reads the declared services of the file's repository", async () => {
+    setup({ forge, cached: { services } });
+    expect(await captured(createFlagHover)["servicesFor"]?.("/a.ts")).toEqual(["payments"]);
+    setup({ forge, fetched: { kind: "ok", read: { services } } });
+    expect(await captured(createFlagHover)["servicesFor"]?.("/a.ts")).toEqual(["payments"]);
+  });
+
+  test("the service line names the declared owner and counts the rest", () => {
+    setup({ forge, cached: { services } });
+    expect(captured(createPeekHover)["serviceLine"]?.("/a.ts")).toBe(
+      "Service: payments — owners: team-a (catalog) · +1 more",
+    );
+  });
+
+  test("with nothing to read the flag hover answers none, fetching a cold catalog", async () => {
     setup();
     expect(await captured(createFlagHover)["servicesFor"]?.("/a.ts")).toEqual([]);
     const f = setup({ forge, fetched: { kind: "error" } });
