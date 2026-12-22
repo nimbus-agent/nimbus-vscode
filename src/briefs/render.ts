@@ -21,6 +21,7 @@ export {
   gapNotes,
   gapsFooter,
   type RenderedBrief,
+  renderedTab,
   withoutFlagAdvice,
 } from "./render/common.js";
 export { renderDecisions } from "./render/decisions.js";

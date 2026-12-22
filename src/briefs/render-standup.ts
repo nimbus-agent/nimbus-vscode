@@ -1,13 +1,8 @@
 import type { StandupBrief } from "@nimbus-dev/client";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
-import {
-  clampGaps,
-  gapNotes,
-  gapsFooter,
-  type RenderedBrief,
-  withoutFlagAdvice,
-} from "./render.js";
+import { isRec, list, num, type Rec } from "./render/fields.js";
+import { gapNotes, type RenderedBrief, renderedTab } from "./render.js";
 import { whoLines } from "./render-self.js";
 
 // `My standup.md`, from the structured `StandupBrief`. Pure. `identity.personId` is
@@ -15,11 +10,6 @@ import { whoLines } from "./render-self.js";
 // is guarded, so an odd Gateway shape degrades to less text rather than a throw.
 
 type Safe = (u: string) => string | undefined;
-type Rec = Record<string, unknown>;
-
-const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
-const list = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRec) : []);
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 const SECTIONS: readonly { key: string; heading: string }[] = [
   { key: "prsActive", heading: "Pull requests in progress" },
@@ -102,10 +92,5 @@ export function renderStandup(b: StandupBrief, now: number, safeUrl: Safe): Rend
     ),
   ];
   out.push(...sectionLines(brief, now, safeUrl), ...noteLines(brief));
-  const { gaps, redacted } = withoutFlagAdvice(gapNotes(brief.gaps));
-  const footer = gapsFooter({ gaps: clampGaps(gaps) });
-  return {
-    markdown: `${out.join("\n").trimEnd()}${footer}\n`,
-    redacted: redacted.map((x) => plainLine(x, 500)),
-  };
+  return renderedTab(out, gapNotes(brief.gaps));
 }

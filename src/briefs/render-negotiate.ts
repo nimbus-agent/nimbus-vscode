@@ -1,13 +1,8 @@
 import type { GapNote, NegotiateBrief } from "@nimbus-dev/client";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
-import {
-  clampGaps,
-  gapNotes,
-  gapsFooter,
-  type RenderedBrief,
-  withoutFlagAdvice,
-} from "./render.js";
+import { count, isRec, num, type Rec, strings } from "./render/fields.js";
+import { gapNotes, type RenderedBrief, renderedTab } from "./render.js";
 import { whoLines } from "./render-self.js";
 
 // `My contribution record.md`, from the structured `NegotiateBrief`. Pure. The record
@@ -16,7 +11,6 @@ import { whoLines } from "./render-self.js";
 // so an odd Gateway shape degrades to less text rather than a throw.
 
 type Safe = (u: string) => string | undefined;
-type Rec = Record<string, unknown>;
 
 export const OTHER_SUBJECT =
   "Nimbus returned a contribution record about someone other than you. The editor shows only your own; nothing of it was opened.";
@@ -26,15 +20,6 @@ export const UNRESOLVED_SELF =
 
 const NOT_MEASURED = "Could not be measured — the data gaps below say why.";
 const DAY_MS = 86_400_000;
-
-const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const count = (v: unknown): string => {
-  const n = num(v);
-  return n === null ? "unknown" : String(n);
-};
-const strings = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
 
 function isAbsoluteLabel(s: string): boolean {
   return s.startsWith("/") || s.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(s);
@@ -240,11 +225,5 @@ export function renderNegotiate(
   }
   const src = sources(brief.sources);
   if (src.length > 0) out.push("## Sources", "", ...src);
-  const flagged = withoutFlagAdvice(gaps);
-  redacted.push(...flagged.redacted);
-  const footer = gapsFooter({ gaps: clampGaps(flagged.gaps) });
-  return {
-    markdown: `${out.join("\n").trimEnd()}${footer}\n`,
-    redacted: redacted.map((x) => plainLine(x, 500)),
-  };
+  return renderedTab(out, gaps, redacted);
 }

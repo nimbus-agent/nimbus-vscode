@@ -87,6 +87,23 @@ export function plural(n: number, one: string): string {
   return `${n} ${one}${n === 1 ? "" : "s"}`;
 }
 
+/**
+ * A tab's Markdown with its clamped gap footer, and every note the caller must
+ * log: those already withheld, then the ones that name a terminal flag.
+ */
+export function renderedTab(
+  lines: readonly string[],
+  gaps: readonly GapNote[],
+  withheld: readonly string[] = [],
+): RenderedBrief {
+  const flagged = withoutFlagAdvice(gaps);
+  const footer = gapsFooter({ gaps: clampGaps(flagged.gaps) });
+  return {
+    markdown: `${lines.join("\n").trimEnd()}${footer}\n`,
+    redacted: [...withheld, ...flagged.redacted].map((x) => plainLine(x, 500)),
+  };
+}
+
 /** `title` escaped, and linked only when `url` is http(s). */
 export function titledLink(title: string, url: Parameters<typeof safeExternalUrl>[0]): string {
   const label = escapeInline(title);

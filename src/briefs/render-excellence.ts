@@ -1,30 +1,13 @@
 import type { ExcellenceBrief } from "@nimbus-dev/client";
 import { isEmailShaped } from "../email-shaped.js";
 import { inlineCode, oneLine, plainLine, proseLine } from "../markdown-text.js";
-import {
-  clampGaps,
-  gapNotes,
-  gapsFooter,
-  type RenderedBrief,
-  withoutFlagAdvice,
-} from "./render.js";
+import { count, isRec, list, num, type Rec, strings } from "./render/fields.js";
+import { gapNotes, type RenderedBrief, renderedTab } from "./render.js";
 
 // `Nimbus — How are our services doing?.md`, from the structured `ExcellenceBrief`. Pure. Every
 // lane is measured or says why it was not; a missing or non-numeric count is unknown,
 // never zero. No e-mail address is shown, and every field is guarded, so an odd Gateway
 // shape degrades to less text rather than a throw.
-
-type Rec = Record<string, unknown>;
-
-const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
-const list = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRec) : []);
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const count = (v: unknown): string => {
-  const n = num(v);
-  return n === null ? "unknown" : String(n);
-};
-const strings = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
 
 /** An id, service or key as inline code, clamped; a blank one is absent. */
 function code(v: unknown): string {
@@ -246,10 +229,5 @@ export function renderExcellence(b: ExcellenceBrief): RenderedBrief {
     ...lane("Feature flags", brief.flags, flagLines),
     ...lane("Open incidents", brief.incidents, incidentLines),
   ];
-  const flagged = withoutFlagAdvice(gapNotes(brief.gaps));
-  const footer = gapsFooter({ gaps: clampGaps(flagged.gaps) });
-  return {
-    markdown: `${out.join("\n").trimEnd()}${footer}\n`,
-    redacted: flagged.redacted.map((x) => plainLine(x, 500)),
-  };
+  return renderedTab(out, gapNotes(brief.gaps));
 }
