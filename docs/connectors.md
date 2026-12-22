@@ -264,7 +264,7 @@ straight to `connectorAuth({serviceId, ...fields})`. **The extension never
 stores, caches or logs a credential value** — not the value, not its length,
 not a redacted preview. Only field *names* are logged (never values), and
 auth payloads never appear in `Show Last Outbound Payload`, which is a gate
-artifact and this call is not gated. `test/unit/connectors-commands.test.ts`
+artifact and this call is not gated. `test/unit/connectors-commands-configure.test.ts`
 asserts this with a sentinel value: a fake logger must see nothing derived
 from it, so a redacted preview would fail the assertion too, not just a raw
 value. Values are trimmed; a blank `required` field is rejected in the input

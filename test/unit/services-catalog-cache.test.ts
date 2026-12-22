@@ -2,23 +2,12 @@ import { JsonRpcError, type ServicesListResult, type ServiceView } from "@nimbus
 import { describe, expect, it, vi } from "vitest";
 import { createCatalogCache } from "../../src/services/catalog-cache.js";
 import type { ServicesClientLike } from "../../src/services/client.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
+import { serviceView } from "./helpers/service-view.js";
 
-const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+const log = spyLogger();
 
-function svc(id: string): ServiceView {
-  return {
-    id,
-    declared: true,
-    sources: [],
-    repos: [],
-    owners: [],
-    system: null,
-    lifecycle: null,
-    catalogRef: null,
-    codeowners: "none",
-    notes: [],
-  };
-}
+const svc = (id: string): ServiceView => serviceView({ id, declared: true });
 
 function setup(result: () => Promise<ServicesListResult>) {
   const servicesList = vi.fn(result);

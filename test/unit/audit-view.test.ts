@@ -3,30 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { ConnectionState } from "../../src/connection/connection-manager.js";
 import { auditSummaryItem } from "../../src/sidebar/audit.js";
 import { type AuditClientLike, createAuditView } from "../../src/sidebar/audit-view.js";
-import type { SidebarConnection } from "../../src/sidebar/tree-view.js";
-
-function makeConnection(initial: ConnectionState): {
-  connection: SidebarConnection;
-  set(s: ConnectionState): void;
-  listenerCount(): number;
-} {
-  let state = initial;
-  const listeners = new Set<(s: ConnectionState) => void>();
-  return {
-    connection: {
-      current: () => state,
-      onState: (listener) => {
-        listeners.add(listener);
-        return { dispose: () => listeners.delete(listener) };
-      },
-    },
-    set: (s) => {
-      state = s;
-      for (const l of listeners) l(s);
-    },
-    listenerCount: () => listeners.size,
-  };
-}
+import { makeConnection } from "./helpers/sidebar-connection-fakes.js";
 
 const connected: ConnectionState = { kind: "connected", socketPath: "/s" };
 

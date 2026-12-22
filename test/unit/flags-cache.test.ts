@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createFlagsCache, flagName } from "../../src/flags/flags-cache.js";
 import type { ServicesClientLike } from "../../src/services/client.js";
 import { flag } from "./flags-fixtures.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
-const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+const log = spyLogger();
 
 type ListResult = { flags: FlagView[]; note?: string };
 function setup(impl: (p: { service?: string; limit?: number }) => Promise<ListResult>) {

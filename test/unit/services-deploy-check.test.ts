@@ -9,8 +9,9 @@ import {
   deployVerdictLine,
   isInvalidParams,
 } from "../../src/services/deploy-check.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
-const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+const log = spyLogger();
 
 function svc(id: string, declared = true): ServiceView {
   return {

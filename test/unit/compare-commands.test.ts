@@ -8,6 +8,7 @@ import {
   type GatedFanOut,
   GatewayNotConnected,
 } from "../../src/egress/gated-client.js";
+import { recordDialogs } from "./helpers/fake-dialogs.js";
 
 const ok = (agent: string | undefined, reply: string): FanOutResult => ({
   agent,
@@ -39,12 +40,7 @@ function setup(
   let settings = 0;
   const buttons = [...(o.buttons ?? [])];
   const picks = [...(o.picks ?? [])];
-  const msg =
-    (kind: string) =>
-    async (m: string, ...items: string[]) => {
-      messages.push([kind, m, items]);
-      return items.length > 0 ? buttons.shift() : undefined;
-    };
+  const msg = recordDialogs(messages, buttons);
   const ui: CommandUi = {
     pick: (async (items: readonly { label: string }[]) => {
       const want = picks.shift();

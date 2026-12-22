@@ -1,197 +1,28 @@
-export const window = {
-  createOutputChannel: (_name: string) => ({
-    appendLine: (_msg: string) => undefined,
-    show: (_preserveFocus?: boolean) => undefined,
-    dispose: () => undefined,
-  }),
-  showInformationMessage: async () => undefined,
-  showErrorMessage: async () => undefined,
-  showWarningMessage: async () => undefined,
-  showInputBox: async () => undefined,
-  showQuickPick: async () => undefined,
-  // The agent-kit "Open in Terminal": recorded so a test can see what was typed.
-  createdTerminals: [] as Array<{ opts: unknown; sent: Array<[string, boolean]>; shown: number }>,
-  createTerminal: (opts: unknown) => {
-    const t = { opts, sent: [] as Array<[string, boolean]>, shown: 0 };
-    window.createdTerminals.push(t);
-    return {
-      sendText: (text: string, addNewLine: boolean) => {
-        t.sent.push([text, addNewLine]);
-      },
-      show: () => {
-        t.shown += 1;
-      },
-      dispose: () => undefined,
-    };
-  },
-  // Real VS Code invokes the task as `task(progress, token)` — progress FIRST.
-  // A stub that called `task()` (or `task(token)`) could not expose an
-  // argument-order bug even in principle, and one shipped: the workflow run
-  // surface read `token.onCancellationRequested` off the Progress object.
-  withProgress: async (
-    _opts: unknown,
-    task: (progress: unknown, token: unknown) => Promise<unknown>,
-  ) =>
-    task(
-      { report: (_value: { message?: string; increment?: number }) => undefined },
-      // A token that never fires: nothing in these tests cancels a send.
-      { onCancellationRequested: () => ({ dispose: () => undefined }) },
-    ),
-  createQuickPick: () => {
-    const sub = () => ({ dispose: () => undefined });
-    return {
-      value: "",
-      placeholder: undefined,
-      title: undefined,
-      buttons: [],
-      items: [],
-      activeItems: [],
-      ignoreFocusOut: false,
-      busy: false,
-      matchOnDescription: false,
-      matchOnDetail: false,
-      selectedItems: [],
-      onDidChangeValue: sub,
-      onDidAccept: sub,
-      onDidHide: sub,
-      onDidTriggerItemButton: sub,
-      onDidTriggerButton: sub,
-      onDidChangeActive: sub,
-      show: () => undefined,
-      hide: () => undefined,
-      dispose: () => undefined,
-    };
-  },
-  registerTreeDataProvider: (_viewId: string, _provider: unknown) => ({ dispose: () => undefined }),
-  // Every reveal a created TreeView is asked for, for a test to assert on.
-  revealed: [] as Array<{ viewId: string; element: unknown; options: unknown }>,
-  createTreeView: (viewId: string, _options: unknown) => ({
-    reveal: async (element: unknown, options?: unknown) => {
-      window.revealed.push({ viewId, element, options });
-    },
-    visible: false,
-    onDidChangeVisibility: (_listener: (e: { visible: boolean }) => void) => ({
-      dispose: () => undefined,
-    }),
-    dispose: () => undefined,
-  }),
-  // The last provider registered, so a test can resolve a WebviewView against
-  // it the way VS Code does when the view is first shown.
-  lastWebviewViewProvider: undefined as unknown,
-  registerWebviewViewProvider: (_viewId: string, provider: unknown) => {
-    window.lastWebviewViewProvider = provider;
-    return { dispose: () => undefined };
-  },
-  // Assignable, so a test can seed it before driving a path that reads it —
-  // mirrors workspace.workspaceFolders below. No test in this suite exercises
-  // the context panel's live-editor path, so this stays undefined.
-  activeTextEditor: undefined as
-    | {
-        document: {
-          fileName: string;
-          uri: { scheme: string; fsPath: string };
-          languageId: string;
-          isDirty: boolean;
-          getText: (range?: unknown) => string;
-          lineAt: (line: number) => { text: string; range: { end: unknown } };
-        };
-        selection: { isEmpty: boolean; active: unknown; start: unknown; end: unknown };
-      }
-    | undefined,
-  onDidChangeActiveTextEditor: (_h: (e: unknown) => void) => ({ dispose: () => undefined }),
-  // Assignable, so a test can make a document "already visible".
-  visibleTextEditors: [] as Array<{ document: { uri: { toString(): string } } }>,
-  // Assignable, so a test can seed tabs (or remove tabGroups altogether).
-  tabGroups: {
-    all: [] as Array<{
-      tabs: Array<{ input: unknown; isPreview: boolean; isPinned: boolean }>;
-    }>,
-    close: async (_tab: unknown): Promise<boolean> => true,
-  } as
-    | {
-        all: Array<{ tabs: Array<{ input: unknown; isPreview: boolean; isPinned: boolean }> }>;
-        close: (tab: unknown) => Promise<boolean>;
-      }
-    | undefined,
-  // Captured, so a test can fire it the way VS Code does when an editor closes
-  // or is hidden — the step decoration is dropped with its editor.
-  visibleEditorListeners: [] as Array<(editors: readonly unknown[]) => void>,
-  onDidChangeVisibleTextEditors: (h: (editors: readonly unknown[]) => void) => {
-    window.visibleEditorListeners.push(h);
-    return {
-      dispose: () => {
-        const at = window.visibleEditorListeners.indexOf(h);
-        if (at >= 0) window.visibleEditorListeners.splice(at, 1);
-      },
-    };
-  },
-  createTextEditorDecorationType: (options: unknown) => ({
-    options,
-    disposed: false,
-    dispose(this: { disposed: boolean }) {
-      this.disposed = true;
-    },
-  }),
-  onDidChangeTextEditorSelection: (_h: (e: unknown) => void) => ({ dispose: () => undefined }),
-  showTextDocument: async (doc: unknown, _opts?: unknown) => ({
-    document: doc,
-    edit: async (
-      callback: (editBuilder: { insert: (pos: unknown, text: string) => void }) => void,
-    ) => {
-      callback({ insert: () => undefined });
-      return true;
-    },
-  }),
-  showSaveDialog: async (_opts?: unknown) => ({ fsPath: "/tmp/egress-proof.json", scheme: "file" }),
-  createStatusBarItem: () => ({
-    text: "",
-    tooltip: "",
-    command: "",
-    backgroundColor: undefined,
-    show: () => undefined,
-    hide: () => undefined,
-    dispose: () => undefined,
-  }),
-  // Every panel created, with the show options it was created with, and every
-  // reveal it received, for a test to assert on.
-  webviewPanels: [] as Array<{
-    viewType: string;
-    show: number | { viewColumn: number; preserveFocus?: boolean };
-    reveals: unknown[][];
-  }>,
-  createWebviewPanel: (
-    viewType: string,
-    _title: string,
-    show: number | { viewColumn: number; preserveFocus?: boolean },
-    _options?: unknown,
-  ) => {
-    let html = "";
-    const record = { viewType, show, reveals: [] as unknown[][] };
-    window.webviewPanels.push(record);
-    return {
-      webview: {
-        cspSource: "vscode-resource:",
-        asWebviewUri: (uri: unknown) => ({ toString: () => `https://webview/${String(uri)}` }),
-        get html(): string {
-          return html;
-        },
-        set html(v: string) {
-          html = v;
-        },
-        postMessage: async (_m: unknown) => true,
-        onDidReceiveMessage: (_h: (m: unknown) => void) => ({ dispose: () => undefined }),
-      },
-      visible: true,
-      active: true,
-      reveal: (...args: unknown[]) => {
-        record.reveals.push(args);
-      },
-      dispose: () => undefined,
-      onDidDispose: (_h: () => void) => ({ dispose: () => undefined }),
-      onDidChangeViewState: (_h: () => void) => ({ dispose: () => undefined }),
-    };
-  },
-};
+// The `vscode` module the unit tests run against (aliased in vitest.config.ts). A test imports it by
+// path, the same module instance "vscode" resolves to, for the members the real API types do not
+// declare (captured providers) or declare read-only (activeTextEditor, workspaceFolders), which it seeds.
+
+export {
+  CodeAction,
+  CodeActionKind,
+  type CodeActionsProviderLike,
+  CodeLens,
+  type CodeLensProviderLike,
+  ConfigurationTarget,
+  EventEmitter,
+  Hover,
+  type HoverProviderLike,
+  languages,
+  MarkdownString,
+  Position,
+  QuickPickItemKind,
+  Range,
+  Selection,
+  SymbolKind,
+  TabInputText,
+} from "./vscode-stub/editor-types.js";
+export { window } from "./vscode-stub/window.js";
+
 export const workspace = {
   getConfiguration: (_section: string) => ({
     get: (_key: string, dflt: unknown) => dflt,
@@ -264,168 +95,6 @@ export class ThemeColor {
 export class ThemeIcon {
   constructor(public id: string) {}
 }
-export enum QuickPickItemKind {
-  Separator = -1,
-  Default = 0,
-}
-// A text-editor tab's input; the preview opener matches on its uri.
-export class TabInputText {
-  constructor(public uri: { toString(): string }) {}
-}
-
-// Hover support. `isTrusted` is a plain field here, but it is load-bearing in
-// the real API: without it the `command:` link in a peek hover is inert.
-//
-// `appendText` escapes as the real one does (markdown syntax characters
-// backslash-escaped, a newline made a paragraph break), so a test can see that
-// reviewer text carrying `[x](command:…)` cannot become a link.
-export class MarkdownString {
-  isTrusted: boolean | { readonly enabledCommands: readonly string[] } = false;
-  supportHtml = false;
-  constructor(public value: string = "") {}
-  appendText(value: string): this {
-    // VS Code's escapeMarkdownSyntaxTokens set, then `>` and newlines as its
-    // appendText does. (Its spaces-to-&nbsp; step is left out: it changes no
-    // markup, only how much space renders.)
-    this.value += value
-      .replace(/[\\`*_{}[\]()#+\-!~]/g, "\\$&")
-      .replace(/>/g, "\\>")
-      .replace(/\n/g, "\n\n");
-    return this;
-  }
-  appendMarkdown(value: string): this {
-    this.value += value;
-    return this;
-  }
-}
-
-export class Hover {
-  constructor(public contents: unknown) {}
-}
-
-// Code-action support. `append` keeps the real API's empty-value guard, so
-// `Empty.append("quickfix.nimbus.explain")` yields that string rather than a
-// leading-dot variant.
-export class CodeActionKind {
-  static readonly Empty = new CodeActionKind("");
-  static readonly QuickFix = new CodeActionKind("quickfix");
-  constructor(public readonly value: string) {}
-  append(parts: string): CodeActionKind {
-    return new CodeActionKind(this.value ? `${this.value}.${parts}` : parts);
-  }
-}
-
-export class CodeAction {
-  command?: { command: string; title: string; arguments?: unknown[] };
-  diagnostics?: unknown[];
-  isPreferred?: boolean;
-  // Declared, though real-provider.ts must never set it: a code action carrying
-  // an `edit` is APPLIED the instant the user picks it. A test can only assert
-  // it stayed undefined if the field exists to be read.
-  edit?: unknown;
-  constructor(
-    public title: string,
-    public kind?: CodeActionKind,
-  ) {}
-}
-
-export interface CodeActionsProviderLike {
-  provideCodeActions(
-    document: unknown,
-    range: unknown,
-    context: { diagnostics: readonly unknown[] },
-  ): CodeAction[] | undefined;
-}
-
-export interface HoverProviderLike {
-  provideHover(document: unknown, position: unknown, token: unknown): Promise<unknown>;
-}
-
-export interface CodeLensProviderLike {
-  onDidChangeCodeLenses?: (listener: () => void) => { dispose(): void };
-  provideCodeLenses(document: unknown, token: unknown): unknown;
-}
-export class CodeLens {
-  constructor(
-    public range: Range,
-    public command?: { title: string; command: string; arguments?: unknown[] },
-  ) {}
-}
-// The real numeric values: the adapter maps them, so the stub must agree.
-export enum SymbolKind {
-  File = 0,
-  Module = 1,
-  Namespace = 2,
-  Package = 3,
-  Class = 4,
-  Method = 5,
-  Property = 6,
-  Field = 7,
-  Constructor = 8,
-  Enum = 9,
-  Interface = 10,
-  Function = 11,
-  Variable = 12,
-  Constant = 13,
-  Object = 18,
-}
-export enum ConfigurationTarget {
-  Global = 1,
-  Workspace = 2,
-  WorkspaceFolder = 3,
-}
-export class EventEmitter<T> {
-  private listeners: Array<(e: T) => void> = [];
-  readonly event = (listener: (e: T) => void) => {
-    this.listeners.push(listener);
-    return { dispose: () => undefined };
-  };
-  fire(e: T): void {
-    for (const l of this.listeners) l(e);
-  }
-  dispose(): void {
-    this.listeners = [];
-  }
-}
-export const languages = {
-  // Captured for the same reason as lastCodeActionsProvider below: what
-  // real-hover.ts guarantees is that the MarkdownString it hands back carries
-  // `isTrusted` — without which the hover's "Why? →" command link is inert —
-  // and nothing could observe that while the provider went straight in the bin.
-  lastHoverProvider: undefined as HoverProviderLike | undefined,
-  lastHoverSelector: undefined as unknown,
-  // Every registration, in order: activation registers two hover providers
-  // (the review card and the blame peek), and `lastHoverProvider` names only
-  // the latest.
-  hoverProviders: [] as Array<{ selector: unknown; provider: HoverProviderLike }>,
-  registerHoverProvider: (selector: unknown, provider: unknown) => {
-    languages.lastHoverSelector = selector;
-    languages.lastHoverProvider = provider as HoverProviderLike;
-    languages.hoverProviders.push({ selector, provider: provider as HoverProviderLike });
-    return { dispose: () => undefined };
-  },
-  // Captured, not discarded, so a test can DRIVE the registered provider.
-  // real-provider.ts guarantees every action carries a command and no `edit`,
-  // and never sets `isPreferred` — both guarantees are the ABSENCE of an
-  // assignment in glue, which nothing could observe while the provider went
-  // straight in the bin. Read it as `languages.lastCodeActionsProvider`;
-  // disposing does not clear it, so registration order is what decides.
-  lastCodeActionsProvider: undefined as CodeActionsProviderLike | undefined,
-  registerCodeActionsProvider: (_selector: unknown, provider: unknown, _metadata?: unknown) => {
-    languages.lastCodeActionsProvider = provider as CodeActionsProviderLike;
-    return { dispose: () => undefined };
-  },
-  // Captured so a test can drive real-code-lens.ts's provider directly.
-  lastCodeLensSelector: undefined as unknown,
-  lastCodeLensProvider: undefined as CodeLensProviderLike | undefined,
-  registerCodeLensProvider: (selector: unknown, provider: unknown) => {
-    languages.lastCodeLensSelector = selector;
-    languages.lastCodeLensProvider = provider as CodeLensProviderLike;
-    return { dispose: () => undefined };
-  },
-  getDiagnostics: (_uri: unknown) => [] as unknown[],
-  onDidChangeDiagnostics: (_h: (e: unknown) => void) => ({ dispose: () => undefined }),
-};
 export const Uri = {
   // Splits the query and fragment, as the real vscode.Uri.parse does. This
   // matters: a virtual-document path carrying "?" or "#" comes back TRUNCATED,
@@ -500,27 +169,6 @@ export class Disposable {
     return new Disposable(() => {
       for (const d of disposables) d.dispose();
     });
-  }
-}
-export class Position {
-  constructor(
-    public line: number,
-    public character: number,
-  ) {}
-}
-export class Range {
-  constructor(
-    public start: Position,
-    public end: Position,
-  ) {}
-}
-// vscode.Selection(anchor, active) — the line opener selects a whole line.
-export class Selection extends Range {
-  constructor(
-    public anchor: Position,
-    public active: Position,
-  ) {
-    super(anchor, active);
   }
 }
 export enum TextEditorRevealType {
