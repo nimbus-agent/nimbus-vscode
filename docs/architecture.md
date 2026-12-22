@@ -818,7 +818,7 @@ interface the rest of `src/scm/` programs against — `GitApiLike` /
 `onDidChange`, plus the SCM input box. Two more verbs, `changedPathsNow` and
 `stagedPathsNow`, read the git extension's already-materialised working-tree
 and index state instead of shelling out — called on every debounce tick by
-`gitSummaryFor` in `src/context/real-context-view.ts`, which unions both
+`gitSummaryFor` in `src/context/real-context-view/git.ts`, which unions both
 (either alone made the ambient context panel's changed-file count fall as a
 file was staged) before handing the panel's `git` signal
 (`src/context/signals.ts`) an already-computed list to render.
