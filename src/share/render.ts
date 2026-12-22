@@ -103,11 +103,11 @@ function toolCallBlocks(c: unknown): Block[] {
 /** The body's blocks: each turn, each tool call, the recipe. Malformed entries are skipped. */
 function bodyBlocks(body: unknown, now: number): Block[] {
   if (!isRecord(body)) return [];
-  const blocks: Block[] = [];
-  if (Array.isArray(body.turns)) blocks.push(...body.turns.flatMap((t) => turnBlocks(t, now)));
-  if (Array.isArray(body.toolCalls)) blocks.push(...body.toolCalls.flatMap(toolCallBlocks));
-  if (body.recipe !== undefined) blocks.push(["**Recipe**", "", ...jsonFenced(body.recipe), ""]);
-  return blocks;
+  const turns = Array.isArray(body.turns) ? body.turns.flatMap((t) => turnBlocks(t, now)) : [];
+  const toolCalls = Array.isArray(body.toolCalls) ? body.toolCalls.flatMap(toolCallBlocks) : [];
+  const recipe =
+    body.recipe === undefined ? [] : [["**Recipe**", "", ...jsonFenced(body.recipe), ""]];
+  return [...turns, ...toolCalls, ...recipe];
 }
 
 /** Appends whole blocks until the tab would pass TAB_MAX. */

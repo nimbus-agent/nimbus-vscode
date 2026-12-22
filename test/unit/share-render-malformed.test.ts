@@ -26,6 +26,17 @@ describe("a share body that is not what it should be", () => {
     expect(tab).toContain("**Recipe**");
   });
 
+  test("a body of very many short turns still opens, cut to what fits", () => {
+    const many = 200_000;
+    const body = { ...BODY, turns: Array.from({ length: many }, () => ({ text: "x" })) };
+    const tab = renderShare(record({ bodyJson: JSON.stringify(body) }), NOW);
+    expect(tab).toContain("**turn**");
+    const shown = tab.split("**turn**").length - 1;
+    const notShown = Number(/(\d+) more not shown\./.exec(tab)?.[1]);
+    // Every turn and the one tool call is either shown or counted.
+    expect(shown + notShown).toBe(many + BODY.toolCalls.length);
+  });
+
   test("a session-less share that never expires says both", () => {
     const tab = renderShare(record({ sessionId: null, expiresAt: null, redactionSet: [] }), NOW);
     expect(tab).toContain("no session");
