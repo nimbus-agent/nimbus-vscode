@@ -74,6 +74,9 @@ try {
         "nimbus.autoStartGateway": false,
         "nimbus.egress.showStatusBarBadge": false,
         "nimbus.briefs.showHoverBlame": false,
+        // The fixture workspace is a folder of this repository, so VS Code would
+        // ask, in a toast over the Ask panel's Send button, whether to open it.
+        "git.openRepositoryInParentFolders": "never",
         // WITHOUT THIS, TASK 4 CANNOT WORK. VS Code renders a modal
         // showWarningMessage as a NATIVE OS dialog by default, and Selenium
         // cannot see, read or click a native dialog — ExTester's ModalDialog page

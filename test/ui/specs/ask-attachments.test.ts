@@ -2,6 +2,7 @@ import { expect } from "chai";
 import { EditorView, InputBox, VSBrowser, WebView, Workbench } from "vscode-extension-tester";
 
 import { fake } from "../helpers/gateway.js";
+import { clearNotifications } from "../helpers/notifications.js";
 import { openFixtureFile } from "../helpers/open-file.js";
 
 const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
@@ -40,7 +41,7 @@ async function textInWebview(view: WebView): Promise<string> {
 
 // Runs the Attach Context command, which itself opens (or reveals) the Ask
 // panel via ensureChatController() before the file picker even renders — see
-// attachPicker() in src/extension.ts. There is deliberately no separate
+// attachPicker() in src/activation/chat-attachments.ts. There is deliberately no separate
 // "open the Ask panel first" step: that IS how a user reaches the panel via
 // this command, and driving it any other way would test a path nobody takes.
 async function attachFixtureFile(): Promise<WebView> {
@@ -76,7 +77,9 @@ describe("Ask panel attachments", function () {
       "no chip for the attached file ever rendered in the composer",
     );
 
-    // 2. Send a question.
+    // 2. Send a question. The toasts shown at startup (the extension's own
+    // agent-kit hint, for one) sit over the Send button until they time out.
+    await clearNotifications();
     await view.switchToFrame();
     try {
       const input = await view.findWebElement({ css: "#input-text" });
