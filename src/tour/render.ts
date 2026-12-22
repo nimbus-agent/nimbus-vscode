@@ -144,17 +144,26 @@ function skipLine(s: unknown): string {
   return reason === "" ? `- ${kind}` : `- ${kind}: ${reason}`;
 }
 
+/** What the reply holds, whatever its shape: the gateway may be older or newer than this client. */
+function readPlan(r: unknown) {
+  const rec = isRec(r) ? r : {};
+  return {
+    steps: list(rec.steps) as TourStep[],
+    more: list(rec.more) as TourStep[],
+    skipped: list(rec.skipped) as TourSkip[],
+    t0: typeof rec.t0 === "number" ? rec.t0 : null,
+    root: str(rec.root),
+  };
+}
+
 /** The tour tab's Markdown. */
 export function renderTour(r: TourPlanResult, now: number): string {
-  const steps = list(isRec(r) ? r.steps : undefined) as TourStep[];
-  const more = list(isRec(r) ? r.more : undefined) as TourStep[];
-  const skipped = list(isRec(r) ? r.skipped : undefined) as TourSkip[];
-  const t0 = isRec(r) && typeof r.t0 === "number" ? r.t0 : null;
+  const { steps, more, skipped, t0, root } = readPlan(r);
 
   const out: string[] = [
     "# A tour of what Nimbus has indexed",
     `Planned ${formatTabTime(now, t0)}.`,
-    isRec(r) && typeof r.root === "string" && r.root !== "" ? scopedStatement(r.root) : STATEMENT,
+    root === "" ? STATEMENT : scopedStatement(root),
   ];
 
   let n = 0;
