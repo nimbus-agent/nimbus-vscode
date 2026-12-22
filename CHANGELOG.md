@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.35.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.34.1...v0.35.0) (2026-12-22)
+
+
+### Features
+
+* **branch:** pre-review a branch before its pull request exists ([#244](https://github.com/nimbus-agent/nimbus-vscode/issues/244)) ([082c5d2](https://github.com/nimbus-agent/nimbus-vscode/commit/082c5d2b5e0e8b78fb50bbb932df9bd43b4e46d6))
+* **security:** scan just the open folder for secrets ([#243](https://github.com/nimbus-agent/nimbus-vscode/issues/243)) ([3a587a3](https://github.com/nimbus-agent/nimbus-vscode/commit/3a587a31d2254ca8a91091d6775e2acd6d92e898))
+
 ## [0.34.1](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.34.0...v0.34.1) (2026-12-22)
 
 
