@@ -649,3 +649,56 @@ describe("after a share", () => {
     }
   });
 });
+
+describe("review fixes", () => {
+  it("a prompt left unanswered after the create settles does not hold the lock", async () => {
+    const t = setup();
+    const { run } = await start(t);
+    t.emit(request());
+    await confirmOpen(t);
+    t.confirms[0]?.d.resolve("Show full preview");
+    await vi.waitFor(() => expect(t.prompts.length).toBe(1));
+    t.settle({ status: "rejected" });
+    await run; // the prompt is never answered
+    expect(t.messages.map((m) => m[1])).toEqual([SHARE_TEXT.rejected]);
+    t.resetCreate();
+    const second = t.cmds.shareSession(row);
+    await vi.waitFor(() => expect(t.creates.length).toBe(2));
+    t.settle({ status: "rejected" });
+    await second;
+    t.prompts[0]?.d.resolve("Share");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(t.answers).toEqual([]);
+  });
+
+  it("an approved share whose result is lost points at Show My Shares, even after a reconnect", async () => {
+    const t = setup();
+    const { run } = await start(t);
+    t.emit(request());
+    await confirmOpen(t);
+    t.confirms[0]?.d.resolve("Share");
+    await vi.waitFor(() => expect(t.answers.length).toBe(1));
+    t.replaceClient({ ...t.client });
+    t.fail(rpc(-32000, SENTINEL));
+    await run;
+    expect(t.messages.map((m) => m[1])).toEqual([SHARE_TEXT.failed]);
+    expect(t.messages[0]?.[2]).toContain("Show My Shares");
+  });
+
+  it("a failed answer then a failed create says one thing", async () => {
+    const t = setup({
+      respond: async () => {
+        throw rpc(-32000, SENTINEL);
+      },
+    });
+    const { run } = await start(t);
+    t.emit(request());
+    await confirmOpen(t);
+    t.confirms[0]?.d.resolve("Share");
+    await vi.waitFor(() => expect(t.answers.length).toBe(1));
+    t.replaceClient(undefined);
+    t.fail(rpc(-32000, SENTINEL));
+    await run;
+    expect(t.messages.map((m) => m[1])).toEqual([SHARE_TEXT.answerFailed]);
+  });
+});

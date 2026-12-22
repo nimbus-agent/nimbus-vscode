@@ -157,8 +157,17 @@ export function createShareCreateCommands(deps: ShareCreateDeps): {
   }
 
   /** A failed create, as one sentence; the Gateway's message is never shown or logged. */
-  function reportError(e: unknown, pinned: ShareCreateClientLike): void {
+  function reportError(e: unknown, pinned: ShareCreateClientLike, approved: boolean): void {
     const token = shareErrorToken(e) ?? "no token";
+    // Once the Gateway took an approval it may have signed the share, whatever
+    // happened to the connection since: point at the list, never "not approved".
+    if (approved) {
+      deps.log.warn(`share: create failed after it was approved (${token})`);
+      void deps.error(SHARE_TEXT.failed, SHOW_SHARES).then((choice) => {
+        if (choice === SHOW_SHARES) deps.showShares();
+      });
+      return;
+    }
     if (deps.client() !== pinned) {
       deps.log.info(`share: create failed after the connection changed (${token})`);
       void deps.warn(SHARE_TEXT.connectionChanged);
@@ -224,6 +233,8 @@ export function createShareCreateCommands(deps: ShareCreateDeps): {
     let seen = false;
     let answered = false;
     let answerReported = false;
+    let approvedAndMatched = false;
+    let onPrompt = false;
     let report: (message: string) => void = () => {};
     let asking: Promise<void> = Promise.resolve();
 
@@ -240,7 +251,10 @@ export function createShareCreateCommands(deps: ShareCreateDeps): {
           void deps.warn(SHARE_TEXT.noLongerPending);
           return;
         }
-        if (approved) report(SIGNING);
+        if (approved) {
+          approvedAndMatched = true;
+          report(SIGNING);
+        }
       } catch (e) {
         answerReported = true;
         deps.log.warn(`share: answering the consent failed (${shareErrorToken(e) ?? "no token"})`);
@@ -258,7 +272,11 @@ export function createShareCreateCommands(deps: ShareCreateDeps): {
       }
       await deps.open(previewTitle(title), fullPreviewMarkdown(req.preview));
       if (!live()) return;
+      // A non-modal prompt can hide in the Notification Center unanswered, so
+      // a settled create does not wait for it (see the await below).
+      onPrompt = true;
       const again = await deps.prompt(heading, SHARE, DONT_SHARE);
+      onPrompt = false;
       await respondOnce(req.requestId, again === SHARE);
     }
 
@@ -283,11 +301,18 @@ export function createShareCreateCommands(deps: ShareCreateDeps): {
       settled = true;
       sub.dispose();
     }
-    // The lock holds until the prompt has closed, too.
-    await asking;
+    // The lock holds until the modal has closed too; a non-modal prompt still
+    // open is left behind, since answering it now does nothing (`live()`).
+    if (!onPrompt) await asking;
 
     if (failure !== undefined) {
-      reportError(failure.e, pinned);
+      if (answerReported) {
+        deps.log.info(
+          `share: create failed after the answer did (${shareErrorToken(failure.e) ?? "no token"})`,
+        );
+        return;
+      }
+      reportError(failure.e, pinned, approvedAndMatched);
       return;
     }
     if (result?.status === "ok") {
