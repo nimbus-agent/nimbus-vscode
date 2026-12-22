@@ -8,8 +8,8 @@ function harness(files: Record<string, string> = {}, onAttachmentsChanged?: () =
   const posted: ExtensionToWebview[] = [];
   const order: string[] = [];
   // AskStreamHandle is `AsyncIterable<StreamEvent> & { streamId, cancel() }` —
-  // NOT an object with an `events` property. `test/unit/chat-controller.test.ts`
-  // already builds this shape in its `pendingStream` helper; read that first and
+  // NOT an object with an `events` property. `pendingStream` in
+  // helpers/chat-controller-fakes.ts already builds this shape; read that first and
   // mirror it rather than inventing a second fake.
   const handle = {
     streamId: "s1",
