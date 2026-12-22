@@ -144,6 +144,6 @@ export async function latchedReadFailed<C>(
 }
 
 /** What the log may say about a failed read: its code or token, never its message. */
-export function failureTag(e: unknown): string {
+function failureTag(e: unknown): string {
   return rpcDataToken(e) ?? (isMethodNotFound(e) ? "-32601" : "no token");
 }

@@ -40,7 +40,7 @@ export function refs(): Refs {
   };
 }
 
-export function must<T extends Element = HTMLElement>(sel: string): T {
+function must<T extends Element = HTMLElement>(sel: string): T {
   const el = document.querySelector<T>(sel);
   if (el === null) throw new Error(`webview shell missing required selector: ${sel}`);
   return el;
