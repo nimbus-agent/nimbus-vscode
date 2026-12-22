@@ -1,4 +1,6 @@
-import type { FakeGateway } from "../fake-gateway.js";
+import { VSBrowser } from "vscode-extension-tester";
+
+import type { FakeGateway, RecordedRequest } from "../fake-gateway.js";
 
 export function fake(): FakeGateway {
   const gw = (globalThis as { __nimbusFakeGateway?: FakeGateway }).__nimbusFakeGateway;
@@ -26,4 +28,31 @@ export function modelBoundMethods(): string[] {
     .requests()
     .map((r) => r.method)
     .filter(reachesAModel);
+}
+
+/**
+ * Wait until the fake has recorded a call to `method`, and return the first.
+ * A click resolves when it was dispatched; the request it causes still has to
+ * leave the extension host and cross the socket, so an immediate read races it.
+ */
+export async function waitForRequest(method: string): Promise<RecordedRequest> {
+  let found: RecordedRequest | undefined;
+  const seen = (): string =>
+    JSON.stringify(
+      fake()
+        .requests()
+        .map((r) => r.method),
+    );
+  try {
+    await VSBrowser.instance.driver.wait(() => {
+      found = fake()
+        .requests()
+        .find((r) => r.method === method);
+      return found !== undefined;
+    }, 10_000);
+  } catch {
+    // Timed out: the throw below says what did arrive.
+  }
+  if (found === undefined) throw new Error(`the fake never recorded ${method}; it saw ${seen()}`);
+  return found;
 }

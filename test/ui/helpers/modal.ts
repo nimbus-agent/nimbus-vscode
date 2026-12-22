@@ -1,4 +1,4 @@
-import { ModalDialog, VSBrowser } from "vscode-extension-tester";
+import { InputBox, ModalDialog, VSBrowser } from "vscode-extension-tester";
 
 // ModalDialog's getters do a single findElement with no built-in wait, so
 // asking for one the instant executeCommand() resolves is a race: the gate's
@@ -28,4 +28,23 @@ export async function waitForModal(): Promise<ModalDialog> {
   );
   if (dialog === undefined) throw new Error("no pre-flight modal appeared");
   return dialog;
+}
+
+// For an afterEach: dismiss whatever input box or modal a failed case left open,
+// so the next case (or this one's retry) does not inherit it. Best-effort, and
+// `new InputBox()` rather than InputBox.create(), whose built-in 5s wait every
+// clean case would pay for.
+export async function dismissPrompts(): Promise<void> {
+  try {
+    await new InputBox().cancel();
+  } catch {
+    // no input box open — the common case.
+  }
+  try {
+    const dialog = new ModalDialog();
+    await dialog.getMessage();
+    await dialog.pushButton("Cancel");
+  } catch {
+    // no modal open — the common case.
+  }
 }
