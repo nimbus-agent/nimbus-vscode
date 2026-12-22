@@ -491,16 +491,33 @@ incidents. It found and fixed seven defects:
   (valid) and on a copy with one character changed (not valid); a received
   share, which needs a paired peer. The owner's real Gateway had none on
   record either (2026-12-21).
-- **Share a Session… and record-tab proposals.** Not yet driven in a real
-  editor: both need Gateway 12.13.0, and the demo refuses shares. The UI suite
-  drives *Share a Session…* against the fake (approve and cancel, keep only).
-  To check by hand: a share saved to a file, and *Reveal in File Explorer*; a
-  recipe saved as YAML; *Show full preview*'s tab and second prompt; the
+- **Share a Session… and record-tab proposals.** Driven in part on 2026-12-22
+  against Gateway 12.14.0 on a scratch copy of the owner's data (the demo
+  refuses shares). Confirmed: *Transcript*, *Save to a file…* and *1 day*
+  bringing up the consent dialog with the right file, *Nothing redacted*, the
+  expiry and the preview; *Show full preview* opening its tab; *Don't share*
+  ending in *Not shared.* with no file written; and *No sessions to share.*
+  once the Gateway had expired the only session. Not yet checked: clicking
+  *Share*, which is a person's to click, so also the saved file and *Reveal in
+  File Explorer*, the share opening in *Show My Shares* and passing *Verify a
+  Share File* (the shares checks above that waited on a share on record); a
+  recipe saved as YAML; approving from the full preview's second prompt; the
   modal left open past 120 s (*Not shared.*, nothing answered); a Sessions
-  row's entry; the share then opening in *Show My Shares* and passing *Verify a
-  Share File* — the shares checks above that waited on a share on record; and
-  the record tab of an incident with stored, derived and unavailable
-  proposals, before and after `nimbus incident remediate`.
+  row's entry; and the record tab of an incident with stored, derived and
+  unavailable proposals, before and after `nimbus incident remediate`. The UI
+  suite drives *Share a Session…* against the fake (approve and cancel, keep
+  only).
+- **Approvals re-read on `approvals.changed`.** Driven on 2026-12-22 against
+  Gateway 12.14.0 on the same scratch copy, with two test proposals made over
+  MCP and declined at the terminal. The status-bar item appeared 0.47 s and
+  0.49 s after the Gateway answered the proposal, and went 0.47 s and 0.48 s
+  after the decline, where the fallback poll is a minute; each proposal raised
+  its notification.
+- **A tour of the open folder.** Driven on 2026-12-22 against the 12.14.0 demo.
+  Confirmed: in the demo's workspace, the two code steps aimed at that folder
+  and the `owners` command shown with its Windows path quoted; in a folder
+  under no configured root, the refusal and *Show the Whole-Index Tour*, whose
+  tab says it is not about the open folder; the path not logged.
 - **Browsing extensions.** Driven against the demo Gateway on 2026-12-21:
   *Search Nimbus Extensions…* asks for a query, offers the two places with
   their egress sentences, then says *Extensions are not available on a demo
@@ -656,10 +673,10 @@ incidents. It found and fixed seven defects:
   Gateway does not list schedules, no advisory row and no advisory sentence in
   the record tab, debt asking for a window once and then saying the Gateway has
   none, the second run saying so with no pick; each method refused exactly once
-  per connection. Still not checked: **debt with symbols**, which needs a
-  Gateway with at least two incident records tied to code in a git-aware root —
-  the demo has one incident and no root, and the owner's install has no incident
-  records at all.
+  per connection. **Debt with symbols**, against the 12.14.0 demo
+  on 2026-12-22: *Last 90 days* listing `refunds.ts`'s three symbols, each with
+  2 incidents, their titles and *Last touched 50d ago*, and *Last year*
+  `schedule.ts`'s three, 220 days untouched.
 
 ## Conventions
 
