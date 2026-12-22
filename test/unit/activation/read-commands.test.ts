@@ -1,26 +1,30 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const made = vi.hoisted(() => {
-  const factory = () => {
-    const calls: string[] = [];
+  /** Every feature method that ran, as `feature.method(arguments)`. */
+  const reached: string[] = [];
+  const factory = (feature: string) => {
     const commands = new Proxy(
       {},
       {
-        get: (_t, name) => () => {
-          calls.push(String(name));
-        },
+        get:
+          (_t, name) =>
+          (...args: unknown[]) => {
+            reached.push(`${feature}.${String(name)}(${args.join(", ")})`);
+          },
       },
     );
-    return { calls, create: vi.fn((_deps: unknown) => commands) };
+    return { create: vi.fn((_deps: unknown) => commands) };
   };
   return {
-    standing: factory(),
-    schedule: factory(),
-    memory: factory(),
-    tribal: factory(),
-    extensions: factory(),
-    sql: factory(),
-    compare: factory(),
+    reached,
+    standing: factory("standing"),
+    schedule: factory("schedule"),
+    memory: factory("memory"),
+    tribal: factory("tribal"),
+    extensions: factory("extensions"),
+    sql: factory("sql"),
+    compare: factory("compare"),
   };
 });
 vi.mock("../../../src/standing/commands.js", () => ({
@@ -71,14 +75,23 @@ beforeEach(() => vi.clearAllMocks());
 describe("read commands", () => {
   test("each command reaches its own feature", async () => {
     const f = setup();
-    for (const id of f.ids()) await f.run(id);
-    expect(made.standing.calls).toEqual(["showAll", "showOne"]);
-    expect(made.schedule.calls).toEqual(["show"]);
-    expect(made.memory.calls).toEqual(["show"]);
-    expect(made.tribal.calls).toEqual(["show"]);
-    expect(made.extensions.calls).toEqual(["search", "showRegistries"]);
-    expect(made.sql.calls).toEqual(["run"]);
-    expect(made.compare.calls).toEqual(["compare"]);
+    const reachedBy: Record<string, string[]> = {};
+    for (const id of f.ids()) {
+      made.reached.length = 0;
+      await f.run(id, "row");
+      reachedBy[id] = [...made.reached];
+    }
+    expect(reachedBy).toEqual({
+      "nimbus.showStandingApprovals": ["standing.showAll()"],
+      "nimbus.showStandingApproval": ["standing.showOne(row)"],
+      "nimbus.showWorkflowSchedules": ["schedule.show()"],
+      "nimbus.showMemory": ["memory.show()"],
+      "nimbus.showTribal": ["tribal.show()"],
+      "nimbus.searchExtensions": ["extensions.search()"],
+      "nimbus.showExtensionRegistries": ["extensions.showRegistries()"],
+      "nimbus.runIndexSql": ["sql.run()"],
+      "nimbus.compareAgents": ["compare.compare()"],
+    });
   });
 
   test("standing rules resolve and refresh through the Workflows view", () => {

@@ -79,22 +79,31 @@ describe("activateWithDeps", () => {
   });
 
   test("a reconnect moves the approvals push to the new client", async () => {
-    const attached = vi.fn();
-    const dropped = vi.fn();
-    const openClient = makeFakeClient({
-      subscribeApprovalsChanged: () => {
-        attached();
-        return { dispose: dropped };
-      },
-    });
+    // Each connection is its own client, so a push left on the old one is seen.
+    const pushes: string[] = [];
+    let opened = 0;
+    const openClient = async () => {
+      opened += 1;
+      const name = `client ${opened}`;
+      return await makeFakeClient({
+        subscribeApprovalsChanged: () => {
+          pushes.push(`${name} attached`);
+          return { dispose: () => pushes.push(`${name} dropped`) };
+        },
+      })();
+    };
     const f = makeFixture({ openClient });
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
-    expect([attached.mock.calls.length, dropped.mock.calls.length]).toEqual([1, 0]);
+    expect(pushes).toEqual(["client 1 attached"]);
     await cmd(f, "nimbus.reconnect")();
-    expect([attached.mock.calls.length, dropped.mock.calls.length]).toEqual([2, 1]);
+    expect([...pushes].sort()).toEqual([
+      "client 1 attached",
+      "client 1 dropped",
+      "client 2 attached",
+    ]);
     for (const s of f.ctx.subscriptions) s.dispose();
-    expect(dropped).toHaveBeenCalledTimes(2);
+    expect(pushes.slice(3)).toEqual(["client 2 dropped"]);
   });
 
   test("nimbus.startGateway surfaces a spawn error", async () => {
