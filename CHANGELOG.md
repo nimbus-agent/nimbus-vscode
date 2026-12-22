@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.34.1](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.34.0...v0.34.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **briefs:** say that me_person_id works for the contribution record ([#241](https://github.com/nimbus-agent/nimbus-vscode/issues/241)) ([8133195](https://github.com/nimbus-agent/nimbus-vscode/commit/8133195bea4078a5624d41a9ec370ab0a404b86f))
+* **oncall:** a second lookup no longer shows the previous Gateway's answer ([8e03c24](https://github.com/nimbus-agent/nimbus-vscode/commit/8e03c242f04738876805e5a1082b0eff5af457a8))
+
 ## [0.34.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.33.0...v0.34.0) (2026-12-22)
 
 
