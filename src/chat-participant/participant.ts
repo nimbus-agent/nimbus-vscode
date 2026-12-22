@@ -177,6 +177,65 @@ async function emitEgressDelta(
   sink.markdown(text);
 }
 
+/** A day brief or an ops command: one call, then the egress footer. */
+async function runCommandTurn(
+  client: ParticipantClientLike,
+  req: ParticipantRequest,
+  deps: ParticipantDeps,
+  sink: ChatResponseSink,
+  cancel: CancellationLike,
+): Promise<void> {
+  if (isDayBrief(req.command)) {
+    // The footer counts ledger rows this turn appended, so it follows only a
+    // call actually sent and not abandoned by a cancel.
+    const headBefore = cancel.isCancelled ? undefined : await readHeadCount(client, deps.log);
+    if (await runDayBrief(client, req, sink, deps, cancel)) {
+      await emitEgressDelta(client, sink, deps.log, headBefore);
+    }
+    return;
+  }
+  const headBefore = await readHeadCount(client, deps.log);
+  await runOpsCommand(client, req, sink, deps.log);
+  await emitEgressDelta(client, sink, deps.log, headBefore);
+}
+
+type Stop = { signal: AbortSignal; dispose(): void };
+
+// The cancellation subscription is disposed on every exit path — a turn that
+// finishes without being cancelled must not leak the listener.
+function abortOnCancel(cancel: CancellationLike): Stop {
+  const ac = new AbortController();
+  let sub: { dispose(): void } | undefined;
+  if (cancel.isCancelled) ac.abort();
+  else sub = cancel.onCancelled(() => ac.abort());
+  return { signal: ac.signal, dispose: () => sub?.dispose() };
+}
+
+/** Reads the stream to its end, saying why when it fails, and releases it. */
+async function readAnswer(
+  handle: AskStreamHandle,
+  sink: ChatResponseSink,
+  deps: ParticipantDeps,
+  stop: Stop,
+): Promise<StreamState> {
+  let state: StreamState = { sawContent: false, sawToken: false };
+  try {
+    state = await consumeStream(handle, sink, deps);
+    if (!state.sawContent && !stop.signal.aborted) sink.markdown(NO_LLM_NOTICE);
+  } catch (e) {
+    if (!stop.signal.aborted) {
+      deps.log.error(`participant: stream failed: ${errMsg(e)}`);
+      sink.markdown(
+        `Nimbus ran into a problem answering: ${errMsg(e)}. If that mentions a missing model or invalid API key, set up an LLM provider in your Gateway and try again.`,
+      );
+    }
+  } finally {
+    if (handle.streamId.length > 0) deps.unregisterStreamWithHitl(handle.streamId);
+    stop.dispose();
+  }
+  return state;
+}
+
 export async function runParticipantTurn(
   req: ParticipantRequest,
   deps: ParticipantDeps,
@@ -194,19 +253,8 @@ export async function runParticipantTurn(
 
   // Ops commands are structured brief/metric calls, not prompt rewrites — they
   // route before the empty-prompt guard because a bare `/incident` is valid.
-  if (isDayBrief(req.command)) {
-    // The footer counts ledger rows this turn appended, so it follows only a
-    // call actually sent and not abandoned by a cancel.
-    const headBefore = cancel.isCancelled ? undefined : await readHeadCount(client, deps.log);
-    if (await runDayBrief(client, req, sink, deps, cancel)) {
-      await emitEgressDelta(client, sink, deps.log, headBefore);
-    }
-    return {};
-  }
   if (req.command !== undefined) {
-    const headBefore = await readHeadCount(client, deps.log);
-    await runOpsCommand(client, req, sink, deps.log);
-    await emitEgressDelta(client, sink, deps.log, headBefore);
+    await runCommandTurn(client, req, deps, sink, cancel);
     return {};
   }
 
@@ -220,50 +268,31 @@ export async function runParticipantTurn(
 
   const headBefore = await readHeadCount(client, deps.log);
 
-  const ac = new AbortController();
-  // Track the cancellation subscription so it is disposed on every exit path — a
-  // turn that finishes without being cancelled must not leak the listener.
-  let cancelSub: { dispose(): void } | undefined;
-  if (cancel.isCancelled) ac.abort();
-  else cancelSub = cancel.onCancelled(() => ac.abort());
+  const stop = abortOnCancel(cancel);
 
   // Start citations WITHOUT awaiting — they resolve in parallel with the stream
   // so the first token is never delayed. Await it at the end so late references
-  // still land before the turn completes. Guarded by `ac.signal` so a cancelled
-  // turn never emits a late citation chip.
+  // still land before the turn completes. Guarded by the abort signal so a
+  // cancelled turn never emits a late citation chip.
   const excludeBasename = req.selection !== undefined ? redactPath(req.selection.path) : undefined;
-  const citations = emitCitations(client, deps, sink, req.prompt, excludeBasename, ac.signal);
+  const citations = emitCitations(client, deps, sink, req.prompt, excludeBasename, stop.signal);
 
-  const opts = buildStreamOptions(req, deps, ac.signal);
+  const opts = buildStreamOptions(req, deps, stop.signal);
 
   let handle: AskStreamHandle;
   try {
     handle = client.askStream(prompt, opts);
   } catch (e) {
-    cancelSub?.dispose();
+    stop.dispose();
     deps.log.error(`participant: askStream failed to start: ${errMsg(e)}`);
     sink.markdown(`Nimbus couldn't start the request: ${errMsg(e)}`);
     await citations;
     return {};
   }
 
-  let state: StreamState = { sawContent: false, sawToken: false };
-  try {
-    state = await consumeStream(handle, sink, deps);
-    if (!state.sawContent && !ac.signal.aborted) sink.markdown(NO_LLM_NOTICE);
-  } catch (e) {
-    if (!ac.signal.aborted) {
-      deps.log.error(`participant: stream failed: ${errMsg(e)}`);
-      sink.markdown(
-        `Nimbus ran into a problem answering: ${errMsg(e)}. If that mentions a missing model or invalid API key, set up an LLM provider in your Gateway and try again.`,
-      );
-    }
-  } finally {
-    if (handle.streamId.length > 0) deps.unregisterStreamWithHitl(handle.streamId);
-    cancelSub?.dispose();
-  }
+  const state = await readAnswer(handle, sink, deps, stop);
 
   await citations;
-  if (!ac.signal.aborted) await emitEgressDelta(client, sink, deps.log, headBefore);
+  if (!stop.signal.aborted) await emitEgressDelta(client, sink, deps.log, headBefore);
   return state.sessionId !== undefined ? { sessionId: state.sessionId } : {};
 }
