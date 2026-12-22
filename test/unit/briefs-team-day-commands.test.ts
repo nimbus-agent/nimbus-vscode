@@ -287,3 +287,15 @@ describe("My standup", () => {
     expect(t.selves).toHaveLength(0);
   });
 });
+
+describe("who the reply is about", () => {
+  it("hands on no identity when the reply carries none", async () => {
+    const t = setup({
+      picks: [standupWindowItems()[0]?.label],
+      answers: [{ ...STANDUP, identity: undefined }],
+    });
+    await t.commands.standup();
+    expect(t.opened).toHaveLength(1);
+    expect(t.selves).toEqual([{ personId: null, displayName: null }]);
+  });
+});

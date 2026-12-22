@@ -71,6 +71,29 @@ describe("runPremortem", () => {
     expect(t.gated).not.toHaveBeenCalled();
   });
 
+  test("disconnected says so before asking for an epic", async () => {
+    const t = make({ connected: () => false });
+    await runPremortem(t.deps);
+    expect(t.error).toHaveBeenCalledWith("Nimbus: not connected to the Gateway.");
+    expect(t.input).not.toHaveBeenCalled();
+    expect(t.gated).not.toHaveBeenCalled();
+  });
+
+  test("an invalid ref that gets past the box is still not sent", async () => {
+    const t = make();
+    t.input.mockResolvedValue("   ");
+    await runPremortem(t.deps);
+    expect(t.gated).not.toHaveBeenCalled();
+    expect(t.update).not.toHaveBeenCalled();
+  });
+
+  test("a rejection that is not an Error is shown as its text", async () => {
+    const t = make();
+    t.gated.mockRejectedValue("socket closed");
+    await runPremortem(t.deps);
+    expect(t.error).toHaveBeenCalledWith("socket closed", "Retry");
+  });
+
   test("the meta names the write", async () => {
     const t = make();
     await runPremortem(t.deps);
