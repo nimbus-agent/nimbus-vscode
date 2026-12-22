@@ -1,6 +1,4 @@
 import { forgeLabel } from "../branch/card.js";
-import { type ForgeRepo, parseRemote } from "../branch/remote.js";
-import { headerSafe } from "../branch/review-context.js";
 import { safeExternalUrl } from "../branch/safety.js";
 import type { BranchState } from "../branch/state.js";
 import { sameFile } from "../briefs/params.js";
@@ -9,7 +7,7 @@ import type { GatedAgentInvoke } from "../egress/gated-client.js";
 import type { Logger } from "../logging.js";
 import { oneShotInvokeOptions, replyOrNotify } from "../quick-ask.js";
 import type { WindowApi } from "../vscode-shim.js";
-import { type BaseCandidate, baseCandidates, preselect } from "./base-branch.js";
+import type { BaseCandidate } from "./base-branch.js";
 import {
   type CollectedDiff,
   collectDiff,
@@ -20,6 +18,7 @@ import {
   warnCollectedOmissions,
 } from "./commands.js";
 import { type GitApiLike, type GitRepositoryLike, GitVerbMissing } from "./git-types.js";
+import { branchRange, forgeOf } from "./pick-base.js";
 import {
   buildPrDescriptionPrompt,
   type CommitWindow,
@@ -84,16 +83,6 @@ function scmRoot(arg: unknown): string | undefined {
   if (typeof rootUri !== "object" || rootUri === null) return undefined;
   const fsPath = (rootUri as { fsPath?: unknown }).fsPath;
   return typeof fsPath === "string" ? fsPath : undefined;
-}
-
-function forgeOf(
-  repo: GitRepositoryLike,
-  remote: string | undefined,
-  hosts: Readonly<Record<string, unknown>>,
-): ForgeRepo | undefined {
-  if (remote === undefined) return undefined;
-  const url = repo.remotes().find((r) => r.name === remote)?.fetchUrl;
-  return url ? parseRemote(url, hosts) : undefined;
 }
 
 function openPr(state: BranchState, root: string, branch: string): HandOff | undefined {
@@ -234,46 +223,6 @@ async function present(
   await act(deps, mode, read, branch);
 }
 
-async function candidates(repo: GitRepositoryLike, current: string): Promise<BaseCandidate[]> {
-  const upstream = repo.upstream();
-  // One read per remote, independent of each other; Promise.all keeps the
-  // remotes in the order the repository lists them.
-  const remotes = await Promise.all(
-    repo.remotes().map(async (r) => ({
-      remote: r.name,
-      branches: await repo.remoteBranches(r.name),
-    })),
-  );
-  const input = { remotes, current, ...(upstream === undefined ? {} : { upstream }) };
-  // Local branches only when no remote one is left once the branch's own
-  // upstream is excluded — a fresh repo may have pushed nothing else.
-  const remote = baseCandidates({ ...input, local: [] });
-  return remote.length > 0
-    ? remote
-    : baseCandidates({ ...input, local: await repo.localBranches() });
-}
-
-async function pickBase(
-  deps: PrCommandDeps,
-  repo: GitRepositoryLike,
-  current: string,
-  branch: string,
-): Promise<BaseCandidate | undefined> {
-  const cands = await candidates(repo, current);
-  if (cands.length === 0) {
-    void deps.window.showErrorMessage("Nimbus: no branch to compare against.");
-    return undefined;
-  }
-  if (cands.length === 1) return cands[0];
-  const first = preselect(cands, repo.upstream()?.remote);
-  const ordered = first === undefined ? cands : [first, ...cands.filter((c) => c !== first)];
-  const picked = await deps.window.showQuickPick(
-    ordered.map((c) => ({ label: c.label, cand: c })),
-    { placeHolder: `Compare ${branch} against…` },
-  );
-  return picked?.cand;
-}
-
 /** The branch's diff, commits and template; undefined once a message was shown. */
 async function gather(
   deps: PrCommandDeps,
@@ -326,39 +275,13 @@ async function target(deps: PrCommandDeps, arg: unknown) {
   return { repo, send, rawBranch };
 }
 
-/** The base picked and where the branch left it; undefined when there is nothing to draft. */
-async function range(
-  deps: PrCommandDeps,
-  repo: GitRepositoryLike,
-  rawBranch: string,
-  head: string | undefined,
-) {
-  const branch = headerSafe(rawBranch);
-  const chosen = await pickBase(deps, repo, rawBranch, branch);
-  if (chosen === undefined) return undefined;
-  const base = headerSafe(chosen.label);
-  const mergeBase = await repo.mergeBase(chosen.ref);
-  if (mergeBase === undefined) {
-    void deps.window.showErrorMessage(`Nimbus: ${branch} shares no history with ${base}.`);
-    return undefined;
-  }
-  if (mergeBase === head) {
-    void deps.window.showInformationMessage(
-      `Nimbus: ${branch} has no commits ahead of ${base}.`,
-      {},
-    );
-    return undefined;
-  }
-  return { branch, base, chosen, mergeBase };
-}
-
 async function draftPr(deps: PrCommandDeps, arg: unknown): Promise<void> {
   const to = await target(deps, arg);
   if (to === undefined) return;
   const { repo, send, rawBranch } = to;
   // Every range read is against the live HEAD; this pins which one.
   const head = repo.headCommit();
-  const drafted = await range(deps, repo, rawBranch, head);
+  const drafted = await branchRange(deps.window, repo, rawBranch, head);
   if (drafted === undefined) return;
   const { branch, base, chosen, mergeBase } = drafted;
   const g = await gather(deps, repo, mergeBase, branch, base);

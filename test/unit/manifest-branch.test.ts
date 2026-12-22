@@ -132,7 +132,7 @@ describe("extension manifest: Your branch", () => {
 
   test("Pre-review is palette-visible and acts on the pull-request row, inline and in the menu", () => {
     const decl = commands.find((c) => c.command === "nimbus.preReview");
-    expect(decl?.title).toBe("Pre-review Your Branch's Pull Request");
+    expect(decl?.title).toBe("Pre-review Your Branch");
     expect(decl?.category).toBe("Nimbus");
     expect(decl?.icon).toBe("$(checklist)");
     // It reads its target from the watcher, so it needs no row.

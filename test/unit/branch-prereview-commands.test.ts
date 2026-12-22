@@ -101,6 +101,10 @@ function setup(
       },
     },
     latch: createUnsupportedLatch(),
+    atLeast: async () => false,
+    git: async () => undefined,
+    forgeHosts: () => ({}),
+    window: {} as never,
     withProgress: async (title, body) => {
       order.push(`progress:${title}`);
       return body();

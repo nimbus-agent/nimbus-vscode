@@ -379,6 +379,11 @@ incidents. It found and fixed seven defects:
   counts. Not yet checked:
   - a drift check that runs, and a `.tf` file in a module below the workdir;
   - *Pre-review* from the PR row, on a detached HEAD and with no remote;
+  - *Pre-review This Branch* (Gateway 12.14.0): the pick among several bases, a
+    rename, a fork, and a result with co-changes or a size. Confirmed on
+    2026-12-22 on the demo Gateway: the offer, the tab against `origin/main`
+    with its uncommitted-changes note, and a repository with no indexed pull
+    request;
   - the deploy check with `fail_at` unset.
 - **Phase 6, PR 2 (pre-mortem, secret scan).** Confirmed: the pre-mortem's
   preview (the write first, *Send* and *Show full text* only), and an epic the

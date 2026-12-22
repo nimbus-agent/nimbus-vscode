@@ -101,7 +101,7 @@ otherwise switch to.
 | The current branch's pull request and latest build | — | ✅ Your branch, and a row in the context panel, with a GitHub PR's draft state, and its deploy check |
 | Why a build or test failed, and the change behind it | — | Not for the editor, for now — the forges' own extensions ([Non-goals](#non-goals)) |
 | Reviews and comments you received | — | ✅ Your branch (walkthrough, Suggest a fix, Draft reply) |
-| Pre-review brief before you open a PR | `nimbus pre-review` | ✅ *Your branch* pull-request row and the palette |
+| Pre-review brief before you open a PR | `nimbus pre-review` | ✅ *Your branch* pull-request row and the palette, with or without a pull request |
 | Commit message, change review, tests, docstrings | — | ✅ SCM trio |
 | Open the PR, reply, merge | — | [N19](#phase-n19--the-platform-layer) |
 
@@ -213,13 +213,7 @@ its root is a path on the Gateway's machine.
 
 ## Part 2 — Needs a client release
 
-Gateway 12.14.0 (2026-12-22) serves it.
-
-- **Pre-review a branch before its pull request exists** — `prreview.run` takes
-  a `draft` (the repository, the changed files and the line counts) as well as a
-  pull request's URL, so *Pre-review* can run on the local branch instead of
-  offering only *Sync Branch Now*. A renamed file goes as both paths, and an
-  empty or already merged branch sends nothing.
+Nothing left here.
 
 ## Part 3 — Needs gateway work
 
@@ -283,7 +277,6 @@ which owns the width of the client surface.
 
 | Ask | For |
 | --- | --- |
-| `prreviewRun` taking a `draft` | [Pre-review a branch before its pull request exists](#part-2--needs-a-client-release) |
 | A typed cascade group on `incident.list({ cascade: true })` (today each group is passed through untyped, so the editor shows it fenced) | *Show Open Cascade* |
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |

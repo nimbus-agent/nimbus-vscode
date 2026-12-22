@@ -2,7 +2,7 @@
   "name": "nimbus-vscode",
   "displayName": "Nimbus — On-Call & Incident Agent",
   "description": "Private, local-first agent for on-call & platform engineers — /incident, /deploys, /owns, /blast grounded in your own index, with a signed, verifiable record of every action it takes off-device.",
-  "version": "0.34.0",
+  "version": "0.34.1",
   "publisher": "nimbus-agent",
   "license": "MIT",
   "private": false,
@@ -546,7 +546,7 @@
       },
       {
         "command": "nimbus.preReview",
-        "title": "Pre-review Your Branch's Pull Request",
+        "title": "Pre-review Your Branch",
         "category": "Nimbus",
         "icon": "$(checklist)"
       },

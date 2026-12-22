@@ -1523,8 +1523,25 @@ local index, so, like the catalog, they sit outside the pre-flight gate.
   the branch current now — so a command run after a branch switch never
   pre-reviews the previous branch. A tick superseded by a further switch
   resolves without publishing, so the command ticks at most three times and
-  otherwise says *the branch changed while reading — try again*. The PR must already be indexed; with none,
-  the only offer is *Sync Branch Now*, which the user clicks.
+  otherwise says *the branch changed while reading — try again*. With no indexed
+  PR it offers *Pre-review This Branch* (below) and *Sync Branch Now*, or only
+  the sync on a Gateway older than 12.14.0.
+- **Pre-reviewing a branch that has no pull request**
+  (`src/branch/draft-prereview.ts`, `draft-files.ts`; Gateway 12.14.0,
+  `DRAFT_PREREVIEW_VERSION`). The version is checked before the offer, because
+  an older Gateway refuses a `draft` with the same `-32602` it uses for a pull
+  request it cannot find, and again on the client that sends it. The base is
+  picked as *Draft Pull Request Description* picks it (`src/scm/pick-base.ts`,
+  shared). The repository is the base remote's, so a fork's branch is judged by
+  its parent's merged history. Only committed changes are read, and the tab says
+  when there are others.
+- **The file list is whole or not sent.** The Gateway judges a companion file
+  absent when its path is missing, so a cut list would invent findings: over 300
+  paths or 131,072 characters stops with a message. A rename sends both paths.
+- **The size is optional.** VS Code's Git API has no line counts, so they are
+  counted from each file's diff, four at a time, for at most 50 files and never
+  with a rename (its one-path diff reads as a whole new file). A failed count
+  leaves the size out rather than losing the pre-review.
 - **`ERR_` token rule.** A `-32000` is told apart only by its documented
   `ERR_…` token (the error's `code` string, else the message's leading token),
   never by matching message text; `-32601` is read from the JSON-RPC code. The
@@ -1567,9 +1584,7 @@ local index, so, like the catalog, they sit outside the pre-flight gate.
   it.** A *Your branch* row that ran it on every refresh would read up to 400
   past pull requests on each tick for a result the user may never open. So it
   is a palette command and an action on the pull-request row, both reading the
-  watcher; no row carries the URL. It also cannot run before the pull request
-  is open and synced, because `prreview.run` takes only the URL of an indexed
-  pull request (a Gateway ask in `docs/ROADMAP.md`).
+  watcher; no row carries the URL.
 - **IaC drift has no status-bar item and no check command.** The bar already
   carries the connection, the egress badge and the build, a scheduled check
   already raises an OS notification, and a finding is about a directory, which
