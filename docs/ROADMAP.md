@@ -211,6 +211,19 @@ on 2026-12-21, on client 0.27.0. Opening a debt symbol's file from the tab is a
 possible next step; it would need the secret scan's containment checks, since
 its root is a path on the Gateway's machine.
 
+## Part 2 — Needs a client release
+
+Gateway 12.14.0 (2026-12-22) serves both; client 0.29.0 types neither.
+
+- **Pre-review a branch before its pull request exists** — `prreview.run` takes
+  a `draft` (the repository, the changed files and the line counts) as well as a
+  pull request's URL, so *Pre-review* can run on the local branch instead of
+  offering only *Sync Branch Now*. A renamed file goes as both paths, and an
+  empty or already merged branch sends nothing.
+- **A secret scan of this folder, that you can stop** — `security.scan` takes a
+  `root`, answers before it scans so *Cancel* works and nothing else waits, and
+  gives each code finding its line, so *Go to Secret Finding…* can land on it.
+
 ## Part 3 — Needs gateway work
 
 In the gateway's build order, after the two items that wait on an ask from here.
@@ -273,6 +286,8 @@ which owns the width of the client surface.
 
 | Ask | For |
 | --- | --- |
+| `prreviewRun` taking a `draft` | [Pre-review a branch before its pull request exists](#part-2--needs-a-client-release) |
+| `securityScan` taking a `root`, and a finding's `line` | [A secret scan of this folder](#part-2--needs-a-client-release) |
 | A typed cascade group on `incident.list({ cascade: true })` (today each group is passed through untyped, so the editor shows it fenced) | *Show Open Cascade* |
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
@@ -290,26 +305,17 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | --- | --- |
 | The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
 | `commandLine` returned from a connector status call | [An MCP connector's command line](#an-ask-of-the-gateway) |
-| Pre-review before the pull request is indexed (today the PR must be open and synced) | *Pre-review Your Branch's Pull Request* |
-| A secret scan scoped to a repository or path (today: a source, or everything) | *Scan the Index for Secrets…* |
-| A secret scan that acknowledges before it finishes, so it can be cancelled (12.7.4 runs it synchronously, and the Gateway serves nothing else meanwhile) | *Scan the Index for Secrets…* |
-| Each code finding's absolute line in the scan result (the editor can only land on the indexed excerpt's start) | *Go to Secret Finding…* |
 | A derived remediation proposal carrying its reversibility: a proposal listed without storing it (12.13.0) has no reversibility, condition or irreversible reason, so the record tab can say only what a stored one would | *Incidents* record tab |
 | An event when an on-call rotation or an incident record changes, so the chip and the Incidents view need not poll (5 minutes today) | The chip, *Incidents* |
 | A reply that would pass the 1 MiB frame limit answered with an error for that call instead (seen 2026-12-15: one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together). Not a client fix: the wire spec (`framing.md` §6–§7, nimbus-sdk) says a frame **MUST NOT** pass 1 MiB and that a reader seeing one MUST treat the stream as dead, so a sender cannot resynchronise it; only the sender knows which call an oversized reply belongs to. The editor keeps its reads small meanwhile (500 egress rows) | Every view |
 | The filesystem connector removing an item when its file is deleted (seen 2026-12-14: a removed file's item stayed in the index) | *Scan the Index for Secrets…* |
-| `ERR_STANDUP_IDENTITY_UNRESOLVED` naming `[user] mePersonId`, which the parser ignores (the key is `me_person_id`), a wording fix; the same message says it tried the OS user name, a tier `handleStandup` never feeds, so feed it or stop saying so (`tour.plan` moves with it) | *My standup* |
-| `agents.negotiate` reading `[user] me_person_id` as `handleStandup` does: it passes no override, so the key that resolves your standup and On-call brief does not resolve your contribution record, while its own `missing_user_identity` gap advises setting it (until then the tab says the key is not read, and the Gateway's advice is in the log) | *My contribution record* |
 | An author→person lookup, so the people card can sit on the blame hover: `agents.whyPeek` returning the blame author's person id, or a model-free lookup by name or e-mail (the hover holds a name and an address, never an id) | *Show Person*, the blame hover |
-| An index on `item(author_id)`, so `people.get`'s item count is not a full table scan (today each card costs one, which is why it is read only on a click and cached, misses included) | *Show Person* |
-| `tour.plan` quoting every path that holds a backslash: an unquoted Windows path (`C:\repo\a.ts`) fails the editor's command allowlist, so on Windows that step's command is hidden | *Show a Tour…* |
 | The `iac` connector's tools loaded when `nimbus connector auth iac --enable` runs, not only at Gateway start (seen 2026-12-15: every drift check failed with *prepare: the prepare tool is unavailable* until a restart) | *Show IaC Drift*, the *Infrastructure drift* row |
 | The filesystem connector pruning items under a removed directory, such as a deleted git worktree (seen 2026-12-15: 40 of 50 related items were copies under removed worktrees; the editor now drops them) | The context panel's *Related* |
 | The Jira connector moving to `/rest/api/3/search/jql`: Atlassian removed `/rest/api/3/search`, so every sync fails with HTTP 410 and no Jira epic can be indexed (seen 2026-12-15 on 12.7.4; Gateway main still calls the old endpoint) | *Pre-mortem an Epic…* on a Jira epic |
 | A way to bind an epic, or a tracker project, to a declared service: the pre-mortem takes services only from the epic's child issues' linked pull requests (or a `services` override the editor never sends), so a new epic with no linked PRs proposes no watchers | *Pre-mortem an Epic…* |
 | A drift check that runs on a refresh-only plan whose drift is an object deleted outside Terraform (seen 2026-12-15 on 12.7.4 with Terraform 1.17 and a `local_file` edited by hand: *prepare: the prepare reply cannot be shown*, though the plan's JSON meets the plan preview's own rules) | *Show IaC Drift*, the *Infrastructure drift* row |
 | `agent.invoke` (and `engine.askStream`) honouring `agent`, or refusing an id it does not know: 12.7.4 ignores it — no agent, `oncall` and `no-such-agent` each answered from the same prompt (seen 2026-12-21) | *Compare Agents…*, *Ask*'s `nimbus.askAgent`, the Agents view's chat scopes |
-| Demo data that gives `incident.debt` something to list — **merged in Nimbus #2500 (2026-12-22), not yet released**: `nimbus demo` now seeds two files each tied to two incidents, `src/charges/refunds.ts` for `{ since: 90, untouched: 30 }` and `src/payouts/schedule.ts` for the defaults, in a workspace that is a real git repository. What is left is a Gateway release carrying it | *Show Incident Debt…*: a real-editor check of a tab with symbols, once that release is out |
 | `nimbus start` keeping its state file when another launcher binds the pipe first (seen 2026-12-15: the Gateway that won the race served the editor, but the CLI said *not running* until `gateway.json` was rewritten by hand) | Troubleshooting a restart |
 
 Every earlier ask — Nimbus
