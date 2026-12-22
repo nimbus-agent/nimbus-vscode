@@ -148,7 +148,7 @@ otherwise switch to.
 | Your standup, your contribution record, how your services are doing | `nimbus standup` / `negotiate` / `excellence` | ✅ *My standup*, *My contribution record*, *How are our services doing?*, behind the pre-flight gate |
 | A colleague's contribution record | `nimbus negotiate --person` | Shown here, done at the terminal — the editor never sends a `personId` |
 | The morning briefing, and earlier ones | `nimbus briefing` | ✅ *Show Morning Briefing*, *Show Earlier Briefings…* |
-| A tour of what the index holds | `nimbus wow` | ✅ *Show a Tour…*, each command as text to copy; a tour of one repository is a [Gateway ask](#gateway-asks) |
+| A tour of what the index holds | `nimbus wow` | ✅ *Show a Tour…*, each command as text to copy, its code steps aimed at the folder open here |
 | Who a person is | `nimbus people` | ✅ *Show Person*, for a reviewer, an owner or you; on the blame hover, a [Gateway ask](#gateway-asks) |
 
 ### Outside the editor's job
@@ -302,10 +302,8 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | `agents.negotiate` reading `[user] me_person_id` as `handleStandup` does: it passes no override, so the key that resolves your standup and On-call brief does not resolve your contribution record, while its own `missing_user_identity` gap advises setting it (until then the tab says the key is not read, and the Gateway's advice is in the log) | *My contribution record* |
 | An author→person lookup, so the people card can sit on the blame hover: `agents.whyPeek` returning the blame author's person id, or a model-free lookup by name or e-mail (the hover holds a name and an address, never an id) | *Show Person*, the blame hover |
 | An index on `item(author_id)`, so `people.get`'s item count is not a full table scan (today each card costs one, which is why it is read only on a click and cached, misses included) | *Show Person* |
-| `tour.plan` with a root or repository parameter, so the tour can be about the folder open here (today its first step takes the first configured root with indexed code) | *Show a Tour…* |
 | `tour.plan` quoting every path that holds a backslash: an unquoted Windows path (`C:\repo\a.ts`) fails the editor's command allowlist, so on Windows that step's command is hidden | *Show a Tour…* |
 | The `iac` connector's tools loaded when `nimbus connector auth iac --enable` runs, not only at Gateway start (seen 2026-12-15: every drift check failed with *prepare: the prepare tool is unavailable* until a restart) | *Show IaC Drift*, the *Infrastructure drift* row |
-| An event when a proposal enters or leaves the approvals queue, so the editor need not read it every minute | The approvals status-bar item and notification |
 | The filesystem connector pruning items under a removed directory, such as a deleted git worktree (seen 2026-12-15: 40 of 50 related items were copies under removed worktrees; the editor now drops them) | The context panel's *Related* |
 | The Jira connector moving to `/rest/api/3/search/jql`: Atlassian removed `/rest/api/3/search`, so every sync fails with HTTP 410 and no Jira epic can be indexed (seen 2026-12-15 on 12.7.4; Gateway main still calls the old endpoint) | *Pre-mortem an Epic…* on a Jira epic |
 | A way to bind an epic, or a tracker project, to a declared service: the pre-mortem takes services only from the epic's child issues' linked pull requests (or a `services` override the editor never sends), so a new epic with no linked PRs proposes no watchers | *Pre-mortem an Epic…* |

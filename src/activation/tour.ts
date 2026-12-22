@@ -13,12 +13,18 @@ export function registerTour(
   commandUi: CommandUi,
   unsupportedLatch: ReturnType<typeof createUnsupportedLatch>,
 ): void {
-  const { register, connectedClient } = core;
+  const { workspace, register, connectedClient } = core;
 
   const tour = createTourCommands({
     ...commandUi,
     client: connectedClient,
     latch: unsupportedLatch,
+    folder: () => {
+      const uri = workspace.workspaceFolders?.[0]?.uri;
+      return uri === undefined || (uri.scheme !== undefined && uri.scheme !== "file")
+        ? undefined
+        : uri.fsPath;
+    },
   });
   register("nimbus.showTour", () => tour.show());
 }

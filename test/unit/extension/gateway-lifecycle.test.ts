@@ -78,6 +78,25 @@ describe("activateWithDeps", () => {
     expect(openClient).toHaveBeenCalledTimes(2);
   });
 
+  test("a reconnect moves the approvals push to the new client", async () => {
+    const attached = vi.fn();
+    const dropped = vi.fn();
+    const openClient = makeFakeClient({
+      subscribeApprovalsChanged: () => {
+        attached();
+        return { dispose: dropped };
+      },
+    });
+    const f = makeFixture({ openClient });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    expect([attached.mock.calls.length, dropped.mock.calls.length]).toEqual([1, 0]);
+    await cmd(f, "nimbus.reconnect")();
+    expect([attached.mock.calls.length, dropped.mock.calls.length]).toEqual([2, 1]);
+    for (const s of f.ctx.subscriptions) s.dispose();
+    expect(dropped).toHaveBeenCalledTimes(2);
+  });
+
   test("nimbus.startGateway surfaces a spawn error", async () => {
     const f = makeFixture({
       autoStarter: { spawn: async () => ({ kind: "spawn-error", message: "no nimbus binary" }) },

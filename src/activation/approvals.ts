@@ -22,7 +22,8 @@ export function createApprovals(core: Core, caches: ServiceCaches) {
 
   // The approvals queue: approvals.list reads the Gateway's queue of writes
   // outside agents proposed, and reaches no model, so it sits outside the
-  // egress gate. Read on connect, every minute and on focus; approving stays
+  // egress gate. Read on connect, on focus, on approvals.changed and as a
+  // proposal lapses, with a poll behind them; approving stays
   // at the terminal. Notices go to the commands, built further down.
   let announceApproval: (n: ApprovalsNotice) => void = () => {};
   const approvalsCache = createApprovalsQueueCache({
@@ -42,6 +43,10 @@ export function createApprovals(core: Core, caches: ServiceCaches) {
     every: (ms, fn) => {
       const handle = setInterval(fn, ms);
       return { dispose: () => clearInterval(handle) };
+    },
+    after: (ms, fn) => {
+      const handle = setTimeout(fn, ms);
+      return { dispose: () => clearTimeout(handle) };
     },
     announce: (n) => announceApproval(n),
   });

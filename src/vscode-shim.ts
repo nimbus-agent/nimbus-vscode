@@ -223,7 +223,8 @@ export interface ConfigurationChangeEventLike {
 }
 
 export interface WorkspaceFolderLike {
-  uri: { fsPath: string };
+  /** `scheme` is absent in older fakes; the real `Uri` always has one. */
+  uri: { fsPath: string; scheme?: string };
   /** The folder's display name; absent in older fakes, so fall back to the path's basename. */
   name?: string;
 }

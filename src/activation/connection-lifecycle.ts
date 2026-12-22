@@ -69,8 +69,9 @@ export function watchConnection(deps: {
   let hitlSubscription: DisposableLike | undefined;
   let connectorConfigSubscription: DisposableLike | undefined;
   let egressSubscription: DisposableLike | undefined;
+  let approvalsSubscription: DisposableLike | undefined;
   // Re-point the push subscriptions at the client this connection produced.
-  // Both are torn down first: the old ones belong to a client that is gone, and
+  // Each is torn down first: the old ones belong to a client that is gone, and
   // leaving them attached would double-deliver every request after a reconnect.
   const resubscribe = (): void => {
     const c = nimbus();
@@ -88,6 +89,8 @@ export function watchConnection(deps: {
     egressSubscription = c.subscribeEgressAppended((ev) => {
       feeds.egressAppended(ev.headId);
     });
+    disposeQuietly(approvalsSubscription);
+    approvalsSubscription = c.subscribeApprovalsChanged((ev) => approvals.changed(ev));
   };
 
   // Fire-and-forget: the caller is a state listener and must not be held open
@@ -148,6 +151,7 @@ export function watchConnection(deps: {
       },
     },
     { dispose: () => disposeQuietly(egressSubscription) },
+    { dispose: () => disposeQuietly(approvalsSubscription) },
   );
 
   const cfgSub = workspace.onDidChangeConfiguration((e) => {

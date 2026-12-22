@@ -192,7 +192,9 @@ indexes* state with a link here, rather than an error. In an untrusted
 outside agents (over MCP, through the agent kit) have proposed writes waiting
 for your approval, and nothing otherwise. Its tooltip lists them, oldest first,
 with when each expires; clicking it lists them (*Show Waiting Approvals*). The
-queue is read on connect, every minute and when the window regains focus. Each
+queue is read on connect, when the window regains focus, when the Gateway says
+the queue changed and just after a proposal is due to lapse, with a poll behind
+them: every minute, or every ten once the Gateway has sent a change. Each
 read reaches no model; the Gateway marks overdue proposals expired as it reads,
 which adds one audit row per proposal, once. Approving stays at the terminal:
 `nimbus approvals <id>`.

@@ -115,7 +115,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/markdown-text.ts` | The fence rule (`fenceFor`), inline code spans and the one inline Markdown escaper, shared by the session export and the audit documents. |
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `src/activation/store-commands.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
-| `src/approvals/` | The read-only approvals queue. Pure `client.ts` (the `ApprovalsClientLike` seam: `approvalsList` and `approvalsGet` only, and the error classifier that reads the `ERR_*` token from the error's data), `queue-cache.ts` (one list read at a time, as the on-call cache), `item.ts` (the status-bar item), `notify.ts` (which proposals notify), `render.ts` (the pick rows, the detail tab and the command text), `controller.ts` (the polling) and `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *The approvals queue, read-only*. |
+| `src/approvals/` | The read-only approvals queue. Pure `client.ts` (the `ApprovalsClientLike` seam: `approvalsList` and `approvalsGet` only, and the error classifier that reads the `ERR_*` token from the error's data), `queue-cache.ts` (one list read at a time, as the on-call cache), `item.ts` (the status-bar item), `notify.ts` (which proposals notify), `render.ts` (the pick rows, the detail tab and the command text), `controller.ts` (the reads: the poll, the event, the lapse) and `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *The approvals queue, read-only*. |
 | `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*, and *On call — <service>.md*), `service-cache.ts` (`oncall.now({ service })` per service, sharing `now-cache.ts`'s latch), `service-line.ts` (exact vs loose, and the context panel's line), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
 | `src/incidents/` | The Incidents view (`nimbus.incidentsView`, Phase 7, PR 2). Pure `client.ts` (the `IncidentsClientLike` seam: `incidentList` / `incidentGet` / `incidentTimeline` / `incidentFindings` and nothing else), `list.ts` (the two reads merged, one status, rows), `incidents-view.ts` (`createDataView`, the host-held row map, the visible-only refresh), `render-record.ts` / `render-timeline.ts` / `render-findings.ts`, `remediate.ts` (command text, never run) and `errors.ts`, plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. See *On call from the editor (PR 2)*. |
 | `src/briefing/` | The morning briefing (Phase 8, PR 2). `client.ts` (the `BriefingClientLike` seam: `briefingLatest` / `briefingList` / `briefingGet` / `briefingStatus` and nothing else, the error classifier, and the one latch the four methods share), pure `render.ts` (the extension's header, the freshness lines, the Gateway's Markdown fenced, the no-run messages) and `pick.ts` (the earlier-briefings items), plus `commands.ts` over injected deps. No `vscode`, reaches no model, writes nothing, so outside the pre-flight gate. See *Your team and your day (PR 2)*. |
@@ -2064,9 +2064,16 @@ proposal closely comes second.
   minutes because an agent is blocked until the owner answers, and the read is
   a small local query. Polling runs while either setting is on: the
   notification needs the reads with the item hidden. With notifications off
-  the tracker still observes, so turning them on later replays nothing. The
-  Gateway sends no event when a proposal arrives (a Gateway ask in
-  `docs/ROADMAP.md`).
+  the tracker still observes, so turning them on later replays nothing.
+- **`approvals.changed` (client 0.29.0).** The Gateway sends a count and the
+  earliest expiry after each queue change, to `cli`, `ui` and `editor` only.
+  The editor re-reads on it, debounced 500 ms, and does not trust the count it
+  carries: the list is what renders. No version is guessed: the first event on
+  a connection proves the Gateway sends them, and only then does the poll slow
+  from a minute to ten; a new connection starts fast again. A lapse sends no
+  event, so every successful read also schedules one read 1 s after the
+  earliest waiting proposal's `expiresAt` (none past six hours; the poll covers
+  those), replacing the last schedule. Disconnecting drops both timers.
 - **Gateway errors.** A capture error arrives as JSON-RPC `-32001` with its
   `ERR_*` token in the error's `data.code`, never in `code` or the message, so
   `approvalsErrorToken` reads the data first. `ERR_CAPTURE_FORBIDDEN_CLIENT`
@@ -3075,12 +3082,19 @@ touches a terminal (`createTerminal`, `sendText`).
 
 ### The tour
 
-- **Not about this folder, and said so.** `tour.plan` takes no repository: its
-  first step picks code from the first of the Gateway's configured roots that
-  has indexed code, and the rest read the whole index. The tab says that
-  plainly under its header (owner ruling 3). A tour of one repository is a
-  Gateway ask.
-- **`{}` and everything it returns.** The Gateway's three steps, then `more`
+- **Aimed at this folder when the Gateway can, and said so.** Folder 0's path
+  goes as `root` when it is a `file:` folder (client 0.29.0); a Gateway that
+  honours it scopes *Why this code exists* and *Who owns this code* to it and
+  echoes `root`, and the tab then names that folder, in inline code, as what
+  those two steps are about. A plan with no `root` (no folder open, or an
+  older Gateway that ignores the parameter) gets the original statement: the
+  first step picks code from the first configured root with indexed code, and
+  the rest read the whole index (owner ruling 3). A folder under none of the
+  Gateway's configured roots is refused with `data.code`
+  `ERR_TOUR_ROOT_NOT_CONFIGURED`; that is said as information, not an error,
+  with *Show the Whole-Index Tour*, which plans `{}`. It is neither latched nor
+  retried, and the path is never logged.
+- **Everything it returns.** The Gateway's three steps, then `more`
   under *More, if you want them:* and `skipped` under *Not in this tour:*,
   numbered on, so every step the Gateway found is in the tab and there is no
   size prompt. Each title and reason is escaped: the on-call step's reason is an

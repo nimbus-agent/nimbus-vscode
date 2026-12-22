@@ -1,9 +1,9 @@
-import type { TourPlanResult } from "@nimbus-dev/client";
-import { jsonRpcErrorCode } from "@nimbus-dev/client";
+import type { TourPlanParams, TourPlanResult } from "@nimbus-dev/client";
+import { jsonRpcErrorCode, TOUR_ROOT_NOT_CONFIGURED } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
 import { errMsg } from "../logging.js";
 import { plainLine } from "../markdown-text.js";
-import type { UnsupportedLatch } from "../rpc-errors.js";
+import { rpcDataToken, type UnsupportedLatch } from "../rpc-errors.js";
 import { classifyTourError, TOUR_METHOD, type TourClientLike } from "./client.js";
 import { renderTour, TOUR_TITLE } from "./render.js";
 
@@ -18,11 +18,17 @@ const CONNECTION_CHANGED = "The Gateway connection changed; run the command agai
 const BAD_SHAPE = "The Gateway sent a tour this editor cannot read.";
 const COULD_NOT_PLAN = "Nimbus could not plan a tour.";
 const RETRY = "Retry";
+
+export const ROOT_NOT_CONFIGURED =
+  "The folder open here is not under any of the Gateway's configured roots, so the tour cannot be aimed at it.";
+export const WHOLE_INDEX = "Show the Whole-Index Tour";
 const NOTIFY_MAX = 80;
 
 export interface TourCommandDeps extends CommandUi {
   client(): TourClientLike | undefined;
   latch: UnsupportedLatch;
+  /** Folder 0's path when it is on disk, sent as the tour's `root`; undefined plans the whole-index tour. */
+  folder(): string | undefined;
 }
 
 export function createTourCommands(deps: TourCommandDeps): { show(): Promise<void> } {
@@ -47,12 +53,23 @@ export function createTourCommands(deps: TourCommandDeps): { show(): Promise<voi
     return false;
   }
 
-  /** A failed read through `c`: say so, and decide whether to read again. */
-  async function onFailure(c: TourClientLike, e: unknown): Promise<boolean> {
+  type Next = "stop" | "retry" | "wholeIndex";
+
+  /** A failed read through `c`: say so, and decide whether, and how, to read again. */
+  async function onFailure(c: TourClientLike, e: unknown, scoped: boolean): Promise<Next> {
     // An answer from a connection since replaced says nothing about this one.
-    if (!stillLive(c)) return false;
+    if (!stillLive(c)) return "stop";
     const code = jsonRpcErrorCode(e);
     deps.log.info(`${TOUR_METHOD} failed (code ${code === undefined ? "none" : code})`);
+    if (scoped && rpcDataToken(e) === TOUR_ROOT_NOT_CONFIGURED) {
+      const choice = await deps.info(ROOT_NOT_CONFIGURED, WHOLE_INDEX);
+      return choice === WHOLE_INDEX ? "wholeIndex" : "stop";
+    }
+    return (await describeFailure(e)) ? "retry" : "stop";
+  }
+
+  /** Any other failure, said; true when the user asked to read again. */
+  async function describeFailure(e: unknown): Promise<boolean> {
     const f = classifyTourError(e, deps.latch, deps.log);
     switch (f.kind) {
       case "unsupported":
@@ -74,14 +91,19 @@ export function createTourCommands(deps: TourCommandDeps): { show(): Promise<voi
 
   /** The plan, with the latch, the connection check and Retry; undefined once said why not. */
   async function readPlan(): Promise<{ plan: TourPlanResult } | undefined> {
+    const folder = deps.folder();
+    let params: TourPlanParams = folder === undefined ? {} : { root: folder };
     for (;;) {
       const c = ready();
       if (c === undefined) return undefined;
       let plan: TourPlanResult;
+      const sent = params;
       try {
-        plan = await deps.withProgress(TOUR_PROGRESS, () => c.tourPlan({}));
+        plan = await deps.withProgress(TOUR_PROGRESS, () => c.tourPlan(sent));
       } catch (e) {
-        if (!(await onFailure(c, e))) return undefined;
+        const next = await onFailure(c, e, sent.root !== undefined);
+        if (next === "stop") return undefined;
+        if (next === "wholeIndex") params = {};
         continue;
       }
       // A plan from a connection replaced during the read is that Gateway's

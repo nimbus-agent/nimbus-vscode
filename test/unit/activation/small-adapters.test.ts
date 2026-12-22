@@ -131,6 +131,30 @@ describe("approvals", () => {
     expect(captured(createApprovalsCommands)["isTrusted"]?.()).toBe(true);
     captured(createApprovalsCommands)["readNow"]?.({});
   });
+
+  test("the queue's poll repeats and its lapse timer fires once, until disposed", () => {
+    vi.useFakeTimers();
+    try {
+      createApprovals(fakeCore({ client: {} }).core, {} as never);
+      const start = (timer: "every" | "after", ms: number, fn: () => void) => {
+        const started = captured(createApprovalsController)[timer]?.(ms, fn);
+        if (started === undefined) throw new Error(`no ${timer} timer`);
+        return started as { dispose(): void };
+      };
+      const [poll, lapse, cancelled] = [vi.fn(), vi.fn(), vi.fn()];
+      const polling = start("every", 1000, poll);
+      start("after", 1500, lapse);
+      start("after", 1500, cancelled).dispose();
+      vi.advanceTimersByTime(2500);
+      polling.dispose();
+      vi.advanceTimersByTime(5000);
+      expect(poll).toHaveBeenCalledTimes(2);
+      expect(lapse).toHaveBeenCalledTimes(1);
+      expect(cancelled).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("workflows", () => {
