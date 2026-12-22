@@ -80,8 +80,9 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
   with its `prompt`, editable before you send; a **Custom question…** row keeps
   the free-form flow. Empty shows the built-in defaults (**Explain**, **Fix**,
   **Review**, **Docstring**, **Write tests**); a non-empty list **replaces** them.
-- Separately, on an infrastructure file the extension prepends three **ops
-  presets** — **Blast radius**, **Ownership**, **Recent changes** — regardless of
+- Separately, on an infrastructure file (Terraform, a Dockerfile, a Compose file,
+  Kubernetes or Helm YAML, a GitHub workflow or `.gitlab-ci.yml`) the extension
+  prepends three **ops presets** — **Blast radius**, **Ownership**, **Recent changes** — regardless of
   this setting. They are not part of the replaceable list and cannot be
   configured away here.
 - Replace semantics — to add one preset while keeping the defaults, start from
