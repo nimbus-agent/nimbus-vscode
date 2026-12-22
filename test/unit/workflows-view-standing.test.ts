@@ -132,7 +132,7 @@ describe("createWorkflowsView: standing approvals", () => {
     expect(old.latch.get(STANDING_METHOD)).toBe(STANDING_UNSUPPORTED);
     const before = (old.standing as ReturnType<typeof standingClient>).calls.length;
     expect((await old.view.getChildren(g.sugg))[0]?.label).toBe(STANDING_UNSUPPORTED);
-    expect((old.standing as ReturnType<typeof standingClient>).calls.length).toBe(before);
+    expect((old.standing as ReturnType<typeof standingClient>).calls).toHaveLength(before);
     const broken = setup({
       standing: standingClient({
         list: async () => {

@@ -364,7 +364,7 @@ describe("showRecord lists the proposals on a 12.13.0 Gateway", () => {
     await t.cmds.showRecord(row(OPEN));
     expect(latch.get(PROPOSALS_METHOD)).toBeDefined();
     await t.cmds.showRecord(row(OPEN));
-    expect(t.proposalCalls.length).toBe(1);
+    expect(t.proposalCalls).toHaveLength(1);
     expect(t.opened[1]?.[1]).toBe(renderRecord(DETAIL, NOW, false));
   });
 
@@ -384,7 +384,7 @@ describe("showRecord lists the proposals on a 12.13.0 Gateway", () => {
   it("two opens in a row read the version once", async () => {
     const t = setup({ last: ROWS, version: "12.13.0" });
     await Promise.all([t.cmds.showRecord(row(OPEN)), t.cmds.showRecord(row(OPEN))]);
-    expect(t.opened.length).toBe(2);
+    expect(t.opened).toHaveLength(2);
     expect(t.versionReads()).toBe(1);
   });
 });

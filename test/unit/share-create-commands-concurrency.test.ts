@@ -23,10 +23,10 @@ describe("only its own request, once", () => {
     t.emit(request({ requestId: "req2" }));
     await confirmOpen(t);
     t.confirms[0]?.d.resolve("Share");
-    await vi.waitFor(() => expect(t.answers.length).toBe(1));
+    await vi.waitFor(() => expect(t.answers).toHaveLength(1));
     t.settle({ status: "ok", contentHash: HASH });
     await run;
-    expect(t.confirms.length).toBe(1);
+    expect(t.confirms).toHaveLength(1);
     expect(t.answers).toEqual([{ requestId: "req1", approved: true }]);
   });
 });
@@ -35,7 +35,7 @@ describe("no late approval", () => {
   it("the create settles while the modal is open: Share sends nothing", async () => {
     const t = setup();
     const run = t.cmds.shareSession(row);
-    await vi.waitFor(() => expect(t.creates.length).toBe(1));
+    await vi.waitFor(() => expect(t.creates).toHaveLength(1));
     t.emit(request());
     await confirmOpen(t);
     t.settle({ status: "rejected" });
@@ -99,7 +99,7 @@ describe("no late approval", () => {
     t.emit(request());
     await confirmOpen(t);
     t.confirms[0]?.d.resolve("Show full preview");
-    await vi.waitFor(() => expect(t.prompts.length).toBe(1));
+    await vi.waitFor(() => expect(t.prompts).toHaveLength(1));
     t.settle({ status: "rejected" });
     await new Promise((r) => setTimeout(r, 5));
     t.prompts[0]?.d.resolve("Share");
@@ -113,7 +113,7 @@ describe("no late approval", () => {
     t.emit(request());
     await confirmOpen(t);
     t.confirms[0]?.d.resolve("Show full preview");
-    await vi.waitFor(() => expect(t.prompts.length).toBe(1));
+    await vi.waitFor(() => expect(t.prompts).toHaveLength(1));
     t.replaceClient({ ...t.client });
     t.prompts[0]?.d.resolve("Share");
     await new Promise((r) => setTimeout(r, 5));
@@ -129,7 +129,7 @@ describe("one share at a time", () => {
     const { run } = await start(t);
     await t.cmds.shareSession(row);
     expect(t.messages.map((m) => m[1])).toEqual([SHARE_TEXT.busy]);
-    expect(t.creates.length).toBe(1);
+    expect(t.creates).toHaveLength(1);
     t.settle({ status: "rejected" });
     await run;
   });
@@ -148,7 +148,7 @@ describe("one share at a time", () => {
     await run;
     t.resetCreate();
     const second = t.cmds.shareSession(row);
-    await vi.waitFor(() => expect(t.creates.length).toBe(2));
+    await vi.waitFor(() => expect(t.creates).toHaveLength(2));
     t.settle({ status: "rejected" });
     await second;
   });
@@ -160,7 +160,7 @@ describe("one share at a time", () => {
     await run;
     t.resetCreate();
     const second = t.cmds.shareSession(row);
-    await vi.waitFor(() => expect(t.creates.length).toBe(2));
+    await vi.waitFor(() => expect(t.creates).toHaveLength(2));
     t.settle({ status: "rejected" });
     await second;
   });
@@ -168,7 +168,7 @@ describe("one share at a time", () => {
   it("is released on a cancel before send (escape at the kind pick)", async () => {
     const t = setup({ picks: [undefined, "Transcript", "Save to a file…", "Never"] });
     await t.cmds.shareSession(row);
-    expect(t.creates.length).toBe(0);
+    expect(t.creates).toHaveLength(0);
     const { run } = await start(t);
     t.settle({ status: "rejected" });
     await run;

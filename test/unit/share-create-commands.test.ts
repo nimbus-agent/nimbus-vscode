@@ -88,7 +88,7 @@ describe("Share a Session… — the happy path", () => {
     t.emit(request({ preview: { who: "a@b.co" } }));
     await confirmOpen(t);
     t.confirms[0]?.d.resolve("Show full preview");
-    await vi.waitFor(() => expect(t.prompts.length).toBe(1));
+    await vi.waitFor(() => expect(t.prompts).toHaveLength(1));
     expect(t.opened[0]?.[0]).toBe("Share preview — Fix build.md");
     expect(t.opened[0]?.[1]).not.toContain("a@b.co");
     t.prompts[0]?.d.resolve("Share");
@@ -104,7 +104,7 @@ describe("Share a Session… — the happy path", () => {
       t.emit(request());
       await confirmOpen(t);
       t.confirms[0]?.d.resolve("Show full preview");
-      await vi.waitFor(() => expect(t.prompts.length).toBe(1));
+      await vi.waitFor(() => expect(t.prompts).toHaveLength(1));
       t.prompts[0]?.d.resolve(choice);
       await vi.waitFor(() => expect(t.answers).toEqual([{ requestId: "req1", approved: false }]));
       t.settle({ status: "rejected" });
@@ -120,7 +120,7 @@ describe("the answer", () => {
     t.emit(request());
     await confirmOpen(t);
     t.confirms[0]?.d.resolve("Share");
-    await vi.waitFor(() => expect(t.answers.length).toBe(1));
+    await vi.waitFor(() => expect(t.answers).toHaveLength(1));
     t.settle({ status: "rejected" });
     await run;
     expect(t.messages.map((m) => m[1])).toEqual([SHARE_TEXT.noLongerPending]);
@@ -136,7 +136,7 @@ describe("the answer", () => {
     t.emit(request());
     await confirmOpen(t);
     t.confirms[0]?.d.resolve("Share");
-    await vi.waitFor(() => expect(t.answers.length).toBe(1));
+    await vi.waitFor(() => expect(t.answers).toHaveLength(1));
     t.settle({ status: "rejected" });
     await run;
     expect(t.messages.map((m) => m[1])).toEqual([SHARE_TEXT.answerFailed]);
@@ -184,7 +184,7 @@ describe("errors", () => {
     const old = await failWith(rpc(-32601, SENTINEL));
     expect(old.latch.get(SHARE_METHOD)).toBe(SHARE_UNSUPPORTED);
     await old.cmds.shareSession(row);
-    expect(old.creates.length).toBe(1);
+    expect(old.creates).toHaveLength(1);
   });
 
   it("anything else: failed, with Show My Shares", async () => {
@@ -286,13 +286,13 @@ describe("review fixes", () => {
     t.emit(request());
     await confirmOpen(t);
     t.confirms[0]?.d.resolve("Show full preview");
-    await vi.waitFor(() => expect(t.prompts.length).toBe(1));
+    await vi.waitFor(() => expect(t.prompts).toHaveLength(1));
     t.settle({ status: "rejected" });
     await run; // the prompt is never answered
     expect(t.messages.map((m) => m[1])).toEqual([SHARE_TEXT.rejected]);
     t.resetCreate();
     const second = t.cmds.shareSession(row);
-    await vi.waitFor(() => expect(t.creates.length).toBe(2));
+    await vi.waitFor(() => expect(t.creates).toHaveLength(2));
     t.settle({ status: "rejected" });
     await second;
     t.prompts[0]?.d.resolve("Share");
@@ -306,7 +306,7 @@ describe("review fixes", () => {
     t.emit(request());
     await confirmOpen(t);
     t.confirms[0]?.d.resolve("Share");
-    await vi.waitFor(() => expect(t.answers.length).toBe(1));
+    await vi.waitFor(() => expect(t.answers).toHaveLength(1));
     t.replaceClient({ ...t.client });
     t.fail(rpc(-32000, SENTINEL));
     await run;
@@ -324,7 +324,7 @@ describe("review fixes", () => {
     t.emit(request());
     await confirmOpen(t);
     t.confirms[0]?.d.resolve("Share");
-    await vi.waitFor(() => expect(t.answers.length).toBe(1));
+    await vi.waitFor(() => expect(t.answers).toHaveLength(1));
     t.replaceClient(undefined);
     t.fail(rpc(-32000, SENTINEL));
     await run;

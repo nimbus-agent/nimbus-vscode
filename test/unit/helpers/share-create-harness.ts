@@ -211,10 +211,10 @@ export const row = { payload: SESSION };
 /** Start a share and wait until `shareCreate` is in flight; the run is boxed so awaiting this does not await it. */
 export async function start(t: T, arg: unknown = row): Promise<{ run: Promise<void> }> {
   const run = t.cmds.shareSession(arg);
-  await vi.waitFor(() => expect(t.creates.length).toBe(1));
+  await vi.waitFor(() => expect(t.creates).toHaveLength(1));
   return { run };
 }
 
 export async function confirmOpen(t: T, n = 1): Promise<void> {
-  await vi.waitFor(() => expect(t.confirms.length).toBe(n));
+  await vi.waitFor(() => expect(t.confirms).toHaveLength(n));
 }
