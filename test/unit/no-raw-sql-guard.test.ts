@@ -10,6 +10,8 @@ const ROOT = join(__dirname, "..", "..");
 const rel = (f: string): string => relative(ROOT, f).split(sep).join("/");
 
 describe("raw SQL only in the SQL panel's client", () => {
+  // Guard the call shape (`querySql(`), not the bare identifier, so a leftover
+  // import alone cannot satisfy the test in reverse.
   test("querySql( appears only in src/sql/client.ts", () => {
     const offenders = listTsFiles(join(ROOT, "src"))
       .filter((f) => readFileSync(f, "utf8").includes("querySql("))
