@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import type { AskStreamHandle, AskStreamOptions, StreamEvent } from "@nimbus-dev/client";
+import type { AskStreamHandle, AskStreamOptions } from "@nimbus-dev/client";
 
 import { errMsg, type Logger } from "../logging.js";
 import type { Attachment } from "./attachments.js";
 import { createAttachmentTray } from "./chat-controller/attachment-tray.js";
+import { consumeStream } from "./chat-controller/stream.js";
 import type { ChatPanel } from "./chat-panel.js";
 import type { ExtensionToWebview } from "./chat-protocol.js";
 import type { SessionStore } from "./session-store.js";
@@ -68,22 +69,6 @@ function buildAskStreamOptions(
   return opts;
 }
 
-function buildSubTaskMessage(ev: {
-  subTaskId: string;
-  status: string;
-  progress?: number;
-}): ExtensionToWebview {
-  if (typeof ev.progress === "number") {
-    return {
-      type: "subTask",
-      subTaskId: ev.subTaskId,
-      status: ev.status,
-      progress: ev.progress,
-    };
-  }
-  return { type: "subTask", subTaskId: ev.subTaskId, status: ev.status };
-}
-
 async function persistSessionId(
   sessionStore: ChatControllerDeps["sessionStore"],
   sessionId: string,
@@ -129,65 +114,6 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       if (superseded()) return;
       post({ type: "emptyState", sub: "no-transcript" });
     }
-  };
-
-  const handleEvent = async (ev: StreamEvent, handle: AskStreamHandle): Promise<boolean> => {
-    if (active !== handle) return true;
-    if (ev.type === "token") {
-      post({ type: "token", text: ev.text });
-      return false;
-    }
-    if (ev.type === "subTaskProgress") {
-      post(buildSubTaskMessage(ev));
-      return false;
-    }
-    if (ev.type === "hitlBatch") {
-      post({
-        type: "hitlInline",
-        requestId: ev.requestId,
-        prompt: ev.prompt,
-        details: ev.details,
-      });
-      return false;
-    }
-    if (ev.type === "done") {
-      post({ type: "done", reply: ev.reply, sessionId: ev.sessionId });
-      // Only persist when this stream is still the active one — a concurrent
-      // resume()/stop()/newConversation() may have superseded it, and a late
-      // "done" must not clobber the session they switched to.
-      if (
-        ev.sessionId.length > 0 &&
-        active === handle &&
-        ev.sessionId !== deps.sessionStore.get()
-      ) {
-        await deps.sessionStore.set(ev.sessionId);
-      }
-      return true;
-    }
-    if (ev.type === "error") {
-      post({ type: "error", message: ev.message });
-      deps.log.error(`Stream error: ${ev.code}: ${ev.message}`);
-      return true;
-    }
-    return false;
-  };
-
-  // Consume the stream: register it for HITL on the first event, dispatch each
-  // event via handleEvent, and report whether any content arrived (a stream that
-  // ends with none produced no answer). Extracted from start() to keep that
-  // function's cognitive complexity in bounds.
-  const consumeStream = async (handle: AskStreamHandle): Promise<boolean> => {
-    let sawContent = false;
-    let registered = false;
-    for await (const ev of handle) {
-      if (ev.type !== "done") sawContent = true;
-      if (!registered && handle.streamId.length > 0) {
-        deps.registerStreamWithHitl(handle.streamId);
-        registered = true;
-      }
-      if (await handleEvent(ev, handle)) break;
-    }
-    return sawContent;
   };
 
   // Leaving the current conversation — for "New conversation" and for resuming
@@ -263,7 +189,10 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       }
       post({ type: "userMessage", text: input });
       try {
-        const sawContent = await consumeStream(handle);
+        const sawContent = await consumeStream(
+          { deps, post, isCurrent: () => active === handle },
+          handle,
+        );
         // A stream that ends without any token/error/HITL event produced no
         // answer — common when the Gateway has no working LLM provider. An
         // empty assistant bubble tells the user nothing, so say so explicitly.
