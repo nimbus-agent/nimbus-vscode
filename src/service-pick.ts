@@ -45,3 +45,31 @@ export async function pickServiceName(
   });
   return typed?.trim();
 }
+
+export type ServiceItem = { label: string; service?: string; description?: string };
+
+/**
+ * A pick row per listable service, this repository's marked and first, each
+ * service once.
+ */
+export function repoServiceItems(
+  catalog: CatalogServices,
+  listable: (s: ServiceView) => boolean,
+): ServiceItem[] {
+  const seen = new Set<string>();
+  const items: ServiceItem[] = [];
+  const add = (list: readonly ServiceView[], description: string | undefined): void => {
+    for (const s of list) {
+      if (seen.has(s.id) || !listable(s)) continue;
+      seen.add(s.id);
+      items.push({
+        label: s.id,
+        service: s.id,
+        ...(description === undefined ? {} : { description }),
+      });
+    }
+  };
+  add(catalog?.repo ?? [], "this repository");
+  add(catalog?.all ?? [], undefined);
+  return items;
+}
