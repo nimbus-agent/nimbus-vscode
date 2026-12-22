@@ -1652,11 +1652,14 @@ and reaches a model; the second reaches no model and writes nothing.
 - **The index, not the working tree.** `securityScan` reads the excerpts the
   Gateway indexed as of the last sync, so a secret added since is not found and
   one removed since may still be. Every surface says so.
-- **A modal that warns, because the Gateway pauses.** On 12.7.4 the scan runs
+- **A modal that warns, when the Gateway pauses.** Before 12.14.0 the scan runs
   synchronously and the Gateway serves nothing else until it finishes; cancel
-  is inert there. A Gateway that acknowledges before finishing returns a handle
+  is inert there, and the modal says so. From 12.14.0 (`FOLDER_SCAN_VERSION`,
+  through the shared per-client version gate) the scan runs in slices, so the
+  modal says it can be cancelled instead. An unreadable version counts as older:
+  a needless warning is better than a missing one. A Gateway that acknowledges before finishing returns a handle
   whose `done` has not settled, and only then is a Cancel offered. That
-  detection by *whether `done` already settled* was kept over a version check:
+  detection by *whether `done` already settled* was kept over the version check:
   it asks the Gateway what it did rather than guessing from a number. The
   timeout is 10 minutes from the scan's start, since a large index is slow.
   The client's `timeoutMs` bounds only the start reply; after acknowledgement
@@ -1692,15 +1695,20 @@ and reaches a model; the second reaches no model and writes nothing.
   the window since the scan opens without another scan. A secret-named file **is** openable here:
   most other surfaces refuse one because they would *send* it; this one only
   opens it in the user's own editor, and taking them to it is the point.
-- **The line is approximate.** `excerptStartLine` is where the indexed excerpt
-  starts, not the match; the item type carries no body to count into, so the
-  tab and the editor say *near line N*. A Gateway-side absolute line is on the
-  roadmap.
-- **The scope is a source, never "this repository".** `securityScan` has no
-  repository or path parameter; its `service` is a connector id (`filesystem`),
-  not a catalog service. The modal, the progress notification and the tab
-  therefore say *code (filesystem)*, the source, or *everything indexed*. A
-  repository-scoped scan is a Gateway ask in `docs/ROADMAP.md`.
+- **The line.** From 12.14.0 a finding carries its match's own line, and the tab
+  says *line N*. Without one (an older Gateway, or an item whose excerpt start
+  is unknown) it falls back to `excerptStartLine`, where the indexed excerpt
+  starts, and says *near line N*. The path always comes from the lookup above.
+- **The scope is a source or a folder.** `service` is a connector id
+  (`filesystem`), not a catalog service, so the texts say *code (filesystem)*,
+  the source, or *everything indexed*. *Scan This Folder* (12.14.0) sends one of
+  the window's folders as `root` and shows only its name, never its path. An
+  older Gateway ignores `root` and scans everything, so the outcome's echoed
+  `root` decides the label: without it the result is shown as *everything
+  indexed*. A folder scan that finished with 0 items says that nothing from the
+  folder is indexed, since *no likely secrets* would read as clean.
+- **One scan per index.** 12.14.0 refuses a second scan while one runs, from any
+  client; that is said as information, not as a failed scan.
 - **The 10-minute timeout, and why not the default or none.** On 12.7.4 the
   reply cannot arrive before the scan ends, so the connection's 120 s default
   would give up on a large index and lose a result the Gateway still computes

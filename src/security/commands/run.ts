@@ -2,6 +2,7 @@
 // what a failure is called.
 
 import {
+  SECURITY_SCAN_RUNNING,
   SecurityScanError,
   type SecurityScanHandle,
   type SecurityScanOutcome,
@@ -11,7 +12,13 @@ import { isMethodNotFound } from "../../rpc-errors.js";
 import type { FindingLocation, LocatedFinding } from "../findings.js";
 import { locateFindings } from "../locate.js";
 import { resolveFindingFile } from "../open-finding.js";
-import { dropSnippets, type ScanScope, scopeLabel, scopeParams } from "../scope.js";
+import {
+  dropSnippets,
+  type ScanFinding,
+  type ScanScope,
+  scopeLabel,
+  scopeParams,
+} from "../scope.js";
 import type { SecretScanClientLike, SecretScanDeps } from "./deps.js";
 
 export const SCAN_TIMEOUT_MS = 600_000;
@@ -23,6 +30,8 @@ const COULD_NOT_STOP = "The scan could not be stopped, so it ran to the end.";
 const TIMEOUT =
   "The editor stopped waiting after 10 minutes. The Gateway may still be scanning; its result will not reach this window. Try a narrower source.";
 const CLOSED = "The connection to the Gateway closed during the scan.";
+const OTHER_SCAN =
+  "Another secret scan is already running on this Gateway. Try again when it finishes.";
 const LOOKING_UP = "Looking up file locations…";
 
 /** True when `done` has settled (either way) within one macrotask. */
@@ -65,6 +74,14 @@ export function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** The match's own line, when the Gateway sent one, in place of where its excerpt begins. */
+function withExactLine(location: FindingLocation, finding: ScanFinding): FindingLocation {
+  const { line } = finding;
+  if (location.kind !== "code" || typeof line !== "number") return location;
+  if (!Number.isSafeInteger(line) || line < 1) return location;
+  return { ...location, startLine: line, exact: true };
+}
+
 async function locate(
   deps: SecretScanDeps,
   client: SecretScanClientLike,
@@ -75,7 +92,7 @@ async function locate(
   const folders = deps.folders();
   const rows: LocatedFinding[] = [];
   for (const [i, finding] of findings.entries()) {
-    const location: FindingLocation = locations[i] ?? { kind: "none" };
+    const location = withExactLine(locations[i] ?? { kind: "none" }, finding);
     const openable =
       location.kind === "code" &&
       (await resolveFindingFile(location, folders, deps.realpath)) !== undefined;
@@ -136,12 +153,13 @@ export async function run(
   deps: SecretScanDeps,
   client: SecretScanClientLike,
   scope: ScanScope,
+  background: boolean,
 ): Promise<Ran> {
   const label = scopeLabel(scope);
   const started = deps.now();
   const progress: Progress = { report: () => {} };
   const first = await deps.withProgress(
-    `Scanning ${oneLine(label)} for secrets — Nimbus is paused until this finishes`,
+    `Scanning ${oneLine(label)} for secrets${background ? "…" : " — Nimbus is paused until this finishes"}`,
     async (r) => {
       progress.report = r;
       const handle = await client.securityScan(scopeParams(scope), {
@@ -169,6 +187,11 @@ export async function reportScanFailure(deps: SecretScanDeps, e: unknown): Promi
     deps.latch.set(SCAN_LATCH_METHOD, NO_SCAN);
     deps.log("secret scan: this Gateway has no security.scan");
     await deps.error(NO_SCAN);
+    return;
+  }
+  if (errText(e).startsWith(SECURITY_SCAN_RUNNING)) {
+    deps.log("secret scan: refused, another scan is running");
+    await deps.info(OTHER_SCAN);
     return;
   }
   if (e instanceof SecurityScanError) {

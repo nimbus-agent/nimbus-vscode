@@ -6,6 +6,9 @@ import type { Logger } from "./logging.js";
 /** Share create and record-tab proposals need Nimbus#2483, first released in 12.13.0. */
 export const EDITOR_APPROVALS_VERSION = "12.13.0";
 
+/** A secret scan that runs in the background and takes a folder needs Nimbus#2495. */
+export const FOLDER_SCAN_VERSION = "12.14.0";
+
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
 
 /**

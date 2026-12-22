@@ -268,6 +268,7 @@ export function activateWithDeps(
     contextPanel,
     egressGate,
     runWithProgress,
+    versionGate,
     openReadonlyJson,
   });
 

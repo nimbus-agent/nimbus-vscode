@@ -394,8 +394,13 @@ incidents. It found and fixed seven defects:
     and an epic yields services only through its child issues' linked pull
     requests (both Gateway asks in `docs/ROADMAP.md`);
   - a scan with findings, and every *Go to Secret Finding…* case: a code
-    finding at *near line N*, a link, a moved file, a symlink swapped after
-    the scan, a secret-named file, nothing in the Problems panel.
+    finding at *line N* (Gateway 12.14.0) and at *near line N*, a link, a moved file, a symlink swapped after
+    the scan, a secret-named file, nothing in the Problems panel;
+  - *Scan This Folder* (Gateway 12.14.0): the pick with several folders, a
+    folder that does hold indexed code, a Cancel part-way, and a second scan
+    refused while the CLI runs one. Confirmed on 2026-12-22 on the demo
+    Gateway: the dialog, a folder with nothing indexed saying so, and *Scan
+    Everything* after it.
 - **Phase 7, PR 1 (on-call chip, who is on call, shift handoff).** Driven
   against the demo Gateway. Confirmed: the chip reading *On call*, its tooltip
   listing the shifts and the stale schedule with a warning icon, a click

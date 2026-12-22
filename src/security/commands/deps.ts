@@ -6,13 +6,14 @@ import type {
   SecurityScanOptions,
   SecurityScanParams,
 } from "@nimbus-dev/client";
+import type { VersionReader } from "../../gateway-version.js";
 import type { UnsupportedLatch } from "../../rpc-errors.js";
 import type { CancellationTokenLike, QuickPickItemLike } from "../../vscode-shim.js";
 import type { LocateClientLike } from "../locate.js";
 
 export type PickItem<T> = QuickPickItemLike & { value?: T };
 
-export interface SecretScanClientLike extends LocateClientLike {
+export interface SecretScanClientLike extends LocateClientLike, VersionReader {
   securityScan(params: SecurityScanParams, opts: SecurityScanOptions): Promise<SecurityScanHandle>;
   connectorListStatus(): Promise<ConnectorSyncStatus[]>;
 }
@@ -20,6 +21,11 @@ export interface SecretScanClientLike extends LocateClientLike {
 export interface SecretScanDeps {
   client(): SecretScanClientLike | undefined;
   latch: UnsupportedLatch;
+  /**
+   * Whether this Gateway scans in the background, can be stopped and takes a
+   * folder (12.14.0 or later). False when its version cannot be read.
+   */
+  scansInBackground(client: SecretScanClientLike): Promise<boolean>;
   /** A modal warning: the message is its title, `detail` its body. */
   modal(message: string, detail: string, ...items: string[]): Thenable<string | undefined>;
   pick<T>(

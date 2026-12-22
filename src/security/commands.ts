@@ -11,7 +11,14 @@ import type { PickItem, SecretScanClientLike, SecretScanDeps } from "./commands/
 import { goToFinding, QUICK_PICK_SEPARATOR, type ScanRecord } from "./commands/go-to.js";
 import { errText, type Ran, reportScanFailure, run, SCAN_LATCH_METHOD } from "./commands/run.js";
 import { renderScan, scanTitle } from "./findings.js";
-import { type ScanScope, scopeLabel, sourceScopes } from "./scope.js";
+import {
+  folderScope,
+  nothingIndexed,
+  type ScanScope,
+  scannedScope,
+  scopeLabel,
+  sourceScopes,
+} from "./scope.js";
 
 export type { PickItem, SecretScanClientLike, SecretScanDeps } from "./commands/deps.js";
 export { QUICK_PICK_SEPARATOR } from "./commands/go-to.js";
@@ -24,6 +31,11 @@ const GO_TO = "Go to a Finding…";
 const MODAL_TITLE = "Scan the Nimbus index for secrets?";
 const MODAL_DETAIL =
   "This reads what Nimbus has indexed — synced copies, not your working tree. Until it finishes, the Nimbus Gateway answers nothing else: this window's panels, other editors, the CLI and syncs all wait, and the scan cannot be stopped once started. Scanning code only is the fastest.";
+const BACKGROUND_DETAIL =
+  "This reads what Nimbus has indexed — synced copies, not your working tree. Nimbus keeps answering while it runs, and you can cancel it.";
+const GATEWAY_CHANGED =
+  "Nimbus reconnected to an older Gateway, so nothing was scanned. Run the command again.";
+const THIS_FOLDER = "Scan This Folder";
 const CODE_ONLY = "Scan Code Only";
 const CHOOSE = "Choose a Source…";
 const EVERYTHING = "Scan Everything";
@@ -35,11 +47,36 @@ function plural(n: number, one: string, many: string): string {
 /** The last scan this window finished, for Go to a Finding. */
 type ScanState = { last: ScanRecord | undefined };
 
+/** The window's folder, or the one picked when it has several. */
+async function chooseFolder(
+  deps: SecretScanDeps,
+  folders: readonly string[],
+): Promise<ScanScope | undefined> {
+  const [only, ...others] = folders;
+  if (only !== undefined && others.length === 0) return folderScope(only);
+  const items = folders.map((root): PickItem<ScanScope> => {
+    const value = folderScope(root);
+    return { label: value.kind === "folder" ? value.name : root, description: root, value };
+  });
+  const picked = await deps.pick(items, { placeHolder: "Choose a folder to scan for secrets" });
+  return picked?.value;
+}
+
 async function chooseScope(
   deps: SecretScanDeps,
   client: SecretScanClientLike,
+  background: boolean,
 ): Promise<ScanScope | undefined> {
-  const answer = await deps.modal(MODAL_TITLE, MODAL_DETAIL, CODE_ONLY, CHOOSE, EVERYTHING);
+  const folders = background ? deps.folders() : [];
+  const answer = await deps.modal(
+    MODAL_TITLE,
+    background ? BACKGROUND_DETAIL : MODAL_DETAIL,
+    ...(folders.length > 0 ? [THIS_FOLDER] : []),
+    CODE_ONLY,
+    CHOOSE,
+    EVERYTHING,
+  );
+  if (answer === THIS_FOLDER) return chooseFolder(deps, folders);
   if (answer === CODE_ONLY) return { kind: "code" };
   if (answer === EVERYTHING) return { kind: "all" };
   if (answer !== CHOOSE) return undefined;
@@ -73,8 +110,12 @@ async function announce(
   deps: SecretScanDeps,
   state: ScanState,
   scope: ScanScope,
-  found: { rows: number; stopped: boolean },
+  found: { rows: number; stopped: boolean; nothing: string | undefined },
 ): Promise<void> {
+  if (found.nothing !== undefined) {
+    void deps.info(oneLine(found.nothing));
+    return;
+  }
   const scopeText = oneLine(scopeLabel(scope));
   if (found.rows === 0) {
     void deps.info(
@@ -121,26 +162,38 @@ function logCounts(deps: SecretScanDeps, ran: Ran): void {
 async function scanLocked(deps: SecretScanDeps, state: ScanState): Promise<void> {
   const before = deps.client();
   if (before === undefined) return;
-  const scope = await chooseScope(deps, before);
-  if (scope === undefined) return;
+  const background = await deps.scansInBackground(before);
+  const asked = await chooseScope(deps, before, background);
+  if (asked === undefined) return;
   // The modal may have stood open across a reconnect.
   const client = deps.client();
   if (client === undefined) {
     await deps.error(NOT_CONNECTED);
     return;
   }
+  // …and to an older Gateway, which would scan everything and pause meanwhile:
+  // not what the dialog just said.
+  if (background && !(await deps.scansInBackground(client))) {
+    await deps.error(GATEWAY_CHANGED);
+    return;
+  }
   let ran: Ran;
   try {
-    ran = await run(deps, client, scope);
+    ran = await run(deps, client, asked, background);
   } catch (e) {
     await reportScanFailure(deps, e);
     return;
   }
   logCounts(deps, ran);
   const stopped = ran.outcome.cancelled === true;
-  state.last = { scope, rows: ran.rows, stopped };
+  const scope = scannedScope(asked, ran.outcome);
+  state.last = { scope, rows: ran.rows, stopped, itemsScanned: ran.outcome.items_scanned };
   await openReport(deps, scope, ran);
-  await announce(deps, state, scope, { rows: ran.rows.length, stopped });
+  await announce(deps, state, scope, {
+    rows: ran.rows.length,
+    stopped,
+    nothing: nothingIndexed(scope, ran.outcome),
+  });
 }
 
 export function createSecretScan(deps: SecretScanDeps): {

@@ -8,7 +8,7 @@ import {
   unknownLocationText,
 } from "../findings.js";
 import { resolveFindingFile } from "../open-finding.js";
-import { type ScanScope, scopeLabel } from "../scope.js";
+import { nothingIndexed, type ScanScope, scopeLabel } from "../scope.js";
 import type { PickItem, SecretScanDeps } from "./deps.js";
 
 /** vscode.QuickPickItemKind.Separator. */
@@ -18,7 +18,12 @@ const NO_RECORD = "Run Scan the Index for Secrets first.";
 const MOVED =
   "That file no longer resolves inside this window's folders, so it was not opened. Run the scan again.";
 
-export type ScanRecord = { scope: ScanScope; rows: LocatedFinding[]; stopped: boolean };
+export type ScanRecord = {
+  scope: ScanScope;
+  rows: LocatedFinding[];
+  stopped: boolean;
+  itemsScanned: number;
+};
 
 const NOT_IN_WINDOW = "not in this window";
 
@@ -107,6 +112,14 @@ export async function goToFinding(
   // An empty Quick Pick reads as broken: say the last scan found nothing.
   if (record.rows.length === 0) {
     const scopeText = oneLine(scopeLabel(record.scope));
+    const nothing = nothingIndexed(record.scope, {
+      items_scanned: record.itemsScanned,
+      ...(record.stopped ? { cancelled: true } : {}),
+    });
+    if (nothing !== undefined) {
+      await deps.info(oneLine(nothing));
+      return;
+    }
     await deps.info(
       record.stopped
         ? `The last scan of ${scopeText} was stopped before it finished: no likely secrets in the items it checked.`
