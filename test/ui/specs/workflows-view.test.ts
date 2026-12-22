@@ -90,7 +90,7 @@ describe("the Workflows view", () => {
     fake().reset();
     // A case that fails between opening a menu or modal and dismissing it
     // would otherwise leave it over the workbench for every later case —
-    // including, with .mocharc.ui.js's retries: 2, this case's own retries.
+    // including, with .mocharc.ui.js's retries, this case's own retry.
     try {
       const dialog = new ModalDialog();
       await dialog.getMessage();

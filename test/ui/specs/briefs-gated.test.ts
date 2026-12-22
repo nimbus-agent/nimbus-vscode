@@ -1,7 +1,7 @@
 import { expect } from "chai";
 import { EditorView, ModalDialog, TextEditor, VSBrowser, Workbench } from "vscode-extension-tester";
-
-import { fake, modelBoundMethods } from "../helpers/gateway.js";
+import { waitForEditorText } from "../helpers/editor-text.js";
+import { fake, modelBoundMethods, waitForRequest } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
 import { clearNotifications } from "../helpers/notifications.js";
 import { openFixtureFile } from "../helpers/open-file.js";
@@ -61,8 +61,8 @@ describe("briefs through the gate", () => {
     fake().reset();
     // Best-effort: a case that fails between waitForModal() and pushButton()
     // leaves a modal open, which blocks closeAllEditors() below and cascades
-    // into every later case (including, with .mocharc.ui.js's retries: 2, the
-    // retried attempts of THIS case). A clean run never has a modal open here,
+    // into every later case (including THIS case's own retry, see
+    // .mocharc.ui.js). A clean run never has a modal open here,
     // so getMessage() throwing is the expected, silent path.
     try {
       const dialog = new ModalDialog();
@@ -72,7 +72,7 @@ describe("briefs through the gate", () => {
       // no modal open — the common case.
     }
     // Best-effort: an undismissed toast (e.g. this file's own "Retry" case)
-    // survives into the next case, and with retries: 2 a retried attempt's
+    // survives into the next case, and a retried attempt's
     // waitForNotification() can match that LEFTOVER toast and pass green even
     // if the retried send never happened.
     await clearNotifications();
@@ -94,14 +94,14 @@ describe("briefs through the gate", () => {
     // array longer than one entry and failing the deep-equal below.
     await new Workbench().executeCommand("Nimbus: Why is this here?");
     await (await waitForModal()).pushButton("Send");
+    await waitForRequest("agents.why");
     expect(modelBoundMethods()).to.deep.equal(["agents.why"]);
   });
 
   it("sends and renders the brief when the modal is confirmed", async () => {
     await new Workbench().executeCommand("Nimbus: Who knew this code?");
     await (await waitForModal()).pushButton("Send");
-    const editor = new TextEditor();
-    const text = await editor.getText();
+    const text = await waitForEditorText("Who knew", "Dana");
     expect(text).to.contain("Who knew");
     expect(text).to.contain("Dana");
     expect(modelBoundMethods()).to.deep.equal(["agents.ghost"]);
@@ -114,10 +114,8 @@ describe("briefs through the gate", () => {
     await editor.moveCursor(3, 1);
     await new Workbench().executeCommand("Nimbus: Why is this here?");
     await (await waitForModal()).pushButton("Send");
-    const sent = fake()
-      .requests()
-      .find((r) => r.method === "agents.why");
-    expect(sent?.params).to.deep.equal({ ref: "src/session.ts", line: 3 });
+    const sent = await waitForRequest("agents.why");
+    expect(sent.params).to.deep.equal({ ref: "src/session.ts", line: 3 });
   });
 
   it("surfaces the Gateway's own error detail with a Retry", async () => {

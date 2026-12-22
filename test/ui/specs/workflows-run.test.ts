@@ -188,7 +188,7 @@ describe("running a workflow", () => {
     fake().reset();
     // Best-effort cleanup: a case that fails between opening a modal and
     // dismissing it would leave it over the workbench for every later case,
-    // including its own retries (.mocharc.ui.js sets retries: 2).
+    // including its own retry (.mocharc.ui.js).
     try {
       const dialog = new ModalDialog();
       await dialog.getMessage();
@@ -200,7 +200,7 @@ describe("running a workflow", () => {
     // and the next case's Workbench.executeCommand then finds the quick-input
     // widget present but not interactable — observed as an
     // ElementNotInteractableError at the very first line of the next case,
-    // three retries running.
+    // both attempts running.
     try {
       const centre = await new Workbench().openNotificationsCenter();
       await centre.clearAllNotifications();

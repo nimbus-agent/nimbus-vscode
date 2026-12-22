@@ -1,8 +1,9 @@
 import { expect } from "chai";
-import { EditorView, TextEditor, VSBrowser, Workbench } from "vscode-extension-tester";
+import { EditorView, VSBrowser, Workbench } from "vscode-extension-tester";
 
-import { fake } from "../helpers/gateway.js";
-import { waitForModal } from "../helpers/modal.js";
+import { waitForEditorText } from "../helpers/editor-text.js";
+import { fake, waitForRequest } from "../helpers/gateway.js";
+import { dismissPrompts, waitForModal } from "../helpers/modal.js";
 import { openFixtureFile } from "../helpers/open-file.js";
 
 // --- Investigation (Task 5) ------------------------------------------------
@@ -60,6 +61,7 @@ describe("the ledger's Show Last Outbound Payload reflects a real send", () => {
 
   afterEach(async () => {
     fake().reset();
+    await dismissPrompts();
     await new EditorView().closeAllEditors();
   });
 
@@ -67,13 +69,11 @@ describe("the ledger's Show Last Outbound Payload reflects a real send", () => {
     await new Workbench().executeCommand("Nimbus: Who knew this code?");
     await (await waitForModal()).pushButton("Send");
     // Confirm the send actually reached the fake before trusting the viewer.
-    const sent = fake()
-      .requests()
-      .find((r) => r.method === "agents.ghost");
-    expect(sent?.params).to.deep.equal({ file: "src/session.ts" });
+    const sent = await waitForRequest("agents.ghost");
+    expect(sent.params).to.deep.equal({ file: "src/session.ts" });
 
     await new Workbench().executeCommand("Nimbus: Show Last Outbound Payload");
-    const text = await new TextEditor().getText();
+    const text = await waitForEditorText("src/session.ts", "agents.ghost");
     expect(text).to.contain("src/session.ts");
     expect(text).to.contain("agents.ghost");
   });
