@@ -59,10 +59,7 @@ import { createSidebarViews } from "./activation/sidebar-views.js";
 import { createStatusPolling } from "./activation/status-polling.js";
 import { registerStoreCommands } from "./activation/store-commands.js";
 import { registerTroubleshooter } from "./activation/troubleshoot-command.js";
-import {
-  registerRowCommands,
-  registerViewCommands,
-} from "./activation/view-commands.js";
+import { registerRowCommands, registerViewCommands } from "./activation/view-commands.js";
 import { watchWindowFocus } from "./activation/window-focus.js";
 import { createWorkflowRuns, registerWorkflowCommands } from "./activation/workflows.js";
 import { createYourBranch } from "./activation/your-branch.js";

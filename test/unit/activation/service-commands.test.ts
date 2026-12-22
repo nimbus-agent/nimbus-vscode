@@ -87,7 +87,11 @@ describe("service commands", () => {
   });
 
   test("the first declared service of the active file's repository wins", () => {
-    const listed = (id: string, declared: boolean) => ({ id, declared, repos: ["github:acme/api"] });
+    const listed = (id: string, declared: boolean) => ({
+      id,
+      declared,
+      repos: ["github:acme/api"],
+    });
     const catalog = { services: [listed("adhoc", false), listed("payments", true)] };
     expect(setup({ file: "/a.ts", forge, catalog }).service.firstDeclaredService()).toBe(
       "payments",
