@@ -65,9 +65,9 @@ export const ADDRESS_PLACEHOLDER = "(an address)";
 // An address spread out with spaces next to its `@` and dots: `dana @ example . com`.
 // Labels after a dot are lowercase and the last is letters only, so a sentence's
 // end (`@ops. Check`) is not taken for one. Bounded quantifiers keep it linear.
-const LOCAL = "[^\\s@]{1,64}";
-const GAP = "[ \\t]{0,3}";
-const DOT = `${GAP}\\.${GAP}`;
+const LOCAL = String.raw`[^\s@]{1,64}`;
+const GAP = String.raw`[ \t]{0,3}`;
+const DOT = String.raw`${GAP}\.${GAP}`;
 const DOMAIN = "[A-Za-z0-9-]{1,63}";
 const LABEL = `${DOT}[a-z0-9-]{1,63}`;
 const LAST_LABEL = `${DOT}[a-z]{2,24}(?![A-Za-z0-9-])`;
