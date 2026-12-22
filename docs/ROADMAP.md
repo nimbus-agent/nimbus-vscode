@@ -4,15 +4,12 @@
 > built yet**. What shipped is in the [changelog](../CHANGELOG.md); how it is
 > built, and why, is in [`architecture.md`](./architecture.md).
 >
-> **Checked against** the Nimbus gateway's `main` at `28ddc7cef` (2026-12-06) —
-> its IPC handlers (`packages/gateway/src/ipc/*-rpc.ts`), the connection kinds it
-> serves owner-only reads to (`ipc/_lib/owner-kinds.ts`,
-> `ipc/server/client-kind.ts`) and its phase order (`docs/roadmap.md`
-> § Build order; Phase 8.5, Contextual Surfaces, has shipped every row) — and
-> against `@nimbus-dev/client` **0.24.1**, the latest release and this
-> extension's pin, which types all of Phase 8.5's reads (0.24.1 also keeps
-> `rawMeta` on `queryItems` items, which 0.24.0 dropped). Re-check those before
-> trusting a cell below.
+> **Checked against** the Nimbus gateway's `main` at `3d3c68585` (2026-12-22) and
+> its latest release, 12.14.0 — its IPC handlers (`packages/gateway/src/ipc/`),
+> the connection kinds it serves (`ipc/_lib/owner-kinds.ts`) and its phase order
+> (`docs/roadmap.md` § Build order; Phase 12, Security Engineering, is in
+> progress) — and against `@nimbus-dev/client` **0.30.0**, the latest release and
+> this extension's pin. Re-check those before trusting a cell below.
 
 ## Vision
 
@@ -204,20 +201,43 @@ in the troubleshooter have all shipped.
 Nothing left here: the service catalog and deploy check, ownership, the decisions,
 glossary and changelog briefs, and feature flags in the editor have all shipped.
 
+### Phase N7 — Cost beside the change
+
+The gateway's *cost-to-change join* has shipped and `costWhy` returns it. The
+*Cost — <name>* tab already lists the deploys, pull requests and flag changes of
+the period.
+
+- **The spike's deploy in the panel** · *reachable* — the context panel's cost
+  line shows only the change in cost. Done when: on a service whose cost spiked,
+  the line also names the deploy nearest the spike day, worded as timing and
+  never as cause.
+
 ### Later (Part 1)
 
-Nothing left here: schedules and an incident's debt and advisory status shipped
-on 2026-12-21, on client 0.27.0. Opening a debt symbol's file from the tab is a
-possible next step; it would need the secret scan's containment checks, since
-its root is a path on the Gateway's machine.
+- **Say which agent answered** · *reachable* — since 12.12.0 the gateway applies
+  `agent.invoke`'s `agent` for its three agents (`nimbus`, `devops`, `research`),
+  answers any other name as the default, and reports which one answered as
+  `agentChoice` on the reply. The client passes that key through. Done when:
+  *Compare Agents…* names the agent behind each answer, says when a name was not
+  known, and shows its general caveat only when the reply has no `agentChoice`.
+- **Open a debt symbol's file from the *Incident debt* tab** · *reachable* — it
+  needs the secret scan's containment checks, since its root is a path on the
+  Gateway's machine.
 
 ## Part 2 — Needs a client release
 
-Nothing left here.
+- **A package's history** — `deps.auditHistory`: each version a package was
+  bumped to, from merged dependency-bot pull requests and the local manifest,
+  with the incidents near it. A model-free read the gateway serves to the editor
+  (12.14.0).
+- **Incidents and briefings as they happen** — the gateway broadcasts
+  `incident.assembled` and `briefing.ready` inside its `gateway.event`
+  notification. With a typed subscriber the Incidents view re-reads when a record
+  changes instead of every 5 minutes, and a new briefing can be offered.
 
 ## Part 3 — Needs gateway work
 
-In the gateway's build order, after the two items that wait on an ask from here.
+In the gateway's build order, after the items that wait on an ask from here.
 Each item also needs a client release once the gateway side ships.
 
 ### An ask of the gateway
@@ -235,29 +255,27 @@ Each item also needs a client release once the gateway side ships.
   adds a surface without adding information.
 
 - **An on-call change event** — the chip polls every 5 minutes and on focus because
-  the client has no `subscribe*` for a rotation changing, so a handover can show
-  up to 5 minutes late. The ask: an event when `oncall.now` would answer
-  differently, which the chip would re-read on. The Incidents view has the same
-  problem: a record is assembled by the Gateway's engine with no event, so the
-  view re-reads every 5 minutes while visible.
+  the gateway sends no event for a rotation changing, so a handover can show up to
+  5 minutes late. The ask: an event when `oncall.now` would answer differently,
+  which the chip would re-read on.
 
 - **An MCP connector's command line** — a registered MCP connector's command
   line, in its Connectors row. `commandLine` is only an input to
-  `connectorAddMcp`; no status call returns it, and client 0.26.0 could not type
+  `connectorAddMcp`; no status call returns it, and the client cannot type
   what the gateway does not send. The ask: return it from a connector status call.
-
-### Phase N7 — The Cost Pack
-
-- **Cost beside the change** — when the gateway's *cost-to-change join* binds a
-  cost series to a service, show a spike beside that service's deploys and pull
-  requests in the panel. Read-only. Waits on Nimbus Phase 7's row.
 
 ### Phase N12 — Security Engineering
 
+The gateway has built both briefs, but serves them only to the CLI and the
+desktop (`ERR_AGENT_FORBIDDEN_CLIENT` for an `editor` connection). Each waits on
+the gateway owner's decision to serve the editor, then on a client release.
+
 - **Dependency-update risk** — on the current branch's Dependabot or Renovate
-  bump, `nimbus deps update`'s risk brief. Waits on Phase 12's command.
+  bump, `nimbus deps update`'s risk brief (`agents.depsUpdate`). It also reads
+  from outside the machine unless called with `offline`, which the preview would
+  have to say.
 - **Ranked findings for this repository** — `nimbus security`'s findings beyond
-  the plain scan, with owners. Waits on Phase 12's scanner connectors.
+  the plain scan, with owners (`agents.security`).
 
 ### Phase N19 — The Platform Layer
 
@@ -279,14 +297,11 @@ which owns the width of the client surface.
 | --- | --- |
 | A typed cascade group on `incident.list({ cascade: true })` (today each group is passed through untyped, so the editor shows it fenced) | *Show Open Cascade* |
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
-| A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
+| `deps.auditHistory`, typed | [A package's history](#part-2--needs-a-client-release) |
+| A typed subscriber for the `gateway.event` kinds `incident.assembled` and `briefing.ready` (the client types only the egress, approvals and connector-config events) | [Incidents and briefings as they happen](#part-2--needs-a-client-release) |
+| `agentChoice` typed on `agentInvoke`'s reply (today it arrives as an unknown extra key) | [Say which agent answered](#later-part-1) |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
 | A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
-| A conditional `workflow.save` (an expected `updated_at`), so a save cannot overwrite an edit made between the editor's read and its write | *Save Workflow from This Editor* (today: read again just before saving) |
-| A `workflow.save` that can keep the existing schedule, for a connection allowed to save but not to schedule | *Save Workflow from This Editor* (today: a save removes the schedule, and the modal says so) |
-
-`@nimbus-dev/client` 0.26.0 (2026-12-14) typed every other method the earlier table
-listed, the per-call timeout on `agentInvoke` / `askStream` included.
 
 ## Gateway asks
 
@@ -295,22 +310,21 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 | The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
 | `commandLine` returned from a connector status call | [An MCP connector's command line](#an-ask-of-the-gateway) |
 | A derived remediation proposal carrying its reversibility: a proposal listed without storing it (12.13.0) has no reversibility, condition or irreversible reason, so the record tab can say only what a stored one would | *Incidents* record tab |
-| An event when an on-call rotation or an incident record changes, so the chip and the Incidents view need not poll (5 minutes today) | The chip, *Incidents* |
+| An event when an on-call rotation changes, so the chip need not poll (5 minutes today) | The chip |
+| `agents.depsUpdate` and `agents.security` served to an `editor` connection (12.14.0 refuses it) | [Phase N12](#phase-n12--security-engineering) |
+| `engine.askStream` reporting `agentChoice`, as `agent.invoke` does since 12.12.0 | *Ask*'s `nimbus.askAgent`, the Agents view's chat scopes |
+| A conditional `workflow.save` (an expected `updated_at`), so a save cannot overwrite an edit made between the editor's read and its write | *Save Workflow from This Editor* (today: read again just before saving) |
+| A `workflow.save` that can keep the existing schedule, for a connection allowed to save but not to schedule | *Save Workflow from This Editor* (today: a save removes the schedule, and the modal says so) |
 | A reply that would pass the 1 MiB frame limit answered with an error for that call instead (seen 2026-12-15: one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together). Not a client fix: the wire spec (`framing.md` §6–§7, nimbus-sdk) says a frame **MUST NOT** pass 1 MiB and that a reader seeing one MUST treat the stream as dead, so a sender cannot resynchronise it; only the sender knows which call an oversized reply belongs to. The editor keeps its reads small meanwhile (500 egress rows) | Every view |
-| The filesystem connector removing an item when its file is deleted (seen 2026-12-14: a removed file's item stayed in the index) | *Scan the Index for Secrets…* |
 | An author→person lookup, so the people card can sit on the blame hover: `agents.whyPeek` returning the blame author's person id, or a model-free lookup by name or e-mail (the hover holds a name and an address, never an id) | *Show Person*, the blame hover |
-| The `iac` connector's tools loaded when `nimbus connector auth iac --enable` runs, not only at Gateway start (seen 2026-12-15: every drift check failed with *prepare: the prepare tool is unavailable* until a restart) | *Show IaC Drift*, the *Infrastructure drift* row |
-| The filesystem connector pruning items under a removed directory, such as a deleted git worktree (seen 2026-12-15: 40 of 50 related items were copies under removed worktrees; the editor now drops them) | The context panel's *Related* |
-| The Jira connector moving to `/rest/api/3/search/jql`: Atlassian removed `/rest/api/3/search`, so every sync fails with HTTP 410 and no Jira epic can be indexed (seen 2026-12-15 on 12.7.4; Gateway main still calls the old endpoint) | *Pre-mortem an Epic…* on a Jira epic |
 | A way to bind an epic, or a tracker project, to a declared service: the pre-mortem takes services only from the epic's child issues' linked pull requests (or a `services` override the editor never sends), so a new epic with no linked PRs proposes no watchers | *Pre-mortem an Epic…* |
-| A drift check that runs on a refresh-only plan whose drift is an object deleted outside Terraform (seen 2026-12-15 on 12.7.4 with Terraform 1.17 and a `local_file` edited by hand: *prepare: the prepare reply cannot be shown*, though the plan's JSON meets the plan preview's own rules) | *Show IaC Drift*, the *Infrastructure drift* row |
-| `agent.invoke` (and `engine.askStream`) honouring `agent`, or refusing an id it does not know: 12.7.4 ignores it — no agent, `oncall` and `no-such-agent` each answered from the same prompt (seen 2026-12-21) | *Compare Agents…*, *Ask*'s `nimbus.askAgent`, the Agents view's chat scopes |
-| `nimbus start` keeping its state file when another launcher binds the pipe first (seen 2026-12-15: the Gateway that won the race served the editor, but the CLI said *not running* until `gateway.json` was rewritten by hand) | Troubleshooting a restart |
 
-Every earlier ask — Nimbus
-[Phase 8.5](https://github.com/nimbus-agent/Nimbus/pull/2290), Contextual
-Surfaces — shipped by 2026-12-06 and is typed by `@nimbus-dev/client` 0.24.0, so
-its items now sit in [Part 1](#part-1--no-new-gateway-and-no-new-client).
+Shipped in 12.12.0 and removed from this table on 2026-12-22, from the gateway's
+code and release tags rather than from an editor pass: `agent.invoke` applying
+and reporting the agent, the Jira search endpoint, the `iac` tools loading
+without a restart, the Terraform *prepare reply* failure on Windows, `nimbus
+start` keeping its state file, and pruning the symbols of deleted files and
+worktrees.
 
 ## How items move
 
