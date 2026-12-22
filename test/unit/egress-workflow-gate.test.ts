@@ -1,30 +1,9 @@
 import { describe, expect, test } from "vitest";
 
-import type { EgressGate, GateDecision } from "../../src/egress/gate.js";
 import { SKIP_LABEL } from "../../src/egress/gate.js";
 import { EgressCancelled, gateRawWorkflowRun } from "../../src/egress/gated-client.js";
-import type { EgressMeta, EgressPayload } from "../../src/egress/preflight.js";
-
-function fakeGate(decision: GateDecision): EgressGate & { recorded: EgressPayload[] } {
-  const recorded: EgressPayload[] = [];
-  const build = (kind: EgressPayload["kind"], prompt: string, meta: EgressMeta): EgressPayload => ({
-    kind,
-    prompt,
-    roots: [],
-    ...meta,
-  });
-  return {
-    recorded,
-    check: async (kind, prompt, meta) => {
-      recorded.push(build(kind, prompt, meta));
-      return decision;
-    },
-    record: (kind, prompt, meta) => {
-      recorded.push(build(kind, prompt, meta));
-    },
-    lastPayload: () => recorded.at(-1),
-  };
-}
+import type { EgressMeta } from "../../src/egress/preflight.js";
+import { fakeGate } from "./helpers/egress-gate-fakes.js";
 
 const META: EgressMeta = { action: "Run workflow nightly", files: [], omissions: [] };
 

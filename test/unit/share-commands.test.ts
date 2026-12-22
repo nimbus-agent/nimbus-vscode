@@ -22,6 +22,7 @@ import {
   shareTitle,
   verifyTitle,
 } from "../../src/share/render.js";
+import { recordDialogs } from "./helpers/fake-dialogs.js";
 import { inboxRow, NOW, record } from "./share-fixtures.js";
 
 type Answer<T> = T | Error | (() => Promise<T>);
@@ -68,12 +69,7 @@ function setup(
   const calls: Array<[string, unknown, unknown]> = [];
   const logs: string[] = [];
   const reads: Array<[string, number]> = [];
-  const msg =
-    (kind: string) =>
-    async (m: string, ...items: string[]) => {
-      messages.push([kind, m, items]);
-      return items.length > 0 ? buttons.shift() : undefined;
-    };
+  const msg = recordDialogs(messages, buttons);
   const ui: CommandUi = {
     pick: (async (items: readonly { label: string }[], opts: { placeHolder: string }) => {
       pickCalls.push({ labels: items.map((i) => i.label), placeHolder: opts.placeHolder });

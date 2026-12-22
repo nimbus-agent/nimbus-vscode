@@ -140,7 +140,7 @@ describe("shiftName", () => {
     expect(shiftName({ userName: "  ", isMe: false })).toBe(NAME_HIDDEN);
     const long = shiftName({ userName: `a\nb${"c".repeat(300)}`, isMe: false });
     expect(long).not.toContain("\n");
-    expect(long.length).toBe(61);
+    expect(long).toHaveLength(61);
     expect(long.endsWith("…")).toBe(true);
   });
 });

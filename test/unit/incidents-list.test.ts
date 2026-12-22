@@ -10,24 +10,8 @@ import {
   type ReadOutcome,
   rowId,
 } from "../../src/incidents/list.js";
+import { NOW, sum } from "./helpers/incident-summary.js";
 
-const NOW = Date.parse("2026-12-15T12:00:00Z");
-
-function sum(over: Partial<IncidentSummary> & { id: string }): IncidentSummary {
-  return {
-    triggerItemId: `t-${over.id}`,
-    triggerService: "pagerduty",
-    service: "pay",
-    title: `Title ${over.id}`,
-    severity: "high",
-    status: "open",
-    openedAtMs: NOW - 3_600_000,
-    version: 1,
-    assembledAtMs: NOW - 120_000,
-    checkedAtMs: NOW - 60_000,
-    ...over,
-  };
-}
 const ok = (status: string, records: IncidentSummary[]): ReadOutcome => ({
   ok: true,
   result: { status, records, sources: [] } as IncidentListResult,

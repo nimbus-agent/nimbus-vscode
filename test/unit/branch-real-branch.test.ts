@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { HOVER_COMMANDS } from "../../src/branch/card.js";
 import { createStepPresenter, registerBranchHover } from "../../src/branch/real-branch.js";
+import { silentLog } from "./helpers/fake-loggers.js";
 import {
   commands,
   Hover,
@@ -20,12 +21,7 @@ import {
 // alone, the step's line is clamped into the real document, and the decoration
 // never lingers on an editor the step has left.
 
-const log = {
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-  debug: () => undefined,
-};
+const log = silentLog;
 
 function fakeEditor(lineCount: number, isDirty = false) {
   const document = {

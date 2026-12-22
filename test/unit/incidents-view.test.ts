@@ -12,27 +12,12 @@ import {
   RENDER_APPLIED_MS,
 } from "../../src/incidents/incidents-view.js";
 import { rowId } from "../../src/incidents/list.js";
-import type { Logger } from "../../src/logging.js";
 import { createUnsupportedLatch, type UnsupportedLatch } from "../../src/rpc-errors.js";
+import { silentLog } from "./helpers/fake-loggers.js";
+import { NOW, sum } from "./helpers/incident-summary.js";
 
-const NOW = Date.parse("2026-12-15T12:00:00Z");
-const log: Logger = { error: () => {}, warn: () => {}, info: () => {}, debug: () => {} };
+const log = silentLog;
 
-function sum(over: Partial<IncidentSummary> & { id: string }): IncidentSummary {
-  return {
-    triggerItemId: `t-${over.id}`,
-    triggerService: "pagerduty",
-    service: "pay",
-    title: `Title ${over.id}`,
-    severity: "high",
-    status: "open",
-    openedAtMs: NOW - 3_600_000,
-    version: 1,
-    assembledAtMs: NOW - 120_000,
-    checkedAtMs: NOW - 60_000,
-    ...over,
-  };
-}
 const result = (status: string, records: IncidentSummary[]): IncidentListResult =>
   ({ status, records, sources: [] }) as unknown as IncidentListResult;
 

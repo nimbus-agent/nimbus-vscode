@@ -2,6 +2,7 @@ import type { IndexedItem, RefCandidate } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import type { CiQueryLike } from "../../src/branch/ci.js";
 import { readPrDraft } from "../../src/branch/draft.js";
+import { queryFake } from "./helpers/ci-query-fake.js";
 
 const T = 1_700_000_000_000;
 
@@ -25,22 +26,9 @@ function item(key: string, rawMeta?: Record<string, unknown>): IndexedItem {
   } as IndexedItem;
 }
 
-function fake(items: IndexedItem[]): { client: CiQueryLike; calls: unknown[] } {
-  const calls: unknown[] = [];
-  return {
-    calls,
-    client: {
-      queryItems: async (p) => {
-        calls.push(p);
-        return { items };
-      },
-    },
-  };
-}
-
 describe("readPrDraft", () => {
   it("asks one page of pr items at exactly the PR's modified_at", async () => {
-    const { client, calls } = fake([]);
+    const { client, calls } = queryFake([]);
     await readPrDraft(client, pr);
     expect(calls).toEqual([
       { services: ["github"], types: ["pr"], sinceMs: T, untilMs: T, limit: 50 },
@@ -49,16 +37,22 @@ describe("readPrDraft", () => {
 
   it("returns true / false from rawMeta.draft of the item whose indexPrimaryKey is pr.id", async () => {
     const other = item("github:acme/widgets#7", { draft: true });
-    expect(await readPrDraft(fake([other, item(pr.id, { draft: false })]).client, pr)).toBe(false);
-    expect(await readPrDraft(fake([item(pr.id, { draft: true })]).client, pr)).toBe(true);
+    expect(await readPrDraft(queryFake([other, item(pr.id, { draft: false })]).client, pr)).toBe(
+      false,
+    );
+    expect(await readPrDraft(queryFake([item(pr.id, { draft: true })]).client, pr)).toBe(true);
   });
 
   it("undefined when rawMeta has no draft, a non-boolean draft, no rawMeta, or no matching item", async () => {
-    expect(await readPrDraft(fake([item(pr.id, { state: "open" })]).client, pr)).toBeUndefined();
-    expect(await readPrDraft(fake([item(pr.id, { draft: "true" })]).client, pr)).toBeUndefined();
-    expect(await readPrDraft(fake([item(pr.id)]).client, pr)).toBeUndefined();
     expect(
-      await readPrDraft(fake([item("github:acme/widgets#7", { draft: true })]).client, pr),
+      await readPrDraft(queryFake([item(pr.id, { state: "open" })]).client, pr),
+    ).toBeUndefined();
+    expect(
+      await readPrDraft(queryFake([item(pr.id, { draft: "true" })]).client, pr),
+    ).toBeUndefined();
+    expect(await readPrDraft(queryFake([item(pr.id)]).client, pr)).toBeUndefined();
+    expect(
+      await readPrDraft(queryFake([item("github:acme/widgets#7", { draft: true })]).client, pr),
     ).toBeUndefined();
   });
 

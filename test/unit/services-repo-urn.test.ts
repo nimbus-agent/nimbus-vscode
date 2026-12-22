@@ -1,21 +1,6 @@
-import type { ServiceView } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { codeUnitCompare, repoUrn, servicesForRepo } from "../../src/services/repo-urn.js";
-
-function svc(over: Partial<ServiceView> & { id: string }): ServiceView {
-  return {
-    declared: false,
-    sources: [],
-    repos: [],
-    owners: [],
-    system: null,
-    lifecycle: null,
-    catalogRef: null,
-    codeowners: "none",
-    notes: [],
-    ...over,
-  } as ServiceView;
-}
+import { serviceView } from "./helpers/service-view.js";
 
 describe("repoUrn", () => {
   it("joins service and repo", () => {
@@ -27,19 +12,19 @@ describe("repoUrn", () => {
 
 describe("servicesForRepo", () => {
   it("matches case-insensitively", () => {
-    const s = svc({ id: "pay", repos: ["github:acme/pay"] });
+    const s = serviceView({ id: "pay", repos: ["github:acme/pay"] });
     expect(servicesForRepo([s], "github:Acme/Pay")).toEqual([s]);
   });
   it("does not match a different repo path", () => {
-    const s = svc({ id: "x", repos: ["gitlab:g/sub"] });
+    const s = serviceView({ id: "x", repos: ["gitlab:g/sub"] });
     expect(servicesForRepo([s], "gitlab:g/sub/r")).toEqual([]);
   });
   it("orders declared first, then id", () => {
     const urn = "github:a/b";
     const list = [
-      svc({ id: "b", declared: true, repos: [urn] }),
-      svc({ id: "a", declared: false, repos: [urn] }),
-      svc({ id: "c", declared: true, repos: [urn] }),
+      serviceView({ id: "b", declared: true, repos: [urn] }),
+      serviceView({ id: "a", declared: false, repos: [urn] }),
+      serviceView({ id: "c", declared: true, repos: [urn] }),
     ];
     expect(servicesForRepo(list, urn).map((s) => s.id)).toEqual(["b", "c", "a"]);
   });

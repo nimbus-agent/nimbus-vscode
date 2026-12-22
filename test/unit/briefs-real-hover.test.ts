@@ -7,6 +7,7 @@ import {
   type PeekHoverDeps,
 } from "../../src/briefs/peek-hover.js";
 import { registerWhyPeekHover } from "../../src/briefs/real-hover.js";
+import { silentLog } from "./helpers/fake-loggers.js";
 import { Hover, languages, MarkdownString } from "./vscode-stub.js";
 
 // real-hover.ts is thin vscode glue, but two of its three lines are load-bearing
@@ -18,12 +19,7 @@ import { Hover, languages, MarkdownString } from "./vscode-stub.js";
 //   * the `undefined` short-circuit — returning a Hover wrapping "undefined"
 //     would paint an empty tooltip over every line of every file.
 
-const log = {
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-  debug: () => undefined,
-};
+const log = silentLog;
 
 function document(fsPath: string) {
   return { uri: { fsPath, toString: () => `file://${fsPath}` } };
