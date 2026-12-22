@@ -2,7 +2,7 @@ import type { Logger } from "./logging.js";
 import type { QuickPickItemLike } from "./vscode-shim.js";
 
 // The window-and-dialog surface a command flow programs against, so the flow
-// stays free of `vscode`. Pure; the real adapter lives in `extension.ts`.
+// stays free of `vscode`. Pure; the real adapter is `activation/command-ui-host.ts`.
 export interface CommandUi {
   pick<T extends QuickPickItemLike>(
     items: readonly T[],

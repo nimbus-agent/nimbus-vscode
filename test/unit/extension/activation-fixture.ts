@@ -42,7 +42,7 @@ export interface Captured {
   webviewMessageHandlers: Array<(msg: unknown) => void>;
   // Every message the (fake) chat panel would have posted to the webview —
   // the only way these tests can see an attach command's effect, since
-  // ChatController lives inside extension.ts's closure.
+  // ChatController lives inside activation/chat-session.ts's closure.
   postedToWebview: unknown[];
   panelRevealedCount: number;
   panelRevealOpts: Array<{ preserveFocus?: boolean } | undefined>;

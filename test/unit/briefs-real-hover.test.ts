@@ -87,8 +87,8 @@ describe("registerWhyPeekHover", () => {
   });
 
   // Raw editor coordinates go through untouched: relativising the path and the
-  // 0→1-based line conversion belong to the deps wired in extension.ts, and
-  // doing either here as well would double-apply them.
+  // 0→1-based line conversion belong to the deps wired in activation/hovers.ts,
+  // and doing either here as well would double-apply them.
   test("passes the editor's own path, line and token through unchanged", async () => {
     const seen: unknown[] = [];
     const token = { isCancellationRequested: false };

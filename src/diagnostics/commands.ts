@@ -30,8 +30,8 @@ export interface DiagnosticActionArg {
 // assigns a function with fewer parameters to one with more, so the raw
 // NimbusClient's `agentInvoke(input, opts?)` satisfies this shape unchanged.
 // The real enforcement is test/unit/egress-choke-point.test.ts, which asserts
-// extension.ts — the one place holding a real client — never names the raw
-// member; this module's place on that test's ALLOWED list is honour-system.
+// extension.ts and src/activation/ — where the real client is held — never name the
+// raw member; this module's place on that test's ALLOWED list is honour-system.
 export interface DiagnosticClientLike {
   agentInvoke(
     input: string,

@@ -99,7 +99,7 @@ export interface ResultPick {
   /** Present only when the row has an index id, so it can be attached to Ask. */
   canAttach?: true;
   result: RankedResult;
-  /** Set by `extension.ts` (it owns the `ThemeIcon`), never here. */
+  /** Set by `activation/search/run-query.ts` (it is handed the real `ThemeIcon`), never here. */
   buttons?: ReadonlyArray<{ iconPath: unknown; tooltip?: string }>;
 }
 

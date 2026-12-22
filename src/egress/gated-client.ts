@@ -107,9 +107,9 @@ function lazyPrompted<C>(
 // raw NimbusClient's `agentInvoke(input, opts?)` still satisfies ScmClientLike
 // and LmToolsClientLike structurally — verified with a standalone probe under
 // --strict --exactOptionalPropertyTypes. The enforcement that does hold is
-// test/unit/egress-choke-point.test.ts: extension.ts, the one place holding a
-// real client, is checked for the raw member access, and every other file
-// naming it must be on that test's (honour-system) ALLOWED list.
+// test/unit/egress-choke-point.test.ts: extension.ts and src/activation/, where
+// the real client is held, are checked for the raw member access, and every other
+// file naming it must be on that test's (honour-system) ALLOWED list.
 export function gateAgentInvoke<R>(
   raw: (input: string, opts: { stream: boolean; agent?: string }) => Promise<R>,
   gate: EgressGate,
@@ -143,8 +143,8 @@ export function gateAskStream<H, O>(
 // ---------------------------------------------------------------------------
 // Raw-client entry points.
 //
-// These exist so the wiring in extension.ts — the ONE place holding a real
-// NimbusClient — never has to write `.agentInvoke(` or `.askStream(` itself.
+// These exist so extension.ts and src/activation/ — the ONE place holding a real
+// NimbusClient — never have to write `.agentInvoke(` or `.askStream(` themselves.
 // Keeping those call shapes inside this file is what lets
 // egress-choke-point.test.ts allowlist consumer modules (which only ever hold
 // an injected seam) while still catching any new code that reaches for a raw
@@ -180,7 +180,7 @@ export function gateRawAskStream<H, O>(
  * The lazy hop lives HERE rather than at the wiring site deliberately:
  * `.askStream(` has to stay inside this file, which is what lets
  * `egress-choke-point.test.ts` prove no other module reaches a raw client.
- * Writing `getClient()?.askStream(…)` in extension.ts is the obvious shortcut
+ * Writing `getClient()?.askStream(…)` in src/activation/ is the obvious shortcut
  * and punches a hole straight through that guard.
  */
 export function gateLazyAskStream<H, O>(

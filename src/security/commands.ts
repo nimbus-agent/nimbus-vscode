@@ -1,6 +1,6 @@
 // Nimbus: Scan the Index for Secrets…  and  Nimbus: Go to Secret Finding…
 // Over injected deps: the real modal, progress and openers come from
-// extension.ts. No model is reached and nothing leaves the machine, so this
+// activation/index-checks.ts. No model is reached and nothing leaves the machine, so this
 // sits outside the pre-flight gate; the Gateway writes its own audit row.
 //
 // `context_snippet` is dropped the moment the outcome arrives (dropSnippets),

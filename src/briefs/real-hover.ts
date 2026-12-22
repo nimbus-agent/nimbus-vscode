@@ -17,8 +17,8 @@ export function registerWhyPeekHover(opts: { hover: PeekHover; log: Logger }): {
   return vscode.languages.registerHoverProvider(SELECTOR, {
     provideHover: async (document, position, token) => {
       // Raw editor coordinates. Relativising the path and the 0→1-based line
-      // conversion happen in the deps wired in extension.ts, so this file holds
-      // no logic worth testing.
+      // conversion happen in the deps wired in activation/hovers.ts, so this
+      // file holds no logic worth testing.
       const out = await opts.hover.provide({
         target: { ref: document.uri.fsPath, line: position.line },
         docKey: document.uri.toString(),

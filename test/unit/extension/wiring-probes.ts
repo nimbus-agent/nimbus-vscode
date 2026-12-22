@@ -8,7 +8,7 @@ export const NOT_CONNECTED_YET =
   'Nimbus is not connected to the Gateway yet. Try again in a moment, or run "Nimbus: Reconnect to Gateway".';
 
 // Subscribes to a registered tree view's change event — the only trace a
-// refresh() leaves from outside extension.ts.
+// refresh() leaves from outside the extension.
 export function onViewChange(f: Captured, viewId: string): ReturnType<typeof vi.fn> {
   const provider = f.treeProviders.get(viewId) as unknown as
     | { onDidChangeTreeData?: (listener: () => void) => unknown }

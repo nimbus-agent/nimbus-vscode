@@ -105,7 +105,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/quick-ask-stream.ts`, `src/real-stream-doc.ts` | Quick Ask's stream: the pure consumer that reads an `askStream` handle into a `StreamWriter`, and the updatable read-only tab behind it, the one top-level `real-*.ts` adapter. See *Streaming Quick Ask*. |
 | `src/references.ts`, `src/reference-commands.ts` | *Open Referenced Item*: pure detection of a link or pull-request reference at the cursor, and the resolve / fetch / open flow over injected deps. See *Open Referenced Item*. |
 | `src/agent-kit.ts`, `src/agent-kit-commands.ts` | The agent-kit hint: the pure `.vscode/mcp.json` check and its copy, and the hint and *Check Agent Kit* over injected deps. See *The agent-kit hint*. |
-| `src/quick-ask-edit.ts` | Quick Ask replies as a diff: `captureQuickAsk` (the context sent and the whole-line target a diff replaces, from one snapshot), `splitFirstFence` (a reply's first code block and its prose), `editInstruction` / `editOmission`, and `planEditReply` (diff, or text with a note saying why not). Pure; `extension.ts` executes the plan. |
+| `src/quick-ask-edit.ts` | Quick Ask replies as a diff: `captureQuickAsk` (the context sent and the whole-line target a diff replaces, from one snapshot), `splitFirstFence` (a reply's first code block and its prose), `editInstruction` / `editOmission`, and `planEditReply` (diff, or text with a note saying why not). Pure; `src/activation/quick-ask/` executes the plan. |
 | `src/quick-ask-presets.ts` | Resolves the configurable quick-ask preset actions (Explain / Fix / Review / Docstring / Write tests), plus the infra-file ops presets (Blast radius / Ownership / Recent changes) prepended to them. |
 | `src/connection/` | Connection manager, the troubleshooter, and optional `nimbus start` auto-start. |
 | `src/hitl/` | Human-in-the-loop consent: router + modal / toast / details surfaces, and `hitl-typed.ts`, the input box for a type-to-confirm request (the only surface that can answer one). |
@@ -183,7 +183,7 @@ Two mechanisms keep it a guardrail rather than a convention:
    assigns a function with fewer parameters to one with more, so a raw
    `NimbusClient` satisfies those shapes unchanged. The enforcement is (2).
 2. **CI-level.** `test/unit/egress-choke-point.test.ts` asserts that
-   `extension.ts` never touches
+   `extension.ts` and `src/activation/` never touch
    `.agentInvoke` / `.askStream`, and that those call shapes appear only in
    `gated-client.ts` plus five allowlisted consumer modules, each of which holds
    an injected seam rather than a real client.

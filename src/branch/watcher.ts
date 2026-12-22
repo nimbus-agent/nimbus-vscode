@@ -18,7 +18,7 @@ export type { BranchClientLike } from "./watcher/read.js";
 export interface BranchWatcherDeps {
   /** undefined ⇒ disconnected. */
   client(): BranchClientLike | undefined;
-  /** extension.ts caches the resolved GitApiLike; [] until it resolves. */
+  /** activation/your-branch.ts caches the resolved GitApiLike; [] until it resolves. */
   repositories(): readonly GitRepositoryLike[];
   /** undefined for untitled/virtual/no editor. */
   activeFileName(): string | undefined;
@@ -28,7 +28,7 @@ export interface BranchWatcherDeps {
   log: { debug(m: string): void; warn(m: string): void };
   /**
    * Hears every Gateway read failure that was not superseded, after the state
-   * has been published. extension.ts hands it to the connection manager, which
+   * has been published. activation/your-branch.ts hands it to the connection manager, which
    * tells a dead transport from a call that merely failed.
    */
   onReadError?(e: unknown): void;

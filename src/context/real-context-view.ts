@@ -221,8 +221,8 @@ function rowActionDeps(deps: ContextViewDeps): RowActionDeps {
   return {
     executeCommand: (id, ...args) => Promise.resolve(vscode.commands.executeCommand(id, ...args)),
     // The string as checked, not Uri.parse(url): parsing decodes the query and
-    // the opener re-encodes it, which mangles `&` and `+` (see extension.ts's
-    // pull-request hand-off). The extension host opens a string as given.
+    // the opener re-encodes it, which mangles `&` and `+` (see `openExternalRaw`
+    // in extension.ts). The extension host opens a string as given.
     openExternal: (url) => Promise.resolve(vscode.env.openExternal(url as unknown as vscode.Uri)),
     realpath: realpathOrUndefined,
     openFile: openFileAt,
@@ -408,8 +408,8 @@ export function registerContextView(
     watchRepositories(deps.git, deps.log, () => onGit.trigger()),
   );
 
-  // Exposed so a caller outside this module — extension.ts's connector-health
-  // poll — can ask the panel to recollect when something it did not itself
+  // Exposed so a caller outside this module — the connector-health poll in
+  // activation/status-polling.ts — can ask the panel to recollect when something it did not itself
   // observe changes (a connector going degraded or recovering). Reuses the
   // exact same debounced/gated path every other trigger in this file already
   // goes through: `recollect()` still no-ops while hidden, disabled, or

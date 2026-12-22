@@ -63,11 +63,12 @@ The real shape, which is what the five now say:
   `*Like` interfaces plus `PROGRESS_LOCATION_NOTIFICATION = 15` (the concrete enum
   is not importable from a pure module).
 - `import * as vscode from "vscode"` appears in exactly **twelve** files:
-  `src/extension.ts`, and the ten `real-*.ts` adapters — `branch/real-branch.ts`,
+  `src/extension.ts`, and the eleven `real-*.ts` adapters — `branch/real-branch.ts`,
   `briefs/real-hover.ts`, `codelens/real-code-lens.ts`,
   `chat/real-chat-panel.ts`, `chat-participant/real-participant.ts`,
   `context/real-context-view.ts`, `diagnostics/real-provider.ts`,
-  `lm-tools/real-lm-tools.ts`, `real-stream-doc.ts`, `scm/real-git.ts`.
+  `flags/real-flags-hover.ts`, `lm-tools/real-lm-tools.ts`, `real-stream-doc.ts`,
+  `scm/real-git.ts`.
 - The useful rule: **logic modules take a narrow `*Like` interface; the `vscode`
   API itself lives in a `real-*.ts` adapter.** New `vscode` surface goes in an
   adapter. Nothing enforces the twelve-file list — it is convention, not a gate,

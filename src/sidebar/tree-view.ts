@@ -11,8 +11,8 @@ export interface SidebarConnection {
 }
 
 // A single row rendered by a sidebar view. Plain data — no vscode types — so
-// providers stay pure and unit-testable; extension.ts maps these to TreeItems
-// (and resolves `iconId` to a real ThemeIcon via applyThemeIcons).
+// providers stay pure and unit-testable; toTreeItem maps these to TreeItems, and
+// activation/side-views.ts resolves `iconId` to a real ThemeIcon via applyThemeIcons.
 export interface SidebarItem {
   /**
    * A stable TreeItem id. Without one VS Code keys a row by its label and

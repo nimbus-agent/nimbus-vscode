@@ -34,7 +34,7 @@ export interface ScmCommandDeps {
   /** nimbus.scm.egressProofTrailer setting; default false. */
   egressProofTrailer(): boolean;
   // Character offsets of the active selection, or undefined when there is no
-  // editor or the selection is empty. Supplied by extension.ts glue.
+  // editor or the selection is empty. Supplied by the EditorHost in extension.ts.
   selectionOffsets(): { start: number; end: number } | undefined;
   openReadonly(title: string, content: string): Promise<void>;
   openUntitled(opts: { fileName: string; content: string }): Promise<void>;

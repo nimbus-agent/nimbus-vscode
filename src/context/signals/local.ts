@@ -106,7 +106,7 @@ export function gitSection(snapshot: ContextSnapshot, deps: SignalDeps): SignalS
       label: `${changed.length} uncommitted ${changed.length === 1 ? "file" : "files"}`,
       iconId: "diff",
       // Reviews the repository these were counted in — see
-      // nimbus.context.reviewChanges in extension.ts.
+      // nimbus.context.reviewChanges in activation/editor-commands.ts.
       action: { kind: "command", id: ROW_COMMAND_IDS.reviewChanges },
     });
   }
