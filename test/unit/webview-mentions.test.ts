@@ -308,6 +308,60 @@ describe("@ mentions", () => {
     expect($("#mention-mount").innerHTML).toBe("");
   });
 
+  test("results for a composer with no active @ are ignored, however new their seq", () => {
+    type("plain text");
+    dispatch({ type: "mentionResults", seq: 9999, items: [fileItem], indexState: "skipped" });
+    expect($("#mention-mount").innerHTML).toBe("");
+  });
+
+  function keyup(k: string): void {
+    input().dispatchEvent(new KeyboardEvent("keyup", { key: k, bubbles: true }));
+  }
+  const queries = () => posted.filter((m) => m.type === "mentionQuery");
+
+  test("a keyup that leaves the trigger as it was does not ask again", () => {
+    openWith("fix @at");
+    keyup("ArrowLeft"); // same caret, same query
+    vi.advanceTimersByTime(300);
+    expect(queries()).toHaveLength(1);
+  });
+
+  test("typing on before the debounce ends asks only for the newest query", () => {
+    type("@a");
+    vi.advanceTimersByTime(60);
+    type("@ab");
+    vi.advanceTimersByTime(300);
+    expect(queries()).toEqual([expect.objectContaining({ query: "ab" })]);
+  });
+
+  test("moving the caret out of the trigger closes the list on keyup", () => {
+    openWith("fix @at");
+    input().setSelectionRange(2, 2);
+    keyup("ArrowLeft");
+    expect($("#mention-mount").innerHTML).toBe("");
+  });
+
+  test("the keyup of a list key does not re-read the trigger", () => {
+    openWith("fix @at");
+    input().setSelectionRange(2, 2);
+    keyup("ArrowDown");
+    expect($("#mention-mount").innerHTML).not.toBe("");
+  });
+
+  test("an ordinary key is left to the textarea while the list is open", () => {
+    openWith("fix @at");
+    expect(key("x").defaultPrevented).toBe(false);
+    expect($("#mention-mount").innerHTML).not.toBe("");
+  });
+
+  test("mousedown off a row picks nothing and lets the press through", () => {
+    openWith("fix @zz", []);
+    const ev = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    $("#mention-mount").dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(posted.filter((m) => m.type === "mentionPick")).toEqual([]);
+  });
+
   test("reset closes an open dropdown and cancels a pending query", () => {
     openWith("fix @at");
     dispatch({ type: "reset" });
