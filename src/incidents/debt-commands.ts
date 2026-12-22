@@ -3,6 +3,7 @@ import type {
   IncidentDebtParams,
   IncidentDebtResult,
 } from "@nimbus-dev/client";
+import { RETRY, readyClient, tellRefusal } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
 import { isMethodNotFound, rpcDataToken, type UnsupportedLatch } from "../rpc-errors.js";
 import { DEBT_METHOD, DEBT_TITLE, DEBT_WINDOWS, renderDebt } from "./debt.js";
@@ -24,46 +25,46 @@ export const DEBT_FORBIDDEN =
   "This Gateway does not serve incident debt to the editor — update the Nimbus Gateway.";
 export const DEBT_UNSUPPORTED = "This Gateway has no incident debt — update the Nimbus Gateway.";
 
-const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const CONNECTION_CHANGED =
   "The Gateway connection changed while incident debt was being worked out. Try again.";
 const PLACEHOLDER =
   "Which incidents? The Gateway reads git history on its machine; this can take a minute.";
 const PROGRESS = "Working out incident debt…";
 const FAILED = "Nimbus could not work out incident debt.";
-const RETRY = "Retry";
 
 export interface DebtCommandDeps extends CommandUi {
   client(): DebtClientLike | undefined;
   latch: UnsupportedLatch;
 }
 
+/** A refusal to latch and tell; undefined for an ordinary failure. */
+function refusal(e: unknown): string | undefined {
+  if (isMethodNotFound(e)) return DEBT_UNSUPPORTED;
+  const token = rpcDataToken(e);
+  if (token === "ERR_DEBT_UNAVAILABLE") return DEBT_UNAVAILABLE;
+  if (token === "ERR_INCIDENT_FORBIDDEN_CLIENT") return DEBT_FORBIDDEN;
+  return undefined;
+}
+
+/** Says what a failed read through `c` means; true when the user asked to retry. */
+async function failed(deps: DebtCommandDeps, c: DebtClientLike, e: unknown): Promise<boolean> {
+  if (deps.client() !== c) {
+    void deps.warn(CONNECTION_CHANGED);
+    return false;
+  }
+  const message = refusal(e);
+  if (message !== undefined) {
+    deps.latch.set(DEBT_METHOD, message);
+    deps.log.info(`${DEBT_METHOD}: refused (${rpcDataToken(e) ?? "no such method"})`);
+    tellRefusal(deps, message, DEBT_UNAVAILABLE);
+    return false;
+  }
+  deps.log.warn(`${DEBT_METHOD}: failed (${rpcDataToken(e) ?? "no token"})`);
+  return (await deps.error(FAILED, RETRY)) === RETRY;
+}
+
 export function createDebtCommand(deps: DebtCommandDeps): { show(): Promise<void> } {
-  /** Says a latched refusal in the kind it was first told in. */
-  function tell(message: string): void {
-    if (message === DEBT_UNAVAILABLE) void deps.info(message);
-    else void deps.warn(message);
-  }
-
-  function ready(): DebtClientLike | undefined {
-    const latched = deps.latch.get(DEBT_METHOD);
-    if (latched !== undefined) {
-      tell(latched);
-      return undefined;
-    }
-    const c = deps.client();
-    if (c === undefined) void deps.info(NOT_CONNECTED);
-    return c;
-  }
-
-  /** A refusal latched and told; undefined for an ordinary failure. */
-  function refusal(e: unknown): string | undefined {
-    if (isMethodNotFound(e)) return DEBT_UNSUPPORTED;
-    const token = rpcDataToken(e);
-    if (token === "ERR_DEBT_UNAVAILABLE") return DEBT_UNAVAILABLE;
-    if (token === "ERR_INCIDENT_FORBIDDEN_CLIENT") return DEBT_FORBIDDEN;
-    return undefined;
-  }
+  const ready = (): DebtClientLike | undefined => readyClient(deps, DEBT_METHOD, DEBT_UNAVAILABLE);
 
   async function show(): Promise<void> {
     if (ready() === undefined) return;
@@ -82,19 +83,7 @@ export function createDebtCommand(deps: DebtCommandDeps): { show(): Promise<void
         await deps.open(DEBT_TITLE, renderDebt(r, deps.now()));
         return;
       } catch (e) {
-        if (deps.client() !== c) {
-          void deps.warn(CONNECTION_CHANGED);
-          return;
-        }
-        const message = refusal(e);
-        if (message !== undefined) {
-          deps.latch.set(DEBT_METHOD, message);
-          deps.log.info(`${DEBT_METHOD}: refused (${rpcDataToken(e) ?? "no such method"})`);
-          tell(message);
-          return;
-        }
-        deps.log.warn(`${DEBT_METHOD}: failed (${rpcDataToken(e) ?? "no token"})`);
-        if ((await deps.error(FAILED, RETRY)) !== RETRY) return;
+        if (!(await failed(deps, c, e))) return;
       }
     }
   }

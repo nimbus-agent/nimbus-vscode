@@ -1,4 +1,5 @@
 import type { MemoryListResult } from "@nimbus-dev/client";
+import { failureTag, RETRY, readWithRetry, readyClient, tellRefusal } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
 import { isMethodNotFound, rpcDataToken, type UnsupportedLatch } from "../rpc-errors.js";
 import {
@@ -19,19 +20,12 @@ import { renderMemory } from "./render.js";
 // log carries a code or token only, never an error's message or a summary.
 // No `vscode`.
 
-const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const PROGRESS = "Reading what Nimbus remembers…";
 const FAILED = "Nimbus could not read its memory.";
-const RETRY = "Retry";
 
 export interface MemoryCommandDeps extends CommandUi {
   client(): MemoryClientLike | undefined;
   latch: UnsupportedLatch;
-}
-
-function tell(deps: CommandUi, message: string): void {
-  if (message === MEMORY_UNAVAILABLE) void deps.info(message);
-  else void deps.warn(message);
 }
 
 function refusal(e: unknown): string | undefined {
@@ -42,42 +36,35 @@ function refusal(e: unknown): string | undefined {
   return undefined;
 }
 
-export function createMemoryCommands(deps: MemoryCommandDeps): { show(): Promise<void> } {
-  async function read(origin: MemoryClientLike): Promise<MemoryListResult | undefined> {
-    for (;;) {
-      try {
-        return await deps.withProgress(PROGRESS, () => origin.memoryList({ limit: MEMORY_LIMIT }));
-      } catch (e) {
-        const replaced = deps.client() !== origin;
-        const refused = refusal(e);
-        deps.log.warn(
-          `memory.list failed (${rpcDataToken(e) ?? (isMethodNotFound(e) ? "-32601" : "no token")}${replaced ? ", connection replaced" : ""})`,
-        );
-        if (replaced) return undefined;
-        if (refused !== undefined) {
-          deps.latch.set(MEMORY_METHOD, refused);
-          tell(deps, refused);
-          return undefined;
-        }
-        if ((await deps.error(FAILED, RETRY)) !== RETRY) return undefined;
-        if (deps.client() !== origin) return undefined;
-      }
-    }
+/** Says what a failed read means; true when the user asked to retry on the same connection. */
+async function failed(
+  deps: MemoryCommandDeps,
+  origin: MemoryClientLike,
+  e: unknown,
+): Promise<boolean> {
+  const replaced = deps.client() !== origin;
+  const refused = refusal(e);
+  deps.log.warn(`memory.list failed (${failureTag(e)}${replaced ? ", connection replaced" : ""})`);
+  if (replaced) return false;
+  if (refused !== undefined) {
+    deps.latch.set(MEMORY_METHOD, refused);
+    tellRefusal(deps, refused, MEMORY_UNAVAILABLE);
+    return false;
   }
+  return (await deps.error(FAILED, RETRY)) === RETRY && deps.client() === origin;
+}
 
+export function createMemoryCommands(deps: MemoryCommandDeps): { show(): Promise<void> } {
   return {
     async show(): Promise<void> {
-      const latched = deps.latch.get(MEMORY_METHOD);
-      if (latched !== undefined) {
-        tell(deps, latched);
-        return;
-      }
-      const origin = deps.client();
-      if (origin === undefined) {
-        void deps.info(NOT_CONNECTED);
-        return;
-      }
-      const result = await read(origin);
+      const origin = readyClient(deps, MEMORY_METHOD, MEMORY_UNAVAILABLE);
+      if (origin === undefined) return;
+      const result: MemoryListResult | undefined = await readWithRetry(
+        deps,
+        PROGRESS,
+        () => origin.memoryList({ limit: MEMORY_LIMIT }),
+        (e) => failed(deps, origin, e),
+      );
       if (result === undefined) return;
       await deps.open(MEMORY_TITLE, renderMemory(result, deps.now()));
     },
