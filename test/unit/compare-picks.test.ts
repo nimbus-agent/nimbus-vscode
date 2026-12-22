@@ -57,7 +57,7 @@ describe("countProblem and compareMeta", () => {
     expect(meta.files).toEqual([]);
   });
 
-  it("says the Gateway may not apply the agent choice", () => {
+  it("says an unknown agent is answered by the default, and that the tab names who answered", () => {
     const { items } = agentChoices([{ id: "a" }]);
     expect(compareMeta(items).omissions).toContain(AGENT_CHOICE_CAVEAT);
   });
