@@ -23,14 +23,13 @@ export function tellRefusal(
 
 /**
  * The connected client, or undefined once the user has been told why not: the
- * method is latched as refused, or there is no connection.
+ * refusal `latched` for this read, or no connection.
  */
-export function readyClient<C>(
-  deps: Pick<CommandUi, "info" | "warn"> & { client(): C | undefined; latch: UnsupportedLatch },
-  method: string,
+export function clientUnlessRefused<C>(
+  deps: Pick<CommandUi, "info" | "warn"> & { client(): C | undefined },
+  latched: string | undefined,
   quiet?: string,
 ): C | undefined {
-  const latched = deps.latch.get(method);
   if (latched !== undefined) {
     tellRefusal(deps, latched, quiet);
     return undefined;
@@ -38,6 +37,31 @@ export function readyClient<C>(
   const client = deps.client();
   if (client === undefined) void deps.info(NOT_CONNECTED);
   return client;
+}
+
+/** {@link clientUnlessRefused} for a read latched under its method's name. */
+export function readyClient<C>(
+  deps: Pick<CommandUi, "info" | "warn"> & { client(): C | undefined; latch: UnsupportedLatch },
+  method: string,
+  quiet?: string,
+): C | undefined {
+  return clientUnlessRefused(deps, deps.latch.get(method), quiet);
+}
+
+/**
+ * True, after saying so, when `used` is no longer the connection: what was
+ * picked from it, or what it answered, says nothing about another Gateway.
+ */
+export function connectionReplaced<C>(
+  deps: Pick<CommandUi, "info" | "warn"> & { client(): C | undefined },
+  used: C,
+  changed: string,
+): boolean {
+  const current = deps.client();
+  if (current === used) return false;
+  if (current === undefined) void deps.info(NOT_CONNECTED);
+  else void deps.warn(changed);
+  return true;
 }
 
 /**
