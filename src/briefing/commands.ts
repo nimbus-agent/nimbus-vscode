@@ -1,6 +1,6 @@
 import type { BriefingRun, BriefingStatusResult } from "@nimbus-dev/client";
 import { jsonRpcErrorCode } from "@nimbus-dev/client";
-import { clientUnlessRefused, connectionReplaced, RETRY } from "../command-read.js";
+import { clientStillFrom, connectionReplaced, RETRY } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
 import { errMsg } from "../logging.js";
 import { plainLine } from "../markdown-text.js";
@@ -62,23 +62,6 @@ async function readStatus(
   }
 }
 
-/**
- * The client to read through, or undefined once the reason there is none has
- * been said. `origin` is the client a picked id came from: once it is replaced,
- * the id is not re-sent to another Gateway.
- */
-function ready(
-  deps: BriefingCommandDeps,
-  origin: BriefingClientLike | undefined,
-): BriefingClientLike | undefined {
-  const c = clientUnlessRefused(deps, latchedBriefing(deps.latch));
-  if (c !== undefined && origin !== undefined && c !== origin) {
-    void deps.warn(CONNECTION_CHANGED);
-    return undefined;
-  }
-  return c;
-}
-
 /** A failed read through `c`: say so, and decide whether to read again. */
 async function onFailure(
   deps: BriefingCommandDeps,
@@ -113,7 +96,7 @@ async function read<T>(
   call: (c: BriefingClientLike) => Promise<T>,
 ): Promise<Read<T>> {
   for (;;) {
-    const c = ready(deps, origin);
+    const c = clientStillFrom(deps, latchedBriefing(deps.latch), origin, CONNECTION_CHANGED);
     if (c === undefined) return { kind: "stop" };
     try {
       return { kind: "ok", value: await deps.withProgress(progress, () => call(c)), client: c };

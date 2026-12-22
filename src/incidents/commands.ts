@@ -4,7 +4,13 @@
 // so nothing here is gated. No `vscode`.
 
 import type { IncidentSummary, IncidentVersion } from "@nimbus-dev/client";
-import { clientUnlessRefused, connectionReplaced, NOT_CONNECTED, RETRY } from "../command-read.js";
+import {
+  clientStillFrom,
+  clientUnlessRefused,
+  connectionReplaced,
+  NOT_CONNECTED,
+  RETRY,
+} from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
 import { EDITOR_APPROVALS_VERSION, type VersionReader } from "../gateway-version.js";
 import { plainLine } from "../markdown-text.js";
@@ -55,19 +61,6 @@ export interface IncidentCommandDeps extends CommandUi {
 /** Before any load or pick: a latched or disconnected Gateway is told, not asked. */
 function unavailable(deps: IncidentCommandDeps, method: IncidentMethod): boolean {
   return clientUnlessRefused(deps, latchedIncident(method, deps.latch)) === undefined;
-}
-
-function resolveClient(
-  deps: IncidentCommandDeps,
-  method: IncidentMethod,
-  origin: IncidentCommandClient | undefined,
-): IncidentCommandClient | undefined {
-  const c = clientUnlessRefused(deps, latchedIncident(method, deps.latch));
-  if (c !== undefined && origin !== undefined && c !== origin) {
-    void deps.warn(CONNECTION_CHANGED);
-    return undefined;
-  }
-  return c;
 }
 
 interface ReadRequest<T> {
@@ -122,7 +115,8 @@ async function handleReadError<T>(
  */
 async function read<T>(deps: IncidentCommandDeps, request: ReadRequest<T>): Promise<T | undefined> {
   for (;;) {
-    const c = resolveClient(deps, request.method, request.origin);
+    const latched = latchedIncident(request.method, deps.latch);
+    const c = clientStillFrom(deps, latched, request.origin, CONNECTION_CHANGED);
     if (c === undefined) return undefined;
     try {
       return await deps.withProgress(request.progress, () => request.call(c));

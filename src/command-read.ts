@@ -39,6 +39,24 @@ export function clientUnlessRefused<C>(
   return client;
 }
 
+/**
+ * {@link clientUnlessRefused} for a read about something picked from `origin`:
+ * once that connection is replaced, the id is not re-sent to another Gateway.
+ */
+export function clientStillFrom<C>(
+  deps: Pick<CommandUi, "info" | "warn"> & { client(): C | undefined },
+  latched: string | undefined,
+  origin: C | undefined,
+  changed: string,
+): C | undefined {
+  const client = clientUnlessRefused(deps, latched);
+  if (client !== undefined && origin !== undefined && client !== origin) {
+    void deps.warn(changed);
+    return undefined;
+  }
+  return client;
+}
+
 /** {@link clientUnlessRefused} for a read latched under its method's name. */
 export function readyClient<C>(
   deps: Pick<CommandUi, "info" | "warn"> & { client(): C | undefined; latch: UnsupportedLatch },
