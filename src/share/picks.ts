@@ -16,14 +16,16 @@ export type ShareItem = { label: string; description: string; detail: string; sh
 export type InboxItem = { label: string; description: string; detail: string; row: ShareInboxRow };
 
 export function shareItems(shares: readonly ShareRecord[], now: number): ShareItem[] {
-  return shares.map((s) => ({
-    label: noCodicons(shownText(String(s.kind))),
-    description: noCodicons(`to ${shownText(String(s.sink))}`),
-    detail: noCodicons(
-      `created ${formatWallTime(now, s.createdAt)} · ${s.expiresAt === null ? "never expires" : `expires ${formatWallTime(now, s.expiresAt)}`}`,
-    ),
-    share: s,
-  }));
+  return shares.map((s) => {
+    const expiry =
+      s.expiresAt === null ? "never expires" : `expires ${formatWallTime(now, s.expiresAt)}`;
+    return {
+      label: noCodicons(shownText(String(s.kind))),
+      description: noCodicons(`to ${shownText(String(s.sink))}`),
+      detail: noCodicons(`created ${formatWallTime(now, s.createdAt)} · ${expiry}`),
+      share: s,
+    };
+  });
 }
 
 export function inboxItems(rows: readonly ShareInboxRow[], now: number): InboxItem[] {

@@ -22,7 +22,7 @@ export function shareFileFromArg(
   if (arg !== undefined) {
     if (!isFileUri(arg)) return undefined;
     path = arg.fsPath;
-  } else if (editor !== undefined && editor.document.uri.scheme === "file") {
+  } else if (editor?.document.uri.scheme === "file") {
     path = editor.document.fileName;
   }
   if (path === undefined) return undefined;

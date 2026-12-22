@@ -8,6 +8,7 @@ import {
   safeTitlePart,
   splitStrippedLines,
 } from "../markdown-text.js";
+import { trimEndWhile, trimStartWhile } from "../trim-chars.js";
 
 // Pure: the text of *Share a Session…* and the rule that ties a consent request
 // to the create this window started. The preview is third-party text the Gateway
@@ -73,11 +74,9 @@ export function isOurRequest(
 /** A file name for the save dialog: the session title made safe, or `session`. */
 export function saveFileName(title: string, kind: ShareKindChoice): string {
   const ext = kind === "recipe" ? ".share.yaml" : ".share.json";
-  const cleaned = title
-    .replace(/[\\/:*?"<>|\p{Cc}\p{Cf}]/gu, "")
-    .replace(/\.{2,}/g, ".")
-    .replace(/^[.\s]+|[.\s]+$/g, "");
-  const base = clampText(cleaned, FILE_NAME_MAX).text.trim();
+  const cleaned = title.replace(/[\\/:*?"<>|\p{Cc}\p{Cf}]/gu, "").replace(/\.{2,}/g, ".");
+  const bare = trimEndWhile(trimStartWhile(cleaned, /[.\s]/), /[.\s]/);
+  const base = clampText(bare, FILE_NAME_MAX).text.trim();
   const safe = base.length === 0 || isEmailShaped(title) || isEmailShaped(base) ? "session" : base;
   return `${safe}${ext}`;
 }

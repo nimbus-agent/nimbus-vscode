@@ -44,6 +44,17 @@ export function isEmailShaped(s: string): boolean {
   return scan(s) || scan(s.replace(SPLITTERS, ""));
 }
 
+/**
+ * True for a word holding `@` and later a `.` with a character on each side of
+ * both: looser than {@link isEmailShaped}, since the parts may hold more `@`s.
+ */
+export function hasLooseAddress(s: string): boolean {
+  return s.split(/\s+/).some((word) => {
+    const at = word.indexOf("@", 1);
+    return at !== -1 && word.lastIndexOf(".", word.length - 2) >= at + 2;
+  });
+}
+
 export function nameOr(name: string | null, fallback: string): string {
   if (name === null || name.trim() === "" || isEmailShaped(name)) return fallback;
   return name;
@@ -54,8 +65,16 @@ export const ADDRESS_PLACEHOLDER = "(an address)";
 // An address spread out with spaces next to its `@` and dots: `dana @ example . com`.
 // Labels after a dot are lowercase and the last is letters only, so a sentence's
 // end (`@ops. Check`) is not taken for one. Bounded quantifiers keep it linear.
-const SPACED_ADDRESS =
-  /[^\s@]{1,64}[ \t]{0,3}@[ \t]{0,3}[A-Za-z0-9-]{1,63}(?:[ \t]{0,3}\.[ \t]{0,3}[a-z0-9-]{1,63}){0,3}[ \t]{0,3}\.[ \t]{0,3}[a-z]{2,24}(?![A-Za-z0-9-])/g;
+const LOCAL = "[^\\s@]{1,64}";
+const GAP = "[ \\t]{0,3}";
+const DOT = `${GAP}\\.${GAP}`;
+const DOMAIN = "[A-Za-z0-9-]{1,63}";
+const LABEL = `${DOT}[a-z0-9-]{1,63}`;
+const LAST_LABEL = `${DOT}[a-z]{2,24}(?![A-Za-z0-9-])`;
+const SPACED_ADDRESS = new RegExp(
+  `${LOCAL}${GAP}@${GAP}${DOMAIN}(?:${LABEL}){0,3}${LAST_LABEL}`,
+  "g",
+);
 const INVISIBLE = /\p{Cf}/gu;
 
 /**

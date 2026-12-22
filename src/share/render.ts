@@ -77,31 +77,35 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/** One turn's block; none for a malformed entry. */
+function turnBlocks(t: unknown, now: number): Block[] {
+  if (!isRecord(t) || typeof t.text !== "string") return [];
+  const role = typeof t.role === "string" ? text(t.role) : "turn";
+  const when = typeof t.timestamp === "number" ? ` · ${formatTabTime(now, t.timestamp)}` : "";
+  return [[`**${role}**${when}`, "", ...fenced(redactAddresses(t.text)), ""]];
+}
+
+/** One tool call's block; none for a malformed entry. */
+function toolCallBlocks(c: unknown): Block[] {
+  if (!isRecord(c) || typeof c.toolId !== "string") return [];
+  const service = typeof c.service === "string" ? text(c.service) : "unknown service";
+  const status = typeof c.status === "string" ? text(c.status) : "unknown";
+  return [
+    [
+      `**Tool call** ${text(c.toolId)} · ${service} · ${status}`,
+      "",
+      ...jsonFenced(c.params ?? null),
+      "",
+    ],
+  ];
+}
+
 /** The body's blocks: each turn, each tool call, the recipe. Malformed entries are skipped. */
 function bodyBlocks(body: unknown, now: number): Block[] {
   if (!isRecord(body)) return [];
   const blocks: Block[] = [];
-  if (Array.isArray(body.turns)) {
-    for (const t of body.turns) {
-      if (!isRecord(t) || typeof t.text !== "string") continue;
-      const role = typeof t.role === "string" ? text(t.role) : "turn";
-      const when = typeof t.timestamp === "number" ? ` · ${formatTabTime(now, t.timestamp)}` : "";
-      blocks.push([`**${role}**${when}`, "", ...fenced(redactAddresses(t.text)), ""]);
-    }
-  }
-  if (Array.isArray(body.toolCalls)) {
-    for (const c of body.toolCalls) {
-      if (!isRecord(c) || typeof c.toolId !== "string") continue;
-      const service = typeof c.service === "string" ? text(c.service) : "unknown service";
-      const status = typeof c.status === "string" ? text(c.status) : "unknown";
-      blocks.push([
-        `**Tool call** ${text(c.toolId)} · ${service} · ${status}`,
-        "",
-        ...jsonFenced(c.params ?? null),
-        "",
-      ]);
-    }
-  }
+  if (Array.isArray(body.turns)) blocks.push(...body.turns.flatMap((t) => turnBlocks(t, now)));
+  if (Array.isArray(body.toolCalls)) blocks.push(...body.toolCalls.flatMap(toolCallBlocks));
   if (body.recipe !== undefined) blocks.push(["**Recipe**", "", ...jsonFenced(body.recipe), ""]);
   return blocks;
 }
@@ -201,9 +205,8 @@ export function renderVerify(v: ShareVerifyResult, fileName: string, dirty: bool
   ];
   if (v.origin !== undefined) {
     const label = text(v.origin.label);
-    out.push(
-      `- **Origin:** ${v.signatureValid ? label : `${label} (claimed — the signature is not valid)`}`,
-    );
+    const origin = v.signatureValid ? label : `${label} (claimed — the signature is not valid)`;
+    out.push(`- **Origin:** ${origin}`);
   }
   if (v.forwarding !== undefined) {
     out.push(

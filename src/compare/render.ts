@@ -2,6 +2,7 @@ import { IpcResponseError, isJsonRpcError } from "@nimbus-dev/client";
 import type { FanOutResult } from "../egress/gated-client.js";
 import { escapeInline, fenceFor, safeTitlePart, stripLineControls } from "../markdown-text.js";
 import { extractReply } from "../quick-ask.js";
+import { trimEndWhile } from "../trim-chars.js";
 import { AGENT_CHOICE_CAVEAT, type AgentChoice } from "./picks.js";
 
 // Pure: the comparison tab. Each reply is model output, shown fenced so it
@@ -12,7 +13,7 @@ const REPLY_MAX = 20_000;
 const QUESTION_MAX = 4_000;
 
 export function compareTitle(question: string): string {
-  const part = safeTitlePart(question).replace(/[?.!\s]+$/, "");
+  const part = trimEndWhile(safeTitlePart(question), /[?.!\s]/);
   return part === "" ? "Compare agents.md" : `Compare — ${part}.md`;
 }
 

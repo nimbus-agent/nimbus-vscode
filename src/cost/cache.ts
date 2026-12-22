@@ -74,7 +74,7 @@ export function createCostCache(deps: CostCacheDeps): CostCache {
   const listeners = new Set<() => void>();
 
   const fire = (): void => {
-    for (const l of [...listeners]) l();
+    for (const l of new Set(listeners)) l();
   };
 
   /** The entry for `key`, moved to the newest end; the oldest idle one is dropped past the cap. */
