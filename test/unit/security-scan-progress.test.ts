@@ -39,7 +39,7 @@ describe("secret scan progress", () => {
       info: async () => undefined,
     };
 
-    await run(deps as never, client as never, { kind: "code" });
+    await run(deps as never, client as never, { kind: "code" }, false);
 
     expect(shown).toEqual(["second: 2 of 3 items"]);
   });

@@ -8,10 +8,12 @@ import { safeExternalUrl } from "../branch/safety.js";
 import { servicesToSync, syncNow } from "../branch/sync-now.js";
 import { describeOutcome } from "../connectors/outcome.js";
 import { isUnconfigured } from "../connectors/rows.js";
+import type { createVersionGate } from "../gateway-version.js";
 import { errMsg } from "../logging.js";
 import { PROGRESS_LOCATION_NOTIFICATION } from "../vscode-shim.js";
 import type { ContextSlot } from "./context-slot.js";
 import type { Core } from "./core.js";
+import type { ForgeLookup } from "./forge-lookup.js";
 import type { Openers } from "./openers.js";
 import type { ServiceCaches } from "./service-caches.js";
 import type { StatusPolling } from "./status-polling.js";
@@ -39,9 +41,11 @@ export function registerBranchSyncCommands(deps: {
   contextPanel: ContextSlot;
   connectorOps: StatusPolling["connectorOps"];
   openReadonlyJson: Openers["openReadonlyJson"];
+  gitApi: ForgeLookup["gitApi"];
+  versionGate: ReturnType<typeof createVersionGate>;
 }): void {
   const { core, branch, caches, contextPanel, connectorOps, openReadonlyJson } = deps;
-  const { window, commands, log, nimbus, register } = core;
+  const { window, commands, log, nimbus, register, settings } = core;
   const { watcher: branchWatcher, view: branchView } = branch;
   const { latch: unsupportedLatch, deployCheck: deployCheckCache } = caches;
   const dropServiceCaches = caches.drop;
@@ -126,6 +130,10 @@ export function registerBranchSyncCommands(deps: {
   register("nimbus.preReview", () =>
     runPreReview({
       client: () => nimbus(),
+      atLeast: deps.versionGate.atLeast,
+      git: deps.gitApi,
+      forgeHosts: () => settings.branchForgeHosts(),
+      window,
       watcher: branchWatcher,
       latch: unsupportedLatch,
       withProgress: (title, body) =>

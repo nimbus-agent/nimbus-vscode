@@ -3,10 +3,11 @@
 import type { SecurityScanOutcome } from "@nimbus-dev/client";
 import { escapeInline, inlineCode, oneLine } from "../markdown-text.js";
 import { codeUnitCompare } from "../services/repo-urn.js";
-import { type ScanFinding, type ScanScope, scopeLabel } from "./scope.js";
+import { nothingIndexed, type ScanFinding, type ScanScope, scopeLabel } from "./scope.js";
 
 export type FindingLocation =
-  | { kind: "code"; repoRoot: string; file: string; startLine: number }
+  /** `startLine` is the match's own line when `exact`, else where its indexed excerpt begins. */
+  | { kind: "code"; repoRoot: string; file: string; startLine: number; exact?: true }
   | { kind: "unknown"; reason: "not-looked-up" | "changed" | "no-metadata" | "unsupported" }
   | { kind: "none" };
 
@@ -93,7 +94,8 @@ function locationText(f: LocatedFinding, safeUrl: (u: string) => string | undefi
   const loc = f.location;
   switch (loc.kind) {
     case "code": {
-      const base = `${inlineCode(oneLine(loc.file))} near line ${loc.startLine}`;
+      const near = loc.exact === true ? "" : "near ";
+      const base = `${inlineCode(oneLine(loc.file))} ${near}line ${loc.startLine}`;
       return f.openable ? base : `${base} (not in this window)`;
     }
     case "unknown":
@@ -151,6 +153,15 @@ function renderScanFooter(o: Omit<SecurityScanOutcome, "findings">): string[] {
   return foot.length > 0 ? ["---", "", ...foot, ""] : [];
 }
 
+/** What the line numbers mean, for the code findings shown; none when there are none. */
+function lineNote(shown: readonly LocatedFinding[]): string | undefined {
+  const code = shown.flatMap((s) => (s.location.kind === "code" ? [s.location] : []));
+  if (code.length === 0) return undefined;
+  return code.every((l) => l.exact === true)
+    ? "_Lines are from the index, which may be older than the file on disk._"
+    : "_“Near line” is where the indexed excerpt that holds the match begins; the secret is within its next few lines. The index may be older than the file on disk._";
+}
+
 export function renderScan(r: {
   scope: ScanScope;
   outcome: Omit<SecurityScanOutcome, "findings">;
@@ -183,20 +194,21 @@ export function renderScan(r: {
   const rows = sortFindings(r.rows);
   const shown = rows.slice(0, SCAN_SHOWN_MAX);
   if (rows.length === 0) {
+    const nothing = nothingIndexed(r.scope, o);
+    const clean =
+      nothing === undefined
+        ? `No likely secrets in ${escapeInline(oneLine(label))}.`
+        : escapeInline(oneLine(nothing));
     out.push(
       o.cancelled === true
         ? "The scan was stopped before it finished. No likely secrets in the items it checked."
-        : `No likely secrets in ${escapeInline(oneLine(label))}.`,
+        : clean,
       "",
     );
   } else {
     out.push(`## Findings (${rows.length})`, "");
-    if (shown.some((s) => s.location.kind === "code")) {
-      out.push(
-        "_Lines are where the indexed excerpt that holds the match begins; the secret is within its next few lines. The index may be older than the file on disk._",
-        "",
-      );
-    }
+    const note = lineNote(shown);
+    if (note !== undefined) out.push(note, "");
     for (const row of shown) {
       out.push(...renderFindingSection(row, r.safeUrl));
     }

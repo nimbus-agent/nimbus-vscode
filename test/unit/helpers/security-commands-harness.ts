@@ -121,6 +121,7 @@ export function make(over: Partial<SecretScanDeps> = {}) {
   const deps: SecretScanDeps = {
     client: () => client,
     latch: createUnsupportedLatch(),
+    scansInBackground: async () => false,
     modal,
     pick: pick as unknown as SecretScanDeps["pick"],
     withProgress: async (title, body) => {

@@ -8,6 +8,7 @@ import { runPremortem } from "../briefs/premortem-command.js";
 import { openFileAt } from "../context/real-context-view.js";
 import type { createEgressGate } from "../egress/gate.js";
 import { gatePremortem, type ProgressRunner } from "../egress/gated-client.js";
+import { type createVersionGate, FOLDER_SCAN_VERSION } from "../gateway-version.js";
 import { showIacDrift } from "../iac/commands.js";
 import { createSecretScan } from "../security/commands.js";
 import { PROGRESS_LOCATION_NOTIFICATION } from "../vscode-shim.js";
@@ -22,9 +23,11 @@ export function registerIndexChecks(deps: {
   contextPanel: ContextSlot;
   egressGate: ReturnType<typeof createEgressGate>;
   runWithProgress: ProgressRunner;
+  versionGate: ReturnType<typeof createVersionGate>;
   openReadonlyJson: Openers["openReadonlyJson"];
 }): void {
-  const { core, caches, contextPanel, egressGate, runWithProgress, openReadonlyJson } = deps;
+  const { core, caches, contextPanel, egressGate, runWithProgress, versionGate, openReadonlyJson } =
+    deps;
   const { ctx, window, workspace, log, nimbus, register, openExternalUrl } = core;
   const { latch: unsupportedLatch, iacDrift: iacDriftCache } = caches;
 
@@ -57,6 +60,7 @@ export function registerIndexChecks(deps: {
   const secretScan = createSecretScan({
     client: () => nimbus(),
     latch: unsupportedLatch,
+    scansInBackground: (client) => versionGate.atLeast(client, FOLDER_SCAN_VERSION),
     modal: (message, detail, ...items) =>
       window.showWarningMessage(message, { modal: true, detail }, ...items),
     pick: (items, opts) => window.showQuickPick(items, opts),
@@ -78,7 +82,11 @@ export function registerIndexChecks(deps: {
     error: (m, ...items) => window.showErrorMessage(m, {}, ...items),
     openFileAt: (path, line) => openFileAt(path, line),
     openExternal: openExternalUrl,
-    folders: () => (workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+    folders: () =>
+      (workspace.workspaceFolders ?? [])
+        // A virtual folder has no path on this machine to scan or open.
+        .filter((f) => (f.uri.scheme ?? "file") === "file")
+        .map((f) => f.uri.fsPath),
     realpath: async (p) => {
       try {
         return await nodeRealpath(p);

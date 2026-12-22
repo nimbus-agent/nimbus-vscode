@@ -1523,8 +1523,25 @@ local index, so, like the catalog, they sit outside the pre-flight gate.
   the branch current now — so a command run after a branch switch never
   pre-reviews the previous branch. A tick superseded by a further switch
   resolves without publishing, so the command ticks at most three times and
-  otherwise says *the branch changed while reading — try again*. The PR must already be indexed; with none,
-  the only offer is *Sync Branch Now*, which the user clicks.
+  otherwise says *the branch changed while reading — try again*. With no indexed
+  PR it offers *Pre-review This Branch* (below) and *Sync Branch Now*, or only
+  the sync on a Gateway older than 12.14.0.
+- **Pre-reviewing a branch that has no pull request**
+  (`src/branch/draft-prereview.ts`, `draft-files.ts`; Gateway 12.14.0,
+  `DRAFT_PREREVIEW_VERSION`). The version is checked before the offer, because
+  an older Gateway refuses a `draft` with the same `-32602` it uses for a pull
+  request it cannot find, and again on the client that sends it. The base is
+  picked as *Draft Pull Request Description* picks it (`src/scm/pick-base.ts`,
+  shared). The repository is the base remote's, so a fork's branch is judged by
+  its parent's merged history. Only committed changes are read, and the tab says
+  when there are others.
+- **The file list is whole or not sent.** The Gateway judges a companion file
+  absent when its path is missing, so a cut list would invent findings: over 300
+  paths or 131,072 characters stops with a message. A rename sends both paths.
+- **The size is optional.** VS Code's Git API has no line counts, so they are
+  counted from each file's diff, four at a time, for at most 50 files and never
+  with a rename (its one-path diff reads as a whole new file). A failed count
+  leaves the size out rather than losing the pre-review.
 - **`ERR_` token rule.** A `-32000` is told apart only by its documented
   `ERR_…` token (the error's `code` string, else the message's leading token),
   never by matching message text; `-32601` is read from the JSON-RPC code. The
@@ -1567,9 +1584,7 @@ local index, so, like the catalog, they sit outside the pre-flight gate.
   it.** A *Your branch* row that ran it on every refresh would read up to 400
   past pull requests on each tick for a result the user may never open. So it
   is a palette command and an action on the pull-request row, both reading the
-  watcher; no row carries the URL. It also cannot run before the pull request
-  is open and synced, because `prreview.run` takes only the URL of an indexed
-  pull request (a Gateway ask in `docs/ROADMAP.md`).
+  watcher; no row carries the URL.
 - **IaC drift has no status-bar item and no check command.** The bar already
   carries the connection, the egress badge and the build, a scheduled check
   already raises an OS notification, and a finding is about a directory, which
@@ -1652,11 +1667,14 @@ and reaches a model; the second reaches no model and writes nothing.
 - **The index, not the working tree.** `securityScan` reads the excerpts the
   Gateway indexed as of the last sync, so a secret added since is not found and
   one removed since may still be. Every surface says so.
-- **A modal that warns, because the Gateway pauses.** On 12.7.4 the scan runs
+- **A modal that warns, when the Gateway pauses.** Before 12.14.0 the scan runs
   synchronously and the Gateway serves nothing else until it finishes; cancel
-  is inert there. A Gateway that acknowledges before finishing returns a handle
+  is inert there, and the modal says so. From 12.14.0 (`FOLDER_SCAN_VERSION`,
+  through the shared per-client version gate) the scan runs in slices, so the
+  modal says it can be cancelled instead. An unreadable version counts as older:
+  a needless warning is better than a missing one. A Gateway that acknowledges before finishing returns a handle
   whose `done` has not settled, and only then is a Cancel offered. That
-  detection by *whether `done` already settled* was kept over a version check:
+  detection by *whether `done` already settled* was kept over the version check:
   it asks the Gateway what it did rather than guessing from a number. The
   timeout is 10 minutes from the scan's start, since a large index is slow.
   The client's `timeoutMs` bounds only the start reply; after acknowledgement
@@ -1692,15 +1710,20 @@ and reaches a model; the second reaches no model and writes nothing.
   the window since the scan opens without another scan. A secret-named file **is** openable here:
   most other surfaces refuse one because they would *send* it; this one only
   opens it in the user's own editor, and taking them to it is the point.
-- **The line is approximate.** `excerptStartLine` is where the indexed excerpt
-  starts, not the match; the item type carries no body to count into, so the
-  tab and the editor say *near line N*. A Gateway-side absolute line is on the
-  roadmap.
-- **The scope is a source, never "this repository".** `securityScan` has no
-  repository or path parameter; its `service` is a connector id (`filesystem`),
-  not a catalog service. The modal, the progress notification and the tab
-  therefore say *code (filesystem)*, the source, or *everything indexed*. A
-  repository-scoped scan is a Gateway ask in `docs/ROADMAP.md`.
+- **The line.** From 12.14.0 a finding carries its match's own line, and the tab
+  says *line N*. Without one (an older Gateway, or an item whose excerpt start
+  is unknown) it falls back to `excerptStartLine`, where the indexed excerpt
+  starts, and says *near line N*. The path always comes from the lookup above.
+- **The scope is a source or a folder.** `service` is a connector id
+  (`filesystem`), not a catalog service, so the texts say *code (filesystem)*,
+  the source, or *everything indexed*. *Scan This Folder* (12.14.0) sends one of
+  the window's folders as `root` and shows only its name, never its path. An
+  older Gateway ignores `root` and scans everything, so the outcome's echoed
+  `root` decides the label: without it the result is shown as *everything
+  indexed*. A folder scan that finished with 0 items says that nothing from the
+  folder is indexed, since *no likely secrets* would read as clean.
+- **One scan per index.** 12.14.0 refuses a second scan while one runs, from any
+  client; that is said as information, not as a failed scan.
 - **The 10-minute timeout, and why not the default or none.** On 12.7.4 the
   reply cannot arrive before the scan ends, so the connection's 120 s default
   would give up on a large index and lose a result the Gateway still computes

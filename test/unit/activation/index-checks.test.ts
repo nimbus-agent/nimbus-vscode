@@ -13,6 +13,8 @@ vi.mock("../../../src/context/real-context-view.js", () => ({ openFileAt }));
 import { registerIndexChecks } from "../../../src/activation/index-checks.js";
 import { captured, fakeCore } from "./helpers.js";
 
+const atLeast = vi.fn(async (_client: unknown, _floor: string) => true);
+
 function setup(client?: unknown) {
   const f = fakeCore({ client, folders: ["/repo"] });
   const recollect = vi.fn();
@@ -23,6 +25,7 @@ function setup(client?: unknown) {
     contextPanel: { recollect } as never,
     egressGate: {} as never,
     runWithProgress: vi.fn() as never,
+    versionGate: { atLeast } as never,
     openReadonlyJson: open,
   });
   return { ...f, recollect, open };
@@ -64,6 +67,9 @@ describe("index checks", () => {
     expect(scan.goTo).toHaveBeenCalledTimes(1);
     const deps = captured(createSecretScan);
     expect(deps["client"]?.()).toBeUndefined();
+    const asked = {};
+    expect(await deps["scansInBackground"]?.(asked)).toBe(true);
+    expect(atLeast).toHaveBeenCalledWith(asked, "12.14.0");
     deps["modal"]?.("Scan?", "everything", "Go");
     expect(f.window.showWarningMessage).toHaveBeenCalledWith(
       "Scan?",
@@ -102,8 +108,19 @@ describe("index checks", () => {
       contextPanel: {} as never,
       egressGate: {} as never,
       runWithProgress: vi.fn() as never,
+      versionGate: { atLeast } as never,
       openReadonlyJson: vi.fn(),
     });
     expect(captured(createSecretScan)["folders"]?.()).toEqual([]);
   });
+});
+
+test("only folders on this machine are offered to the secret scan", async () => {
+  const f = setup();
+  f.core.workspace.workspaceFolders = [
+    { uri: { fsPath: "/repo", scheme: "file" } },
+    { uri: { fsPath: "/remote", scheme: "vscode-vfs" } },
+  ] as never;
+  await f.run("nimbus.scanSecrets");
+  expect(captured(createSecretScan)["folders"]?.()).toEqual(["/repo"]);
 });

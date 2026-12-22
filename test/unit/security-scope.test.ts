@@ -1,6 +1,14 @@
 import type { ConnectorSyncStatus, SecurityFinding } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
-import { dropSnippets, scopeLabel, scopeParams, sourceScopes } from "../../src/security/scope.js";
+import {
+  dropSnippets,
+  folderScope,
+  nothingIndexed,
+  scannedScope,
+  scopeLabel,
+  scopeParams,
+  sourceScopes,
+} from "../../src/security/scope.js";
 
 function row(serviceId: string, lastSyncAt: number | null, itemCount: number): ConnectorSyncStatus {
   return {
@@ -36,6 +44,29 @@ describe("scope", () => {
     expect(scopeLabel({ kind: "code" })).toBe("code (filesystem)");
     expect(scopeLabel({ kind: "source", service: "github", items: 1 })).toBe("github");
     expect(scopeLabel({ kind: "all" })).toBe("everything indexed");
+  });
+  it("a folder is sent as its path and shown by its name alone", () => {
+    for (const root of ["/w/repo", "/w/repo/", "C:\\w\\repo", "C:\\w\\repo\\"]) {
+      const s = folderScope(root);
+      expect(scopeParams(s)).toEqual({ root });
+      expect(scopeLabel(s)).toBe("folder repo");
+    }
+    expect(scopeLabel(folderScope("/"))).toBe("folder /");
+  });
+  it("a scan whose outcome echoes no root was not the folder's", () => {
+    const s = folderScope("/w/repo");
+    expect(scannedScope(s, { root: "/w/repo" })).toBe(s);
+    expect(scannedScope(s, {})).toEqual({ kind: "all" });
+    expect(scannedScope({ kind: "code" }, {})).toEqual({ kind: "code" });
+  });
+  it("only a finished folder scan of nothing says nothing is indexed", () => {
+    const s = folderScope("/w/repo");
+    expect(nothingIndexed(s, { items_scanned: 0 })).toBe(
+      "Nimbus holds no indexed code in repo, so nothing was scanned.",
+    );
+    expect(nothingIndexed(s, { items_scanned: 1 })).toBeUndefined();
+    expect(nothingIndexed(s, { items_scanned: 0, cancelled: true })).toBeUndefined();
+    expect(nothingIndexed({ kind: "code" }, { items_scanned: 0 })).toBeUndefined();
   });
   it("keeps only connectors that have ever worked, sorted by id", () => {
     const got = sourceScopes([row("z", 5, 0), row("never", null, 0), row("a", null, 2)]);

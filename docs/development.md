@@ -379,6 +379,11 @@ incidents. It found and fixed seven defects:
   counts. Not yet checked:
   - a drift check that runs, and a `.tf` file in a module below the workdir;
   - *Pre-review* from the PR row, on a detached HEAD and with no remote;
+  - *Pre-review This Branch* (Gateway 12.14.0): the pick among several bases, a
+    rename, a fork, and a result with co-changes or a size. Confirmed on
+    2026-12-22 on the demo Gateway: the offer, the tab against `origin/main`
+    with its uncommitted-changes note, and a repository with no indexed pull
+    request;
   - the deploy check with `fail_at` unset.
 - **Phase 6, PR 2 (pre-mortem, secret scan).** Confirmed: the pre-mortem's
   preview (the write first, *Send* and *Show full text* only), and an epic the
@@ -394,8 +399,13 @@ incidents. It found and fixed seven defects:
     and an epic yields services only through its child issues' linked pull
     requests (both Gateway asks in `docs/ROADMAP.md`);
   - a scan with findings, and every *Go to Secret Finding…* case: a code
-    finding at *near line N*, a link, a moved file, a symlink swapped after
-    the scan, a secret-named file, nothing in the Problems panel.
+    finding at *line N* (Gateway 12.14.0) and at *near line N*, a link, a moved file, a symlink swapped after
+    the scan, a secret-named file, nothing in the Problems panel;
+  - *Scan This Folder* (Gateway 12.14.0): the pick with several folders, a
+    folder that does hold indexed code, a Cancel part-way, and a second scan
+    refused while the CLI runs one. Confirmed on 2026-12-22 on the demo
+    Gateway: the dialog, a folder with nothing indexed saying so, and *Scan
+    Everything* after it.
 - **Phase 7, PR 1 (on-call chip, who is on call, shift handoff).** Driven
   against the demo Gateway. Confirmed: the chip reading *On call*, its tooltip
   listing the shifts and the stale schedule with a warning icon, a click
