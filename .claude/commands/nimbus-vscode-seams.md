@@ -240,8 +240,8 @@ Three things to know before touching the list:
 
 Two adjacent facts: the ops presets (`Blast radius` / `Ownership` /
 `Recent changes`, via `filePresetsFor`) are prepended **on infra files only** and
-cannot then be configured away — Terraform, Dockerfiles, `.github/workflows/*.yml`,
-or YAML that looks like Kubernetes/Helm; `filePresetsFor` returns `[]` for anything
+cannot then be configured away — Terraform, Dockerfiles, Compose files,
+`.github/workflows/*.yml`, `.gitlab-ci.yml`, or YAML that looks like Kubernetes/Helm; `filePresetsFor` returns `[]` for anything
 else (`filePresetsFor` in `src/quick-ask-presets.ts`, wired at the `opsPresets`
 call in `src/activation/quick-ask/stream.ts`). And `bun run check-settings-docs` catches **none** of
 this — for each of the 18 `nimbus.*` properties it asserts only that a

@@ -88,6 +88,38 @@ describe("filePresetsFor", () => {
     expect(filePresetsFor("/w/data.yaml", "yaml", "colors:\n - red")).toEqual([]);
   });
 
+  test("compose files and GitLab CI pipelines get the ops presets", () => {
+    for (const file of [
+      "/w/docker-compose.yml",
+      "/w/docker-compose.override.yml",
+      "/w/docker-compose.prod.yml",
+      "/w/compose.yaml",
+      "compose.yml",
+      "/w/.gitlab-ci.yml",
+      String.raw`C:\w\Docker-Compose.yml`,
+      String.raw`C:\w\.gitlab-ci.yml`,
+    ]) {
+      expect(filePresetsFor(file, "yaml").map((p) => p.label)).toEqual([
+        "Blast radius",
+        "Ownership",
+        "Recent changes",
+      ]);
+    }
+  });
+
+  test("a name that only contains compose or gitlab-ci gets no ops presets", () => {
+    for (const file of [
+      "/w/packages/composer/config.yaml",
+      "/w/compose/config.yaml",
+      "/w/my-compose.yaml",
+      "/w/composer.yaml",
+      "/w/docker-compose.yml.md",
+      "/w/my.gitlab-ci.yml",
+    ]) {
+      expect(filePresetsFor(file, "yaml"), file).toEqual([]);
+    }
+  });
+
   test("windows-style paths are normalized", () => {
     const winPath = String.raw`C:\w\.github\workflows\ci.yaml`;
     expect(filePresetsFor(winPath, "yaml").length).toBeGreaterThan(0);
