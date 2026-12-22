@@ -244,6 +244,35 @@ describe("showCostFor", () => {
     expect(s.opened).toHaveLength(1);
   });
 
+  it("a read that found the Gateway gone says so, once", async () => {
+    const s = setup({ reads: [{ kind: "disconnected" }] });
+    await s.cmds.showCostFor({ service: "pay" });
+    expect(s.messages.map(([level, m]) => [level, m])).toEqual([
+      ["info", "Nimbus: not connected to the Gateway."],
+    ]);
+    expect(s.opened).toEqual([]);
+    expect(s.readCalls).toHaveLength(1);
+  });
+
+  it("declining Choose Another… asks nothing more", async () => {
+    const s = setup({ reads: [{ kind: "unknown-target" }] });
+    await s.cmds.showCostFor({ service: "pay" });
+    expect(s.pickItems).toEqual([]);
+    expect(s.readCalls).toHaveLength(1);
+  });
+
+  it("escape at the pick that Choose Another… opens reads nothing more", async () => {
+    const s = setup({
+      catalog: { repo: [], all: [] },
+      buttons: ["Choose Another…"],
+      picks: ["ESC"],
+      reads: [{ kind: "unknown-target" }],
+    });
+    await s.cmds.showCostFor({ service: "pay" });
+    expect(s.pickItems).toHaveLength(1);
+    expect(s.readCalls).toHaveLength(1);
+  });
+
   it("unsupported: its message", async () => {
     const s = setup({ reads: [{ kind: "unsupported", message: "no cost.why" }] });
     await s.cmds.showCostFor({ service: "pay" });

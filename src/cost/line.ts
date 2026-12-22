@@ -32,17 +32,12 @@ export function formatAmount(amount: number, currency: string): string {
   }
 }
 
-function byCode(a: string, b: string): number {
-  if (a < b) return -1;
-  return a > b ? 1 : 0;
-}
-
 /** Currency codes, largest current amount first, ties by code. */
 export function currenciesByAmount(byCurrency: CostWhyReport["byCurrency"]): string[] {
-  return Object.keys(byCurrency).sort((a, b) => {
-    const d = (byCurrency[b]?.current ?? 0) - (byCurrency[a]?.current ?? 0);
-    return d !== 0 ? d : byCode(a, b);
-  });
+  // The codes are an object's keys, so no two are equal.
+  return Object.entries(byCurrency)
+    .sort(([a, x], [b, y]) => y.current - x.current || (a < b ? -1 : 1))
+    .map(([code]) => code);
 }
 
 function movement(c: CostWhyCurrency): string {
