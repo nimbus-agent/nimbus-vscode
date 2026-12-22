@@ -7,7 +7,7 @@ import type {
   ShareVerifyResult,
 } from "@nimbus-dev/client";
 import { jsonRpcErrorData } from "@nimbus-dev/client";
-import { isMethodNotFound, rpcErrorToken } from "../rpc-errors.js";
+import { isMethodNotFound, rpcDataToken } from "../rpc-errors.js";
 
 // The signed-share reads the editor makes: the shares this Gateway made, the
 // ones peers sent it, and verifying a file's bytes. Creating a share stays at
@@ -32,14 +32,8 @@ export const SHARE_UNSUPPORTED = "This Gateway has no signed shares — update t
 
 export type ShareFailure = "demo" | "unsupported" | "other";
 
-export function shareErrorToken(e: unknown): string | undefined {
-  const data = jsonRpcErrorData(e);
-  if (typeof data === "object" && data !== null) {
-    const code: unknown = (data as { code?: unknown }).code;
-    if (typeof code === "string" && code.startsWith("ERR_")) return code;
-  }
-  return rpcErrorToken(e);
-}
+/** A Gateway error's `ERR_*` token: the error's `data.code` first. */
+export const shareErrorToken: (e: unknown) => string | undefined = rpcDataToken;
 
 export function classifyShareError(e: unknown): ShareFailure {
   const data = jsonRpcErrorData(e);

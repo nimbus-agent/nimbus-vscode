@@ -84,6 +84,47 @@ export async function readWithRetry<T>(
   }
 }
 
+export interface LatchedRead<C> {
+  /** The Gateway method, as the log names it. */
+  method: string;
+  /** The key its refusal is latched under. */
+  latchKey: string;
+  /** The connection the read went through. */
+  origin: C;
+  /** The sentence for a refusal that will not change; undefined for any other failure. */
+  refusal(e: unknown): string | undefined;
+  /** The refusal that is information rather than a warning. */
+  quiet: string;
+  /** What to say about any other failure, beside Retry. */
+  failed: string;
+}
+
+/**
+ * Says what a failed read means; true when the user asked to retry on the same
+ * connection. A connection replaced meanwhile says nothing and latches nothing.
+ */
+export async function latchedReadFailed<C>(
+  deps: Pick<CommandUi, "info" | "warn" | "error"> & {
+    client(): C | undefined;
+    latch: UnsupportedLatch;
+    log: { warn(m: string): void };
+  },
+  e: unknown,
+  read: LatchedRead<C>,
+): Promise<boolean> {
+  const replaced = deps.client() !== read.origin;
+  const suffix = replaced ? ", connection replaced" : "";
+  deps.log.warn(`${read.method} failed (${failureTag(e)}${suffix})`);
+  if (replaced) return false;
+  const refused = read.refusal(e);
+  if (refused !== undefined) {
+    deps.latch.set(read.latchKey, refused);
+    tellRefusal(deps, refused, read.quiet);
+    return false;
+  }
+  return (await deps.error(read.failed, RETRY)) === RETRY && deps.client() === read.origin;
+}
+
 /** What the log may say about a failed read: its code or token, never its message. */
 export function failureTag(e: unknown): string {
   return rpcDataToken(e) ?? (isMethodNotFound(e) ? "-32601" : "no token");

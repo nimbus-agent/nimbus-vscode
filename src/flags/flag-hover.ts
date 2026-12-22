@@ -2,11 +2,11 @@ import type { FlagDetail, FlagView } from "@nimbus-dev/client";
 import type { CancellationLike } from "../briefs/peek-hover.js";
 import { errMsg, type Logger } from "../logging.js";
 import { escapeInline } from "../markdown-text.js";
+import { formatAge } from "../sidebar/relative-time.js";
 import type { FlagsCache } from "./flags-cache.js";
 
 /** The same second-stage settle the blame hover uses. */
 export const FLAG_HOVER_SETTLE_MS = 150;
-const DAY_MS = 86_400_000;
 
 const WORD = /[A-Za-z0-9_\-.:]/;
 const EDGE = /[-.:]/;
@@ -26,19 +26,6 @@ export function widenWord(
   while (end > start && EDGE.test(line.charAt(end - 1))) end--;
   if (character < start || character >= end) return undefined;
   return { word: line.slice(start, end), start, end };
-}
-
-function relative(deltaMs: number): string {
-  if (deltaMs < 0) return "in the future";
-  const days = Math.floor(deltaMs / DAY_MS);
-  if (days < 1) return "today";
-  if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
-  if (days < 365) {
-    const m = Math.floor(days / 30);
-    return `${m} month${m === 1 ? "" : "s"} ago`;
-  }
-  const y = Math.floor(days / 365);
-  return `${y} year${y === 1 ? "" : "s"} ago`;
 }
 
 /** A flat record of string or boolean values, rendered per environment; anything else is undefined. */
@@ -73,7 +60,7 @@ export function renderFlag(
   else if (view.environments.length > 0) {
     lines.push(`Environments: ${view.environments.map(escapeInline).join(", ")}`);
   }
-  if (view.updatedAt !== null) lines.push(`Last changed: ${relative(now - view.updatedAt)}`);
+  if (view.updatedAt !== null) lines.push(`Last changed: ${formatAge(now - view.updatedAt)}`);
   const safe = view.url === null ? undefined : safeUrl(view.url);
   if (safe !== undefined) lines.push(`[Open in ${provider}](${safe.replaceAll(")", "%29")})`);
   return lines.join("\n\n");

@@ -1,5 +1,5 @@
 import type { TribalClusterStatus, TribalListResult } from "@nimbus-dev/client";
-import { failureTag, NOT_CONNECTED, RETRY, readWithRetry, readyClient } from "../command-read.js";
+import { latchedReadFailed, NOT_CONNECTED, readWithRetry, readyClient } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
 import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
 import { TRIBAL_METHOD, TRIBAL_OFF, type TribalClientLike } from "./client.js";
@@ -29,23 +29,6 @@ export interface TribalCommandDeps extends CommandUi {
   latch: UnsupportedLatch;
 }
 
-/** Says what a failed read means; true when the user asked to retry on the same connection. */
-async function failed(
-  deps: TribalCommandDeps,
-  origin: TribalClientLike,
-  e: unknown,
-): Promise<boolean> {
-  const replaced = deps.client() !== origin;
-  deps.log.warn(`tribal.list failed (${failureTag(e)}${replaced ? ", connection replaced" : ""})`);
-  if (replaced) return false;
-  if (isMethodNotFound(e)) {
-    deps.latch.set(TRIBAL_METHOD, TRIBAL_OFF);
-    void deps.info(TRIBAL_OFF);
-    return false;
-  }
-  return (await deps.error(FAILED, RETRY)) === RETRY && deps.client() === origin;
-}
-
 export function createTribalCommands(deps: TribalCommandDeps): { show(): Promise<void> } {
   return {
     async show(): Promise<void> {
@@ -63,7 +46,15 @@ export function createTribalCommands(deps: TribalCommandDeps): { show(): Promise
         deps,
         PROGRESS,
         () => origin.tribalList(status === undefined ? {} : { status }),
-        (e) => failed(deps, origin, e),
+        (e) =>
+          latchedReadFailed(deps, e, {
+            method: "tribal.list",
+            latchKey: TRIBAL_METHOD,
+            origin,
+            refusal: (err) => (isMethodNotFound(err) ? TRIBAL_OFF : undefined),
+            quiet: TRIBAL_OFF,
+            failed: FAILED,
+          }),
       );
       if (list === undefined) return;
       await deps.open(
