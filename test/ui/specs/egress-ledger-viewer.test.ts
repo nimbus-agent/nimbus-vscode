@@ -40,7 +40,7 @@ import { openFixtureFile } from "../helpers/open-file.js";
 // `Nimbus: Show Last Outbound Payload` window really do show what a gated
 // send just recorded, using an editor brief (as briefs-gated.test.ts already
 // drives) as the send. That is a genuine UI-level proof of the ledger-viewer
-// wiring in src/extension.ts's `nimbus.showLastOutbound` handler.
+// wiring in src/activation/connection-commands.ts's `nimbus.showLastOutbound` handler.
 //
 // NOT covered by this file, and NOT covered anywhere else in the UI suite:
 //   - That a bare `/blast` (no argument, editor open) redacts the selection's

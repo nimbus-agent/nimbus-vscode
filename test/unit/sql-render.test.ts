@@ -35,8 +35,8 @@ describe("renderRows", () => {
     expect(
       many
         .split("\n")
-        .filter((l) => l.startsWith("| ") && !l.startsWith("| i") && !l.startsWith("| ---")).length,
-    ).toBe(500);
+        .filter((l) => l.startsWith("| ") && !l.startsWith("| i") && !l.startsWith("| ---")),
+    ).toHaveLength(500);
     const wide = renderRows("SELECT 1", [
       Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`c${i}`, i])),
     ]);

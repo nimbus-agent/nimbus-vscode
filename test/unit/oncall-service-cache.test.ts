@@ -1,6 +1,5 @@
 import type { OncallNowParams, OncallNowResult } from "@nimbus-dev/client";
 import { describe, expect, it, vi } from "vitest";
-import type { Logger } from "../../src/logging.js";
 import {
   createOncallNowCache,
   ONCALL_NOW_METHOD,
@@ -9,6 +8,7 @@ import {
 } from "../../src/oncall/now-cache.js";
 import { createOncallServiceCache } from "../../src/oncall/service-cache.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
 const SENTINEL = "SENTINEL-USER-NAME";
 const result = {
@@ -23,7 +23,7 @@ function setup(impl: (p?: OncallNowParams) => Promise<OncallNowResult>) {
   const calls = vi.fn(impl);
   const client: OncallClientLike = { oncallNow: calls };
   const latch = createUnsupportedLatch();
-  const log: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+  const log = spyLogger();
   let have: OncallClientLike | undefined = client;
   const deps = { client: () => have, now: () => t, log, latch };
   const cache = createOncallServiceCache(deps);

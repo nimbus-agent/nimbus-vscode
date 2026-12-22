@@ -16,6 +16,7 @@ import {
 } from "../../src/standing/commands.js";
 import { renderStandingRule, standingTitle } from "../../src/standing/render.js";
 import { ruleLabel } from "../../src/standing/rows.js";
+import { recordDialogs } from "./helpers/fake-dialogs.js";
 import { fire, ID, NOW, rule } from "./standing-fixtures.js";
 
 const notFound = () =>
@@ -77,12 +78,7 @@ function setup(
   const logs: string[] = [];
   let refreshed = 0;
   const latch = createUnsupportedLatch();
-  const msg =
-    (kind: string) =>
-    async (m: string, ...items: string[]) => {
-      messages.push([kind, m, items]);
-      return items.length > 0 ? buttons.shift() : undefined;
-    };
+  const msg = recordDialogs(messages, buttons);
   let onPick: () => void = () => undefined;
   const deps: StandingCommandDeps = {
     pick: (async (items: readonly { label: string; description?: string }[]) => {

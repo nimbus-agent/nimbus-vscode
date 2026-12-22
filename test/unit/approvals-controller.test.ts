@@ -1,8 +1,11 @@
 import type { ApprovalProposal } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import {
+  APPROVALS_EVENT_DEBOUNCE_MS,
+  APPROVALS_EXPIRY_MARGIN_MS,
   APPROVALS_FOCUS_MAX_AGE_MS,
   APPROVALS_POLL_MS,
+  APPROVALS_SLOW_POLL_MS,
   createApprovalsController,
 } from "../../src/approvals/controller.js";
 import { type ApprovalsNotice, createNotifyTracker } from "../../src/approvals/notify.js";
@@ -35,6 +38,7 @@ function setup(opts: { showItem?: boolean; notify?: boolean; connected?: boolean
     held: undefined as ((r: ApprovalsRead) => void) | undefined,
     hold: false,
     timers: [] as Array<{ ms: number; fn: () => void; disposed: boolean }>,
+    afters: [] as Array<{ ms: number; fn: () => void; disposed: boolean }>,
     visible: false,
     notices: [] as ApprovalsNotice[],
   };
@@ -90,13 +94,28 @@ function setup(opts: { showItem?: boolean; notify?: boolean; connected?: boolean
         },
       };
     },
+    after: (ms, fn) => {
+      // A one-shot timer is gone once it fires, as a real setTimeout is.
+      const t = { ms, fn: () => {}, disposed: false };
+      t.fn = () => {
+        t.disposed = true;
+        fn();
+      };
+      s.afters.push(t);
+      return {
+        dispose: () => {
+          t.disposed = true;
+        },
+      };
+    },
     announce: (n) => {
       s.notices.push(n);
     },
   });
   const live = () => s.timers.filter((t) => !t.disposed);
+  const pending = () => s.afters.filter((t) => !t.disposed);
   const flush = () => new Promise((r) => setTimeout(r, 0));
-  return { s, c, live, flush, item };
+  return { s, c, live, pending, flush, item };
 }
 
 describe("approvals controller", () => {
@@ -262,5 +281,80 @@ describe("approvals controller", () => {
     await flush();
     await c.readNow({ fresh: true });
     expect(s.gets.at(-1)).toEqual({ maxAgeMs: 0, ignoreBackoff: true });
+  });
+});
+
+describe("approvals.changed", () => {
+  const ev = { pending: 1, nextExpiresAt: T0 + 3_600_000 };
+
+  it("a burst of events is one read, after the debounce", async () => {
+    const { s, c, pending, flush } = setup();
+    c.connected();
+    await flush();
+    const before = s.gets.length;
+    c.changed(ev);
+    c.changed(ev);
+    const debounces = pending().filter((t) => t.ms === APPROVALS_EVENT_DEBOUNCE_MS);
+    expect(debounces).toHaveLength(1);
+    expect(APPROVALS_EVENT_DEBOUNCE_MS).toBe(500);
+    debounces[0]?.fn();
+    await flush();
+    expect(s.gets.slice(before)).toEqual([{ maxAgeMs: 0 }]);
+  });
+
+  it("the first event slows the poll to ten minutes; a new connection starts fast again", async () => {
+    const { c, live, flush } = setup();
+    c.connected();
+    await flush();
+    c.changed(ev);
+    expect(live().map((t) => t.ms)).toEqual([APPROVALS_SLOW_POLL_MS]);
+    expect(APPROVALS_SLOW_POLL_MS).toBe(600_000);
+    c.changed(ev);
+    expect(live()).toHaveLength(1);
+    c.connected();
+    await flush();
+    expect(live().map((t) => t.ms)).toEqual([APPROVALS_POLL_MS]);
+  });
+
+  it("an event while inactive does nothing", async () => {
+    const { s, c, pending, live } = setup({ connected: false });
+    c.changed(ev);
+    expect([pending(), live(), s.gets]).toEqual([[], [], []]);
+  });
+
+  it("a read schedules another just after the earliest waiting proposal lapses", async () => {
+    const { s, c, pending, flush } = setup();
+    const soon: ApprovalProposal = { ...p("a"), expiresAt: T0 + 120_000 };
+    s.queue.push({ kind: "ok", proposals: [p("b"), soon], at: T0 });
+    c.connected();
+    await flush();
+    const expiry = pending().filter((t) => t.ms !== APPROVALS_EVENT_DEBOUNCE_MS);
+    expect(expiry.map((t) => t.ms)).toEqual([120_000 + APPROVALS_EXPIRY_MARGIN_MS]);
+    expiry[0]?.fn();
+    await flush();
+    expect(s.gets.at(-1)).toEqual({ maxAgeMs: 0 });
+    expect(pending()).toEqual([]);
+  });
+
+  it("an empty queue schedules no expiry read, and a newer read replaces an older schedule", async () => {
+    const { s, c, pending, live, flush } = setup();
+    s.queue.push(ok("a"), ok());
+    c.connected();
+    await flush();
+    expect(pending()).toHaveLength(1);
+    live()[0]?.fn();
+    await flush();
+    expect(pending()).toEqual([]);
+  });
+
+  it("disconnecting drops a pending debounce and expiry read", async () => {
+    const { s, c, pending, flush } = setup();
+    s.queue.push(ok("a"));
+    c.connected();
+    await flush();
+    c.changed(ev);
+    expect(pending()).toHaveLength(2);
+    c.disconnected();
+    expect(pending()).toEqual([]);
   });
 });

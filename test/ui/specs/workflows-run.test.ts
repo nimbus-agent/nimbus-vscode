@@ -286,7 +286,7 @@ describe("running a workflow", () => {
   // out, the run threw
   //     Nimbus: workflow nightly-triage failed — o.onCancellationRequested is
   //     not a function
-  // because `src/extension.ts`'s runWithCancellableProgress handed `body`
+  // because the extension's runWithCancellableProgress handed `body`
   // straight to vscode.window.withProgress, whose task is invoked as
   // `task(progress, token)` — so the run surface's `token` was really the
   // Progress object. Every run (dry or real) died there: no report tab, no

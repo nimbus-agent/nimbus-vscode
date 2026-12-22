@@ -2,35 +2,16 @@ import type { AskStreamHandle, StreamEvent } from "@nimbus-dev/client";
 import { MockClient } from "@nimbus-dev/client";
 import { describe, expect, test, vi } from "vitest";
 import { type ChatClientLike, createChatController } from "../../src/chat/chat-controller.js";
-import { type ChatPanel, createNoopChatPanel } from "../../src/chat/chat-panel.js";
-
-// A stream handle that blocks forever until cancel() is called, so a test can
-// observe an in-flight stream (isStreaming === true) and then tear it down.
-function pendingStream(streamId = "s1"): {
-  handle: AskStreamHandle;
-  cancel: ReturnType<typeof vi.fn>;
-} {
-  let release = (): void => undefined;
-  const gate = new Promise<void>((r) => {
-    release = r;
-  });
-  const cancel = vi.fn(async () => {
-    release();
-  });
-  const handle = {
-    streamId,
-    cancel,
-    [Symbol.asyncIterator](): AsyncIterator<never> {
-      return {
-        async next(): Promise<IteratorResult<never>> {
-          await gate;
-          return { value: undefined as never, done: true };
-        },
-      };
-    },
-  };
-  return { handle: handle as unknown as AskStreamHandle, cancel };
-}
+import { createNoopChatPanel } from "../../src/chat/chat-panel.js";
+import {
+  baseDeps,
+  capturingPanel,
+  fakeChatClient,
+  pendingStream,
+  postedTypes,
+} from "./helpers/chat-controller-fakes.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
+import { streamOf } from "./helpers/stream-of.js";
 
 // A stream handle whose cancel() itself stays unresolved (awaiting the same
 // gate as the iterator) until the test calls releaseCancel(). Unlike
@@ -62,211 +43,7 @@ function pendingCancelStream(streamId = "s1"): {
   return { handle: handle as unknown as AskStreamHandle, releaseCancel };
 }
 
-// A stream handle that yields a fixed list of events, then completes.
-function streamOf(events: StreamEvent[], streamId = "s1"): AskStreamHandle {
-  return {
-    streamId,
-    cancel: vi.fn(async () => undefined),
-    [Symbol.asyncIterator](): AsyncIterator<StreamEvent> {
-      let i = 0;
-      return {
-        async next(): Promise<IteratorResult<StreamEvent>> {
-          if (i >= events.length) return { value: undefined as never, done: true };
-          return { value: events[i++] as StreamEvent, done: false };
-        },
-      };
-    },
-  } as unknown as AskStreamHandle;
-}
-
-function capturingPanel(): { panel: ChatPanel; posted: unknown[] } {
-  const panel = createNoopChatPanel();
-  const posted: unknown[] = [];
-  panel.postMessage = vi.fn(async (m) => {
-    posted.push(m);
-    return true;
-  });
-  return { panel, posted };
-}
-
-function baseDeps(
-  client: ChatClientLike,
-  over: Partial<Parameters<typeof createChatController>[0]> = {},
-): Parameters<typeof createChatController>[0] {
-  return {
-    client,
-    panel: createNoopChatPanel(),
-    sessionStore: {
-      get: () => undefined,
-      set: async () => undefined,
-      clear: async () => undefined,
-    },
-    registerStreamWithHitl: () => undefined,
-    unregisterStreamWithHitl: () => undefined,
-    log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
-    readFile: () => undefined,
-    ...over,
-  };
-}
-
-function postedTypes(posted: unknown[]): string[] {
-  return posted.map((m) => (m as { type: string }).type);
-}
-
-function fakeChatClient(over: Partial<ChatClientLike> = {}): ChatClientLike {
-  return {
-    askStream: () => pendingStream().handle,
-    cancelStream: async () => ({ ok: true }),
-    getSessionTranscript: async () => ({ sessionId: "", turns: [], hasMore: false }),
-    ...over,
-  };
-}
-
 describe("ChatController", () => {
-  test("resume sets the session, resets the panel, then hydrates the transcript", async () => {
-    const set = vi.fn(async () => undefined);
-    const getSessionTranscript = vi.fn(async () => ({
-      sessionId: "s9",
-      turns: [{ role: "user" as const, text: "hi", timestamp: 1 }],
-      hasMore: false,
-    }));
-    const { panel, posted } = capturingPanel();
-    const ctrl = createChatController(
-      baseDeps(fakeChatClient({ getSessionTranscript }), {
-        panel,
-        sessionStore: { get: () => undefined, set, clear: async () => undefined },
-      }),
-    );
-    await ctrl.resume("s9", 50);
-    expect(set).toHaveBeenCalledWith("s9");
-    // "attachments" (empty) first: attachments are session-scoped, so
-    // resuming a DIFFERENT session clears them, exactly as newConversation()
-    // already does — a stale chip from the session being left would
-    // otherwise be sent on the next turn in session s9.
-    expect(postedTypes(posted)).toEqual(["attachments", "reset", "hydrate"]);
-    expect(getSessionTranscript).toHaveBeenCalledWith({ sessionId: "s9", limit: 50 });
-  });
-
-  test("resume cancels an in-flight stream before switching sessions", async () => {
-    const { handle, cancel } = pendingStream();
-    const { panel } = capturingPanel();
-    const ctrl = createChatController(
-      baseDeps(fakeChatClient({ askStream: () => handle }), { panel }),
-    );
-    const p = ctrl.start("hi");
-    await Promise.resolve();
-    expect(ctrl.isStreaming()).toBe(true);
-    await ctrl.resume("s2", 10);
-    expect(cancel).toHaveBeenCalled();
-    expect(ctrl.isStreaming()).toBe(false);
-    await p;
-  });
-
-  test("a superseded stream's late done does not clobber the resumed session", async () => {
-    // A stream that emits done(sessionId:"old") only after cancel() releases it.
-    let release = (): void => undefined;
-    const gate = new Promise<void>((r) => {
-      release = r;
-    });
-    const handle = {
-      streamId: "s1",
-      cancel: vi.fn(async () => release()),
-      [Symbol.asyncIterator](): AsyncIterator<StreamEvent> {
-        let sent = false;
-        return {
-          async next(): Promise<IteratorResult<StreamEvent>> {
-            if (sent) return { value: undefined as never, done: true };
-            await gate;
-            sent = true;
-            return { value: { type: "done", reply: "", sessionId: "old" }, done: false };
-          },
-        };
-      },
-    } as unknown as AskStreamHandle;
-    const set = vi.fn(async (_id: string) => undefined);
-    const { panel } = capturingPanel();
-    const ctrl = createChatController(
-      baseDeps(fakeChatClient({ askStream: () => handle }), {
-        panel,
-        sessionStore: { get: () => undefined, set, clear: async () => undefined },
-      }),
-    );
-    const p = ctrl.start("hi");
-    await Promise.resolve();
-    await ctrl.resume("new", 10);
-    await p;
-    const written = set.mock.calls.map((c) => c[0]);
-    expect(written).toContain("new");
-    expect(written).not.toContain("old");
-  });
-
-  test("a superseded stream's late event does not clobber the newly active stream", async () => {
-    // Stream A blocks until manually released, independent of cancel(), so the
-    // test controls exactly when A's late event is delivered relative to B
-    // starting — reproducing the race where A's teardown runs after B is active.
-    let releaseA = (): void => undefined;
-    const gateA = new Promise<void>((r) => {
-      releaseA = r;
-    });
-    const handleA = {
-      streamId: "sA",
-      cancel: vi.fn(async () => undefined),
-      [Symbol.asyncIterator](): AsyncIterator<StreamEvent> {
-        let sent = false;
-        return {
-          async next(): Promise<IteratorResult<StreamEvent>> {
-            if (sent) return { value: undefined as never, done: true };
-            await gateA;
-            sent = true;
-            return { value: { type: "token", text: "late-from-A" }, done: false };
-          },
-        };
-      },
-    } as unknown as AskStreamHandle;
-    const { handle: handleB, cancel: cancelB } = pendingStream("sB");
-
-    let call = 0;
-    const askStream = vi.fn(() => (call++ === 0 ? handleA : handleB));
-    const { panel, posted } = capturingPanel();
-    const ctrl = createChatController(baseDeps(fakeChatClient({ askStream }), { panel }));
-
-    const pA = ctrl.start("hi");
-    await Promise.resolve();
-    await ctrl.stop(); // supersedes A: active becomes undefined, A.cancel() is called
-    const pB = ctrl.start("bye"); // active becomes handleB
-    await Promise.resolve();
-    expect(ctrl.isStreaming()).toBe(true);
-
-    // Now let A's late event arrive, after B is already the active stream.
-    releaseA();
-    await pA;
-
-    expect(ctrl.isStreaming()).toBe(true); // still B — A's teardown must not clear it
-    expect(postedTypes(posted)).not.toContain("token"); // A's late event was never posted
-    expect(postedTypes(posted)).toEqual(["userMessage", "cancelled", "userMessage"]);
-
-    await ctrl.stop();
-    await pB;
-    expect(cancelB).toHaveBeenCalledTimes(1);
-  });
-
-  test("resume posts an empty state when the transcript load fails", async () => {
-    const { panel, posted } = capturingPanel();
-    const ctrl = createChatController(
-      baseDeps(
-        fakeChatClient({
-          getSessionTranscript: async () => {
-            throw new Error("nope");
-          },
-        }),
-        { panel },
-      ),
-    );
-    await ctrl.resume("s3", 5);
-    // "attachments" (empty) first — see the matching comment above.
-    expect(postedTypes(posted)).toEqual(["attachments", "reset", "emptyState"]);
-  });
-
   test("askStream messages get translated to webview postMessage", async () => {
     const panel = createNoopChatPanel();
     const posted: unknown[] = [];
@@ -297,7 +74,7 @@ describe("ChatController", () => {
 
   test("a stream error event posts an error message and logs it", async () => {
     const { panel, posted } = capturingPanel();
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const log = spyLogger();
     const ctrl = createChatController(
       baseDeps(
         fakeChatClient({
@@ -484,8 +261,10 @@ describe("ChatController", () => {
   });
 
   test("stop() is a no-op when nothing is streaming", async () => {
-    const ctrl = createChatController(baseDeps(new MockClient()));
+    const { panel, posted } = capturingPanel();
+    const ctrl = createChatController(baseDeps(new MockClient(), { panel }));
     await expect(ctrl.stop()).resolves.toBeUndefined();
+    expect(posted).toEqual([]);
   });
 
   test("stop() posts a cancelled message to the webview when a stream is active", async () => {
@@ -528,147 +307,6 @@ describe("ChatController", () => {
     expect(postedTypes(posted)).toContain("reset");
   });
 
-  test("rehydrateIfNeeded posts emptyState when there is no stored session", async () => {
-    const { panel, posted } = capturingPanel();
-    const ctrl = createChatController(baseDeps(new MockClient(), { panel }));
-    await ctrl.rehydrateIfNeeded(50);
-    expect(postedTypes(posted)).toContain("emptyState");
-  });
-
-  test("rehydrateIfNeeded hydrates the stored transcript turns", async () => {
-    const { panel, posted } = capturingPanel();
-    const turns = [{ role: "user" as const, text: "hi", timestamp: 1 }];
-    const client: ChatClientLike = {
-      askStream: () => new MockClient().askStream(""),
-      cancelStream: async () => ({ ok: true }),
-      getSessionTranscript: async () => ({ sessionId: "s", turns, hasMore: false }),
-    };
-    const ctrl = createChatController(
-      baseDeps(client, {
-        panel,
-        sessionStore: { get: () => "s", set: async () => undefined, clear: async () => undefined },
-      }),
-    );
-    await ctrl.rehydrateIfNeeded(50);
-    const hydrate = posted.find((m) => (m as { type: string }).type === "hydrate") as
-      | { turns: unknown[] }
-      | undefined;
-    expect(hydrate?.turns).toEqual(turns);
-  });
-
-  test("rehydrateIfNeeded does not post while a stream is active", async () => {
-    // On a fresh panel the webview posts "ready" mid-stream, which drives
-    // onReady -> rehydrateIfNeeded. That must NOT run: its emptyState/hydrate
-    // would clobber the live conversation the buffered stream just delivered.
-    const { handle } = pendingStream();
-    const { panel, posted } = capturingPanel();
-    const ctrl = createChatController(
-      baseDeps(fakeChatClient({ askStream: () => handle }), { panel }),
-    );
-    const p = ctrl.start("hi");
-    await Promise.resolve();
-    expect(ctrl.isStreaming()).toBe(true);
-
-    await ctrl.rehydrateIfNeeded(50);
-
-    expect(postedTypes(posted)).not.toContain("emptyState");
-    expect(postedTypes(posted)).not.toContain("hydrate");
-
-    await ctrl.stop();
-    await p;
-  });
-
-  test("rehydrateIfNeeded aborts if a stream starts while the transcript is loading", async () => {
-    // TOCTOU: the synchronous guard passes (no active stream), then start() sets
-    // `active` during the getSessionTranscript await. The resolved hydrate must
-    // not post over the now-live stream.
-    let releaseTranscript = (): void => undefined;
-    const gate = new Promise<void>((r) => {
-      releaseTranscript = r;
-    });
-    const client: ChatClientLike = {
-      askStream: () => pendingStream("sX").handle,
-      cancelStream: async () => ({ ok: true }),
-      getSessionTranscript: async () => {
-        await gate;
-        return {
-          sessionId: "s",
-          turns: [{ role: "user" as const, text: "old", timestamp: 1 }],
-          hasMore: false,
-        };
-      },
-    };
-    const { panel, posted } = capturingPanel();
-    const ctrl = createChatController(
-      baseDeps(client, {
-        panel,
-        sessionStore: { get: () => "s", set: async () => undefined, clear: async () => undefined },
-      }),
-    );
-    const pRehydrate = ctrl.rehydrateIfNeeded(50); // passes sync guard, awaits transcript
-    await Promise.resolve();
-    const pStart = ctrl.start("hi"); // sets active during the await
-    await Promise.resolve();
-    expect(ctrl.isStreaming()).toBe(true);
-    releaseTranscript();
-    await pRehydrate;
-    expect(postedTypes(posted)).not.toContain("hydrate");
-    await ctrl.stop();
-    await pStart;
-  });
-
-  test("a stale resume transcript does not overwrite a newer resumed session", async () => {
-    // Two resume()s race: resume("A") is slow to load; resume("B") starts before
-    // A resolves. Both pass the active guard (resume clears `active`), so A's
-    // late transcript must be invalidated by session generation, not posted.
-    let releaseA = (): void => undefined;
-    let releaseB = (): void => undefined;
-    const gateA = new Promise<void>((r) => {
-      releaseA = r;
-    });
-    const gateB = new Promise<void>((r) => {
-      releaseB = r;
-    });
-    const client: ChatClientLike = {
-      askStream: () => pendingStream().handle,
-      cancelStream: async () => ({ ok: true }),
-      getSessionTranscript: async ({ sessionId }) => {
-        await (sessionId === "A" ? gateA : gateB);
-        return {
-          sessionId,
-          turns: [{ role: "user" as const, text: `turns-${sessionId}`, timestamp: 1 }],
-          hasMore: false,
-        };
-      },
-    };
-    const { panel, posted } = capturingPanel();
-    const ctrl = createChatController(
-      baseDeps(client, {
-        panel,
-        sessionStore: {
-          get: () => undefined,
-          set: async () => undefined,
-          clear: async () => undefined,
-        },
-      }),
-    );
-    const pA = ctrl.resume("A", 50);
-    await Promise.resolve();
-    await Promise.resolve();
-    const pB = ctrl.resume("B", 50);
-    await Promise.resolve();
-    await Promise.resolve();
-    releaseB();
-    await pB;
-    releaseA();
-    await pA;
-    const hydrates = posted.filter((m) => (m as { type: string }).type === "hydrate") as Array<{
-      turns: Array<{ text: string }>;
-    }>;
-    const postedStaleA = hydrates.some((h) => h.turns.some((t) => t.text === "turns-A"));
-    expect(postedStaleA).toBe(false);
-  });
-
   test("subTaskProgress events post subTask messages, with progress only when present", async () => {
     const { panel, posted } = capturingPanel();
     const ctrl = createChatController(
@@ -703,7 +341,7 @@ describe("ChatController", () => {
 
   test("start() surfaces a synchronous askStream failure as an error message", async () => {
     const { panel, posted } = capturingPanel();
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const log = spyLogger();
     const ctrl = createChatController(
       baseDeps(
         fakeChatClient({
@@ -773,58 +411,6 @@ describe("ChatController", () => {
     expect(postedTypes(posted)).toEqual(["userMessage", "error"]);
   });
 
-  test("rehydrateIfNeeded falls back to emptyState when the transcript fetch fails", async () => {
-    const { panel, posted } = capturingPanel();
-    const warn = vi.fn();
-    const client: ChatClientLike = {
-      askStream: () => new MockClient().askStream(""),
-      cancelStream: async () => ({ ok: true }),
-      getSessionTranscript: async () => {
-        throw new Error("boom");
-      },
-    };
-    const ctrl = createChatController(
-      baseDeps(client, {
-        panel,
-        sessionStore: { get: () => "s", set: async () => undefined, clear: async () => undefined },
-        log: { error: vi.fn(), warn, info: vi.fn(), debug: vi.fn() },
-      }),
-    );
-    await ctrl.rehydrateIfNeeded(50);
-    expect(postedTypes(posted)).toContain("emptyState");
-    expect(warn).toHaveBeenCalled();
-  });
-
-  test("a failed transcript load for a superseded resume posts no empty state", async () => {
-    // The failure arm of hydrate() has its own supersede check: the user has
-    // already moved on (here, to a new conversation), so an "emptyState" for
-    // the session they left must not paint over the fresh one.
-    let failTranscript = (): void => undefined;
-    const gate = new Promise<void>((r) => {
-      failTranscript = r;
-    });
-    const warn = vi.fn();
-    const client = fakeChatClient({
-      getSessionTranscript: async () => {
-        await gate;
-        throw new Error("transcript gone");
-      },
-    });
-    const { panel, posted } = capturingPanel();
-    const ctrl = createChatController(
-      baseDeps(client, { panel, log: { error: vi.fn(), warn, info: vi.fn(), debug: vi.fn() } }),
-    );
-    const pResume = ctrl.resume("old", 50);
-    await Promise.resolve();
-    await Promise.resolve();
-    await ctrl.newConversation();
-    failTranscript();
-    await pResume;
-    expect(postedTypes(posted)).toEqual(["attachments", "reset", "attachments", "reset"]);
-    // Still logged: the failure is real, it is only no longer worth showing.
-    expect(warn).toHaveBeenCalledWith("getSessionTranscript failed: transcript gone");
-  });
-
   test("an event type this controller does not know is skipped, and the stream carries on", async () => {
     // A newer Gateway may emit an event this build has never heard of. It must
     // neither end the turn nor reach the webview; what follows it still counts.
@@ -853,7 +439,7 @@ describe("ChatController", () => {
     const gate = new Promise<void>((r) => {
       throwNow = r;
     });
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const log = spyLogger();
     const handle = {
       streamId: "s7",
       cancel: vi.fn(async () => undefined),
@@ -907,259 +493,5 @@ describe("ChatController", () => {
     await ctrl.start("hi");
     expect(register).not.toHaveBeenCalled();
     expect(unregister).not.toHaveBeenCalled();
-  });
-});
-
-describe("ChatController — client-minted session ids", () => {
-  // Gateway 12.7.4 answers a streamed Ask with done.sessionId "" and creates a
-  // session only for an id the client supplies, so the controller mints one.
-  function memStore(initial?: string): {
-    store: { get(): string | undefined; set(id: string): Promise<void>; clear(): Promise<void> };
-    writes: string[];
-  } {
-    let value = initial;
-    const writes: string[] = [];
-    return {
-      writes,
-      store: {
-        get: () => value,
-        set: async (id) => {
-          value = id;
-          writes.push(id);
-        },
-        clear: async () => {
-          value = undefined;
-        },
-      },
-    };
-  }
-
-  test("the first turn sends a minted id and stores it", async () => {
-    const { store, writes } = memStore();
-    const askStream = vi.fn((_p: string, _o?: { sessionId?: string }) =>
-      streamOf([
-        { type: "token", text: "hi" },
-        { type: "done", reply: "", sessionId: "" },
-      ]),
-    );
-    const ctrl = createChatController(
-      baseDeps(fakeChatClient({ askStream }), {
-        sessionStore: store,
-        newSessionId: () => "minted-1",
-      }),
-    );
-    await ctrl.start("hello");
-    expect(askStream.mock.calls[0]?.[1]?.sessionId).toBe("minted-1");
-    expect(writes).toEqual(["minted-1"]);
-    expect(store.get()).toBe("minted-1");
-  });
-
-  test("a follow-up turn reuses the stored id and mints nothing", async () => {
-    const { store } = memStore("existing");
-    const askStream = vi.fn((_p: string, _o?: { sessionId?: string }) =>
-      streamOf([
-        { type: "token", text: "x" },
-        { type: "done", reply: "", sessionId: "" },
-      ]),
-    );
-    const newSessionId = vi.fn(() => "never");
-    const ctrl = createChatController(
-      baseDeps(fakeChatClient({ askStream }), { sessionStore: store, newSessionId }),
-    );
-    await ctrl.start("again");
-    expect(askStream.mock.calls[0]?.[1]?.sessionId).toBe("existing");
-    expect(newSessionId).not.toHaveBeenCalled();
-  });
-
-  test("an id the Gateway assigns replaces the minted one", async () => {
-    const { store } = memStore();
-    const ctrl = createChatController(
-      baseDeps(
-        fakeChatClient({
-          askStream: () =>
-            streamOf([
-              { type: "token", text: "x" },
-              { type: "done", reply: "", sessionId: "gw-7" },
-            ]),
-        }),
-        { sessionStore: store, newSessionId: () => "minted-2" },
-      ),
-    );
-    await ctrl.start("q");
-    expect(store.get()).toBe("gw-7");
-  });
-
-  test("newConversation then a turn mints a fresh id", async () => {
-    const { store } = memStore("old");
-    const askStream = vi.fn((_p: string, _o?: { sessionId?: string }) =>
-      streamOf([
-        { type: "token", text: "x" },
-        { type: "done", reply: "", sessionId: "" },
-      ]),
-    );
-    const ctrl = createChatController(
-      baseDeps(fakeChatClient({ askStream }), {
-        sessionStore: store,
-        newSessionId: () => "fresh",
-      }),
-    );
-    await ctrl.newConversation();
-    await ctrl.start("q");
-    expect(askStream.mock.calls[0]?.[1]?.sessionId).toBe("fresh");
-    expect(store.get()).toBe("fresh");
-  });
-
-  test("a second start during the first is still refused", async () => {
-    const { store } = memStore();
-    const ctrl = createChatController(
-      baseDeps(fakeChatClient(), { sessionStore: store, newSessionId: () => "m" }),
-    );
-    const p = ctrl.start("first");
-    await expect(ctrl.start("second")).rejects.toThrow(/in progress/i);
-    await ctrl.stop();
-    await p;
-  });
-
-  test("a failed id write is logged and the reply still streams", async () => {
-    const { panel, posted } = capturingPanel();
-    const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
-    const ctrl = createChatController(
-      baseDeps(
-        fakeChatClient({
-          askStream: () =>
-            streamOf([
-              { type: "token", text: "hi" },
-              { type: "done", reply: "", sessionId: "" },
-            ]),
-        }),
-        {
-          panel,
-          log,
-          sessionStore: {
-            get: () => undefined,
-            set: async () => {
-              throw new Error("disk full");
-            },
-            clear: async () => undefined,
-          },
-          newSessionId: () => "m",
-        },
-      ),
-    );
-    await ctrl.start("q");
-    await Promise.resolve();
-    expect(postedTypes(posted)).toContain("token");
-    expect(postedTypes(posted)).not.toContain("error");
-    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));
-  });
-
-  test("a store that throws synchronously still lets the turn end", async () => {
-    const ctrl = createChatController(
-      baseDeps(
-        fakeChatClient({
-          askStream: () =>
-            streamOf([
-              { type: "token", text: "x" },
-              { type: "done", reply: "", sessionId: "" },
-            ]),
-        }),
-        {
-          sessionStore: {
-            get: () => undefined,
-            set: () => {
-              throw new Error("sync boom");
-            },
-            clear: async () => undefined,
-          },
-          newSessionId: () => "m",
-        },
-      ),
-    );
-    await ctrl.start("q");
-    expect(ctrl.isStreaming()).toBe(false);
-  });
-
-  test("a done carrying the minted id writes it once", async () => {
-    const { store, writes } = memStore();
-    const ctrl = createChatController(
-      baseDeps(
-        fakeChatClient({
-          askStream: () =>
-            streamOf([
-              { type: "token", text: "x" },
-              { type: "done", reply: "", sessionId: "m" },
-            ]),
-        }),
-        { sessionStore: store, newSessionId: () => "m" },
-      ),
-    );
-    await ctrl.start("q");
-    expect(writes).toEqual(["m"]);
-  });
-
-  test("a stream that fails to start stores no minted id", async () => {
-    const { store, writes } = memStore();
-    const ctrl = createChatController(
-      baseDeps(
-        fakeChatClient({
-          askStream: () => {
-            throw new Error("no socket");
-          },
-        }),
-        { sessionStore: store, newSessionId: () => "m" },
-      ),
-    );
-    await ctrl.start("q");
-    expect(writes).toEqual([]);
-  });
-
-  test("Stop right after Send still records the minted id and ends the turn", async () => {
-    const { store } = memStore();
-    const onTurnEnded = vi.fn();
-    const ctrl = createChatController(
-      baseDeps(fakeChatClient(), { sessionStore: store, newSessionId: () => "m", onTurnEnded }),
-    );
-    const p = ctrl.start("q");
-    await ctrl.stop();
-    await p;
-    expect(store.get()).toBe("m");
-    expect(ctrl.isStreaming()).toBe(false);
-    expect(onTurnEnded).toHaveBeenCalledTimes(1);
-  });
-
-  test("onTurnEnded fires once per finished turn", async () => {
-    const onTurnEnded = vi.fn();
-    const ctrl = createChatController(
-      baseDeps(
-        fakeChatClient({
-          askStream: () =>
-            streamOf([
-              { type: "token", text: "x" },
-              { type: "done", reply: "", sessionId: "" },
-            ]),
-        }),
-        { onTurnEnded },
-      ),
-    );
-    await ctrl.start("q");
-    expect(onTurnEnded).toHaveBeenCalledTimes(1);
-  });
-
-  test("the default minter produces a UUID", async () => {
-    const { store } = memStore();
-    const ctrl = createChatController(
-      baseDeps(
-        fakeChatClient({
-          askStream: () =>
-            streamOf([
-              { type: "token", text: "x" },
-              { type: "done", reply: "", sessionId: "" },
-            ]),
-        }),
-        { sessionStore: store },
-      ),
-    );
-    await ctrl.start("q");
-    expect(store.get()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
 });

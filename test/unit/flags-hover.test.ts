@@ -2,8 +2,9 @@ import type { FlagDetail, FlagView } from "@nimbus-dev/client";
 import { describe, expect, it, vi } from "vitest";
 import { createFlagHover, renderFlag, widenWord } from "../../src/flags/flag-hover.js";
 import { flag } from "./flags-fixtures.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
-const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+const log = spyLogger();
 const NOW = Date.UTC(2026, 11, 14);
 const DAY = 86_400_000;
 const safeUrl = (u: string): string | undefined => (u.startsWith("https://") ? u : undefined);

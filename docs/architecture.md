@@ -92,7 +92,8 @@ code paths without a running editor — including, where it is worth it, a
 
 | Area | Responsibility |
 | --- | --- |
-| `src/extension.ts` | Activation entry: registers commands, wires the connection manager, status bar, and HITL router. |
+| `src/extension.ts` | Composition root: builds the core objects and calls one function per feature in a fixed order; implements the `EditorHost` seam over `vscode`. |
+| `src/activation/` | The wiring, one module per feature: commands, the connection manager, status bar, HITL router, views. Imports no `vscode`. |
 | `src/sidebar/` | Activity-bar tree views (Audit, Sessions, Index, Agents, Egress, Workflows) over a shared `tree-view.ts` seam, plus quick-actions. Pure parse/format modules (`audit.ts`, `egress.ts`, `workflows.ts`, …) stay `vscode`-free, over shared helpers in `parse-helpers.ts` (`nodePayload`, which digs a row's payload out of a tree node — remembering that `typeof null === "object"` — and `parseAll`, the filter-map that drops unparseable rows) and one `NOT_CONNECTED_ROW` exported from `tree-view.ts`, so "not connected" cannot come to mean two different things in two panels of the same sidebar. `tree-view.ts`'s `createDataView` is also what `src/connectors/connectors-view.ts` builds on, for the eighth container view, Connectors — Workflows and Connectors are the two views with lazily-loaded children (`loadChildren`), because eager children would cost one round trip per row on every open. |
 | `src/workflows/` | The run surface: pure `run.ts` (pre-flight manifest, outcome wording, run report) plus `commands.ts`, which holds the injected seams. The run is gated under the `"workflow"` kind; `workflowCancel` is deliberately **not** gated, since it stops egress rather than causing any. |
 | `src/chat/` | Chat controller + panel, the message protocol, session store, and the browser `webview/` bundle (Ask UI, streaming render). Attachments live here too: `attachments.ts` is the pure, `vscode`-free core — the `Attachment` union (`file` / `selection` / `index`), refusal precedence (secret — decided from the path alone, before the assembler reads a byte — then unreadable or empty, then binary, then over budget), the budgets (64,000 characters per attachment and 200,000 per turn; without the turn ceiling, ten attachments at the per-file one would send 640,000), line-boundary clamping, and `buildAttachedContext`, the single traversal that produces both the prompt blocks and the chips from one pass — the property that lets Ask keep recording instead of prompting (see the egress section below). `attachment-paths.ts` converts between the repo-relative paths chips and block headers show and the absolute paths the `vscode` shim reads by, and checks workspace containment. `attachment-cache.ts` is the synchronous read cache behind it: files are primed into the cache when attached and re-primed for every currently-attached file immediately before each send — resolution happens **at send, not at attach**, so a file edited after attaching sends what's on screen now, while a `selection` attachment's text was already captured at attach and is never re-read (a stored range drifts under edits, so the range travels as provenance only). Reuse from the SCM trio is deliberately narrow: `attachments.ts` borrows `isSecretPath` from `src/scm/diff.ts` and nothing else, since the budgeting helpers there are diff-shaped (hunks, `{path, diff}` entries) and mean nothing for a continuous file. |
@@ -112,9 +113,9 @@ code paths without a running editor — including, where it is worth it, a
 | `src/connectors/` | The Connectors view (`nimbus.connectorsView`): pure `health.ts` (`summarizeConnectorHealth`, moved here from `src/status-bar/` once it gained a third consumer — the status bar, this view, and the context panel's Sources row all read it), `catalog.ts` (the credential-field catalog, sourced from the pinned client's JSDoc and documented as apt to drift in `docs/connectors.md`), `rows.ts` (status → icon/description/tooltip/`contextValue`, severity-then-id sort), `outcome.ts` (the `ConnectorOutcome` union — the adapter normalising four different RPC failure shapes, two of which mean *denied* rather than *broken*), `interval.ts` (human interval strings ↔ milliseconds) — plus `connector-client.ts` (the `ConnectorClientLike` seam and the outcome adapter) and `connectors-view.ts` (the `createDataView` wrapper with on-expand `loadChildren` for telemetry and health history, the same pattern `src/sidebar/`'s Workflows view established). `commands.ts` is the one file here holding injected `vscode`-shaped deps (`window`, the ops seam), mirroring `src/scm/commands.ts`. None of the twelve `connector*` RPCs takes a prompt or returns a completion, so this surface reaches no model and sits outside the pre-flight gate exactly as `searchRanked` does — see `docs/connectors.md`. |
 | `src/audit/` | The audit commands — *Show Approval History…*, *Show Tool Calls…*, *Verify Audit Chain*: pure `approvals.ts`, `tool-calls.ts`, `errors.ts` and `active-file.ts`, plus `commands.ts` over injected deps. Reaches no model, so it sits outside the pre-flight gate; see *Trust you can see* below. |
 | `src/markdown-text.ts` | The fence rule (`fenceFor`), inline code spans and the one inline Markdown escaper, shared by the session export and the audit documents. |
-| `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `extension.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
+| `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `src/activation/store-commands.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
-| `src/approvals/` | The read-only approvals queue. Pure `client.ts` (the `ApprovalsClientLike` seam: `approvalsList` and `approvalsGet` only, and the error classifier that reads the `ERR_*` token from the error's data), `queue-cache.ts` (one list read at a time, as the on-call cache), `item.ts` (the status-bar item), `notify.ts` (which proposals notify), `render.ts` (the pick rows, the detail tab and the command text), `controller.ts` (the polling) and `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *The approvals queue, read-only*. |
+| `src/approvals/` | The read-only approvals queue. Pure `client.ts` (the `ApprovalsClientLike` seam: `approvalsList` and `approvalsGet` only, and the error classifier that reads the `ERR_*` token from the error's data), `queue-cache.ts` (one list read at a time, as the on-call cache), `item.ts` (the status-bar item), `notify.ts` (which proposals notify), `render.ts` (the pick rows, the detail tab and the command text), `controller.ts` (the reads: the poll, the event, the lapse) and `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *The approvals queue, read-only*. |
 | `src/oncall/` | Who is on call and the shift handoff (Phase 7, PR 1). Pure `now-cache.ts` (`oncall.now` read with a caller-chosen `maxAgeMs`, coalescing, epoch fence, 30 s failure backoff, an unsupported latch, the last good read), `chip.ts` (the chip's text, tooltip and colour, and its controller over `StatusBarItemHandle`), `text.ts` (shared wording), `render-now.ts` (*On call now.md*, and *On call — <service>.md*), `service-cache.ts` (`oncall.now({ service })` per service, sharing `now-cache.ts`'s latch), `service-line.ts` (exact vs loose, and the context panel's line), `handoff-window.ts` (the window picks and input checks) and `render-handoff.ts` (*On-call handoff.md*), plus `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *On call from the editor (PR 1)*. |
 | `src/incidents/` | The Incidents view (`nimbus.incidentsView`, Phase 7, PR 2). Pure `client.ts` (the `IncidentsClientLike` seam: `incidentList` / `incidentGet` / `incidentTimeline` / `incidentFindings` and nothing else), `list.ts` (the two reads merged, one status, rows), `incidents-view.ts` (`createDataView`, the host-held row map, the visible-only refresh), `render-record.ts` / `render-timeline.ts` / `render-findings.ts`, `remediate.ts` (command text, never run) and `errors.ts`, plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. See *On call from the editor (PR 2)*. |
 | `src/briefing/` | The morning briefing (Phase 8, PR 2). `client.ts` (the `BriefingClientLike` seam: `briefingLatest` / `briefingList` / `briefingGet` / `briefingStatus` and nothing else, the error classifier, and the one latch the four methods share), pure `render.ts` (the extension's header, the freshness lines, the Gateway's Markdown fenced, the no-run messages) and `pick.ts` (the earlier-briefings items), plus `commands.ts` over injected deps. No `vscode`, reaches no model, writes nothing, so outside the pre-flight gate. See *Your team and your day (PR 2)*. |
@@ -182,7 +183,7 @@ Two mechanisms keep it a guardrail rather than a convention:
    assigns a function with fewer parameters to one with more, so a raw
    `NimbusClient` satisfies those shapes unchanged. The enforcement is (2).
 2. **CI-level.** `test/unit/egress-choke-point.test.ts` asserts that
-   `extension.ts` — the one place holding a real client — never touches
+   `extension.ts` never touches
    `.agentInvoke` / `.askStream`, and that those call shapes appear only in
    `gated-client.ts` plus five allowlisted consumer modules, each of which holds
    an injected seam rather than a real client.
@@ -422,7 +423,7 @@ Kit*. The decisions:
 A CodeLens above each function attaches it to Ask, and *Attach Enclosing
 Function to Ask* does the same from the cursor. Both produce the `selection`
 attachment *Attach Selection to Ask* does, through one shared helper in
-`extension.ts`, so the three cannot drift on path or one-based lines. The
+`src/activation/`, so the three cannot drift on path or one-based lines. The
 decisions:
 
 - **Document symbols, not a parser.** Ranges come from
@@ -659,7 +660,7 @@ read-only RPCs are called, `searchRanked` and, for the Service… facet,
 
 `src/sidebar/index-view.ts` (state) and `src/sidebar/index.ts` (rows and the
 query mapping), both pure; the `queryItems` call is `createIndexPageLoader` in
-`extension.ts`. One RPC, `queryItems`, plus the connector list the Filter
+`src/activation/index-page-loader.ts`. One RPC, `queryItems`, plus the connector list the Filter
 picker already reads; nothing reaches a model, so the view sits outside the
 egress gate.
 
@@ -717,7 +718,7 @@ egress gate.
 `src/sessions/` — pure `text.ts` (title validation, the one error mapper
 `describeSessionError`, search picks, the export Markdown) and `commands.ts`
 (the seven commands over injected deps); the rows are `src/sidebar/sessions.ts`
-and the wiring is `extension.ts`. Six RPCs — `sessionList`, `sessionSetTitle`,
+and the wiring is `src/activation/store-commands.ts`. Six RPCs — `sessionList`, `sessionSetTitle`,
 `sessionSetPinned`, `sessionRecall` (`topK: 8`), `getSessionTranscript`
 (`limit: 500`) and `sessionClear` — all on the Gateway's own session store.
 None is a completion or an agent call, so none goes through the egress gate,
@@ -1136,7 +1137,7 @@ The decisions it rests on:
   *Gateway too old* / *reviews forbidden* latch and re-baselines the notifier),
   when the git API first resolves or opens a repository, when a repository's
   branch or its chosen remote's fetch URL changes — `onDidChange` fires on every
-  working-tree update, so `extension.ts` compares those two values before
+  working-tree update, so `src/activation/branch-live.ts` compares those two values before
   ticking — on an active-editor change that lands in a different repository
   (or while the watcher is idle), on a `nimbus.branch.*` setting change,
   on *Refresh*, after *Sync Branch Now*, and on a timer: 60 s while the run is
@@ -1424,7 +1425,7 @@ converted to ready, and a new reply re-opening a handled thread.
 The catalog (`servicesList`) and the deploy check (`deployPreflight`) are
 model-free reads of the local index, so, like *Your branch*, they sit outside
 the pre-flight gate; `test/unit/egress-choke-point.test.ts` keeps `src/services/`
-and `src/context/` from reaching a gated call. `extension.ts` builds one
+and `src/context/` from reaching a gated call. `src/activation/service-caches.ts` builds one
 `CatalogCache` and one `DeployCheckCache` and hands them to the context panel,
 the blame hover, *Your branch* and the *Who owns this?* flow.
 
@@ -1943,7 +1944,7 @@ or *All recent calls* (one page of 100).
   inline escaper. The tab title's scope has `?`, `#`, `/`, `\`, `%` and
   control characters replaced, since they would break the virtual-document URI.
 - **One failure, one report.** The *A session…* list is read through
-  `readSessions` in `extension.ts`, the bare `sessionList` read, not
+  `readSessions` in `src/activation/sidebar-views.ts`, the bare `sessionList` read, not
   `loadSessions`: the latter logs and notes a transport failure itself for the
   Sessions view, and the audit command's own error mapping would then report
   the same failure twice.
@@ -2045,7 +2046,7 @@ proposal closely comes second.
   at most 200) and `approvals.get` serve an `editor` connection;
   `approvals.approve` and `approvals.decline` refuse it, and approve accepts
   only a person at a terminal (`--yes` and scripts are refused). The editor
-  never names either method, and `test/unit/egress-choke-point.test.ts` fails
+  never names either method, and `test/unit/egress-choke-point-features.test.ts` fails
   if any file under `src/` does.
 - **Both reads write, once per proposal.** Before answering, the Gateway marks
   every overdue proposal `expired` and writes an audit row for each. The update
@@ -2063,9 +2064,16 @@ proposal closely comes second.
   minutes because an agent is blocked until the owner answers, and the read is
   a small local query. Polling runs while either setting is on: the
   notification needs the reads with the item hidden. With notifications off
-  the tracker still observes, so turning them on later replays nothing. The
-  Gateway sends no event when a proposal arrives (a Gateway ask in
-  `docs/ROADMAP.md`).
+  the tracker still observes, so turning them on later replays nothing.
+- **`approvals.changed` (client 0.29.0).** The Gateway sends a count and the
+  earliest expiry after each queue change, to `cli`, `ui` and `editor` only.
+  The editor re-reads on it, debounced 500 ms, and does not trust the count it
+  carries: the list is what renders. No version is guessed: the first event on
+  a connection proves the Gateway sends them, and only then does the poll slow
+  from a minute to ten; a new connection starts fast again. A lapse sends no
+  event, so every successful read also schedules one read 1 s after the
+  earliest waiting proposal's `expiresAt` (none past six hours; the poll covers
+  those), replacing the last schedule. Disconnecting drops both timers.
 - **Gateway errors.** A capture error arrives as JSON-RPC `-32001` with its
   `ERR_*` token in the error's `data.code`, never in `code` or the message, so
   `approvalsErrorToken` reads the data first. `ERR_CAPTURE_FORBIDDEN_CLIENT`
@@ -2358,7 +2366,7 @@ changed?", answered where the code is, without a billing console.
   warehouse query) is replaced.
 - **What stays at the terminal.** Writing a cost report and sending it to a
   channel; no file under `src/` names those methods, which
-  `test/unit/egress-choke-point.test.ts` checks.
+  `test/unit/egress-choke-point-features.test.ts` checks.
 
 ## On call from the editor (PR 2)
 
@@ -2366,7 +2374,7 @@ The Incidents view and its three tabs read `incident.list`, `incident.get`,
 `incident.timeline` and `incident.findings`, the Gateway's own records, which
 reach no model and write nothing, so they sit outside the pre-flight gate. The
 On-call brief is the one model-backed part, and it is gated. `src/incidents/`
-imports no `vscode`; the tree view is created in `extension.ts`.
+imports no `vscode`; the tree view is created in `src/activation/side-views.ts`.
 
 - **The record is our header over the Gateway's Markdown, fenced.** The tab opens
   with a header built from `summary` (title, status, severity, source, times,
@@ -2391,7 +2399,7 @@ imports no `vscode`; the tree view is created in `extension.ts`.
   bare `N`, and the prose says to replace it: the earlier `<n>`, pasted
   unedited, made a shell read `<n> --dry-run` as redirections and create or
   overwrite a file named `--dry-run`. The editor never runs
-  either. `egress-choke-point.test.ts` fails if the method's name appears in any
+  either. `egress-choke-point-features.test.ts` fails if the method's name appears in any
   file under `src/`, and `IncidentsClientLike` simply lacks it.
 - **Two list reads, one status decided after the merge.** `incidentList({ open:
   true, limit: 200 })` guarantees every open record appears however many closed
@@ -2508,7 +2516,7 @@ comes back to, so a Quick Pick alone was rejected; a group inside *Your branch*
 terminal may approve (the CLI refuses `--yes` on purpose), and the rest of the
 owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
   `undo`, the runbooks, the advisory switch) is refused by the Gateway to an
-  `editor` connection and not typed by the client. `egress-choke-point.test.ts`
+  `editor` connection and not typed by the client. `egress-choke-point-features.test.ts`
   keeps `createTerminal` and `sendText` out of `src/incidents/`.
 
 ### Signed shares
@@ -2775,7 +2783,7 @@ into `Workflow schedules.md` (`src/workflows/schedules.ts`,
   as text to copy, only for a run id matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`
   (no leading `-`); setting and clearing a schedule are named, never sent.
   `workflowUnschedule` and `workflowResume` appear in no file under `src/`
-  (`test/unit/egress-choke-point.test.ts`).
+  (`test/unit/egress-choke-point-features.test.ts`).
 - **The modals name the schedule.** `workflow.list` already returns `schedule` and
   `schedule_tz`, so the save and delete modals read the row they already have,
   three ways: a schedule is named in plain text (a modal renders no Markdown),
@@ -3016,7 +3024,7 @@ Person* are four commands over three reads of the local index:
 None reaches a model or writes, so none is gated. `src/briefing/`, `src/tour/`
 and `src/people/` each hold a one-interface client seam, pure renderers and a
 `commands.ts` over injected deps, with no `vscode` import.
-`test/unit/egress-choke-point.test.ts` checks that no file under the three
+`test/unit/egress-choke-point-features.test.ts` checks that no file under the three
 imports `egress/gated-client`, makes a gated call or an `agents*` call, or
 touches a terminal (`createTerminal`, `sendText`).
 
@@ -3025,8 +3033,8 @@ touches a terminal (`createTerminal`, `sendText`).
 - **Read, never run.** The editor never calls `briefing.runNow` (owner ruling
   2026-12-15): it composes and stores a new run and may raise a desktop
   notification. The client does not type it, `BriefingClientLike` has no slot
-  for it, and the choke-point test fails if either spelling of the name
-  appears anywhere in `src/`. The tab ends with `nimbus briefing now` as text to
+  for it, and `test/unit/egress-choke-point-features.test.ts` fails if either
+  spelling of the name appears anywhere in `src/`. The tab ends with `nimbus briefing now` as text to
   run at the terminal and says why the editor does not run it.
 - **Nothing polls.** Each command reads when run. There is no timer, focus
   listener, chip or context-panel signal, and no `briefing.ready` listener:
@@ -3074,12 +3082,19 @@ touches a terminal (`createTerminal`, `sendText`).
 
 ### The tour
 
-- **Not about this folder, and said so.** `tour.plan` takes no repository: its
-  first step picks code from the first of the Gateway's configured roots that
-  has indexed code, and the rest read the whole index. The tab says that
-  plainly under its header (owner ruling 3). A tour of one repository is a
-  Gateway ask.
-- **`{}` and everything it returns.** The Gateway's three steps, then `more`
+- **Aimed at this folder when the Gateway can, and said so.** Folder 0's path
+  goes as `root` when it is a `file:` folder (client 0.29.0); a Gateway that
+  honours it scopes *Why this code exists* and *Who owns this code* to it and
+  echoes `root`, and the tab then names that folder, in inline code, as what
+  those two steps are about. A plan with no `root` (no folder open, or an
+  older Gateway that ignores the parameter) gets the original statement: the
+  first step picks code from the first configured root with indexed code, and
+  the rest read the whole index (owner ruling 3). A folder under none of the
+  Gateway's configured roots is refused with `data.code`
+  `ERR_TOUR_ROOT_NOT_CONFIGURED`; that is said as information, not an error,
+  with *Show the Whole-Index Tour*, which plans `{}`. It is neither latched nor
+  retried, and the path is never logged.
+- **Everything it returns.** The Gateway's three steps, then `more`
   under *More, if you want them:* and `skipped` under *Not in this tour:*,
   numbered on, so every step the Gateway found is in the tab and there is no
   size prompt. Each title and reason is escaped: the on-call step's reason is an

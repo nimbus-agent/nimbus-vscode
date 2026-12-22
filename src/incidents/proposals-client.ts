@@ -4,7 +4,7 @@ import type { IncidentProposalsResult } from "@nimbus-dev/client";
 // on a Gateway before Nimbus#2483 listing proposals stored them, so the editor
 // reads them only on 12.13.0 or later (the version gate in `commands.ts`), and
 // says so if a result still shows they were stored. Only `commands.ts` imports
-// this file; `test/unit/egress-choke-point.test.ts` checks both. No `vscode`.
+// this file; `test/unit/egress-choke-point-features.test.ts` checks both. No `vscode`.
 
 /** The latch key, so the wire name lives only here. */
 export const PROPOSALS_METHOD = "incident.proposals";

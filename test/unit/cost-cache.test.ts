@@ -8,8 +8,8 @@ import {
   type CostClientLike,
   costErrorToken,
 } from "../../src/cost/client.js";
-import type { Logger } from "../../src/logging.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { spyLogger } from "./helpers/fake-loggers.js";
 
 const report = { empty: false, target: { kind: "service", name: "pay" } } as CostWhyResult;
 
@@ -21,7 +21,7 @@ function setup(impl: (p: CostWhyParams) => Promise<CostWhyResult>) {
   const calls = vi.fn(impl);
   const client: CostClientLike = { costWhy: calls };
   const latch = createUnsupportedLatch();
-  const log: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+  const log = spyLogger();
   let have: CostClientLike | undefined = client;
   const cache = createCostCache({ client: () => have, now: () => t, log, latch });
   return {

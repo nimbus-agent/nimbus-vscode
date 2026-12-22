@@ -79,14 +79,15 @@ The real shape, which is what the five now say:
 
 ## 3. The one enforced architectural gate: the egress choke point
 
-`test/unit/egress-choke-point.test.ts`. Read it before touching anything
-agent-bound:
+`test/unit/egress-choke-point.test.ts` holds the rule for the whole of `src/`;
+`test/unit/egress-choke-point-features.test.ts` holds what single features never
+send, name or reach. Read both before touching anything agent-bound:
 
 - `.agentInvoke(` / `.askStream(` / `.workflowRunStream(` may appear only in
-  `src/egress/gated-client.ts` plus five allowlisted consumers (`ALLOWED`, lines
-  26–33). The nine gated `agents*` calls (lines 39–49) may appear **only** in
+  `src/egress/gated-client.ts` plus five allowlisted consumers (`ALLOWED`). The
+  gated `agents*` calls (`GATED_BRIEF_CALLS`) may appear **only** in
   `gated-client.ts`.
-- The last test **discovers** `/\.agents[A-Z]\w*\(/` across all of `src/`, so a
+- One test **discovers** `/\.agents[A-Z]\w*\(/` across all of `src/`, so a
   brand-new brief call fails the suite even if nobody edits the list.
   `.agentsWhyPeek(` is the single permitted exemption (it reaches no model).
 - **It scans comments too.** Never write a dotted call example with a paren in a
@@ -94,7 +95,7 @@ agent-bound:
 - The allowlist is honour-system on purpose: the injected seam's extra
   `EgressMeta` parameter does not stop a raw client satisfying it (TS assigns a
   narrower function to a wider one). The assertion carrying the weight is that
-  `extension.ts` — the only place holding a real client — never *names*
+  `extension.ts` and `src/activation/` — where the real client is held — never *name*
   `.agentInvoke` / `.askStream` / `.workflowRunStream`, member access included, so
   `client.askStream.bind(client)` cannot slip past.
 
@@ -241,7 +242,7 @@ Two adjacent facts: the ops presets (`Blast radius` / `Ownership` /
 cannot then be configured away — Terraform, Dockerfiles, `.github/workflows/*.yml`,
 or YAML that looks like Kubernetes/Helm; `filePresetsFor` returns `[]` for anything
 else (`filePresetsFor` in `src/quick-ask-presets.ts`, wired at the `opsPresets`
-call in `src/extension.ts`). And `bun run check-settings-docs` catches **none** of
+call in `src/activation/quick-ask/stream.ts`). And `bun run check-settings-docs` catches **none** of
 this — for each of the 18 `nimbus.*` properties it asserts only that a
 `### \`nimbus.x\`` heading exists in `docs/settings.md` and a `| \`nimbus.x\` |`
 row exists in `README.md` — and, since the quality sweep, that no `### \`nimbus.x\``

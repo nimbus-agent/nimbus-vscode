@@ -105,7 +105,7 @@ MCP connector* row — see *Built-in onboarding is absent*, below.
 
 ### Liveness
 
-The view starts no timer of its own. `extension.ts` already polls
+The view starts no timer of its own. `src/activation/status-polling.ts` already polls
 `connectorListStatus` on `nimbus.statusBarPollMs` to feed the status-bar badge
 (`summarizeConnectorHealth`, `src/connectors/health.ts`), and the Connectors
 view hangs off that same poll rather than starting a second one — doubling the
@@ -232,7 +232,7 @@ Established on the wire during the F5 pass of 2026-09-01:
 The payload shape is otherwise exactly what `subscribeHitl` validates
 (`{requestId, prompt, details}`) — it is purely the method name. The respond
 side is fine: the client sends `consent.respond`, which is what the Gateway
-expects. `src/extension.ts` has exactly one HITL wiring point
+expects. `src/activation/connection-lifecycle.ts` has exactly one HITL wiring point
 (`c.subscribeHitl(...)` → `hitlRouter.handle`), so this silences the modal, the
 toast and the details webview for **every** gated action, not only connectors.
 
@@ -264,7 +264,7 @@ straight to `connectorAuth({serviceId, ...fields})`. **The extension never
 stores, caches or logs a credential value** — not the value, not its length,
 not a redacted preview. Only field *names* are logged (never values), and
 auth payloads never appear in `Show Last Outbound Payload`, which is a gate
-artifact and this call is not gated. `test/unit/connectors-commands.test.ts`
+artifact and this call is not gated. `test/unit/connectors-commands-configure.test.ts`
 asserts this with a sentinel value: a fake logger must see nothing derived
 from it, so a redacted preview would fail the assertion too, not just a raw
 value. Values are trimmed; a blank `required` field is rejected in the input

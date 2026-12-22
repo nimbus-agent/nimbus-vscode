@@ -107,15 +107,19 @@ describe("oncallPickItems", () => {
 
 describe("separators", () => {
   test("carry no choice", () => {
+    let separators = 0;
     for (const list of [
       { ok: true as const, records: [summary({})] },
       { ok: true as const, records: [] },
       { ok: false as const, reason: "x" },
     ]) {
       for (const i of oncallPickItems(list, NOW)) {
-        if (i.kind === -1) expect(i.choice).toBeUndefined();
+        if (i.kind !== -1) continue;
+        separators += 1;
+        expect(i.choice).toBeUndefined();
       }
     }
+    expect(separators).toBeGreaterThan(0);
   });
 });
 

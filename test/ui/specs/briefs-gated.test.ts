@@ -3,6 +3,7 @@ import { EditorView, ModalDialog, TextEditor, VSBrowser, Workbench } from "vscod
 
 import { fake, modelBoundMethods } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
+import { clearNotifications } from "../helpers/notifications.js";
 import { openFixtureFile } from "../helpers/open-file.js";
 
 const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
@@ -73,13 +74,8 @@ describe("briefs through the gate", () => {
     // Best-effort: an undismissed toast (e.g. this file's own "Retry" case)
     // survives into the next case, and with retries: 2 a retried attempt's
     // waitForNotification() can match that LEFTOVER toast and pass green even
-    // if the retried send never happened. Wrapped in try/catch so a clean run
-    // — nothing to clear — isn't destabilised by this cleanup.
-    try {
-      await (await new Workbench().openNotificationsCenter()).clearAllNotifications();
-    } catch {
-      // nothing to clear.
-    }
+    // if the retried send never happened.
+    await clearNotifications();
     await new EditorView().closeAllEditors();
   });
 

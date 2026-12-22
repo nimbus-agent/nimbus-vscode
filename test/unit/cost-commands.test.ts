@@ -11,6 +11,7 @@ import {
   validateCostTarget,
 } from "../../src/cost/commands.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { recordDialogs } from "./helpers/fake-dialogs.js";
 
 const REPORT = {
   empty: false,
@@ -58,12 +59,7 @@ function setup(
   const messages: Array<[string, string, string[]]> = [];
   const progress: string[] = [];
   const logs: string[] = [];
-  const msg =
-    (kind: string) =>
-    async (m: string, ...items: string[]) => {
-      messages.push([kind, m, items]);
-      return items.length > 0 ? buttons.shift() : undefined;
-    };
+  const msg = recordDialogs(messages, buttons);
   const latch = createUnsupportedLatch();
   const deps: CostCommandDeps = {
     pick: (async (items: readonly { label: string }[]) => {
