@@ -240,6 +240,35 @@ describe("createCostCache", () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["has no cost.why", rpc(-32601, "no method")],
+    ["refuses the editor", rpc(-32001, "ERR_COST_FORBIDDEN_CLIENT: no")],
+  ])(
+    "a Gateway that %s, answering after clear(), does not latch the new one",
+    async (_n, error) => {
+      let reject: (e: unknown) => void = () => undefined;
+      const s = setup(
+        () =>
+          new Promise<CostWhyResult>((_r, j) => {
+            reject = j;
+          }),
+      );
+      const p = s.cache.get("pay", "14d");
+      s.cache.clear();
+      s.swap({ costWhy: vi.fn(async () => report) });
+      reject(error);
+      expect(await p).toEqual({ kind: "ok", result: report, at: 0 });
+      expect(s.latch.get(COST_WHY_METHOD)).toBeUndefined();
+    },
+  );
+
+  it("an uncached read reuses a fresh cached answer", async () => {
+    const s = setup(async () => report);
+    await s.cache.get("pay", "14d");
+    await s.cache.get("pay", "14d", { uncached: true, ignoreBackoff: true });
+    expect(s.calls).toHaveBeenCalledTimes(1);
+  });
+
   it("onDidFill fires once per stored ok or unknown-target read, not for a reused one", async () => {
     const s = setup(async (p) => {
       if (p.target === "nope") throw rpc(-32602, "unknown");

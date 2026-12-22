@@ -433,6 +433,28 @@ describe("drop onto the composer", () => {
     expect(posted.at(-1)).toEqual({ type: "dropFiles", uris: ["file:///w/c.ts"] });
   });
 
+  test("a drag that carries no URIs is left to the browser", () => {
+    const footer = $("#footer");
+    // Dragged text, and an event with no dataTransfer at all.
+    for (const make of [
+      (type: string) => dragEvent(type, { "text/plain": "hello" }),
+      (type: string) => new Event(type, { bubbles: true, cancelable: true }),
+    ]) {
+      for (const type of ["dragenter", "dragover", "drop"]) {
+        const ev = make(type);
+        footer.dispatchEvent(ev);
+        expect(ev.defaultPrevented).toBe(false);
+      }
+      expect(footer.classList.contains("drop-hover")).toBe(false);
+      footer.dispatchEvent(make("dragleave"));
+    }
+    // The ignored leaves did not push the depth below zero.
+    footer.dispatchEvent(dragEvent("dragenter", { "text/uri-list": "" }));
+    expect(footer.classList.contains("drop-hover")).toBe(true);
+    footer.dispatchEvent(dragEvent("dragleave", { "text/uri-list": "" }));
+    expect(posted).toEqual([]);
+  });
+
   test("a drop with no file URIs posts nothing", () => {
     $("#footer").dispatchEvent(dragEvent("drop", { "text/uri-list": "https://x.test/" }));
     expect(posted).toEqual([]);

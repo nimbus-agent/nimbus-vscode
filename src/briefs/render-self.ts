@@ -24,10 +24,10 @@ export function whoLines(
   source: string,
   opts: { personRowExists?: boolean },
 ): string[] {
-  const shown = typeof name === "string" ? nameOr(name, "") : "";
+  const shown = name === null ? "" : nameOr(name, "");
   const about = shown === "" ? "you" : proseLine(shown, 200) || "you";
   const out = [`About: ${about}`, ""];
-  const src = typeof source === "string" ? oneLine(source) : "";
+  const src = oneLine(source);
   const sentence = SOURCE_SENTENCES.get(src);
   if (sentence !== undefined) out.push(sentence, "");
   else if (src !== "") out.push(`Identified by: ${inlineCode(plainLine(src, 200))}.`, "");

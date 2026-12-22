@@ -90,7 +90,7 @@ export function closeMention(r: Refs): void {
 
 // Re-reads the trigger at the caret: on input, caret moves and clicks.
 function updateMention(r: Refs, post: Post): void {
-  const caret = r.input.selectionStart ?? r.input.value.length;
+  const caret = r.input.selectionStart;
   const m = findMentionQuery(r.input.value, caret);
   if (m === undefined) {
     closeMention(r);
@@ -123,7 +123,7 @@ function updateMention(r: Refs, post: Post): void {
 function acceptMention(r: Refs, key: string, post: Post): void {
   const start = mention.start;
   if (start === undefined) return;
-  const caret = r.input.selectionStart ?? r.input.value.length;
+  const caret = r.input.selectionStart;
   const value = r.input.value;
   r.input.value = value.slice(0, start) + value.slice(Math.max(caret, start));
   r.input.setSelectionRange(start, start);
@@ -154,8 +154,7 @@ export function handleMentionKey(r: Refs, e: KeyboardEvent, post: Post): boolean
       if (count === 0) return false;
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
-      const from = mention.active < 0 && step < 0 ? count : mention.active;
-      mention.active = (from + step + count) % count;
+      mention.active = (mention.active + step + count) % count;
       renderMention(r);
       return true;
     }

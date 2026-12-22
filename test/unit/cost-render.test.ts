@@ -329,6 +329,74 @@ describe("renderCost", () => {
   });
 });
 
+describe("renderCost with values the Gateway left out", () => {
+  const around = (o: Partial<CostChangeContext>) => render(report({ context: [ctx(o)] }));
+  const freshness = {
+    source: "aws",
+    lastDay: null,
+    provisionalFrom: "2026-12-18",
+    unpriced: [{ unit: "GB", quantity: 3, lines: 2 }],
+    gap: "no export",
+    rateHint: "set a rate",
+  };
+
+  it("says an unreadable start time is unknown and a run with no id is the run", () => {
+    const md = around({
+      deploys: [deploy({ startedAtMs: Number.NaN, runId: null, url: "https://x/r" })],
+    });
+    expect(md).toContain("- unknown time · prod · success");
+    expect(md).toContain("[the run](https://x/r)");
+  });
+
+  it("writes a falling change without a plus sign", () => {
+    const md = render(
+      report({
+        byCurrency: { USD: cur({ current: 1, previous: 2, change: -1, changePct: -50 }) },
+      }),
+    );
+    expect(md).toContain("(-50.0%)");
+    expect(md).not.toContain("+-");
+  });
+
+  it("takes a share above 1 as already a percentage", () => {
+    const md = around({ owners: [{ label: "Ada", share: 62, resolved: true }] });
+    expect(md).toContain("Owners: Ada (62%)");
+  });
+
+  it("counts cut flags, and names no environment a flag does not have", () => {
+    const md = around({
+      flags: [
+        {
+          key: "new-pay",
+          name: "New pay",
+          service: "unleash",
+          changedAtMs: Date.UTC(2026, 11, 20),
+          environments: [],
+        },
+      ],
+      flagsTruncated: 2,
+    });
+    expect(md).toContain("- +2 more flags");
+    expect(md).not.toContain("has environments");
+  });
+
+  it("lists what a source could not give: no line, provisional, unpriced, its gap and hint", () => {
+    const md = render(report({ freshness: [freshness] as never }));
+    expect(md).toContain("- aws: no line in the period, provisional from 2026-12-18");
+    expect(md).toContain("  - no export\n  - Not priced: 3 GB on 2 lines\n  - set a rate");
+  });
+
+  it("escapes a target kind it does not know", () => {
+    const md = render(report({ target: { kind: "team*" as never, name: "x" } }));
+    expect(md).toContain("Cost of team\\* `x`");
+  });
+
+  it("writes no section for a currency whose entry is missing", () => {
+    const md = render(report({ byCurrency: { USD: undefined as never } }));
+    expect(md).not.toContain("## USD");
+  });
+});
+
 describe("costTitle and emptyCostMessage", () => {
   it("titles", () => {
     expect(costTitle("pay")).toBe("Cost — pay.md");
