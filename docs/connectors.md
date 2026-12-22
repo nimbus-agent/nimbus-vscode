@@ -105,7 +105,7 @@ MCP connector* row — see *Built-in onboarding is absent*, below.
 
 ### Liveness
 
-The view starts no timer of its own. `extension.ts` already polls
+The view starts no timer of its own. `src/activation/status-polling.ts` already polls
 `connectorListStatus` on `nimbus.statusBarPollMs` to feed the status-bar badge
 (`summarizeConnectorHealth`, `src/connectors/health.ts`), and the Connectors
 view hangs off that same poll rather than starting a second one — doubling the
@@ -232,7 +232,7 @@ Established on the wire during the F5 pass of 2026-09-01:
 The payload shape is otherwise exactly what `subscribeHitl` validates
 (`{requestId, prompt, details}`) — it is purely the method name. The respond
 side is fine: the client sends `consent.respond`, which is what the Gateway
-expects. `src/extension.ts` has exactly one HITL wiring point
+expects. `src/activation/connection-lifecycle.ts` has exactly one HITL wiring point
 (`c.subscribeHitl(...)` → `hitlRouter.handle`), so this silences the modal, the
 toast and the details webview for **every** gated action, not only connectors.
 

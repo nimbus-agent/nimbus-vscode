@@ -94,7 +94,7 @@ agent-bound:
 - The allowlist is honour-system on purpose: the injected seam's extra
   `EgressMeta` parameter does not stop a raw client satisfying it (TS assigns a
   narrower function to a wider one). The assertion carrying the weight is that
-  `extension.ts` — the only place holding a real client — never *names*
+  `extension.ts` and `src/activation/` — where the real client is held — never *name*
   `.agentInvoke` / `.askStream` / `.workflowRunStream`, member access included, so
   `client.askStream.bind(client)` cannot slip past.
 
@@ -241,7 +241,7 @@ Two adjacent facts: the ops presets (`Blast radius` / `Ownership` /
 cannot then be configured away — Terraform, Dockerfiles, `.github/workflows/*.yml`,
 or YAML that looks like Kubernetes/Helm; `filePresetsFor` returns `[]` for anything
 else (`filePresetsFor` in `src/quick-ask-presets.ts`, wired at the `opsPresets`
-call in `src/extension.ts`). And `bun run check-settings-docs` catches **none** of
+call in `src/activation/quick-ask/stream.ts`). And `bun run check-settings-docs` catches **none** of
 this — for each of the 18 `nimbus.*` properties it asserts only that a
 `### \`nimbus.x\`` heading exists in `docs/settings.md` and a `| \`nimbus.x\` |`
 row exists in `README.md` — and, since the quality sweep, that no `### \`nimbus.x\``
