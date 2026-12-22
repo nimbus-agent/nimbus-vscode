@@ -413,10 +413,8 @@ describe("briefing, tour, people and cost reach no gated call", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("no file under src/ names a share write or the share consent", () => {
-    // Creating, replaying, pruning, the signing key, and the owner's consent
-    // and its answer stay at the terminal.
-    const verbs = ["Create", "Replay", "Prune", "Pubkey", "ApprovalRespond", "ApprovalRequest"];
+  test("no file under src/ names replaying, pruning or the signing key", () => {
+    const verbs = ["Replay", "Prune", "Pubkey"];
     const needles = [
       ...verbs.map((v) => ["share", v].join("")),
       ...verbs.map((v) => ["share", v[0]?.toLowerCase() + v.slice(1)].join(".")),
@@ -426,9 +424,37 @@ describe("briefing, tour, people and cost reach no gated call", () => {
       const text = readFileSync(file, "utf8");
       for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
     }
-    expect(needles).toHaveLength(12);
+    expect(needles).toHaveLength(6);
+    expect(offenders).toEqual([]);
+  });
+
+  test("only the create seam names creating a share and its consent", () => {
+    // Needles built with join so this file does not trip other greps.
+    const verbs = ["Create", "ApprovalRespond", "ApprovalRequest"];
+    const needles = [
+      ...verbs.map((v) => ["share", v].join("")),
+      ...verbs.map((v) => ["share", v[0]?.toLowerCase() + v.slice(1)].join(".")),
+    ];
+    const seam = join(SRC, "share", "create-client.ts");
+    const offenders: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      if (file === seam) continue;
+      const text = readFileSync(file, "utf8");
+      for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
+    }
     expect(needles).toContain(["share", "approvalRespond"].join("."));
     expect(offenders).toEqual([]);
+    const seamText = readFileSync(seam, "utf8");
+    expect(seamText).toContain(["subscribe", "Share", "ApprovalRequest"].join(""));
+  });
+
+  test("only the share-create commands import the create seam", () => {
+    const importers: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      if (/from "(\.{1,2}\/)+(share\/)?create-client\.js"/.test(readFileSync(file, "utf8")))
+        importers.push(file);
+    }
+    expect(importers).toEqual([join(SRC, "share", "create-commands.ts")]);
   });
 
   test("the scan sees the briefing, tour, people, cost, standing, memory, tribal, extensions and share files", () => {
