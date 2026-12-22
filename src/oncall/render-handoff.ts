@@ -202,10 +202,7 @@ function shiftLines(r: OncallHandoffResult, now: number): string[] {
     if (list.length === 0) continue;
     out.push(`### ${title}`, "", ...list.map((s) => reducedShift(s, now)), "");
   }
-  for (const src of sh.sources) {
-    const line = sourceAgeLine(src, now, "tab");
-    if (line !== undefined) out.push(line, "");
-  }
+  for (const src of sh.sources) out.push(sourceAgeLine(src, now, "tab"), "");
   return out;
 }
 

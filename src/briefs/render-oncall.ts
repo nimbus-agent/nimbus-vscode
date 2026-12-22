@@ -164,16 +164,18 @@ function onCallSection(v: unknown, now: number): string[] {
   }
   out.push("");
   for (const src of list(v.sources)) {
-    const line = sourceAgeLine(
-      {
-        source: typeof src.source === "string" ? src.source : "unknown",
-        oldestFetchedMs: num(src.oldestFetchedMs),
-        stale: src.stale === true,
-      },
-      now,
-      "tab",
+    out.push(
+      sourceAgeLine(
+        {
+          source: typeof src.source === "string" ? src.source : "unknown",
+          oldestFetchedMs: num(src.oldestFetchedMs),
+          stale: src.stale === true,
+        },
+        now,
+        "tab",
+      ),
+      "",
     );
-    if (line !== undefined) out.push(line, "");
   }
   const now_ = shiftLines(v.shifts, now);
   if (now_.length > 0) out.push("On call now:", "", ...now_, "");

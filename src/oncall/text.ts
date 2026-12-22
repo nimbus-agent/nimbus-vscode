@@ -48,8 +48,12 @@ export function shiftParts(
   return parts;
 }
 
+type SourceAge = { source: string; oldestFetchedMs: number | null; stale: boolean };
+
+export function sourceAgeLine(src: SourceAge, now: number, form: "tab"): string;
+export function sourceAgeLine(src: SourceAge, now: number, form: "tooltip"): string | undefined;
 export function sourceAgeLine(
-  src: { source: string; oldestFetchedMs: number | null; stale: boolean },
+  src: SourceAge,
   now: number,
   form: "tooltip" | "tab",
 ): string | undefined {

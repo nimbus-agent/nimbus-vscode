@@ -62,10 +62,7 @@ function shiftSection(
 
 export function renderOncallNow(r: OncallNowResult, now: number): string {
   const out: string[] = [`As of ${formatTabTime(now, r.asOfMs)}.`, ""];
-  for (const src of r.sources) {
-    const line = sourceAgeLine(src, now, "tab");
-    if (line !== undefined) out.push(line, "");
-  }
+  for (const src of r.sources) out.push(sourceAgeLine(src, now, "tab"), "");
   out.push(
     "From the local index, as of the last sync — not PagerDuty or Jira Service Management live.",
     "",
