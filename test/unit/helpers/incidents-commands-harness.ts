@@ -19,26 +19,10 @@ import {
 import { type IncidentLoad, rowId } from "../../../src/incidents/list.js";
 import { createUnsupportedLatch, type UnsupportedLatch } from "../../../src/rpc-errors.js";
 import { recordDialogs } from "./fake-dialogs.js";
+import { NOW, sum } from "./incident-summary.js";
 
-export const NOW = Date.parse("2026-12-15T12:00:00Z");
 export const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 export const rpc = (code: number, message: string) => Object.assign(new Error(message), { code });
-
-export function sum(over: Partial<IncidentSummary> & { id: string }): IncidentSummary {
-  return {
-    triggerItemId: `t-${over.id}`,
-    triggerService: "pagerduty",
-    service: "pay",
-    title: `Title ${over.id}`,
-    severity: "high",
-    status: "open",
-    openedAtMs: NOW - 3_600_000,
-    version: 1,
-    assembledAtMs: NOW - 120_000,
-    checkedAtMs: NOW - 60_000,
-    ...over,
-  };
-}
 
 export const ID = "inc_0123456789abcdef";
 export const OPEN = sum({ id: ID, title: "Payments down" });

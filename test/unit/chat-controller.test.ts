@@ -261,8 +261,10 @@ describe("ChatController", () => {
   });
 
   test("stop() is a no-op when nothing is streaming", async () => {
-    const ctrl = createChatController(baseDeps(new MockClient()));
+    const { panel, posted } = capturingPanel();
+    const ctrl = createChatController(baseDeps(new MockClient(), { panel }));
     await expect(ctrl.stop()).resolves.toBeUndefined();
+    expect(posted).toEqual([]);
   });
 
   test("stop() posts a cancelled message to the webview when a stream is active", async () => {

@@ -13,18 +13,17 @@ import {
 } from "../../src/incidents/list.js";
 import { recordTitle, renderRecord } from "../../src/incidents/render-record.js";
 import { renderTimeline, timelineTitle } from "../../src/incidents/render-timeline.js";
+import { NOW, sum } from "./helpers/incident-summary.js";
 import {
   CLOSED,
   DETAIL,
   ID,
   NOT_CONNECTED,
-  NOW,
   OPEN,
   OTHER_OPEN,
   ROWS,
   row,
   setup,
-  sum,
   TIMELINE,
 } from "./helpers/incidents-commands-harness.js";
 

@@ -131,6 +131,7 @@ describe("buildAttachedContext", () => {
       [file("src/a.ts"), file("src/b.ts"), selection("src/c.ts", "sel\n"), indexItem("n", "snip")],
       r.read,
     );
+    expect(built.chips).toHaveLength(4);
     for (const chip of built.chips) {
       if (chip.outcome.state === "refused") {
         expect(chip.block).toBeUndefined();

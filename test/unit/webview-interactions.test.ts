@@ -114,7 +114,10 @@ describe("webview applyMessage", () => {
   });
 
   test("themeChange is a no-op", () => {
-    expect(() => dispatch({ type: "themeChange" })).not.toThrow();
+    // A listener that throws does not make dispatchEvent throw, so the document is what is checked.
+    const before = document.body.innerHTML;
+    dispatch({ type: "themeChange" });
+    expect(document.body.innerHTML).toBe(before);
   });
 
   test("attachments replaces the composer chip container on every post", () => {

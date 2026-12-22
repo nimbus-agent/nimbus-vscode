@@ -1,6 +1,7 @@
 // The audit commands reached through activation.
 
 import { describe, expect, test, vi } from "vitest";
+import { workspace as vscodeWorkspace } from "vscode";
 import { activateWithDeps } from "../../../src/extension.js";
 import type { SessionSummary as SessionRow } from "../../../src/sidebar/sessions.js";
 import { cmd, makeFixture, waitForConnect } from "./activation-fixture.js";
@@ -161,6 +162,7 @@ describe("activateWithDeps", () => {
     await waitForConnect();
     // Drives createReadonlyJsonOpener → registerTextDocumentContentProvider →
     // openTextDocument → showTextDocument against the vscode stub.
+    const opened = vi.spyOn(vscodeWorkspace, "openTextDocument");
     await expect(
       cmd(
         f,
@@ -173,5 +175,7 @@ describe("activateWithDeps", () => {
         timestamp: 1,
       }),
     ).resolves.toBeUndefined();
+    expect(opened).toHaveBeenCalledTimes(1);
+    opened.mockRestore();
   });
 });

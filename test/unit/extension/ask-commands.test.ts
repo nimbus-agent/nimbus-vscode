@@ -143,7 +143,8 @@ describe("activateWithDeps", () => {
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
     await expect(cmd(f, "nimbus.newConversation")()).resolves.toBeUndefined();
-    expect(f.panelRevealedCount).toBeGreaterThanOrEqual(0);
+    expect(f.panelOpenOpts).toHaveLength(1);
+    expect(f.postedToWebview).toContainEqual({ type: "reset" });
   });
 
   test("the webview message handlers route every known message type without throwing", async () => {

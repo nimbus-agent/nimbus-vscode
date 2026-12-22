@@ -24,11 +24,11 @@ import { renderRecord } from "../../src/incidents/render-record.js";
 import { renderTimeline, timelineTitle } from "../../src/incidents/render-timeline.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { formatTabTime } from "../../src/sidebar/relative-time.js";
+import { NOW } from "./helpers/incident-summary.js";
 import {
   DETAIL,
   FINDINGS,
   ID,
-  NOW,
   OPEN,
   OTHER_OPEN,
   ROWS,
