@@ -3,29 +3,11 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { WebviewToExtension } from "../../src/chat/chat-protocol.js";
-import { $, CHAT_SHELL, dispatch } from "./helpers/chat-webview-shell.js";
+import { $, dispatch, mountChatWebview } from "./helpers/chat-webview-shell.js";
 
 const posted: WebviewToExtension[] = [];
 
-beforeAll(async () => {
-  document.body.innerHTML = CHAT_SHELL;
-  (
-    globalThis as unknown as {
-      acquireVsCodeApi: () => {
-        postMessage: (m: WebviewToExtension) => void;
-        getState: () => unknown;
-        setState: (s: unknown) => void;
-      };
-    }
-  ).acquireVsCodeApi = () => ({
-    postMessage: (m) => {
-      posted.push(m);
-    },
-    getState: () => undefined,
-    setState: () => undefined,
-  });
-  await import("../../src/chat/webview/main.js");
-});
+beforeAll(() => mountChatWebview(posted));
 
 beforeEach(() => {
   posted.length = 0;

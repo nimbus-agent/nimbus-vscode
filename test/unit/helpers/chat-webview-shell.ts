@@ -1,6 +1,7 @@
-// The chat webview markup the interaction tests mount.
+// The chat webview as the interaction tests mount it: its markup, the VS Code API it posts through,
+// and messages from the host.
 
-import type { ExtensionToWebview } from "../../../src/chat/chat-protocol.js";
+import type { ExtensionToWebview, WebviewToExtension } from "../../../src/chat/chat-protocol.js";
 
 export const CHAT_SHELL = `
 <main id="root">
@@ -35,4 +36,26 @@ export function $(sel: string): HTMLElement {
   const el = document.querySelector<HTMLElement>(sel);
   if (el === null) throw new Error(`missing selector: ${sel}`);
   return el;
+}
+
+// Puts the shell in the document and loads the webview script into it. Everything the webview posts
+// to the host is pushed onto `posted`.
+export async function mountChatWebview(posted: WebviewToExtension[]): Promise<void> {
+  document.body.innerHTML = CHAT_SHELL;
+  (
+    globalThis as unknown as {
+      acquireVsCodeApi: () => {
+        postMessage: (m: WebviewToExtension) => void;
+        getState: () => unknown;
+        setState: (s: unknown) => void;
+      };
+    }
+  ).acquireVsCodeApi = () => ({
+    postMessage: (m) => {
+      posted.push(m);
+    },
+    getState: () => undefined,
+    setState: () => undefined,
+  });
+  await import("../../../src/chat/webview/main.js");
 }
