@@ -1,44 +1,3 @@
-import type {
-  CatchupBrief,
-  CatchupParams,
-  ChangelogBrief,
-  ChangelogParams,
-  ConflictBrief,
-  ConflictsParams,
-  DecisionsBrief,
-  DecisionsParams,
-  ExcellenceBrief,
-  ExcellenceParams,
-  ExpertBrief,
-  ExpertParams,
-  GhostBrief,
-  GhostParams,
-  GlossaryBrief,
-  GlossaryParams,
-  HuddleBrief,
-  HuddleParams,
-  ImpactBrief,
-  ImpactParams,
-  JanitorBrief,
-  JanitorParams,
-  NegotiateBrief,
-  OncallBrief,
-  OncallParams,
-  OwnershipBrief,
-  OwnershipParams,
-  PreflightBrief,
-  PreflightParams,
-  PremortemBrief,
-  PremortemParams,
-  StandupBrief,
-  StandupParams,
-  WhyBrief,
-  WhyParams,
-} from "@nimbus-dev/client";
-
-import type { EgressGate } from "./gate.js";
-import type { EgressKind, EgressMeta } from "./preflight.js";
-
 // THE CHOKE POINT.
 //
 // This is the only module in src/ permitted to call `.agentInvoke(` or
@@ -46,38 +5,59 @@ import type { EgressKind, EgressMeta } from "./preflight.js";
 // enforces that. Everything else receives a wrapper from here, with its
 // EgressKind fixed at wiring time.
 
-// Thrown instead of returned because the SCM helper already treats an
-// `undefined` reply as "the agent returned no reply" — a cancelled send would
-// otherwise show the wrong message. A distinguishable error keeps every call
-// site's signature unchanged.
-export class EgressCancelled extends Error {
-  constructor() {
-    super("Nimbus: send cancelled at the pre-flight preview.");
-    this.name = "EgressCancelled";
-  }
-}
+import type {
+  CatchupParams,
+  ChangelogParams,
+  ConflictsParams,
+  DecisionsParams,
+  ExcellenceParams,
+  ExpertParams,
+  GhostParams,
+  GlossaryParams,
+  HuddleParams,
+  ImpactParams,
+  JanitorParams,
+  OncallParams,
+  OwnershipParams,
+  PreflightParams,
+  PremortemParams,
+  StandupParams,
+  WhyParams,
+} from "@nimbus-dev/client";
 
-export function isEgressCancelled(e: unknown): boolean {
-  return e instanceof EgressCancelled;
-}
+import type { EgressGate } from "./gate.js";
+import type { CancellableRunner } from "./gated-client/cancellable-runner.js";
+import { EgressCancelled, GatewayNotConnected } from "./gated-client/errors.js";
+import type {
+  FanOutResult,
+  GatedAgentInvoke,
+  GatedBriefs,
+  GatedFanOut,
+  GatedOncallBrief,
+  GatedPremortem,
+  GatedTeamDayBriefs,
+  GatedWorkflowRun,
+  NegotiateSelfParams,
+  ParticipantBriefs,
+  ProgressRunner,
+  RawAgentInvoker,
+  RawAskStreamer,
+  RawBriefClient,
+  RawFanOutClient,
+  RawOncallClient,
+  RawParticipantBriefClient,
+  RawPremortemClient,
+  RawTeamDayClient,
+  RawWorkflowRunner,
+} from "./gated-client/types.js";
+import type { EgressKind, EgressMeta } from "./preflight.js";
 
-export type GatedAgentInvoke<R> = (
-  input: string,
-  opts: { stream: boolean; agent?: string },
-  meta: EgressMeta,
-  /**
-   * Progress title for the send itself. Shown only after the gate clears, so a
-   * "sending…" notification never appears over the preview that is still asking
-   * whether to send. Omit for a silent send.
-   */
-  progressTitle?: string,
-) => Promise<R>;
-
-/**
- * Runs `body` under a progress indicator. Injected rather than imported so this
- * module stays free of `vscode` and the ordering below stays unit-testable.
- */
-export type ProgressRunner = <R>(title: string, body: () => Promise<R>) => Promise<R>;
+export {
+  type CancellableRunner,
+  cancellableRunnerFrom,
+} from "./gated-client/cancellable-runner.js";
+export { EgressCancelled, GatewayNotConnected, isEgressCancelled } from "./gated-client/errors.js";
+export type * from "./gated-client/types.js";
 
 // The required third argument documents intent: a consumer's *ClientLike shape
 // takes an EgressMeta, and only a wrapper built here has one to pass, so wiring
@@ -91,6 +71,45 @@ export type ProgressRunner = <R>(title: string, body: () => Promise<R>) => Promi
 // test/unit/egress-choke-point.test.ts: extension.ts, the one place holding a
 // real client, is checked for the raw member access, and every other file
 // naming it must be on that test's (honour-system) ALLOWED list.
+/** The preview's verdict: returns once the send may go ahead, throws if it was cancelled. */
+async function passGate(
+  gate: EgressGate,
+  kind: EgressKind,
+  text: string,
+  meta: EgressMeta,
+): Promise<void> {
+  if ((await gate.check(kind, text, meta)) === "cancel") throw new EgressCancelled();
+}
+
+/** The client as it is now — after the preview, so a reconnect during it is honoured. */
+function liveClient<C>(getClient: () => C | undefined): C {
+  const client = getClient();
+  if (client === undefined) throw new GatewayNotConnected();
+  return client;
+}
+
+/**
+ * A prompting brief that resolves its client late. The wire object is
+ * stringified here, so what the preview shows is what is sent.
+ */
+function lazyPrompted<C>(
+  kind: EgressKind,
+  getClient: () => C | undefined,
+  gate: EgressGate,
+  withProgress: ProgressRunner,
+) {
+  return async <B>(
+    wire: unknown,
+    meta: EgressMeta,
+    progressTitle: string,
+    send: (client: C) => Promise<B>,
+  ): Promise<B> => {
+    await passGate(gate, kind, JSON.stringify(wire, null, 2), meta);
+    const client = liveClient(getClient);
+    return withProgress(progressTitle, () => send(client));
+  };
+}
+
 export function gateAgentInvoke<R>(
   raw: (input: string, opts: { stream: boolean; agent?: string }) => Promise<R>,
   gate: EgressGate,
@@ -100,7 +119,7 @@ export function gateAgentInvoke<R>(
   withProgress: ProgressRunner = (_title, body) => body(),
 ): GatedAgentInvoke<R> {
   return async (input, opts, meta, progressTitle) => {
-    if ((await gate.check(kind, input, meta)) === "cancel") throw new EgressCancelled();
+    await passGate(gate, kind, input, meta);
     if (progressTitle === undefined) return raw(input, opts);
     return withProgress(progressTitle, () => raw(input, opts));
   };
@@ -130,14 +149,6 @@ export function gateAskStream<H, O>(
 // egress-choke-point.test.ts allowlist consumer modules (which only ever hold
 // an injected seam) while still catching any new code that reaches for a raw
 // client.
-
-export interface RawAgentInvoker<R> {
-  agentInvoke(input: string, opts: { stream: boolean; agent?: string }): Promise<R>;
-}
-
-export interface RawAskStreamer<H, O> {
-  askStream(input: string, opts?: O): H;
-}
 
 export function gateRawAgentInvoke<R>(
   client: RawAgentInvoker<R>,
@@ -191,14 +202,6 @@ export function gateLazyAskStream<H, O>(
   );
 }
 
-/** No client was left once the gate cleared: the Gateway went away during the preview. */
-export class GatewayNotConnected extends Error {
-  constructor() {
-    super("not connected");
-    this.name = "GatewayNotConnected";
-  }
-}
-
 /**
  * Quick Ask's stream. Unlike the pass-through askStream surfaces above, the
  * EXTENSION chooses this content, so the gate CHECKS — the modal decides — and
@@ -212,10 +215,8 @@ export function gateCheckedAskStream<H, O>(
   kind: EgressKind,
 ): (input: string, opts: O, meta: EgressMeta) => Promise<H> {
   return async (input, opts, meta) => {
-    if ((await gate.check(kind, input, meta)) === "cancel") throw new EgressCancelled();
-    const client = getClient();
-    if (client === undefined) throw new GatewayNotConnected();
-    return client.askStream(input, opts);
+    await passGate(gate, kind, input, meta);
+    return liveClient(getClient).askStream(input, opts);
   };
 }
 
@@ -231,35 +232,6 @@ export function gateCheckedAskStream<H, O>(
 // egress-choke-point.test.ts allowlist consumers that only ever hold the
 // injected GatedBriefs seam.
 
-export interface RawBriefClient {
-  agentsWhy(p: WhyParams, o?: { timeoutMs?: number }): Promise<WhyBrief>;
-  agentsGhost(p: GhostParams, o?: { timeoutMs?: number }): Promise<GhostBrief>;
-  agentsConflicts(p: ConflictsParams, o?: { timeoutMs?: number }): Promise<ConflictBrief>;
-  agentsHuddle(p?: HuddleParams, o?: { timeoutMs?: number }): Promise<HuddleBrief>;
-  agentsJanitor(p: JanitorParams, o?: { timeoutMs?: number }): Promise<JanitorBrief>;
-  agentsPreflight(p: PreflightParams, o?: { timeoutMs?: number }): Promise<PreflightBrief>;
-  agentsOwnership(p: OwnershipParams, o?: { timeoutMs?: number }): Promise<OwnershipBrief>;
-  agentsDecisions(p: DecisionsParams, o?: { timeoutMs?: number }): Promise<DecisionsBrief>;
-  agentsGlossary(p: GlossaryParams, o?: { timeoutMs?: number }): Promise<GlossaryBrief>;
-  agentsChangelog(p: ChangelogParams, o?: { timeoutMs?: number }): Promise<ChangelogBrief>;
-}
-
-/** A brief call that has already passed the gate. Throws EgressCancelled if not. */
-export type GatedBrief<P, B> = (p: P, meta: EgressMeta, progressTitle: string) => Promise<B>;
-
-export interface GatedBriefs {
-  why: GatedBrief<WhyParams, WhyBrief>;
-  ghost: GatedBrief<GhostParams, GhostBrief>;
-  conflicts: GatedBrief<ConflictsParams, ConflictBrief>;
-  huddle: GatedBrief<HuddleParams, HuddleBrief>;
-  janitor: GatedBrief<JanitorParams, JanitorBrief>;
-  preflight: GatedBrief<PreflightParams, PreflightBrief>;
-  ownership: GatedBrief<OwnershipParams, OwnershipBrief>;
-  decisions: GatedBrief<DecisionsParams, DecisionsBrief>;
-  glossary: GatedBrief<GlossaryParams, GlossaryBrief>;
-  changelog: GatedBrief<ChangelogParams, ChangelogBrief>;
-}
-
 export function gateRawBriefs(
   client: RawBriefClient,
   gate: EgressGate,
@@ -273,9 +245,7 @@ export function gateRawBriefs(
     meta: EgressMeta,
     progressTitle: string,
   ): Promise<B> => {
-    if ((await gate.check("brief", JSON.stringify(p, null, 2), meta)) === "cancel") {
-      throw new EgressCancelled();
-    }
+    await passGate(gate, "brief", JSON.stringify(p, null, 2), meta);
     return withProgress(progressTitle, () => call(p));
   };
 
@@ -312,24 +282,12 @@ export function gateRawBriefs(
 // run started and then cancelled has already reached the model, and (because
 // cancellation lands at the next step boundary) cannot be stopped mid-step.
 
-export interface RawWorkflowRunner<P, H> {
-  workflowRunStream(params: P): H;
-}
-
-/** A workflow run that has passed the gate. Throws EgressCancelled if not. */
-export type GatedWorkflowRun<P, H> = (
-  params: P,
-  /** The rendered manifest — what the pre-flight modal shows. */
-  manifest: string,
-  meta: EgressMeta,
-) => Promise<H>;
-
 export function gateRawWorkflowRun<P, H>(
   client: RawWorkflowRunner<P, H>,
   gate: EgressGate,
 ): GatedWorkflowRun<P, H> {
   return async (params, manifest, meta) => {
-    if ((await gate.check("workflow", manifest, meta)) === "cancel") throw new EgressCancelled();
+    await passGate(gate, "workflow", manifest, meta);
     return client.workflowRunStream(params);
   };
 }
@@ -346,29 +304,8 @@ export function gateRawWorkflowRun<P, H>(
 // gate behaviour, each named for what it does, and neither reachable by passing
 // the wrong argument to the other.
 
-export interface RawParticipantBriefClient {
-  agentsCatchup(p?: CatchupParams, o?: { timeoutMs?: number }): Promise<CatchupBrief>;
-  agentsExpert(p: ExpertParams, o?: { timeoutMs?: number }): Promise<ExpertBrief>;
-  agentsImpact(p: ImpactParams, o?: { timeoutMs?: number }): Promise<ImpactBrief>;
-  agentsOncall(p?: OncallParams, o?: { timeoutMs?: number }): Promise<OncallBrief>;
-  agentsStandup(p?: StandupParams, o?: { timeoutMs?: number }): Promise<StandupBrief>;
-  agentsExcellence(p?: ExcellenceParams, o?: { timeoutMs?: number }): Promise<ExcellenceBrief>;
-}
-
 /** The palette's wait for the same three briefs: they can take a model's time. */
 export const PARTICIPANT_DAY_TIMEOUT_MS = 120_000;
-
-/** No progressTitle: the chat turn already renders its own progress. */
-export type ParticipantBrief<P, B> = (p: P, meta: EgressMeta) => Promise<B>;
-
-export interface ParticipantBriefs {
-  catchup: ParticipantBrief<CatchupParams, CatchupBrief>;
-  expert: ParticipantBrief<ExpertParams, ExpertBrief>;
-  impact: ParticipantBrief<ImpactParams, ImpactBrief>;
-  oncall: ParticipantBrief<OncallParams, OncallBrief>;
-  standup: ParticipantBrief<StandupParams, StandupBrief>;
-  excellence: ParticipantBrief<ExcellenceParams, ExcellenceBrief>;
-}
 
 export function gateRawParticipantBriefs(
   client: RawParticipantBriefClient,
@@ -421,29 +358,15 @@ export function gateRawParticipantBriefs(
 
 export const PREMORTEM_TIMEOUT_MS = 120_000;
 
-export interface RawPremortemClient {
-  agentsPremortem(p: PremortemParams, o?: { timeoutMs?: number }): Promise<PremortemBrief>;
-}
-
-export type GatedPremortem = (
-  epicRef: string,
-  meta: EgressMeta,
-  progressTitle: string,
-) => Promise<PremortemBrief>;
-
 export function gatePremortem(
   getClient: () => RawPremortemClient | undefined,
   gate: EgressGate,
   withProgress: ProgressRunner = (_title, body) => body(),
 ): GatedPremortem {
+  const run = lazyPrompted("premortem", getClient, gate, withProgress);
   return async (epicRef, meta, progressTitle) => {
     const params: PremortemParams = { epicRef };
-    if ((await gate.check("premortem", JSON.stringify(params, null, 2), meta)) === "cancel") {
-      throw new EgressCancelled();
-    }
-    const client = getClient();
-    if (client === undefined) throw new GatewayNotConnected();
-    return withProgress(progressTitle, () =>
+    return run(params, meta, progressTitle, (client) =>
       client.agentsPremortem(params, { timeoutMs: PREMORTEM_TIMEOUT_MS }),
     );
   };
@@ -458,31 +381,16 @@ export function gatePremortem(
 
 export const ONCALL_TIMEOUT_MS = 120_000;
 
-export interface RawOncallClient {
-  agentsOncall(p?: OncallParams, o?: { timeoutMs?: number }): Promise<OncallBrief>;
-}
-
-export type GatedOncallBrief = (
-  params: OncallParams,
-  meta: EgressMeta,
-  progressTitle: string,
-) => Promise<OncallBrief>;
-
 export function gateOncallBrief(
   getClient: () => RawOncallClient | undefined,
   gate: EgressGate,
   withProgress: ProgressRunner = (_title, body) => body(),
 ): GatedOncallBrief {
-  return async (params, meta, progressTitle) => {
-    if ((await gate.check("brief", JSON.stringify(params, null, 2), meta)) === "cancel") {
-      throw new EgressCancelled();
-    }
-    const client = getClient();
-    if (client === undefined) throw new GatewayNotConnected();
-    return withProgress(progressTitle, () =>
+  const run = lazyPrompted("brief", getClient, gate, withProgress);
+  return async (params, meta, progressTitle) =>
+    run(params, meta, progressTitle, (client) =>
       client.agentsOncall(params, { timeoutMs: ONCALL_TIMEOUT_MS }),
     );
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -496,39 +404,12 @@ export function gateOncallBrief(
 
 export const TEAM_DAY_TIMEOUT_MS = 120_000;
 
-/** The contribution record's params as this extension may send them. */
-export type NegotiateSelfParams = { readonly sinceMs?: number };
-
-export interface RawTeamDayClient {
-  agentsStandup(p?: StandupParams, o?: { timeoutMs?: number }): Promise<StandupBrief>;
-  agentsNegotiate(p?: NegotiateSelfParams, o?: { timeoutMs?: number }): Promise<NegotiateBrief>;
-  agentsExcellence(p?: ExcellenceParams, o?: { timeoutMs?: number }): Promise<ExcellenceBrief>;
-}
-
-export interface GatedTeamDayBriefs {
-  standup: GatedBrief<StandupParams, StandupBrief>;
-  negotiate: GatedBrief<NegotiateSelfParams, NegotiateBrief>;
-  excellence: GatedBrief<ExcellenceParams, ExcellenceBrief>;
-}
-
 export function gateTeamDayBriefs(
   getClient: () => RawTeamDayClient | undefined,
   gate: EgressGate,
   withProgress: ProgressRunner = (_title, body) => body(),
 ): GatedTeamDayBriefs {
-  async function run<W, B>(
-    wire: W,
-    meta: EgressMeta,
-    progressTitle: string,
-    send: (client: RawTeamDayClient) => Promise<B>,
-  ): Promise<B> {
-    if ((await gate.check("brief", JSON.stringify(wire, null, 2), meta)) === "cancel") {
-      throw new EgressCancelled();
-    }
-    const client = getClient();
-    if (client === undefined) throw new GatewayNotConnected();
-    return withProgress(progressTitle, () => send(client));
-  }
+  const run = lazyPrompted("brief", getClient, gate, withProgress);
   const options = { timeoutMs: TEAM_DAY_TIMEOUT_MS };
   return {
     standup: (p, meta, title) => {
@@ -565,29 +446,6 @@ export function gateTeamDayBriefs(
 
 export const FAN_OUT_TIMEOUT_MS = 120_000;
 
-export type FanOutResult =
-  | { agent: string | undefined; ok: true; value: unknown; ms: number }
-  | { agent: string | undefined; ok: false; error: unknown; ms: number };
-
-export interface RawFanOutClient {
-  agentInvoke(
-    input: string,
-    opts: { stream: boolean; agent?: string; timeoutMs?: number },
-  ): Promise<unknown>;
-}
-
-export type CancellableRunner = <R>(
-  title: string,
-  body: (cancelled: () => boolean) => Promise<R>,
-) => Promise<R | "cancelled">;
-
-export type GatedFanOut = (
-  input: string,
-  agents: readonly (string | undefined)[],
-  meta: EgressMeta,
-  progressTitle: string,
-) => Promise<FanOutResult[] | "cancelled">;
-
 export function gateRawFanOut(
   getClient: () => RawFanOutClient | undefined,
   gate: EgressGate,
@@ -595,9 +453,8 @@ export function gateRawFanOut(
   now: () => number,
 ): GatedFanOut {
   return async (input, agents, meta, progressTitle) => {
-    if ((await gate.check("compare", input, meta)) === "cancel") throw new EgressCancelled();
-    const client = getClient();
-    if (client === undefined) throw new GatewayNotConnected();
+    await passGate(gate, "compare", input, meta);
+    const client = liveClient(getClient);
     return run(progressTitle, () =>
       Promise.all(
         agents.map(async (agent): Promise<FanOutResult> => {
@@ -616,45 +473,4 @@ export function gateRawFanOut(
       ),
     );
   };
-}
-
-/**
- * A {@link CancellableRunner} over a progress runner that hands the body a
- * cancellation token: a cancel resolves `"cancelled"` at once, the body's later
- * settlement is ignored, and the listener is disposed either way.
- */
-export function cancellableRunnerFrom(
-  runWithToken: <R>(
-    title: string,
-    body: (token: { onCancellationRequested(cb: () => void): { dispose(): void } }) => Promise<R>,
-  ) => Promise<R>,
-): CancellableRunner {
-  return <R>(title: string, body: (cancelled: () => boolean) => Promise<R>) =>
-    runWithToken<R | "cancelled">(
-      title,
-      (token) =>
-        new Promise<R | "cancelled">((resolve, reject) => {
-          let done = false;
-          const sub = token.onCancellationRequested(() => {
-            if (done) return;
-            done = true;
-            sub.dispose();
-            resolve("cancelled");
-          });
-          body(() => done).then(
-            (v) => {
-              if (done) return;
-              done = true;
-              sub.dispose();
-              resolve(v);
-            },
-            (e: unknown) => {
-              if (done) return;
-              done = true;
-              sub.dispose();
-              reject(e);
-            },
-          );
-        }),
-    );
 }
