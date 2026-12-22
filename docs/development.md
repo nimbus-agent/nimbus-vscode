@@ -491,6 +491,16 @@ incidents. It found and fixed seven defects:
   (valid) and on a copy with one character changed (not valid); a received
   share, which needs a paired peer. The owner's real Gateway had none on
   record either (2026-12-21).
+- **Share a Session… and record-tab proposals.** Not yet driven in a real
+  editor: both need Gateway 12.13.0, and the demo refuses shares. The UI suite
+  drives *Share a Session…* against the fake (approve and cancel, keep only).
+  To check by hand: a share saved to a file, and *Reveal in File Explorer*; a
+  recipe saved as YAML; *Show full preview*'s tab and second prompt; the
+  modal left open past 120 s (*Not shared.*, nothing answered); a Sessions
+  row's entry; the share then opening in *Show My Shares* and passing *Verify a
+  Share File* — the shares checks above that waited on a share on record; and
+  the record tab of an incident with stored, derived and unavailable
+  proposals, before and after `nimbus incident remediate`.
 - **Browsing extensions.** Driven against the demo Gateway on 2026-12-21:
   *Search Nimbus Extensions…* asks for a query, offers the two places with
   their egress sentences, then says *Extensions are not available on a demo

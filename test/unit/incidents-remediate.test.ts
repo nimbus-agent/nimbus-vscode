@@ -28,3 +28,20 @@ describe("remediationMarkdown", () => {
     expect(md).toContain("This record's id is not in the expected form");
   });
 });
+
+describe("remediationMarkdown beside the proposals section", () => {
+  it("points at the prp_ ids shown above instead of a number", () => {
+    const md = remediationMarkdown(ID, false, true);
+    expect(md).not.toContain("works them out");
+    expect(md).not.toContain("replacing N");
+    expect(md).toContain("--pick");
+    expect(md).toContain("the proposal's prp_ id shown above");
+    expect(md).toContain("stores them and lets you pick one when you run this");
+    expect(md).toContain(`\`\`\`sh\nnimbus incident remediate ${ID}\n\`\`\``);
+  });
+
+  it("leaves today's text alone without proposals", () => {
+    expect(remediationMarkdown(ID)).toBe(remediationMarkdown(ID, false, false));
+    expect(remediationMarkdown(ID)).toContain("works them out");
+  });
+});

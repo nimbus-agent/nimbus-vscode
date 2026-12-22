@@ -12,8 +12,8 @@ import type {
 /**
  * The incident reads the editor uses, as a structural seam. All five read the
  * Gateway's local state and reach no model, so they sit outside the gate.
- * The proposals method is deliberately absent (owner ruling; see the spec): never expose it,
- * nor the advisory switch, which stays at the terminal.
+ * The proposals read lives in its own seam, `proposals-client.ts`, which only `commands.ts`
+ * imports; the advisory switch is never exposed, and stays at the terminal.
  */
 export interface IncidentsClientLike {
   incidentList(p?: IncidentListParams): Promise<IncidentListResult>;

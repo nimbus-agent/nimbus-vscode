@@ -22,10 +22,12 @@ describe("manifest: signed shares", () => {
       expect(menu("commandPalette").find((p) => p.command === id)?.when).not.toBe("false");
   });
 
-  it("the Sessions title menu, and no row entry", () => {
+  it("the Sessions title menu; only Share a Session… on a row", () => {
     expect(
-      menu("view/item/context").find((m) => m.command.startsWith("nimbus.share")),
-    ).toBeUndefined();
+      menu("view/item/context")
+        .filter((m) => m.command.startsWith("nimbus.share"))
+        .map((m) => m.command),
+    ).toEqual(["nimbus.shareSession"]);
     for (const id of ["nimbus.showShares", "nimbus.showShareInbox"]) {
       const m = menu("view/title").find((x) => x.command === id);
       expect(m?.when).toBe("view == nimbus.sessionsView");
@@ -41,5 +43,18 @@ describe("manifest: signed shares", () => {
     expect(menu("editor/context").find((m) => m.command === "nimbus.verifyShareFile")?.when).toBe(
       when,
     );
+  });
+
+  it("Share a Session… from the palette while connected, and on a session row", () => {
+    const title = (contributes.commands ?? []).find((c) => c.command === "nimbus.shareSession");
+    expect(title?.title).toBe("Share a Session…");
+    expect(menu("commandPalette").find((p) => p.command === "nimbus.shareSession")?.when).toBe(
+      "nimbus.connected",
+    );
+    expect(menu("view/item/context").find((m) => m.command === "nimbus.shareSession")).toEqual({
+      command: "nimbus.shareSession",
+      when: "view == nimbus.sessionsView && viewItem =~ /^nimbusSession/",
+      group: "2_share@1",
+    });
   });
 });

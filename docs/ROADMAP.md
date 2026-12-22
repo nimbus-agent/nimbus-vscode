@@ -115,7 +115,7 @@ otherwise switch to.
 | DORA metrics | `nimbus metrics dora` | ✅ `@nimbus /deploys` |
 | Who is on call; the shift handoff | `nimbus oncall` | ✅ the status-bar chip, *Show Who Is On Call*, *Show On-call Handoff* |
 | The `oncall` agent's brief | `nimbus oncall` | ✅ *On-call brief* (palette, Agents view, a PagerDuty row of *Incidents*), behind the pre-flight gate |
-| Incident records and timelines | `nimbus incident` | ✅ the *Incidents* view and its record, timeline and findings tabs, read-only; remediation is the `nimbus incident remediate …` command to copy, never run (listing proposals without storing them is a [Gateway ask](#gateway-asks)) |
+| Incident records and timelines | `nimbus incident` | ✅ the *Incidents* view and its record, timeline and findings tabs, read-only; on Gateway 12.13.0 or later the record tab lists the remediation proposals, read without storing them; acting on one is the `nimbus incident remediate …` command to copy, never run |
 | Incident debt; whether advisory mode is on | `nimbus incident debt`, `nimbus incident advisory status` | ✅ *Show Incident Debt…*; the *Incidents* view's advisory row and the tabs' sentence; switching advisory stays at the terminal |
 
 ### Trust and activity
@@ -278,7 +278,6 @@ which owns the width of the client surface.
 | A typed `briefing.ready` subscriber (the Gateway emits the event; the client's only typed event subscriber is `subscribeEgressAppended`), so a briefing tab or chip could learn of a new run without polling | *Show Morning Briefing* |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
 | A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
-| A typed `share.approvalRequest`, and an editor-safe way to answer it, with the redacted share it asks about | Creating a share from the editor |
 | A conditional `workflow.save` (an expected `updated_at`), so a save cannot overwrite an edit made between the editor's read and its write | *Save Workflow from This Editor* (today: read again just before saving) |
 | A `workflow.save` that can keep the existing schedule, for a connection allowed to save but not to schedule | *Save Workflow from This Editor* (today: a save removes the schedule, and the modal says so) |
 
@@ -289,14 +288,13 @@ listed, the per-call timeout on `agentInvoke` / `askStream` included.
 
 | Ask | For |
 | --- | --- |
-| A share consent something can answer: on 12.7.4 neither the CLI nor the desktop app listens for `share.approvalRequest`, so `nimbus share create` waits out the 120 s owner prompt and is rejected; plus a connection-kind gate on `share.approvalRespond`, and `--out` resolved against the caller's directory rather than the Gateway's | Creating a share at all, then from the editor |
 | The `why` brief's `driver` and `downstream` lanes (counts are enough) on a model-free read, as `agents.whyPeek` already is | [The rest of the `why` lens](#an-ask-of-the-gateway) |
 | `commandLine` returned from a connector status call | [An MCP connector's command line](#an-ask-of-the-gateway) |
 | Pre-review before the pull request is indexed (today the PR must be open and synced) | *Pre-review Your Branch's Pull Request* |
 | A secret scan scoped to a repository or path (today: a source, or everything) | *Scan the Index for Secrets…* |
 | A secret scan that acknowledges before it finishes, so it can be cancelled (12.7.4 runs it synchronously, and the Gateway serves nothing else meanwhile) | *Scan the Index for Secrets…* |
 | Each code finding's absolute line in the scan result (the editor can only land on the indexed excerpt's start) | *Go to Secret Finding…* |
-| A read that lists an incident's remediation proposals **without storing them** (`incident.proposals` stores each row as it lists it, so the editor does not call it) | *Incidents* record tab |
+| A derived remediation proposal carrying its reversibility: a proposal listed without storing it (12.13.0) has no reversibility, condition or irreversible reason, so the record tab can say only what a stored one would | *Incidents* record tab |
 | An event when an on-call rotation or an incident record changes, so the chip and the Incidents view need not poll (5 minutes today) | The chip, *Incidents* |
 | A reply that would pass the 1 MiB frame limit answered with an error for that call instead (seen 2026-12-15: one `egressList` of 5,000 rows took Audit, Sessions, Incidents and the catalog down together). Not a client fix: the wire spec (`framing.md` §6–§7, nimbus-sdk) says a frame **MUST NOT** pass 1 MiB and that a reader seeing one MUST treat the stream as dead, so a sender cannot resynchronise it; only the sender knows which call an oversized reply belongs to. The editor keeps its reads small meanwhile (500 egress rows) | Every view |
 | The filesystem connector removing an item when its file is deleted (seen 2026-12-14: a removed file's item stayed in the index) | *Scan the Index for Secrets…* |
