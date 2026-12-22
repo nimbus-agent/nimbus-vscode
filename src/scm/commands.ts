@@ -1,4 +1,4 @@
-import { reportCommandFailure } from "../command-failure.js";
+import { containCommand } from "../command-failure.js";
 import { oneShotInvokeOptions, replyOrNotify } from "../quick-ask.js";
 import { generateCommitMessage } from "./commands/commit.js";
 import type { ScmCommandDeps, ScmSend } from "./commands/deps.js";
@@ -47,28 +47,11 @@ export function createScmCommands(deps: ScmCommandDeps): {
 } {
   const invoke = scmSend(deps);
 
-  // Runs a handler body under one shared try/catch so a throw anywhere inside
-  // it — including repo/client resolution, which call injected deps whose
-  // types don't forbid throwing — is reported the same way collectDiff and
-  // send failures already are, instead of escaping as an unhandled rejection.
-  const contain =
-    <A extends unknown[]>(
-      internalName: string,
-      humanName: string,
-      body: (...a: A) => Promise<void>,
-    ) =>
-    async (...a: A): Promise<void> => {
-      try {
-        await body(...a);
-      } catch (e) {
-        reportCommandFailure(e, {
-          internalName,
-          humanName,
-          window: deps.window,
-          log: deps.log,
-        });
-      }
-    };
+  const contain = <A extends unknown[]>(
+    internalName: string,
+    humanName: string,
+    body: (...a: A) => Promise<void>,
+  ) => containCommand({ internalName, humanName, window: deps.window, log: deps.log }, body);
 
   return {
     generateCommitMessage: contain("generateCommitMessage", "commit message", () =>

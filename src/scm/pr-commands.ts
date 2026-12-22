@@ -145,230 +145,259 @@ function egressMeta(g: Gathered, branch: string, base: string) {
   };
 }
 
+type Planned = { mode: HandOff; notes: string[] };
+
+function copyOnly(notes: string[] = []): Planned {
+  return { mode: { kind: "copy" }, notes };
+}
+
+// Decided before the request is sent, from the branch being drafted: a
+// checkout while the model works must not retarget the link.
+function handOff(
+  deps: PrCommandDeps,
+  repo: GitRepositoryLike,
+  branch: string,
+  base: BaseCandidate,
+): Planned {
+  const pr = openPr(deps.branchState(), repo.rootPath, branch);
+  if (pr !== undefined) return { mode: pr, notes: [] };
+  const upstream = repo.upstream();
+  if (upstream === undefined) return copyOnly([PUSH_FIRST]);
+  const hosts = deps.forgeHosts();
+  const baseForge = forgeOf(repo, base.remote, hosts);
+  const headForge = forgeOf(repo, upstream.remote, hosts);
+  if (baseForge === undefined || headForge === undefined) return copyOnly();
+  const baseSide = { forge: baseForge, branch: base.name };
+  const headSide = { forge: headForge, branch: upstream.name };
+  // A probe with a placeholder title: does this pair produce a link at all?
+  if (prCompareUrl({ base: baseSide, head: headSide, title: "x" }) === undefined) {
+    return copyOnly();
+  }
+  const service = baseForge.service;
+  return {
+    mode: {
+      kind: "compare",
+      label: `Copy and open on ${forgeLabel(service)}`,
+      base: baseSide,
+      head: headSide,
+      titleInUrl: service !== "bitbucket",
+    },
+    notes: service === "gitlab" ? [GITLAB_TARGET] : [],
+  };
+}
+
+async function act(
+  deps: PrCommandDeps,
+  mode: HandOff,
+  read: () => string,
+  branch: string,
+): Promise<void> {
+  const draft: Draft | undefined = splitDraft(read(), branch);
+  if (draft === undefined) {
+    void deps.window.showWarningMessage("Nimbus: the draft is empty.");
+    return;
+  }
+  let url: string | undefined;
+  let text = draftText(draft);
+  if (mode.kind === "pr") {
+    url = mode.url;
+  } else if (mode.kind === "compare") {
+    url = prCompareUrl({ base: mode.base, head: mode.head, title: draft.title })?.url;
+    if (url !== undefined && mode.titleInUrl && draft.body !== "") text = draft.body;
+  }
+  await deps.copy(text);
+  if (url === undefined) return;
+  if (!(await deps.openExternal(url))) {
+    // The page that would have carried the title never opened.
+    await deps.copy(draftText(draft));
+    void deps.window.showWarningMessage(
+      "Nimbus: the draft is on the clipboard, but the browser could not be opened.",
+    );
+  }
+}
+
+/** Opens the draft, then offers the hand-off fixed before the request. */
+async function present(
+  deps: PrCommandDeps,
+  reply: string,
+  branch: string,
+  mode: HandOff,
+  notes: readonly string[],
+): Promise<void> {
+  const draft = splitDraft(reply, branch) ?? { title: reply, body: "" };
+  const read = await deps.openUntitled({ fileName: PR_BUFFER_NAME, content: draftText(draft) });
+  if (read === undefined) return;
+  const message = ["Nimbus: drafted — edit the description, then hand it off.", ...notes].join(" ");
+  const label = mode.kind === "copy" ? "Copy" : mode.label;
+  const clicked = await deps.window.showInformationMessage(message, {}, label);
+  if (clicked !== label) return;
+  await act(deps, mode, read, branch);
+}
+
+async function candidates(repo: GitRepositoryLike, current: string): Promise<BaseCandidate[]> {
+  const upstream = repo.upstream();
+  // One read per remote, independent of each other; Promise.all keeps the
+  // remotes in the order the repository lists them.
+  const remotes = await Promise.all(
+    repo.remotes().map(async (r) => ({
+      remote: r.name,
+      branches: await repo.remoteBranches(r.name),
+    })),
+  );
+  const input = { remotes, current, ...(upstream === undefined ? {} : { upstream }) };
+  // Local branches only when no remote one is left once the branch's own
+  // upstream is excluded — a fresh repo may have pushed nothing else.
+  const remote = baseCandidates({ ...input, local: [] });
+  return remote.length > 0
+    ? remote
+    : baseCandidates({ ...input, local: await repo.localBranches() });
+}
+
+async function pickBase(
+  deps: PrCommandDeps,
+  repo: GitRepositoryLike,
+  current: string,
+  branch: string,
+): Promise<BaseCandidate | undefined> {
+  const cands = await candidates(repo, current);
+  if (cands.length === 0) {
+    void deps.window.showErrorMessage("Nimbus: no branch to compare against.");
+    return undefined;
+  }
+  if (cands.length === 1) return cands[0];
+  const first = preselect(cands, repo.upstream()?.remote);
+  const ordered = first === undefined ? cands : [first, ...cands.filter((c) => c !== first)];
+  const picked = await deps.window.showQuickPick(
+    ordered.map((c) => ({ label: c.label, cand: c })),
+    { placeHolder: `Compare ${branch} against…` },
+  );
+  return picked?.cand;
+}
+
+/** The branch's diff, commits and template; undefined once a message was shown. */
+async function gather(
+  deps: PrCommandDeps,
+  repo: GitRepositoryLike,
+  mergeBase: string,
+  branch: string,
+  base: string,
+): Promise<Gathered | undefined> {
+  const commits = commitWindow(await repo.rangeLog(mergeBase, PR_COMMITS_MAX + 1), mergeBase);
+  const collected = await collectDiff(
+    { list: () => repo.rangeFiles(mergeBase), diff: (p) => repo.rangeFileDiff(mergeBase, p) },
+    deps.skipSecretFiles(),
+  );
+  if (collected.empty) {
+    void deps.window.showInformationMessage(
+      `Nimbus: ${branch} changes no files relative to ${base}.`,
+      {},
+    );
+    return undefined;
+  }
+  if (collected.reviewed.length === 0) {
+    const detail = NOTHING_TO_DESCRIBE[selectNothingReviewableReason(collected)];
+    void deps.window.showErrorMessage(`Nimbus: nothing to describe — ${detail}.`);
+    return undefined;
+  }
+  const template = await findTemplate(deps.templateFs, repo.rootPath);
+  const uncommitted = repo.changedPathsNow().length > 0 || repo.stagedPathsNow().length > 0;
+  return { collected, commits, template, uncommitted };
+}
+
+/** The repository to draft for, the send, and its branch; undefined once a message was shown. */
+async function target(deps: PrCommandDeps, arg: unknown) {
+  const root = scmRoot(arg);
+  const file = deps.activeFile();
+  const repo = await resolveRepository(deps, {
+    ...(root === undefined ? {} : { root }),
+    ...(file === undefined ? {} : { file }),
+  });
+  if (repo === undefined) return undefined;
+  const send = deps.invoke();
+  if (send === undefined) {
+    void deps.window.showErrorMessage("Nimbus: not connected to Gateway.");
+    return undefined;
+  }
+  const rawBranch = repo.branch();
+  if (rawBranch === undefined) {
+    void deps.window.showErrorMessage("Nimbus: check out a branch to draft its pull request.");
+    return undefined;
+  }
+  return { repo, send, rawBranch };
+}
+
+/** The base picked and where the branch left it; undefined when there is nothing to draft. */
+async function range(
+  deps: PrCommandDeps,
+  repo: GitRepositoryLike,
+  rawBranch: string,
+  head: string | undefined,
+) {
+  const branch = headerSafe(rawBranch);
+  const chosen = await pickBase(deps, repo, rawBranch, branch);
+  if (chosen === undefined) return undefined;
+  const base = headerSafe(chosen.label);
+  const mergeBase = await repo.mergeBase(chosen.ref);
+  if (mergeBase === undefined) {
+    void deps.window.showErrorMessage(`Nimbus: ${branch} shares no history with ${base}.`);
+    return undefined;
+  }
+  if (mergeBase === head) {
+    void deps.window.showInformationMessage(
+      `Nimbus: ${branch} has no commits ahead of ${base}.`,
+      {},
+    );
+    return undefined;
+  }
+  return { branch, base, chosen, mergeBase };
+}
+
+async function draftPr(deps: PrCommandDeps, arg: unknown): Promise<void> {
+  const to = await target(deps, arg);
+  if (to === undefined) return;
+  const { repo, send, rawBranch } = to;
+  // Every range read is against the live HEAD; this pins which one.
+  const head = repo.headCommit();
+  const drafted = await range(deps, repo, rawBranch, head);
+  if (drafted === undefined) return;
+  const { branch, base, chosen, mergeBase } = drafted;
+  const g = await gather(deps, repo, mergeBase, branch, base);
+  if (g === undefined) return;
+  if (repo.headCommit() !== head || repo.branch() !== rawBranch) {
+    void deps.window.showErrorMessage(HEAD_MOVED);
+    return;
+  }
+  warnCollectedOmissions(deps.window, g.collected);
+  const { mode, notes } = handOff(deps, repo, rawBranch, chosen);
+  const prompt = buildPrDescriptionPrompt({
+    branch,
+    base,
+    diffBlock: g.collected.block,
+    commits: g.commits,
+    ...(g.template === undefined ? {} : { template: g.template.text }),
+  });
+  deps.log.debug(`Draft PR Description: sending ${prompt.length} chars`);
+  const reply = replyOrNotify(
+    await send(
+      prompt,
+      oneShotInvokeOptions(deps.agent()),
+      egressMeta(g, branch, base),
+      "Nimbus: drafting the pull-request description…",
+    ),
+    deps.window,
+  );
+  if (reply === undefined) return;
+  if (g.uncommitted) notes.push(UNCOMMITTED_NOTE);
+  await present(deps, reply, rawBranch, mode, notes);
+}
+
 export function createPrCommands(deps: PrCommandDeps): {
   draftPrDescription(arg?: unknown): Promise<void>;
 } {
-  const copyOnly = (notes: string[] = []): { mode: HandOff; notes: string[] } => ({
-    mode: { kind: "copy" },
-    notes,
-  });
-
-  // Decided before the request is sent, from the branch being drafted: a
-  // checkout while the model works must not retarget the link.
-  const handOff = (
-    repo: GitRepositoryLike,
-    branch: string,
-    base: BaseCandidate,
-  ): { mode: HandOff; notes: string[] } => {
-    const pr = openPr(deps.branchState(), repo.rootPath, branch);
-    if (pr !== undefined) return { mode: pr, notes: [] };
-    const upstream = repo.upstream();
-    if (upstream === undefined) return copyOnly([PUSH_FIRST]);
-    const hosts = deps.forgeHosts();
-    const baseForge = forgeOf(repo, base.remote, hosts);
-    const headForge = forgeOf(repo, upstream.remote, hosts);
-    if (baseForge === undefined || headForge === undefined) return copyOnly();
-    const baseSide = { forge: baseForge, branch: base.name };
-    const headSide = { forge: headForge, branch: upstream.name };
-    // A probe with a placeholder title: does this pair produce a link at all?
-    if (prCompareUrl({ base: baseSide, head: headSide, title: "x" }) === undefined) {
-      return copyOnly();
-    }
-    const service = baseForge.service;
-    return {
-      mode: {
-        kind: "compare",
-        label: `Copy and open on ${forgeLabel(service)}`,
-        base: baseSide,
-        head: headSide,
-        titleInUrl: service !== "bitbucket",
-      },
-      notes: service === "gitlab" ? [GITLAB_TARGET] : [],
-    };
-  };
-
-  const act = async (mode: HandOff, read: () => string, branch: string): Promise<void> => {
-    const draft: Draft | undefined = splitDraft(read(), branch);
-    if (draft === undefined) {
-      void deps.window.showWarningMessage("Nimbus: the draft is empty.");
-      return;
-    }
-    let url: string | undefined;
-    let text = draftText(draft);
-    if (mode.kind === "pr") {
-      url = mode.url;
-    } else if (mode.kind === "compare") {
-      url = prCompareUrl({ base: mode.base, head: mode.head, title: draft.title })?.url;
-      if (url !== undefined && mode.titleInUrl && draft.body !== "") text = draft.body;
-    }
-    await deps.copy(text);
-    if (url === undefined) return;
-    if (!(await deps.openExternal(url))) {
-      // The page that would have carried the title never opened.
-      await deps.copy(draftText(draft));
-      void deps.window.showWarningMessage(
-        "Nimbus: the draft is on the clipboard, but the browser could not be opened.",
-      );
-    }
-  };
-
-  /** Opens the draft, then offers the hand-off fixed before the request. */
-  const present = async (
-    reply: string,
-    branch: string,
-    mode: HandOff,
-    notes: readonly string[],
-  ): Promise<void> => {
-    const draft = splitDraft(reply, branch) ?? { title: reply, body: "" };
-    const read = await deps.openUntitled({ fileName: PR_BUFFER_NAME, content: draftText(draft) });
-    if (read === undefined) return;
-    const message = ["Nimbus: drafted — edit the description, then hand it off.", ...notes].join(
-      " ",
-    );
-    const label = mode.kind === "copy" ? "Copy" : mode.label;
-    const clicked = await deps.window.showInformationMessage(message, {}, label);
-    if (clicked !== label) return;
-    await act(mode, read, branch);
-  };
-
-  const candidates = async (repo: GitRepositoryLike, current: string): Promise<BaseCandidate[]> => {
-    const upstream = repo.upstream();
-    // One read per remote, independent of each other; Promise.all keeps the
-    // remotes in the order the repository lists them.
-    const remotes = await Promise.all(
-      repo.remotes().map(async (r) => ({
-        remote: r.name,
-        branches: await repo.remoteBranches(r.name),
-      })),
-    );
-    const input = { remotes, current, ...(upstream === undefined ? {} : { upstream }) };
-    // Local branches only when no remote one is left once the branch's own
-    // upstream is excluded — a fresh repo may have pushed nothing else.
-    const remote = baseCandidates({ ...input, local: [] });
-    return remote.length > 0
-      ? remote
-      : baseCandidates({ ...input, local: await repo.localBranches() });
-  };
-
-  const pickBase = async (
-    repo: GitRepositoryLike,
-    current: string,
-    branch: string,
-  ): Promise<BaseCandidate | undefined> => {
-    const cands = await candidates(repo, current);
-    if (cands.length === 0) {
-      void deps.window.showErrorMessage("Nimbus: no branch to compare against.");
-      return undefined;
-    }
-    if (cands.length === 1) return cands[0];
-    const first = preselect(cands, repo.upstream()?.remote);
-    const ordered = first === undefined ? cands : [first, ...cands.filter((c) => c !== first)];
-    const picked = await deps.window.showQuickPick(
-      ordered.map((c) => ({ label: c.label, cand: c })),
-      { placeHolder: `Compare ${branch} against…` },
-    );
-    return picked?.cand;
-  };
-
-  /** The branch's diff, commits and template; undefined once a message was shown. */
-  const gather = async (
-    repo: GitRepositoryLike,
-    mergeBase: string,
-    branch: string,
-    base: string,
-  ): Promise<Gathered | undefined> => {
-    const commits = commitWindow(await repo.rangeLog(mergeBase, PR_COMMITS_MAX + 1), mergeBase);
-    const collected = await collectDiff(
-      { list: () => repo.rangeFiles(mergeBase), diff: (p) => repo.rangeFileDiff(mergeBase, p) },
-      deps.skipSecretFiles(),
-    );
-    if (collected.empty) {
-      void deps.window.showInformationMessage(
-        `Nimbus: ${branch} changes no files relative to ${base}.`,
-        {},
-      );
-      return undefined;
-    }
-    if (collected.reviewed.length === 0) {
-      const detail = NOTHING_TO_DESCRIBE[selectNothingReviewableReason(collected)];
-      void deps.window.showErrorMessage(`Nimbus: nothing to describe — ${detail}.`);
-      return undefined;
-    }
-    const template = await findTemplate(deps.templateFs, repo.rootPath);
-    const uncommitted = repo.changedPathsNow().length > 0 || repo.stagedPathsNow().length > 0;
-    return { collected, commits, template, uncommitted };
-  };
-
-  const run = async (arg?: unknown): Promise<void> => {
-    const root = scmRoot(arg);
-    const file = deps.activeFile();
-    const repo = await resolveRepository(deps, {
-      ...(root === undefined ? {} : { root }),
-      ...(file === undefined ? {} : { file }),
-    });
-    if (repo === undefined) return;
-    const send = deps.invoke();
-    if (send === undefined) {
-      void deps.window.showErrorMessage("Nimbus: not connected to Gateway.");
-      return;
-    }
-    const rawBranch = repo.branch();
-    if (rawBranch === undefined) {
-      void deps.window.showErrorMessage("Nimbus: check out a branch to draft its pull request.");
-      return;
-    }
-    // Every range read is against the live HEAD; this pins which one.
-    const head = repo.headCommit();
-    const branch = headerSafe(rawBranch);
-    const chosen = await pickBase(repo, rawBranch, branch);
-    if (chosen === undefined) return;
-    const base = headerSafe(chosen.label);
-    const mergeBase = await repo.mergeBase(chosen.ref);
-    if (mergeBase === undefined) {
-      void deps.window.showErrorMessage(`Nimbus: ${branch} shares no history with ${base}.`);
-      return;
-    }
-    if (mergeBase === head) {
-      void deps.window.showInformationMessage(
-        `Nimbus: ${branch} has no commits ahead of ${base}.`,
-        {},
-      );
-      return;
-    }
-    const g = await gather(repo, mergeBase, branch, base);
-    if (g === undefined) return;
-    if (repo.headCommit() !== head || repo.branch() !== rawBranch) {
-      void deps.window.showErrorMessage(HEAD_MOVED);
-      return;
-    }
-    warnCollectedOmissions(deps.window, g.collected);
-    const { mode, notes } = handOff(repo, rawBranch, chosen);
-    const prompt = buildPrDescriptionPrompt({
-      branch,
-      base,
-      diffBlock: g.collected.block,
-      commits: g.commits,
-      ...(g.template === undefined ? {} : { template: g.template.text }),
-    });
-    deps.log.debug(`Draft PR Description: sending ${prompt.length} chars`);
-    const reply = replyOrNotify(
-      await send(
-        prompt,
-        oneShotInvokeOptions(deps.agent()),
-        egressMeta(g, branch, base),
-        "Nimbus: drafting the pull-request description…",
-      ),
-      deps.window,
-    );
-    if (reply === undefined) return;
-    if (g.uncommitted) notes.push(UNCOMMITTED_NOTE);
-    await present(reply, rawBranch, mode, notes);
-  };
-
   return {
     draftPrDescription: async (arg?: unknown): Promise<void> => {
       try {
-        await run(arg);
+        await draftPr(deps, arg);
       } catch (e) {
         if (e instanceof GitVerbMissing) {
           deps.log.error(`nimbus.draftPrDescription: git API lacks ${e.method}`);

@@ -27,3 +27,20 @@ export function reportCommandFailure(
   ctx.log.error(`nimbus.${ctx.internalName} failed: ${errMsg(e)}`);
   void ctx.window.showErrorMessage(`Nimbus ${ctx.humanName} failed: ${errMsg(e)}`);
 }
+
+/**
+ * `body` as a command handler: a throw anywhere inside it is reported, never an
+ * unhandled rejection.
+ */
+export function containCommand<A extends unknown[]>(
+  ctx: { internalName: string; humanName: string; window: WindowApi; log: Logger },
+  body: (...a: A) => Promise<void>,
+): (...a: A) => Promise<void> {
+  return async (...a) => {
+    try {
+      await body(...a);
+    } catch (e) {
+      reportCommandFailure(e, ctx);
+    }
+  };
+}
