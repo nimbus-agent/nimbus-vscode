@@ -9,6 +9,9 @@ export const EDITOR_APPROVALS_VERSION = "12.13.0";
 /** A secret scan that runs in the background and takes a folder needs Nimbus#2495. */
 export const FOLDER_SCAN_VERSION = "12.14.0";
 
+/** Pre-reviewing a branch that has no pull request needs Nimbus#2494. */
+export const DRAFT_PREREVIEW_VERSION = "12.14.0";
+
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
 
 /**

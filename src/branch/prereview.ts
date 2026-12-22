@@ -16,6 +16,12 @@ import { formatRelativeTime } from "../sidebar/relative-time.js";
 
 export type PrereviewTarget = { kind: "ok"; url: string } | { kind: "no-pr" } | { kind: "no-url" };
 
+/** What the brief cannot say about a branch that has no pull request. */
+export interface DraftNote {
+  base: string;
+  uncommitted: boolean;
+}
+
 const MAX_URL = 2048;
 const BODY_CAP = 1200;
 const MAX_EXAMPLES = 3;
@@ -30,6 +36,7 @@ export function prereviewTarget(pr: RefCandidate | undefined): PrereviewTarget {
 // No `#` or `?`: the read-only opener parses the title into a URI, where either
 // would start the fragment or query and cut the tab's name and `.md` suffix.
 export function prereviewTitle(brief: PrereviewBrief): string {
+  if (brief.target.draft === true) return "Pre-review — your branch.md";
   return brief.target.number === null
     ? "Pre-review.md"
     : `Pre-review — PR ${brief.target.number}.md`;
@@ -106,6 +113,7 @@ function renderCoChangesSection(
 
 function renderReviewNotesSection(
   reviewNotes: PrereviewBrief["reviewNotes"],
+  subject: string,
   now: number,
   safeUrl: (u: string) => string | undefined,
 ): string {
@@ -113,7 +121,7 @@ function renderReviewNotesSection(
   if (reviewNotes === null) {
     rv.push("This forge's reviews are not indexed (pre-review reads them on GitHub only).");
   } else if (reviewNotes.length === 0) {
-    rv.push("None of your indexed reviews bear on this PR.");
+    rv.push(`None of your indexed reviews bear on this ${subject}.`);
   } else {
     for (const n of reviewNotes) {
       rv.push(
@@ -125,16 +133,23 @@ function renderReviewNotesSection(
   return rv.join("\n\n").replaceAll("\n\n> ", "\n> ");
 }
 
+function draftLine(note: DraftNote): string {
+  const rest = note.uncommitted ? " Uncommitted changes not included." : "";
+  return `No pull request yet: its committed changes against ${inlineCode(oneLine(note.base))}.${rest}`;
+}
+
 export function renderPrereview(
   brief: PrereviewBrief,
   now: number,
   safeUrl: (u: string) => string | undefined,
+  note?: DraftNote,
 ): string {
   const t = brief.target;
   const num = t.number === null ? "" : `#${t.number} `;
   const heading = mdLink(`${num}${prose(t.title)}`.trim(), t.url, safeUrl);
   const where = t.state === null ? prose(t.repo) : `${prose(t.repo)} · ${prose(t.state)}`;
   const parts: string[] = [`# ${heading}`, `${where}\n\n${filesLine(t)}`];
+  if (note !== undefined) parts.push(draftLine(note));
 
   if (brief.size !== null) {
     const s = brief.size;
@@ -145,7 +160,7 @@ export function renderPrereview(
 
   parts.push(
     renderCoChangesSection(brief.coChanges, now, safeUrl),
-    renderReviewNotesSection(brief.reviewNotes, now, safeUrl),
+    renderReviewNotesSection(brief.reviewNotes, note === undefined ? "PR" : "branch", now, safeUrl),
   );
 
   if (brief.reviewTerms.length > 0) {

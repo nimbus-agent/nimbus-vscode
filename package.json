@@ -546,7 +546,7 @@
       },
       {
         "command": "nimbus.preReview",
-        "title": "Pre-review Your Branch's Pull Request",
+        "title": "Pre-review Your Branch",
         "category": "Nimbus",
         "icon": "$(checklist)"
       },

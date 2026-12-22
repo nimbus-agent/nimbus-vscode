@@ -17,6 +17,7 @@ function setup(state: unknown = { kind: "ready", branch: "main" }) {
   const drop = vi.fn();
   const recollect = vi.fn();
   const refresh = vi.fn();
+  const atLeast = vi.fn(async () => true);
   registerBranchSyncCommands({
     core: f.core,
     branch: { watcher: { current: () => state, tick }, view: { refresh } } as never,
@@ -24,8 +25,10 @@ function setup(state: unknown = { kind: "ready", branch: "main" }) {
     contextPanel: { recollect } as never,
     connectorOps: { list } as never,
     openReadonlyJson: vi.fn(),
+    gitApi: async () => undefined,
+    versionGate: { atLeast },
   });
-  return { ...f, tick, invalidate, list, drop, recollect, refresh };
+  return { ...f, atLeast, tick, invalidate, list, drop, recollect, refresh };
 }
 
 beforeEach(() => {
@@ -122,6 +125,9 @@ describe("Pre-review", () => {
     const deps = captured(runPreReview);
     expect(deps["client"]?.()).toBeUndefined();
     await deps["withProgress"]?.("Reviewing", async () => "done");
+    expect(deps["atLeast"]).toBe(f.atLeast);
+    expect(await deps["git"]?.()).toBeUndefined();
+    expect(deps["forgeHosts"]?.()).toEqual(f.core.settings.branchForgeHosts());
     deps["info"]?.("i", "a");
     deps["error"]?.("e");
     await deps["syncNow"]?.();

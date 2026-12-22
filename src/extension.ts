@@ -261,6 +261,8 @@ export function activateWithDeps(
     contextPanel,
     connectorOps: status.connectorOps,
     openReadonlyJson,
+    gitApi: forge.gitApi,
+    versionGate,
   });
   registerIndexChecks({
     core,
