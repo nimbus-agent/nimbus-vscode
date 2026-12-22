@@ -79,14 +79,13 @@ The real shape, which is what the five now say:
 
 ## 3. The one enforced architectural gate: the egress choke point
 
-`test/unit/egress-choke-point.test.ts`, with the per-feature bans (pre-mortem,
-on call, contribution record, briefing run) in
-`test/unit/egress-choke-point-features.test.ts`. Read both before touching
-anything agent-bound:
+`test/unit/egress-choke-point.test.ts` holds the rule for the whole of `src/`;
+`test/unit/egress-choke-point-features.test.ts` holds what single features never
+send, name or reach. Read both before touching anything agent-bound:
 
 - `.agentInvoke(` / `.askStream(` / `.workflowRunStream(` may appear only in
-  `src/egress/gated-client.ts` plus five allowlisted consumers (`ALLOWED`, lines
-  27–34). The gated `agents*` calls (`GATED_BRIEF_CALLS`) may appear **only** in
+  `src/egress/gated-client.ts` plus five allowlisted consumers (`ALLOWED`). The
+  gated `agents*` calls (`GATED_BRIEF_CALLS`) may appear **only** in
   `gated-client.ts`.
 - One test **discovers** `/\.agents[A-Z]\w*\(/` across all of `src/`, so a
   brand-new brief call fails the suite even if nobody edits the list.

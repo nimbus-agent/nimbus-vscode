@@ -2046,7 +2046,7 @@ proposal closely comes second.
   at most 200) and `approvals.get` serve an `editor` connection;
   `approvals.approve` and `approvals.decline` refuse it, and approve accepts
   only a person at a terminal (`--yes` and scripts are refused). The editor
-  never names either method, and `test/unit/egress-choke-point.test.ts` fails
+  never names either method, and `test/unit/egress-choke-point-features.test.ts` fails
   if any file under `src/` does.
 - **Both reads write, once per proposal.** Before answering, the Gateway marks
   every overdue proposal `expired` and writes an audit row for each. The update
@@ -2359,7 +2359,7 @@ changed?", answered where the code is, without a billing console.
   warehouse query) is replaced.
 - **What stays at the terminal.** Writing a cost report and sending it to a
   channel; no file under `src/` names those methods, which
-  `test/unit/egress-choke-point.test.ts` checks.
+  `test/unit/egress-choke-point-features.test.ts` checks.
 
 ## On call from the editor (PR 2)
 
@@ -2392,7 +2392,7 @@ imports no `vscode`; the tree view is created in `src/activation/side-views.ts`.
   bare `N`, and the prose says to replace it: the earlier `<n>`, pasted
   unedited, made a shell read `<n> --dry-run` as redirections and create or
   overwrite a file named `--dry-run`. The editor never runs
-  either. `egress-choke-point.test.ts` fails if the method's name appears in any
+  either. `egress-choke-point-features.test.ts` fails if the method's name appears in any
   file under `src/`, and `IncidentsClientLike` simply lacks it.
 - **Two list reads, one status decided after the merge.** `incidentList({ open:
   true, limit: 200 })` guarantees every open record appears however many closed
@@ -2509,7 +2509,7 @@ comes back to, so a Quick Pick alone was rejected; a group inside *Your branch*
 terminal may approve (the CLI refuses `--yes` on purpose), and the rest of the
 owner-write family (`incident.investigate`, `assemble`, `remediate`, `dryRun`,
   `undo`, the runbooks, the advisory switch) is refused by the Gateway to an
-  `editor` connection and not typed by the client. `egress-choke-point.test.ts`
+  `editor` connection and not typed by the client. `egress-choke-point-features.test.ts`
   keeps `createTerminal` and `sendText` out of `src/incidents/`.
 
 ### Signed shares
@@ -2776,7 +2776,7 @@ into `Workflow schedules.md` (`src/workflows/schedules.ts`,
   as text to copy, only for a run id matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`
   (no leading `-`); setting and clearing a schedule are named, never sent.
   `workflowUnschedule` and `workflowResume` appear in no file under `src/`
-  (`test/unit/egress-choke-point.test.ts`).
+  (`test/unit/egress-choke-point-features.test.ts`).
 - **The modals name the schedule.** `workflow.list` already returns `schedule` and
   `schedule_tz`, so the save and delete modals read the row they already have,
   three ways: a schedule is named in plain text (a modal renders no Markdown),
@@ -3017,7 +3017,7 @@ Person* are four commands over three reads of the local index:
 None reaches a model or writes, so none is gated. `src/briefing/`, `src/tour/`
 and `src/people/` each hold a one-interface client seam, pure renderers and a
 `commands.ts` over injected deps, with no `vscode` import.
-`test/unit/egress-choke-point.test.ts` checks that no file under the three
+`test/unit/egress-choke-point-features.test.ts` checks that no file under the three
 imports `egress/gated-client`, makes a gated call or an `agents*` call, or
 touches a terminal (`createTerminal`, `sendText`).
 

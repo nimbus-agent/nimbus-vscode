@@ -68,11 +68,14 @@ describe("activateWithDeps", () => {
     for (const s of f.ctx.subscriptions) s.dispose();
   });
 
-  test("nimbus.reconnect is a no-op while already connected", async () => {
-    const f = makeFixture({});
+  test("nimbus.reconnect opens a fresh connection while already connected", async () => {
+    const openClient = vi.fn(makeFakeClient());
+    const f = makeFixture({ openClient });
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
-    await expect(cmd(f, "nimbus.reconnect")()).resolves.toBeUndefined();
+    expect(openClient).toHaveBeenCalledTimes(1);
+    await cmd(f, "nimbus.reconnect")();
+    expect(openClient).toHaveBeenCalledTimes(2);
   });
 
   test("nimbus.startGateway surfaces a spawn error", async () => {
