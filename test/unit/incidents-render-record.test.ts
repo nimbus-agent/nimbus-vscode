@@ -1,5 +1,6 @@
 import type { IncidentGetResult, IncidentRecordDetail } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
+import { ADVISORY_TAB_LINE } from "../../src/incidents/advisory.js";
 import {
   recordMissingMessage,
   recordTitle,
@@ -173,5 +174,35 @@ describe("recordMissingMessage", () => {
     expect(recordMissingMessage(miss({ record: null, reason: `a\n${"r".repeat(200)}` }))).toBe(
       `a ${"r".repeat(78)}…`,
     );
+  });
+});
+
+describe("renderRecord with proposals", () => {
+  const result = {
+    recordId: ID,
+    version: 1,
+    advisory: true,
+    proposals: [],
+    unavailable: [],
+    derived: [],
+  };
+
+  it("puts the proposals before the terminal section and switches its wording", () => {
+    const md = renderRecord(detail(), NOW, false, { kind: "read", result });
+    const p = md.indexOf("## Remediation proposals");
+    const t = md.indexOf("## To act on it, at the terminal");
+    expect(p).toBeGreaterThan(0);
+    expect(p).toBeLessThan(t);
+    expect(md).toContain("the proposal's prp_ id shown above");
+  });
+
+  it("states advisory mode once, from the tab's own read", () => {
+    const md = renderRecord(detail(), NOW, true, { kind: "read", result });
+    expect(md.split(ADVISORY_TAB_LINE).length - 1).toBe(1);
+  });
+
+  it("without proposals is today's tab", () => {
+    expect(renderRecord(detail(), NOW)).not.toContain("## Remediation proposals");
+    expect(renderRecord(detail(), NOW)).toContain("works them out");
   });
 });

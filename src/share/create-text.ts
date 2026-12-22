@@ -16,7 +16,7 @@ import {
 
 export type ShareKindChoice = "transcript" | "recipe";
 
-/** What the editor sent to `shareCreate`: `path` absent means keep only. */
+/** What the editor sent to create the share: `path` absent means keep only. */
 export type SentShare = { sessionId: string; kind: ShareKindChoice; path?: string };
 
 const DAY_MS = 86_400_000;

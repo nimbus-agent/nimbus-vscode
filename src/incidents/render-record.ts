@@ -12,6 +12,7 @@ import {
 } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { isRecordId, remediationMarkdown } from "./remediate.js";
+import { type ProposalsSection, renderProposals } from "./render-proposals.js";
 
 const RECORD_MAX = 64_000;
 const CASCADE_MAX = 8_000;
@@ -37,7 +38,13 @@ function versionLines(versions: IncidentVersion[], now: number): string[] {
   });
 }
 
-export function renderRecord(d: IncidentRecordDetail, now: number, advisory = false): string {
+/** `proposals` present only on a Gateway that lists them without storing: its section precedes the terminal one. */
+export function renderRecord(
+  d: IncidentRecordDetail,
+  now: number,
+  advisory = false,
+  proposals?: ProposalsSection,
+): string {
   const s = d.summary;
   const parts: string[] = [`# ${proseLine(s.title, 200)}`];
   const severity = s.severity === null ? "no severity" : proseLine(s.severity, 200);
@@ -54,7 +61,8 @@ export function renderRecord(d: IncidentRecordDetail, now: number, advisory = fa
   }
   parts.push(
     versionLines(d.versions, now).join("\n"),
-    remediationMarkdown(s.id, advisory),
+    proposals === undefined ? "" : renderProposals(s.id, proposals, now),
+    remediationMarkdown(s.id, advisory, proposals !== undefined),
     "As the Gateway assembled it:",
     fenced(d.markdown, RECORD_MAX),
   );

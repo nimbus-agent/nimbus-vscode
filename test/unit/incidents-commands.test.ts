@@ -2,17 +2,19 @@ import type {
   IncidentFindingsResult,
   IncidentGetResult,
   IncidentListResult,
+  IncidentProposalsResult,
   IncidentRecordDetail,
   IncidentSummary,
   IncidentTimelineResult,
 } from "@nimbus-dev/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CommandUi } from "../../src/command-ui.js";
-import type { IncidentsClientLike } from "../../src/incidents/client.js";
+import { createVersionGate } from "../../src/gateway-version.js";
 import {
   CASCADE_PROGRESS,
   createIncidentCommands,
   FINDINGS_PROGRESS,
+  type IncidentCommandClient,
   type IncidentCommandDeps,
   ONE_VERSION,
   PICK_PLACEHOLDER,
@@ -35,8 +37,10 @@ import {
   NONE_ROW,
   rowId,
 } from "../../src/incidents/list.js";
+import { PROPOSALS_METHOD } from "../../src/incidents/proposals-client.js";
 import { CASCADE_NONE, CASCADE_TITLE } from "../../src/incidents/render-cascade.js";
 import { findingsTitle, renderFindings } from "../../src/incidents/render-findings.js";
+import { PROPOSALS_FAILED, PROPOSALS_STORED } from "../../src/incidents/render-proposals.js";
 import { recordTitle, renderRecord } from "../../src/incidents/render-record.js";
 import { renderTimeline, timelineTitle } from "../../src/incidents/render-timeline.js";
 import { createUnsupportedLatch, type UnsupportedLatch } from "../../src/rpc-errors.js";
@@ -110,6 +114,8 @@ function setup(
     picks?: Array<string | undefined>; // labels; undefined = escape
     buttons?: Array<string | undefined>;
     latch?: UnsupportedLatch;
+    version?: string;
+    proposals?: Answer[]; // a result, an Error, or "hang" to never settle
   } = {},
 ) {
   const loads = [...(o.loads ?? [])];
@@ -154,8 +160,11 @@ function setup(
   const lists = [...(o.lists ?? [])];
   const advisory = [...(o.advisory ?? [])];
   const advisoryCalls: string[] = [];
+  const proposals = [...(o.proposals ?? [])];
+  const proposalCalls: unknown[] = [];
+  let versionReads = 0;
   const calls: Array<[string, unknown]> = [];
-  const client: IncidentsClientLike = {
+  const client: IncidentCommandClient = {
     incidentList: async (p) => {
       calls.push(["list", p]);
       events.push("call");
@@ -185,6 +194,23 @@ function setup(
     incidentAdvisory: async () => {
       advisoryCalls.push("advisory");
       return answer(advisory, { advisory: false }) as { advisory: boolean };
+    },
+    incidentProposals: async (p) => {
+      proposalCalls.push(p);
+      events.push("proposals");
+      if (proposals[0] === "hang") return new Promise<never>(() => {});
+      return answer(proposals, {
+        recordId: ID,
+        version: 1,
+        advisory: false,
+        proposals: [],
+        unavailable: [],
+        derived: [],
+      }) as IncidentProposalsResult;
+    },
+    diagGetVersion: async () => {
+      versionReads++;
+      return { version: o.version ?? "12.12.0" };
     },
   };
 
@@ -231,12 +257,18 @@ function setup(
     view,
     client: () => (o.connected === false ? undefined : client),
     latch: o.latch ?? createUnsupportedLatch(),
+    versionGate: createVersionGate({
+      timeoutMs: 3_000,
+      log: { error: () => {}, warn: () => {}, info: () => {}, debug: () => {} },
+    }),
   };
   return {
     cmds: createIncidentCommands(deps),
     deps,
     calls,
     advisoryCalls,
+    proposalCalls,
+    versionReads: () => versionReads,
     opened,
     messages,
     progress,
@@ -580,7 +612,7 @@ describe("errors", () => {
 
   it("a Retry after the client was replaced stops with the connection-changed message", async () => {
     const t = setup({ last: ROWS, buttons: ["Retry"], gets: [new Error("socket closed")] });
-    const other = { ...t.deps.client() } as IncidentsClientLike;
+    const other = { ...t.deps.client() } as IncidentCommandClient;
     let replaced = false;
     const cmds = createIncidentCommands({
       ...t.deps,
@@ -598,7 +630,7 @@ describe("errors", () => {
 
   it("a client replaced during the pick stops before sending the old load's id", async () => {
     const t = setup({ last: ROWS, picks: ["Payments down"] });
-    const other = { ...t.deps.client() } as IncidentsClientLike;
+    const other = { ...t.deps.client() } as IncidentCommandClient;
     let replaced = false;
     const cmds = createIncidentCommands({
       ...t.deps,
@@ -616,9 +648,9 @@ describe("errors", () => {
   it("an error from a client replaced mid-call is not latched, and stops", async () => {
     const latch = createUnsupportedLatch();
     const t = setup({ last: ROWS, latch });
-    const other = { ...t.deps.client() } as IncidentsClientLike;
+    const other = { ...t.deps.client() } as IncidentCommandClient;
     let replaced = false;
-    const first = t.deps.client() as IncidentsClientLike;
+    const first = t.deps.client() as IncidentCommandClient;
     const cmds = createIncidentCommands({
       ...t.deps,
       client: () => (replaced ? other : first),
@@ -765,7 +797,7 @@ describe("showTimelineVersion", () => {
 
   it("a client replaced while the versions were read stops before the version pick", async () => {
     const t = setup({ last: ROWS, gets: [{ record: VERSIONED }], picks: ["Version 1"] });
-    const other = { ...t.deps.client() } as IncidentsClientLike;
+    const other = { ...t.deps.client() } as IncidentCommandClient;
     let replaced = false;
     const cmds = createIncidentCommands({
       ...t.deps,
@@ -792,7 +824,7 @@ describe("showTimelineVersion and a replaced client", () => {
         otherCalls.push(p);
         return TIMELINE;
       },
-    } as IncidentsClientLike;
+    } as IncidentCommandClient;
     let replaced = false;
     const cmds = createIncidentCommands({
       ...t.deps,
@@ -860,5 +892,85 @@ describe("showCascade", () => {
     await t.cmds.showCascade();
     expect(t.calls).toHaveLength(2);
     expect(t.messages[0]?.[2]).toEqual(["Retry"]);
+  });
+});
+
+describe("showRecord lists the proposals on a 12.13.0 Gateway", () => {
+  it("reads them once, exactly { id, store: false }, after the record", async () => {
+    const t = setup({ last: ROWS, version: "12.13.0" });
+    await t.cmds.showRecord(row(OPEN));
+    expect(t.proposalCalls).toEqual([{ id: ID, store: false }]);
+    expect(t.events.indexOf("proposals")).toBeGreaterThan(t.events.indexOf("call"));
+    expect(t.opened[0]?.[1]).toContain("## Remediation proposals");
+  });
+
+  it("an older Gateway is not asked and gets today's tab", async () => {
+    const t = setup({ last: ROWS, version: "12.12.0" });
+    await t.cmds.showRecord(row(OPEN));
+    expect(t.proposalCalls).toEqual([]);
+    expect(t.opened[0]?.[1]).toBe(renderRecord(DETAIL, NOW, false));
+  });
+
+  it("no record, no proposals read", async () => {
+    const t = setup({
+      last: ROWS,
+      version: "12.13.0",
+      gets: [{ record: null, reason: "no_item" }],
+    });
+    await t.cmds.showRecord(row(OPEN));
+    expect(t.proposalCalls).toEqual([]);
+  });
+
+  it("a result without derived says the Gateway stored them", async () => {
+    const t = setup({
+      last: ROWS,
+      version: "12.13.0",
+      proposals: [{ recordId: ID, version: 1, advisory: false, proposals: [], unavailable: [] }],
+    });
+    await t.cmds.showRecord(row(OPEN));
+    expect(t.opened[0]?.[1]).toContain(PROPOSALS_STORED);
+  });
+
+  it("a failed read still opens the tab, with one sentence", async () => {
+    const t = setup({ last: ROWS, version: "12.13.0", proposals: [new Error("boom a@b.co")] });
+    await t.cmds.showRecord(row(OPEN));
+    expect(t.opened[0]?.[1]).toContain(PROPOSALS_FAILED);
+    expect(t.opened[0]?.[1]).not.toContain("boom");
+    expect(t.messages).toEqual([]);
+  });
+
+  it("-32601 latches the method: the next open does not ask, and shows today's tab", async () => {
+    const latch = createUnsupportedLatch();
+    const t = setup({
+      last: ROWS,
+      version: "12.13.0",
+      latch,
+      proposals: [rpc(-32601, "Method not found")],
+    });
+    await t.cmds.showRecord(row(OPEN));
+    expect(latch.get(PROPOSALS_METHOD)).toBeDefined();
+    await t.cmds.showRecord(row(OPEN));
+    expect(t.proposalCalls.length).toBe(1);
+    expect(t.opened[1]?.[1]).toBe(renderRecord(DETAIL, NOW, false));
+  });
+
+  it("a read that never settles opens the tab after 30 s with the failed sentence", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup({ last: ROWS, version: "12.13.0", proposals: ["hang"] });
+      const done = t.cmds.showRecord(row(OPEN));
+      await vi.advanceTimersByTimeAsync(30_000);
+      await done;
+      expect(t.opened[0]?.[1]).toContain(PROPOSALS_FAILED);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("two opens in a row read the version once", async () => {
+    const t = setup({ last: ROWS, version: "12.13.0" });
+    await Promise.all([t.cmds.showRecord(row(OPEN)), t.cmds.showRecord(row(OPEN))]);
+    expect(t.opened.length).toBe(2);
+    expect(t.versionReads()).toBe(1);
   });
 });

@@ -1,13 +1,15 @@
 import type { IncidentSummary, IncidentVersion } from "@nimbus-dev/client";
 import type { CommandUi } from "../command-ui.js";
+import { EDITOR_APPROVALS_VERSION, type VersionReader } from "../gateway-version.js";
 import { plainLine } from "../markdown-text.js";
-import type { UnsupportedLatch } from "../rpc-errors.js";
+import { isMethodNotFound, rpcErrorToken, type UnsupportedLatch } from "../rpc-errors.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { readAdvisory } from "./advisory.js";
 import type { IncidentsClientLike } from "./client.js";
 import { classifyIncidentError, type IncidentMethod, latchedIncident } from "./errors.js";
 import { CONNECTION_CHANGED, type IncidentsView } from "./incidents-view.js";
 import { type IncidentLoad, incidentPickText, NO_DATA_ROW, NONE_ROW } from "./list.js";
+import { PROPOSALS_METHOD, type ProposalsClientLike, readProposals } from "./proposals-client.js";
 import { CASCADE_READ_LIMIT, CASCADE_TITLE, cascadeOutcome } from "./render-cascade.js";
 import {
   FINDINGS_LIMIT,
@@ -15,6 +17,7 @@ import {
   findingsTitle,
   renderFindings,
 } from "./render-findings.js";
+import type { ProposalsSection } from "./render-proposals.js";
 import { recordMissingMessage, recordTitle, renderRecord } from "./render-record.js";
 import { renderTimeline, timelineTitle } from "./render-timeline.js";
 
@@ -35,11 +38,18 @@ export const PICK_PLACEHOLDER = "Pick an incident";
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const RETRY = "Retry";
 const NOTIFY_MAX = 80;
+const PROPOSALS_TIMEOUT_MS = 30_000;
+const PROPOSALS_UNSUPPORTED = "This Gateway cannot list remediation proposals.";
+
+/** The incident reads, plus the proposals read and the version it is gated on. */
+export type IncidentCommandClient = IncidentsClientLike & ProposalsClientLike & VersionReader;
 
 export interface IncidentCommandDeps extends CommandUi {
   view: Pick<IncidentsView, "ensureLoaded" | "lastLoad" | "resolve" | "refresh">;
-  client(): IncidentsClientLike | undefined;
+  client(): IncidentCommandClient | undefined;
   latch: UnsupportedLatch;
+  /** Whether a client's Gateway is at least a version; cached per client. */
+  versionGate: { atLeast(c: VersionReader, floor: string): Promise<boolean> };
 }
 
 interface IncidentPick {
@@ -118,8 +128,8 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
 
   function resolveClient(
     method: IncidentMethod,
-    origin: IncidentsClientLike | undefined,
-  ): IncidentsClientLike | undefined {
+    origin: IncidentCommandClient | undefined,
+  ): IncidentCommandClient | undefined {
     const latched = latchedIncident(method, deps.latch);
     if (latched !== undefined) {
       void deps.warn(latched);
@@ -139,7 +149,7 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
 
   async function handleReadError(
     e: unknown,
-    c: IncidentsClientLike,
+    c: IncidentCommandClient,
     method: IncidentMethod,
     what: string,
     invalidMessage?: string,
@@ -184,8 +194,8 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     method: IncidentMethod,
     progress: string,
     what: string,
-    origin: IncidentsClientLike | undefined,
-    call: (c: IncidentsClientLike) => Promise<T>,
+    origin: IncidentCommandClient | undefined,
+    call: (c: IncidentCommandClient) => Promise<T>,
     invalidMessage?: string,
   ): Promise<T | undefined> {
     for (;;) {
@@ -201,8 +211,39 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
   }
 
   /** Read beside each tab's own read, so a switch flipped at the terminal shows at once. Never rejects. */
-  function advisoryOf(c: IncidentsClientLike): Promise<boolean> {
+  function advisoryOf(c: IncidentCommandClient): Promise<boolean> {
     return readAdvisory(c, deps.latch, deps.log);
+  }
+
+  /**
+   * The proposals section, or undefined for today's tab (latched, or a Gateway
+   * before 12.13.0, where listing them would store them). Never rejects; a
+   * failure is one sentence in the tab and a token in the log.
+   */
+  async function proposalsOf(
+    c: IncidentCommandClient,
+    id: string,
+  ): Promise<ProposalsSection | undefined> {
+    if (deps.latch.get(PROPOSALS_METHOD) !== undefined) return undefined;
+    if (!(await deps.versionGate.atLeast(c, EDITOR_APPROVALS_VERSION))) return undefined;
+    try {
+      const result = await readProposals(c, id, PROPOSALS_TIMEOUT_MS);
+      if (result.derived === undefined) {
+        deps.log.warn(
+          "incident proposals: the result has no derived list, so the Gateway stored them",
+        );
+        return { kind: "stored" };
+      }
+      return { kind: "read", result };
+    } catch (e) {
+      if (isMethodNotFound(e)) {
+        deps.latch.set(PROPOSALS_METHOD, PROPOSALS_UNSUPPORTED);
+        deps.log.info("incident proposals: the Gateway has no such method");
+        return undefined;
+      }
+      deps.log.debug(`incident proposals: read failed (${rpcErrorToken(e) ?? "no token"})`);
+      return { kind: "failed" };
+    }
   }
 
   async function showRecord(arg?: unknown): Promise<void> {
@@ -210,17 +251,25 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     const origin = deps.client();
     const s = await target(arg);
     if (s === undefined) return;
+    // The proposals are read only once the record is known to exist.
     const got = await read("incident.get", RECORD_PROGRESS, "record", origin, (c) =>
-      Promise.all([c.incidentGet(s.id), advisoryOf(c)]),
+      Promise.all([
+        c
+          .incidentGet(s.id)
+          .then(
+            async (r) => [r, r.record === null ? undefined : await proposalsOf(c, s.id)] as const,
+          ),
+        advisoryOf(c),
+      ]),
     );
     if (got === undefined) return;
-    const [r, advisory] = got;
+    const [[r, proposals], advisory] = got;
     if (r.record === null) {
       // Its Gateway parts are clamped inside; the sentence is kept whole.
       void deps.info(recordMissingMessage(r));
       return;
     }
-    await deps.open(recordTitle(s.id), renderRecord(r.record, deps.now(), advisory));
+    await deps.open(recordTitle(s.id), renderRecord(r.record, deps.now(), advisory, proposals));
   }
 
   async function showTimeline(arg?: unknown): Promise<void> {
@@ -244,7 +293,7 @@ export function createIncidentCommands(deps: IncidentCommandDeps): {
     if (unavailable("incident.findings")) return;
     let scope: FindingsScope = { kind: "all" };
     // Only a scope taken from an incident ties the read to its connection.
-    let origin: IncidentsClientLike | undefined;
+    let origin: IncidentCommandClient | undefined;
     if (arg !== undefined) {
       origin = deps.client();
       const s = await target(arg);

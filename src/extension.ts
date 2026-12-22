@@ -126,6 +126,7 @@ import { showFlags } from "./flags/commands.js";
 import { createFlagHover } from "./flags/flag-hover.js";
 import { createFlagsCache } from "./flags/flags-cache.js";
 import { registerFlagsHover } from "./flags/real-flags-hover.js";
+import { createVersionGate } from "./gateway-version.js";
 import { createModalSurface } from "./hitl/hitl-modal.js";
 import { createHitlRouter, type HitlDecision } from "./hitl/hitl-router.js";
 import { createToastSurface } from "./hitl/hitl-toast.js";
@@ -1989,6 +1990,9 @@ export function activateWithDeps(
   // is how the commands tell a reconnect from a retry. Its incident.* latches
   // are cleared on reconnect with the other service caches.
   const incidentsClient = () => (connection.current().kind === "connected" ? nimbus() : undefined);
+  // Which Gateway version each client object talks to, read once per client
+  // (a reconnect is a new client); fronts the features that need 12.13.0.
+  const versionGate = createVersionGate({ timeoutMs: 3_000, log });
   const incidents = createIncidentsView({
     connection,
     client: incidentsClient,
@@ -2789,6 +2793,7 @@ export function activateWithDeps(
     view: incidents,
     client: incidentsClient,
     latch: unsupportedLatch,
+    versionGate,
   });
   register("nimbus.showIncidentRecord", (arg) => incidentCommands.showRecord(arg));
   register("nimbus.showIncidentTimeline", (arg) => incidentCommands.showTimeline(arg));

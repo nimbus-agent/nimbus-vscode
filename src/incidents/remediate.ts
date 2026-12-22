@@ -10,11 +10,25 @@ export function isRecordId(id: string): boolean {
 }
 
 /** The "act on it at the terminal" section of the record tab. */
-/** `advisory` true only when the Gateway said so: the commands stay, a sentence is added. */
-export function remediationMarkdown(id: string, advisory = false): string {
+/**
+ * `advisory` true only when the Gateway said so: the commands stay, a sentence is added.
+ * `proposalsShown` true when the tab lists the proposals above (a 12.13.0 or later Gateway):
+ * the `--pick` advice then names their `prp_` ids rather than a number.
+ */
+export function remediationMarkdown(id: string, advisory = false, proposalsShown = false): string {
   const heading = "## To act on it, at the terminal";
   if (!isRecordId(id)) {
     return `${heading}\n\nThis record's id is not in the expected form; run \`nimbus incident list\` and copy it from there.`;
+  }
+  if (proposalsShown) {
+    return [
+      heading,
+      "To act on one of the proposals above, run:",
+      `\`\`\`sh\nnimbus incident remediate ${id}\n\`\`\``,
+      "The Gateway stores them and lets you pick one when you run this. To see what one would do without running it, add --pick with the proposal's prp_ id shown above, and --dry-run, as each stored proposal's line does.",
+      "To run one, drop --dry-run; you approve it at the terminal. The editor cannot run either.",
+      ...(advisory ? [ADVISORY_TAB_LINE] : []),
+    ].join("\n\n");
   }
   return [
     heading,

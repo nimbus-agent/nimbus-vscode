@@ -202,22 +202,39 @@ describe("on call reaches no gated call", () => {
 
 // The Incidents view reads the local index and reaches no model, so nothing
 // under src/incidents/ may reach a gated call, import the choke point, or run
-// anything in a terminal. Proposal rows are never read by the editor.
+// anything in a terminal. Proposals are read only without storing, through one seam.
 describe("incidents reach no gated call", () => {
   const INCIDENTS = join(SRC, "incidents");
 
-  test("no file under src/ names the proposals method", () => {
+  test("only the proposals seam names the proposals method, and it never stores", () => {
     // Needles built with join so this file does not trip other greps.
     const needles = [["incident", "Proposals"].join(""), ["incident", "proposals"].join(".")];
+    const seam = join(INCIDENTS, "proposals-client.ts");
     const offenders: string[] = [];
     for (const file of listTsFiles(SRC)) {
+      if (file === seam) continue;
       const text = readFileSync(file, "utf8");
       for (const n of needles) if (text.includes(n)) offenders.push(`${file}: ${n}`);
     }
-    expect(
-      offenders,
-      "owner ruling 2026-12-15: incident.proposals stores proposal rows; the editor never calls it",
-    ).toEqual([]);
+    expect(offenders, "the proposals method is named only in its seam").toEqual([]);
+
+    const text = readFileSync(seam, "utf8");
+    const calls = text.match(/\.incidentProposals\([^)]*\)/g) ?? [];
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) {
+      expect(c, "every proposals call sends exactly { id, store: false }").toMatch(
+        /^\.incidentProposals\(\{ id(: \w+)?, store: false \}\)$/,
+      );
+    }
+  });
+
+  test("only the incident commands import the proposals seam", () => {
+    const importers: string[] = [];
+    for (const file of listTsFiles(SRC)) {
+      if (/from "\.{1,2}\/(incidents\/)?proposals-client\.js"/.test(readFileSync(file, "utf8")))
+        importers.push(file);
+    }
+    expect(importers).toEqual([join(INCIDENTS, "commands.ts")]);
   });
 
   test("no file under src/ names the advisory switch, unscheduling or resuming a workflow", () => {
