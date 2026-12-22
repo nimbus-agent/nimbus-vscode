@@ -107,7 +107,12 @@ export function createOncallServiceCache(deps: OncallNowCacheDeps): OncallServic
     ) {
       return e.failure.read;
     }
-    if (e.inflight !== undefined) return await e.inflight;
+    if (e.inflight !== undefined) {
+      // A joiner checks for a clear too: the read it joined may be the previous Gateway's.
+      const joined = epoch;
+      const r = await e.inflight;
+      return joined === epoch ? r : await get(service, opts);
+    }
     const mine = epoch;
     const p = fetchOnce(client, service, e, mine);
     e.inflight = p;
