@@ -630,6 +630,11 @@ incidents. It found and fixed seven defects:
   The owner's real install had no
   incident source connected on 2026-12-21 (no PagerDuty, Sentry, Monte Carlo
   or Bigeye; Jira fails to sync), so these need a Gateway that has one.
+- **Search in *Show Person*.** Driven against the demo Gateway on 2026-12-23: the
+  search box opening at once with nobody met, eight matches by name, the picked
+  card, and a search nobody matches, with no query in the log. Not yet checked:
+  the search item above people already met, a match on an address, and 25 or
+  more matches.
 - **Cost of a service.** Driven against the demo Gateway on 2026-12-21.
   Confirmed: the line under `payment-service` reading *Cost (14 days): $3,040 ·
   +20.6% vs the 14 days before* with *latest days provisional* (no icon: the

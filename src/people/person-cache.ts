@@ -20,7 +20,7 @@ export interface PersonCache {
 }
 
 interface Deps {
-  client(): PeopleClientLike | undefined;
+  client(): Pick<PeopleClientLike, "peopleGet"> | undefined;
   now(): number;
 }
 
@@ -35,7 +35,11 @@ export function createPersonCache(deps: Deps): PersonCache {
   // clear() unregisters entries, so a stale read neither stores nor removes a newer one.
   const inflight = new Map<string, Entry>();
 
-  const run = async (id: string, client: PeopleClientLike, entry: Entry): Promise<PersonRead> => {
+  const run = async (
+    id: string,
+    client: Pick<PeopleClientLike, "peopleGet">,
+    entry: Entry,
+  ): Promise<PersonRead> => {
     try {
       const r = await client.peopleGet(id);
       const read: PersonRead = r === null ? { kind: "none" } : { kind: "person", person: r };

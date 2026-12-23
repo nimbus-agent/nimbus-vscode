@@ -32,8 +32,10 @@ const OTHER_SERVICES: readonly {
   { key: "discordUserId", label: "Discord" },
 ];
 
+export const NO_NAME = "A person with no name recorded";
+
 /** The one-line form of a string field, or "" when it is not a string, blank or e-mail-shaped. */
-function shownText(v: unknown): string {
+export function shownText(v: unknown): string {
   if (typeof v !== "string") return "";
   const t = oneLine(v);
   return t === "" || isEmailShaped(v) || isEmailShaped(t) ? "" : t;
@@ -84,7 +86,7 @@ function idLine(p: PersonView): string {
 
 export function renderPerson(p: PersonView): string {
   const name = shownText(p.displayName);
-  const heading = name === "" ? "A person with no name recorded" : proseLine(name, 200);
+  const heading = name === "" ? NO_NAME : proseLine(name, 200);
   const blocks = [
     `# ${heading}`,
     ["**Accounts**", "", ...accountLines(p)].join("\n"),

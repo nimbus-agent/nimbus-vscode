@@ -1,11 +1,14 @@
 import type { PersonView } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import type { CommandUi } from "../../src/command-ui.js";
+import type { PeopleClientLike } from "../../src/people/client.js";
 import {
   createPeopleCommands,
-  NO_KNOWN_PEOPLE,
+  NOBODY_MATCHES,
   PEOPLE_METHOD,
   PEOPLE_UNSUPPORTED,
+  SEARCH_FAILED,
+  SEARCH_ITEM,
 } from "../../src/people/commands.js";
 import type { KnownPerson } from "../../src/people/known-people.js";
 import { PeopleNotConnected, type PersonRead } from "../../src/people/person-cache.js";
@@ -33,6 +36,11 @@ function setup(
     connected?: boolean;
     openFails?: boolean;
     buttons?: string[];
+    typed?: string;
+    found?: (PersonView[] | Error)[];
+    /** What the connection becomes as a search settles. */
+    replaceOnSearch?: "client" | "none";
+    dropWhileTyping?: boolean;
     picked?: (items: readonly { label: string }[]) => unknown;
     /** What the connection becomes when a read fails: a new client, or none. */
     replaceOnFailure?: "client" | "none";
@@ -41,13 +49,27 @@ function setup(
   const steps = [...(o.steps ?? [{ kind: "person", person: PERSON } as PersonRead])];
   const buttons = [...(o.buttons ?? [])];
   const gets: string[] = [];
+  const found = [...(o.found ?? [])];
+  const searches: unknown[] = [];
+  const boxes: Parameters<CommandUi["input"]>[0][] = [];
   const msgs: { level: string; text: string; items: string[] }[] = [];
   const opened: { title: string; body: string }[] = [];
   const logs: string[] = [];
   const progress: string[] = [];
   const picks: { items: readonly { label: string; kind?: number; description?: string }[] }[] = [];
   const latch = createUnsupportedLatch();
-  let identity: unknown = { gateway: 1 };
+  const newClient = (): PeopleClientLike => ({
+    peopleGet: () => Promise.reject(new Error("the cache reads people")),
+    peopleSearch: async (params) => {
+      searches.push(params);
+      const s = found.shift();
+      if (o.replaceOnSearch === "client") identity = newClient();
+      if (o.replaceOnSearch === "none") identity = undefined;
+      if (s instanceof Error) throw s;
+      return s ?? [];
+    },
+  });
+  let identity: PeopleClientLike | undefined = newClient();
   const msg =
     (level: string) =>
     (text: string, ...items: string[]) => {
@@ -59,7 +81,11 @@ function setup(
       picks.push({ items });
       return Promise.resolve(o.picked?.(items));
     }) as CommandUi["pick"],
-    input: () => Promise.resolve(undefined),
+    input: (opts) => {
+      boxes.push(opts);
+      if (o.dropWhileTyping) identity = undefined;
+      return Promise.resolve(o.typed);
+    },
     withProgress: (t, b) => {
       progress.push(t);
       return b();
@@ -87,7 +113,7 @@ function setup(
         gets.push(id);
         const s = steps.shift();
         if (s instanceof Error) {
-          if (o.replaceOnFailure === "client") identity = { gateway: 2 };
+          if (o.replaceOnFailure === "client") identity = newClient();
           if (o.replaceOnFailure === "none") identity = undefined;
           throw s;
         }
@@ -102,7 +128,7 @@ function setup(
     client: () => identity,
     latch,
   });
-  return { cmds, gets, msgs, opened, logs, progress, picks, latch };
+  return { cmds, gets, msgs, opened, logs, progress, picks, latch, searches, boxes };
 }
 
 const KNOWN: KnownPerson[] = [
@@ -130,6 +156,7 @@ describe("people commands", () => {
     await t.cmds.showPerson({ nope: 1 });
     const labels = t.picks[0]?.items.map((i) => i.label);
     expect(labels).toEqual([
+      SEARCH_ITEM,
       "Reviewers on this branch's pull request",
       "\\$(x) Dana",
       "Owners from your last Who owns this?",
@@ -138,18 +165,17 @@ describe("people commands", () => {
       "you",
     ]);
     expect(t.picks[0]?.items.filter((i) => i.kind === -1)).toHaveLength(3);
-    expect(t.picks[0]?.items[1]?.description).toBe("Reviewers on this branch's pull request");
+    expect(t.picks[0]?.items[2]?.description).toBe("Reviewers on this branch's pull request");
     expect(t.gets).toEqual(["o1"]);
   });
 
-  it("an empty registry says so and picks nothing", async () => {
+  it("an empty registry goes straight to the search box", async () => {
     const t = setup();
     await t.cmds.showPerson();
+    expect(t.boxes).toHaveLength(1);
     expect(t.picks).toEqual([]);
-    expect(t.msgs).toEqual([{ level: "info", text: NO_KNOWN_PEOPLE, items: [] }]);
-    expect(NO_KNOWN_PEOPLE).toBe(
-      "Nimbus can show a person it has met in this window: open Your Branch on a pull request with reviews, or run Who owns this? on a file.",
-    );
+    expect(t.searches).toEqual([]);
+    expect(t.msgs).toEqual([]);
   });
 
   it("Escape reads nothing", async () => {
@@ -364,4 +390,101 @@ describe("people commands", () => {
       }
     });
   });
+});
+
+describe("the people search", () => {
+  const first = (items: readonly { label: string }[]): unknown => items[0];
+
+  it("from the pick: sends the trimmed query, and the picked match opens with no second read", async () => {
+    const t = setup({ known: KNOWN, picked: first, typed: "  dan ", found: [[PERSON]] });
+    await t.cmds.showPerson();
+    expect(t.searches).toEqual([{ query: "dan", limit: 25 }]);
+    expect(t.gets).toEqual([]);
+    expect(t.picks[1]?.items.map((i) => i.label)).toEqual(["Dana Lee"]);
+    expect(t.opened).toEqual([{ title: personTitle(PERSON, ""), body: renderPerson(PERSON) }]);
+    const shown = t.picks.flatMap((p) => p.items.map((i) => [i.label, i.description]));
+    expect(JSON.stringify([shown, t.msgs, t.logs, t.opened])).not.toContain(SECRET);
+  });
+
+  it("the box refuses what the Gateway would misread, and it is checked again after", async () => {
+    const t = setup({ typed: "   " });
+    await t.cmds.showPerson();
+    expect(t.searches).toEqual([]);
+    const check = t.boxes[0]?.validateInput;
+    expect(check?.("  ")).toBeDefined();
+    expect(check?.("x".repeat(201))).toBeDefined();
+    expect(check?.(` ${"x".repeat(200)} `)).toBeUndefined();
+  });
+
+  it("nobody matches: said without repeating the query", async () => {
+    const t = setup({ typed: SECRET, found: [[]] });
+    await t.cmds.showPerson();
+    expect(t.msgs).toEqual([{ level: "info", text: NOBODY_MATCHES, items: [] }]);
+    expect(t.picks).toEqual([]);
+  });
+
+  it("dismissing the matches opens nothing", async () => {
+    const t = setup({ typed: "dan", found: [[PERSON]] });
+    await t.cmds.showPerson();
+    expect(t.picks).toHaveLength(1);
+    expect(t.opened).toEqual([]);
+  });
+
+  it("a failure is a fixed sentence with Retry; only its code is logged", async () => {
+    const t = setup({
+      typed: SECRET,
+      found: [rpc(-32000, `busy with ${SECRET}`), [PERSON]],
+      buttons: ["Retry"],
+      picked: first,
+    });
+    await t.cmds.showPerson();
+    expect(t.msgs).toEqual([{ level: "error", text: SEARCH_FAILED, items: ["Retry"] }]);
+    expect(t.logs).toEqual(["people.search failed (code -32000)"]);
+    expect(t.searches).toHaveLength(2);
+    expect(t.opened).toHaveLength(1);
+  });
+
+  it("a declined Retry and a -32602 stop", async () => {
+    const a = setup({ typed: "dan", found: [new Error("busy")] });
+    await a.cmds.showPerson();
+    expect(a.searches).toHaveLength(1);
+    expect(a.logs).toEqual(["people.search failed (code none)"]);
+    const b = setup({ typed: "dan", found: [rpc(-32602, "bad")], buttons: ["Retry"] });
+    await b.cmds.showPerson();
+    expect(b.msgs).toEqual([{ level: "error", text: SEARCH_FAILED, items: [] }]);
+  });
+
+  it("-32601 latches the whole command", async () => {
+    const t = setup({ typed: "dan", found: [rpc(-32601, "nope")] });
+    await t.cmds.showPerson();
+    expect(t.latch.get(PEOPLE_METHOD)).toBe(PEOPLE_UNSUPPORTED);
+    expect(t.msgs).toEqual([{ level: "warn", text: PEOPLE_UNSUPPORTED, items: [] }]);
+  });
+
+  it("a connection lost while typing says so and sends nothing", async () => {
+    const t = setup({ typed: "dan", dropWhileTyping: true });
+    await t.cmds.showPerson();
+    expect(t.searches).toEqual([]);
+    expect(t.msgs[0]?.text).toBe("Nimbus: not connected to the Gateway.");
+  });
+
+  it.each([
+    ["client", [PERSON], "The Gateway connection changed; run the command again."],
+    ["client", rpc(-32601, "old"), "The Gateway connection changed; run the command again."],
+    ["none", [PERSON], "Nimbus: not connected to the Gateway."],
+  ] as const)(
+    "a reply from a connection since replaced (%s) is dropped",
+    async (to, reply, text) => {
+      const t = setup({
+        typed: "dan",
+        found: [reply as PersonView[] | Error],
+        replaceOnSearch: to,
+        picked: first,
+      });
+      await t.cmds.showPerson();
+      expect(t.msgs.map((m) => m.text)).toEqual([text]);
+      expect(t.picks).toEqual([]);
+      expect(t.latch.get(PEOPLE_METHOD)).toBeUndefined();
+    },
+  );
 });

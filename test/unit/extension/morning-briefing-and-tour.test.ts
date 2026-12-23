@@ -3,7 +3,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { standupWindowItems } from "../../../src/briefs/self-window.js";
 import { activateWithDeps } from "../../../src/extension.js";
-import { NO_KNOWN_PEOPLE } from "../../../src/people/commands.js";
 import {
   type Captured,
   cmd,
@@ -92,7 +91,7 @@ describe("the morning briefing, the tour and Show Person", () => {
       await cmd(f, "nimbus.brief.standup")();
       expect(agentsStandup).toHaveBeenCalledTimes(1);
       await cmd(f, "nimbus.showPerson")();
-      expect(pickLabels(f, 1)).toEqual(["You", "Dana"]);
+      expect(pickLabels(f, 1)).toEqual(["$(search) Search everyone in the index…", "You", "Dana"]);
     } finally {
       teardown(f);
     }
@@ -140,7 +139,11 @@ describe("the morning briefing, the tour and Show Person", () => {
       await cmd(f, "nimbus.brief.ownership")();
       expect(agentsOwnership).toHaveBeenCalledTimes(1);
       await cmd(f, "nimbus.showPerson")();
-      expect(pickLabels(f, 0)).toEqual(["Owners from your last Who owns this?", "Ada"]);
+      expect(pickLabels(f, 0)).toEqual([
+        "$(search) Search everyone in the index…",
+        "Owners from your last Who owns this?",
+        "Ada",
+      ]);
     } finally {
       teardown(f);
     }
@@ -157,7 +160,7 @@ describe("the morning briefing, the tour and Show Person", () => {
       await waitForConnect();
       await cmd(f, "nimbus.brief.standup")();
       await cmd(f, "nimbus.showPerson")();
-      expect(pickLabels(f, 1)).toEqual(["You", "you"]);
+      expect(pickLabels(f, 1)).toEqual(["$(search) Search everyone in the index…", "You", "you"]);
     } finally {
       teardown(f);
     }
@@ -176,7 +179,7 @@ describe("the morning briefing, the tour and Show Person", () => {
       await cmd(f, "nimbus.reconnect")();
       await flush();
       await cmd(f, "nimbus.showPerson")();
-      expect(f.infoMessages).toContain(NO_KNOWN_PEOPLE);
+      expect(f.deps.window.showInputBox).toHaveBeenCalledTimes(1);
     } finally {
       teardown(f);
     }

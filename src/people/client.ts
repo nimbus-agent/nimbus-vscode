@@ -1,6 +1,7 @@
-import type { PeopleGetResult } from "@nimbus-dev/client";
+import type { PeopleGetResult, PeopleSearchParams, PersonView } from "@nimbus-dev/client";
 
-/** The one `people.*` read the editor makes; no model is reached. */
+/** The two `people.*` reads the editor makes; no model is reached. */
 export interface PeopleClientLike {
   peopleGet(id: string): Promise<PeopleGetResult>;
+  peopleSearch(params: PeopleSearchParams): Promise<PersonView[]>;
 }

@@ -146,7 +146,7 @@ otherwise switch to.
 | A colleague's contribution record | `nimbus negotiate --person` | Shown here, done at the terminal — the editor never sends a `personId` |
 | The morning briefing, and earlier ones | `nimbus briefing` | ✅ *Show Morning Briefing*, *Show Earlier Briefings…* |
 | A tour of what the index holds | `nimbus wow` | ✅ *Show a Tour…*, each command as text to copy, its code steps aimed at the folder open here |
-| Who a person is | `nimbus people` | ✅ *Show Person*, for a reviewer, an owner or you; on the blame hover, a [Gateway ask](#gateway-asks) |
+| Who a person is | `nimbus people` | ✅ *Show Person*, for a reviewer, an owner, you, or anyone you search for; on the blame hover, a [Gateway ask](#gateway-asks) |
 
 ### Outside the editor's job
 
@@ -205,9 +205,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 - **A briefing as it lands** — the gateway broadcasts `briefing.ready`, which
   `subscribeBriefingReady` delivers, so a new briefing can be offered.
-- **Anyone on *Show Person*** — client 0.32.0 types `peopleSearch`, so the pick could
-  search the whole index instead of the people met in this window. Waits on the
-  owner: the card was limited to those people by an earlier ruling.
 
 ## Part 2 — Needs a client release
 
