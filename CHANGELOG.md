@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.36.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.35.0...v0.36.0) (2026-12-23)
+
+
+### Features
+
+* **compare:** say which agent gave each answer ([#251](https://github.com/nimbus-agent/nimbus-vscode/issues/251)) ([de1d093](https://github.com/nimbus-agent/nimbus-vscode/commit/de1d09306f61cd7134c623e20f32ba28aad2678c))
+* **cost:** name a spike and a deploy near it in the context panel ([#252](https://github.com/nimbus-agent/nimbus-vscode/issues/252)) ([23b7fb9](https://github.com/nimbus-agent/nimbus-vscode/commit/23b7fb95eaa3c230082861cee2a34484a3c0b6ab))
+* **quick-ask:** offer the ops presets on Compose files and GitLab CI pipelines ([#246](https://github.com/nimbus-agent/nimbus-vscode/issues/246)) ([cf6e103](https://github.com/nimbus-agent/nimbus-vscode/commit/cf6e1038df369b260e0efb4d1bddea3bcb924168))
+
+
+### Bug Fixes
+
+* **scripts:** make check-settings-docs require each section's type and default ([#247](https://github.com/nimbus-agent/nimbus-vscode/issues/247)) ([404f9fd](https://github.com/nimbus-agent/nimbus-vscode/commit/404f9fde616671e3be61232387fdc0b989bbf445))
+
 ## [0.35.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.34.1...v0.35.0) (2026-12-22)
 
 
