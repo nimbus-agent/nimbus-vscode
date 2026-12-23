@@ -79,6 +79,85 @@ describe("the morning briefing, the tour and Show Person", () => {
     }
   });
 
+  const landed = {
+    runId: "br_secret",
+    firedBy: "schedule",
+    headline: "HEADLINE_SENTINEL",
+    counts: { meetings: 4242 },
+    ts: 1,
+  };
+  /** Activation whose client hands back the listener the extension attached. */
+  async function withBriefingFeed(o: Parameters<typeof makeFixture>[0]) {
+    let fire: (ev: unknown) => void = () => undefined;
+    const briefingLatest = vi.fn(async () => ({ run: null }));
+    const f = makeFixture({
+      ...o,
+      openClient: makeFakeClient({
+        briefingLatest,
+        briefingStatus: async () => ({}),
+        subscribeBriefingReady: (h: (ev: unknown) => void) => {
+          fire = h;
+          return { dispose: () => undefined };
+        },
+      } as unknown as Partial<ClientLike>),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    return { f, briefingLatest, land: () => fire(landed) };
+  }
+
+  test("a briefing that lands is offered, and nothing from the event is shown or logged", async () => {
+    const { f, briefingLatest, land } = await withBriefingFeed({
+      cfg: { "briefing.notify": true },
+      infoMessageClicks: ["Show"],
+    });
+    try {
+      land();
+      await flush();
+      expect(f.infoMessages).toContain("Your morning briefing is ready.");
+      expect(briefingLatest).toHaveBeenCalledTimes(1);
+      const said = [
+        ...f.infoMessages,
+        ...f.warnMessages,
+        ...f.errorMessages,
+        ...f.outputAppendLines,
+      ].join("\n");
+      for (const secret of ["br_secret", "HEADLINE_SENTINEL", "4242"]) {
+        expect(said).not.toContain(secret);
+      }
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("a briefing that lands is not announced unless the user asked", async () => {
+    const { f, briefingLatest, land } = await withBriefingFeed({});
+    try {
+      land();
+      await flush();
+      expect(f.infoMessages).not.toContain("Your morning briefing is ready.");
+      expect(briefingLatest).not.toHaveBeenCalled();
+    } finally {
+      teardown(f);
+    }
+  });
+
+  test("a notice that cannot be shown logs one fixed line", async () => {
+    const { f, land } = await withBriefingFeed({ cfg: { "briefing.notify": true } });
+    try {
+      f.deps.window.showInformationMessage = async () => {
+        throw new Error("ERROR_SENTINEL");
+      };
+      land();
+      await flush();
+      const log = f.outputAppendLines.join("\n");
+      expect(log).toContain("the briefing notice could not be shown");
+      expect(log).not.toContain("ERROR_SENTINEL");
+    } finally {
+      teardown(f);
+    }
+  });
+
   test("after a standup, Show Person from the palette lists you", async () => {
     const agentsStandup = vi.fn(async () => STANDUP("Dana"));
     const f = makeFixture({

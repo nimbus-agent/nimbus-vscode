@@ -12,8 +12,8 @@ import { isMethodNotFound, rpcErrorToken, type UnsupportedLatch } from "../rpc-e
 
 // The morning briefing's reads, as a structural seam. All four read the Gateway's
 // stored runs and reach no model, so they sit outside the gate. The run-now RPC
-// is deliberately absent (owner ruling: a command plus a tab, no polling, no
-// trigger): never expose it.
+// is deliberately absent (owner ruling 2026-12-15: nothing in the editor
+// runs a briefing): never expose it.
 export interface BriefingClientLike {
   briefingLatest(): Promise<BriefingLatestResult>;
   briefingList(p?: BriefingListParams): Promise<BriefingListResult>;

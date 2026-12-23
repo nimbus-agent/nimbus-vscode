@@ -40,6 +40,9 @@ class FakeClassClient {
   subscribeIncidentAssembled(): { dispose(): void } {
     return { dispose: () => undefined };
   }
+  subscribeBriefingReady(): { dispose(): void } {
+    return { dispose: () => undefined };
+  }
   connectorListStatus(): Promise<unknown[]> {
     return Promise.resolve([]);
   }

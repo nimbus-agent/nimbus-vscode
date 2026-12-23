@@ -724,6 +724,12 @@ incidents. It found and fixed seven defects:
   each answered on its own card; *Stop* clearing the card and the pending count
   with nothing sent. Not yet checked: a real tool call on a real Gateway, and a
   request that arrives while the panel is not focused.
+- **The briefing notice.** Driven on 2026-12-23 against the 12.14.0 demo through a
+  scratch proxy that sent `briefing.ready` and answered `briefing.latest` and
+  `briefing.status`, which the demo refuses: with `nimbus.briefing.notify` off, no
+  notice; turned on without a reload, two events in a row raising one notice;
+  *Show* opening the briefing's tab; and nothing from the event in the log. Not
+  yet checked: the event from a real scheduled run.
 
 ## Conventions
 

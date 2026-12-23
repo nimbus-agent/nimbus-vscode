@@ -218,6 +218,17 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
   still read in the background with this off while the status-bar item is on; with
   both off it is read only when you run *Show Waiting Approvals*.
 
+### `nimbus.briefing.notify`
+
+- **Type:** boolean · **Default:** `false`
+- Shows *Your morning briefing is ready.* when the
+  Gateway finishes a briefing, by schedule or by hand, while this window is
+  connected; *Show* opens it as *Show Morning Briefing* does. Off by default
+  because the Gateway can already raise its own desktop notification for the same
+  briefing, and every open window shows its own. The notice carries nothing from
+  the briefing. A briefing that finished while the window was closed or
+  disconnected is not announced later. The editor never runs a briefing.
+
 ### `nimbus.oncall.showStatusBarItem`
 
 - **Type:** boolean · **Default:** `true`

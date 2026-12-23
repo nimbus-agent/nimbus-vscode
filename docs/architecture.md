@@ -3113,9 +3113,16 @@ touches a terminal (`createTerminal`, `sendText`).
   spelling of the name appears anywhere in `src/`. The tab ends with `nimbus briefing now` as text to
   run at the terminal and says why the editor does not run it.
 - **Nothing polls.** Each command reads when run. There is no timer, focus
-  listener, chip or context-panel signal, and no `briefing.ready` listener:
-  client 0.31.0 types a subscriber for that event, and offering a new briefing
-  on it is an entry in `docs/ROADMAP.md`.
+  listener, chip or context-panel signal.
+- **A notice only when asked for (owner ruling 2026-12-23).** With
+  `nimbus.briefing.notify` on, the Gateway's `briefing.ready` event raises *Your
+  morning briefing is ready.* with *Show*. It is off by default because the
+  Gateway can already raise its own desktop notification for the same briefing,
+  and every open window shows its own. The event's headline, counts and run id
+  are dropped where the subscription is made, so none is shown or logged. *Show*
+  reads the latest run rather than the event's: no id is held, so a click after a
+  reconnect or a newer run is still right, and one notice at a time is enough.
+  Events are not replayed, and nothing reads on connect to make up for one.
 - **Our header, the Gateway's Markdown fenced.** The briefing's Markdown
   restates mail subjects, calendar entries and ticket titles. The Gateway
   hardens them, but that is the Gateway's rule, not one this extension can

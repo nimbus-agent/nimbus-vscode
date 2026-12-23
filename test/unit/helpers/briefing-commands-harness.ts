@@ -67,6 +67,7 @@ export function setup(
     connected?: boolean;
     openFails?: boolean;
     holdInfo?: boolean;
+    notify?: () => boolean;
   } = {},
 ) {
   const q = {
@@ -113,7 +114,7 @@ export function setup(
     (kind: string) =>
     (m: string, ...items: string[]) => {
       messages.push([kind, m, items]);
-      if (o.holdInfo === true && kind === "info" && m.startsWith("That briefing")) {
+      if (o.holdInfo === true && kind === "info" && /^(That|Your morning) briefing/.test(m)) {
         return new Promise<string | undefined>((r) => {
           holdInfo = () => r(undefined);
         });
@@ -146,6 +147,7 @@ export function setup(
     log: { error: sink, warn: sink, info: sink, debug: sink },
     client: () => (o.connected === false ? undefined : client),
     latch: createUnsupportedLatch(),
+    notify: o.notify ?? (() => true),
   };
   return {
     cmds: createBriefingCommands(deps),

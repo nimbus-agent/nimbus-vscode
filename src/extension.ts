@@ -133,6 +133,7 @@ export function activateWithDeps(
     agentKit,
     refreshAgentsView: () => views.agentsView.refresh(),
     incidentsChanged: () => incidentsChanged(),
+    briefingReady: () => briefingReady(),
   });
 
   // The sidebar, *Your branch* and the context panel.
@@ -254,7 +255,7 @@ export function activateWithDeps(
     firstDeclaredService: serviceCommands.firstDeclaredService,
   });
   registerTeamDayBriefs({ core, briefs, caches, commandUi, egressGate, runWithProgress });
-  registerBriefingAndPeople({ core, commandUi, caches, branch });
+  const { briefingReady } = registerBriefingAndPeople({ core, commandUi, caches, branch });
   registerBranchSyncCommands({
     core,
     branch,
