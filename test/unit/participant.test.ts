@@ -139,54 +139,6 @@ describe("runParticipantTurn", () => {
     expect(seen[0]?.agent).toBe("coder");
   });
 
-  test("registers and unregisters the stream with HITL", async () => {
-    const registerStreamWithHitl = vi.fn();
-    const unregisterStreamWithHitl = vi.fn();
-    const client = fakeClient({
-      askStream: () =>
-        streamOf(
-          [
-            { type: "token", text: "x" },
-            { type: "done", reply: "x", sessionId: "s" },
-          ],
-          "stream-9",
-        ),
-    });
-    await runParticipantTurn(
-      req(),
-      deps({ client: () => client, registerStreamWithHitl, unregisterStreamWithHitl }),
-      fakeSink().sink,
-      noCancel,
-    );
-    expect(registerStreamWithHitl).toHaveBeenCalledWith("stream-9");
-    expect(unregisterStreamWithHitl).toHaveBeenCalledWith("stream-9");
-  });
-
-  test("a stream with no id is neither registered nor unregistered for HITL routing", async () => {
-    const registerStreamWithHitl = vi.fn();
-    const unregisterStreamWithHitl = vi.fn();
-    const f = fakeSink();
-    const client = fakeClient({
-      askStream: () =>
-        streamOf(
-          [
-            { type: "token", text: "x" },
-            { type: "done", reply: "x", sessionId: "s" },
-          ],
-          "",
-        ),
-    });
-    await runParticipantTurn(
-      req(),
-      deps({ client: () => client, registerStreamWithHitl, unregisterStreamWithHitl }),
-      f.sink,
-      noCancel,
-    );
-    expect(f.md[0]).toBe("x");
-    expect(registerStreamWithHitl).not.toHaveBeenCalled();
-    expect(unregisterStreamWithHitl).not.toHaveBeenCalled();
-  });
-
   test("the active selection's own file is excluded from the citations", async () => {
     // Citing the file the user is already looking at is noise; the selection's
     // basename is the self-exclusion key.

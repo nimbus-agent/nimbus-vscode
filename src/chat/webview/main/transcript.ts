@@ -117,11 +117,13 @@ function renderTurnBodyHtml(text: string): string {
   return full.slice(start + '<div class="markdown">'.length, end);
 }
 
+const STREAMING = "Streaming…";
+
 export function setStreaming(r: Refs, streaming: boolean): void {
   state.streaming = streaming;
   r.send.disabled = streaming;
   r.stop.disabled = !streaming;
-  r.status.textContent = streaming ? "Streaming…" : "";
+  r.status.textContent = streaming ? STREAMING : "";
 }
 
 function scrollToBottom(r: Refs): void {
@@ -144,7 +146,12 @@ export function applyReset(r: Refs): void {
   setStreaming(r, false);
 }
 
+export function applyWaitingForApproval(r: Refs): void {
+  if (state.streaming) r.status.textContent = "Waiting for your approval…";
+}
+
 export function applyToken(r: Refs, text: string): void {
+  if (state.streaming) r.status.textContent = STREAMING;
   state.streamingText += text;
   const target = r.transcript.querySelector('div.markdown[data-streaming="1"]');
   if (target !== null) {
@@ -157,7 +164,10 @@ export function applyHitlInline(
   r: Refs,
   msg: Extract<ExtensionToWebview, { type: "hitlInline" }>,
 ): void {
-  r.hitlMount.replaceChildren();
+  // Two tool calls can wait at once, so a card joins the others.
+  for (const card of r.hitlMount.querySelectorAll<HTMLElement>(".hitl-card")) {
+    if (card.dataset["requestId"] === msg.requestId) card.remove();
+  }
   r.hitlMount.insertAdjacentHTML(
     "beforeend",
     renderHitlCard({

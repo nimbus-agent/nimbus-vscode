@@ -717,6 +717,13 @@ incidents. It found and fixed seven defects:
   offer after the tab, its button and pick opening `schedule.ts` at a symbol;
   the command opening `refunds.ts` at `issueRefund`'s declaration after the
   Gateway stopped; and, in a window without those files, no offer and a message.
+- **Approvals inside a streamed answer.** Driven on 2026-12-23 with the client's
+  `consent.request` stream route built in, against a scratch proxy that played
+  `engine.askStream` and named the stream on each request: one approval drawn once
+  in the focused Ask panel, answered once, and the reply going on; two at once,
+  each answered on its own card; *Stop* clearing the card and the pending count
+  with nothing sent. Not yet checked: a real tool call on a real Gateway, and a
+  request that arrives while the panel is not focused.
 - **The briefing notice.** Driven on 2026-12-23 against the 12.14.0 demo through a
   scratch proxy that sent `briefing.ready` and answered `briefing.latest` and
   `briefing.status`, which the demo refuses: with `nimbus.briefing.notify` off, no

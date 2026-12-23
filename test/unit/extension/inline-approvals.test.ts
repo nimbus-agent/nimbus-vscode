@@ -89,6 +89,89 @@ describe("activateWithDeps", () => {
     expect(f.outputAppendLines.some((l) => l.includes("HITL sendResponse failed"))).toBe(true);
   });
 
+  /**
+   * A Gateway that names the stream: the first thing an answer does is ask, on
+   * subscribeHitl and on the stream itself, before the panel has read an event.
+   */
+  function askingClient(consentRespond: ReturnType<typeof vi.fn>) {
+    let push: (req: unknown) => void = () => undefined;
+    const request = { requestId: "req-both", prompt: "Post it?" };
+    return makeFakeClient({
+      consentRespond,
+      subscribeHitl: (cb: (req: unknown) => void) => {
+        push = cb;
+        return { dispose: () => undefined };
+      },
+      askStream: () => {
+        let release: (v: unknown) => void = () => undefined;
+        let asked = false;
+        return {
+          streamId: "s-both",
+          cancel: async () => release({ value: undefined, done: true }),
+          [Symbol.asyncIterator]: () => ({
+            next: async () => {
+              if (asked) return await new Promise((r) => (release = r));
+              asked = true;
+              push({ ...request, streamId: "s-both" });
+              return { value: { type: "hitlBatch", ...request }, done: false };
+            },
+          }),
+        };
+      },
+    } as unknown as Partial<ClientLike>);
+  }
+
+  test("a request that arrives on both channels is asked once and answered once", async () => {
+    const consentRespond = vi.fn(async () => ({ ok: true }));
+    const f = makeFixture({
+      inputBoxAnswers: ["hi"],
+      panelVisible: true,
+      panelActive: true,
+      openClient: askingClient(consentRespond),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    cmd(f, "nimbus.ask")();
+    await flush();
+    await flush();
+    const cards = f.postedToWebview.filter((m) => (m as { type: string }).type === "hitlInline");
+    expect(cards).toHaveLength(1);
+    expect(f.deps.window.showInformationMessage).not.toHaveBeenCalled();
+    f.webviewMessageHandlers.at(-1)?.({
+      type: "hitlResponse",
+      requestId: "req-both",
+      decision: "approve",
+    });
+    await flush();
+    expect(consentRespond).toHaveBeenCalledTimes(1);
+    for (const s of f.ctx.subscriptions) s.dispose();
+  });
+
+  test("Stop with an approval open answers nothing and leaves none pending", async () => {
+    const consentRespond = vi.fn(async () => ({ ok: true }));
+    const f = makeFixture({
+      inputBoxAnswers: ["hi"],
+      panelVisible: true,
+      panelActive: true,
+      openClient: askingClient(consentRespond),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    cmd(f, "nimbus.ask")();
+    await flush();
+    await flush();
+    const revealed = f.panelRevealedCount;
+    cmd(f, "nimbus.showPendingHitl")();
+    expect(f.panelRevealedCount).toBe(revealed + 1);
+    f.webviewMessageHandlers.at(-1)?.({ type: "stopStream" });
+    await flush();
+    await flush();
+    cmd(f, "nimbus.showPendingHitl")();
+    expect(f.panelRevealedCount).toBe(revealed + 1);
+    expect(consentRespond).not.toHaveBeenCalled();
+    for (const s of f.ctx.subscriptions) s.dispose();
+  });
+
   test("an ordinary approval is answered with answerSource human and no typed text", async () => {
     const consentRespond = vi.fn(async () => ({ ok: true }));
     const f = makeFixture({

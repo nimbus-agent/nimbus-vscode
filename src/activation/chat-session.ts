@@ -15,6 +15,12 @@ import { createGatedChatClient } from "./chat-client.js";
 import type { Core } from "./core.js";
 import type { ActivateDeps } from "./deps.js";
 
+/** Approvals drawn in the panel and not answered yet, by request id. */
+export type PendingInlineHitl = Map<
+  string,
+  { resolve: (d: HitlDecision | undefined) => void; streamId: string | undefined }
+>;
+
 export interface ChatSessionDeps {
   readonly core: Core;
   readonly sessionStore: ReturnType<typeof createSessionStore>;
@@ -38,7 +44,18 @@ export function createChatSession(deps: ChatSessionDeps) {
   let activeAgent: string | undefined;
   const registeredHitlStreams = new Set<string>();
 
-  const pendingInlineHitl = new Map<string, (d: HitlDecision | undefined) => void>();
+  const pendingInlineHitl: PendingInlineHitl = new Map();
+
+  // The panel clears a stream's cards when it ends or is stopped, so nobody can
+  // answer them any more: settle them with no decision, as closing the panel does.
+  const unregisterStream = (id: string): void => {
+    registeredHitlStreams.delete(id);
+    for (const [requestId, entry] of pendingInlineHitl) {
+      if (entry.streamId !== id) continue;
+      pendingInlineHitl.delete(requestId);
+      entry.resolve(undefined);
+    }
+  };
 
   const ensureChatController = (opts?: { preserveFocus?: boolean }): ChatController | undefined => {
     if (chatController !== undefined) return chatController;
@@ -56,9 +73,7 @@ export function createChatSession(deps: ChatSessionDeps) {
       panel,
       sessionStore,
       registerStreamWithHitl: (id) => registeredHitlStreams.add(id),
-      unregisterStreamWithHitl: (id) => {
-        registeredHitlStreams.delete(id);
-      },
+      unregisterStreamWithHitl: unregisterStream,
       log,
       agent: () => activeAgent ?? settings.askAgent(),
       readFile: readAttachment,
@@ -87,7 +102,7 @@ export function createChatSession(deps: ChatSessionDeps) {
       }
       chatController = undefined;
       attachments().reset();
-      for (const [, resolve] of pendingInlineHitl) resolve(undefined);
+      for (const [, entry] of pendingInlineHitl) entry.resolve(undefined);
       pendingInlineHitl.clear();
     });
     return chatController;
@@ -150,12 +165,6 @@ export function createChatSession(deps: ChatSessionDeps) {
       activeAgent = id;
     },
     streams: {
-      register: (id: string): void => {
-        registeredHitlStreams.add(id);
-      },
-      unregister: (id: string): void => {
-        registeredHitlStreams.delete(id);
-      },
       has: (id: string): boolean => registeredHitlStreams.has(id),
     },
     pendingInlineHitl,

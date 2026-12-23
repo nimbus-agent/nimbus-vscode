@@ -41,12 +41,8 @@ async function handleEvent(turn: Turn, ev: StreamEvent): Promise<boolean> {
     return false;
   }
   if (ev.type === "hitlBatch") {
-    post({
-      type: "hitlInline",
-      requestId: ev.requestId,
-      prompt: ev.prompt,
-      details: ev.details,
-    });
+    // Only a cue: the HITL router asks, here or in a notification.
+    post({ type: "waitingForApproval" });
     return false;
   }
   if (ev.type === "done") {

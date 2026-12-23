@@ -76,6 +76,29 @@ describe("webview applyMessage", () => {
     expect(document.querySelector('button.hitl-btn[data-decision="approve"]')).not.toBeNull();
   });
 
+  test("two approvals waiting at once can both be answered", () => {
+    dispatch({ type: "hitlInline", requestId: "a", prompt: "First?" });
+    dispatch({ type: "hitlInline", requestId: "b", prompt: "Second?" });
+    dispatch({ type: "hitlInline", requestId: "b", prompt: "Second again?" });
+    const cards = [...document.querySelectorAll<HTMLElement>(".hitl-card")];
+    expect(cards.map((c) => c.dataset["requestId"])).toEqual(["a", "b"]);
+    expect($("#hitl-mount").innerHTML).toContain("Second again?");
+  });
+
+  test("waiting for an approval shows in the status until the answer goes on", () => {
+    dispatch({ type: "waitingForApproval" });
+    expect($("#status").textContent).toBe("");
+    dispatch({ type: "userMessage", text: "q" });
+    dispatch({ type: "waitingForApproval" });
+    expect($("#status").textContent).toBe("Waiting for your approval…");
+    expect(btn("#input-stop").disabled).toBe(false);
+    dispatch({ type: "token", text: "a" });
+    expect($("#status").textContent).toBe("Streaming…");
+    dispatch({ type: "waitingForApproval" });
+    dispatch({ type: "done", reply: "a", sessionId: "s" });
+    expect($("#status").textContent).toBe("");
+  });
+
   test("done finalizes streaming and re-enables send", () => {
     dispatch({ type: "userMessage", text: "q" });
     dispatch({ type: "token", text: "a" });

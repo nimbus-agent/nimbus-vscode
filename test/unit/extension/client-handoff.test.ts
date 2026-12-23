@@ -103,7 +103,7 @@ class FakeClassClient {
 }
 
 describe("activateWithDeps", () => {
-  test("participant deps proxy the Gateway client, HITL stream registry, and active agent", async () => {
+  test("participant deps proxy the Gateway client and active agent", async () => {
     let captured: ParticipantDeps | undefined;
     const f = makeFixture({ cfg: { askAgent: "researcher" } });
     f.deps.registerChatParticipant = ({ deps }) => {
@@ -114,8 +114,6 @@ describe("activateWithDeps", () => {
     await waitForConnect();
     expect(captured).toBeDefined();
     expect(captured?.client()).toBeDefined();
-    expect(() => captured?.registerStreamWithHitl("stream-x")).not.toThrow();
-    expect(() => captured?.unregisterStreamWithHitl("stream-x")).not.toThrow();
     expect(captured?.agent()).toBe("researcher");
   });
 

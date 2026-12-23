@@ -10,6 +10,7 @@ function makeDeps(opts: { chatVisibleAndFocused: boolean; alwaysModal?: boolean 
   return {
     chatPanelVisibleAndFocused: () => opts.chatVisibleAndFocused,
     streamRegistered: (sid) => sid === "active-stream",
+    settle: vi.fn(async () => undefined),
     showInline: vi.fn(async () => "approve" as const),
     showToast: vi.fn(async () => "approve" as const),
     showModal: vi.fn(async () => "approve" as const),
@@ -30,6 +31,43 @@ describe("HitlRouter", () => {
     expect(deps.showInline).toHaveBeenCalled();
     expect(deps.showToast).not.toHaveBeenCalled();
     expect(deps.showModal).not.toHaveBeenCalled();
+  });
+
+  test("a stream registered while the request settles is still asked inline, once", async () => {
+    let registered = false;
+    const deps = makeDeps({ chatVisibleAndFocused: true });
+    deps.streamRegistered = () => registered;
+    deps.settle = async () => {
+      registered = true;
+    };
+    const router = createHitlRouter(deps);
+    const asked = router.handle({ ...REQ, streamId: "late" });
+    expect(router.snapshot()).toHaveLength(1);
+    await asked;
+    expect(deps.showInline).toHaveBeenCalledTimes(1);
+    expect(deps.showToast).not.toHaveBeenCalled();
+  });
+
+  test("another surface's stream is asked in a notification", async () => {
+    const deps = makeDeps({ chatVisibleAndFocused: true });
+    await createHitlRouter(deps).handle({ ...REQ, streamId: "participant-stream" });
+    expect(deps.showToast).toHaveBeenCalledTimes(1);
+    expect(deps.showInline).not.toHaveBeenCalled();
+  });
+
+  test("waits for nothing when no stream is named, or when the text must be typed", async () => {
+    const deps = makeDeps({ chatVisibleAndFocused: true });
+    const router = createHitlRouter(deps);
+    await router.handle({ ...REQ });
+    await router.handle({
+      requestId: "t",
+      prompt: "p",
+      streamId: "active-stream",
+      confirmText: "x",
+    });
+    expect(deps.settle).not.toHaveBeenCalled();
+    expect(deps.askTyped).toHaveBeenCalledTimes(1);
+    expect(deps.showInline).not.toHaveBeenCalled();
   });
 
   test("routes toast for background HITL by default", async () => {

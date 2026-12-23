@@ -16,6 +16,7 @@ import {
   applySubTask,
   applyToken,
   applyUserMessage,
+  applyWaitingForApproval,
   holdTurnChips,
 } from "./transcript.js";
 
@@ -50,6 +51,9 @@ export function applyMessage(r: Refs, msg: ExtensionToWebview): void {
       return;
     case "hitlInline":
       applyHitlInline(r, msg);
+      return;
+    case "waitingForApproval":
+      applyWaitingForApproval(r);
       return;
     case "done":
       applyDone(r);

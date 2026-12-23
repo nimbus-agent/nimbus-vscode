@@ -24,6 +24,7 @@ export type ExtensionToWebview =
       prompt: string;
       details?: unknown;
     }
+  | { type: "waitingForApproval" }
   | { type: "done"; reply: string; sessionId: string }
   | { type: "cancelled" }
   | { type: "error"; message: string }
