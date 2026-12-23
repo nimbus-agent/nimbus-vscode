@@ -203,8 +203,8 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
-- **A briefing as it lands** — the gateway broadcasts `briefing.ready`, which
-  `subscribeBriefingReady` delivers, so a new briefing can be offered.
+Nothing left here: a briefing is offered as it lands (`nimbus.briefing.notify`,
+off by default).
 
 ## Part 2 — Needs a client release
 

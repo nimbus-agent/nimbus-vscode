@@ -14,6 +14,7 @@ export function makeFakeClient(overrides: Partial<ClientLike> = {}): () => Promi
     subscribeEgressAppended: () => ({ dispose: () => undefined }),
     subscribeApprovalsChanged: () => ({ dispose: () => undefined }),
     subscribeIncidentAssembled: () => ({ dispose: () => undefined }),
+    subscribeBriefingReady: () => ({ dispose: () => undefined }),
     askStream: () => replyHandle(""),
     cancelStream: async () => ({ ok: true }),
     getSessionTranscript: async () => ({ sessionId: "", turns: [], hasMore: false }),

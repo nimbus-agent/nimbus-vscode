@@ -16,9 +16,9 @@ export function registerBriefingAndPeople(deps: {
   commandUi: CommandUi;
   caches: ServiceCaches;
   branch: YourBranch;
-}): void {
+}): { briefingReady: () => void } {
   const { core, commandUi, caches } = deps;
-  const { connection, register, connectedClient } = core;
+  const { connection, register, connectedClient, settings, log } = core;
   const { latch: unsupportedLatch, personCache, knownPeople } = caches;
   const branchView = deps.branch.view;
 
@@ -29,6 +29,7 @@ export function registerBriefingAndPeople(deps: {
     ...commandUi,
     client: connectedClient,
     latch: unsupportedLatch,
+    notify: () => settings.briefingNotify(),
   });
   register("nimbus.showBriefing", () => briefing.showLatest());
   register("nimbus.showEarlierBriefings", () => briefing.showEarlier());
@@ -47,4 +48,11 @@ export function registerBriefingAndPeople(deps: {
     latch: unsupportedLatch,
   });
   register("nimbus.showPerson", (arg) => people.showPerson(arg));
+
+  return {
+    briefingReady: () => {
+      // A fixed line: the error could carry what the notice must not.
+      briefing.onReady().catch(() => log.warn("the briefing notice could not be shown"));
+    },
+  };
 }

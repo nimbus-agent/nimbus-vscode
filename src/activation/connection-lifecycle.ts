@@ -59,6 +59,7 @@ export function watchConnection(deps: {
   agentKit: ReturnType<typeof createAgentKit>;
   refreshAgentsView: () => void;
   incidentsChanged: () => void;
+  briefingReady: () => void;
 }): void {
   const { core, autoStart, status, feeds, caches, oncallChip, hitlRouter, agentKit } = deps;
   const { ctx, workspace, commands, settings, log, connection, nimbus } = core;
@@ -72,6 +73,7 @@ export function watchConnection(deps: {
   let egressSubscription: DisposableLike | undefined;
   let approvalsSubscription: DisposableLike | undefined;
   let incidentsSubscription: DisposableLike | undefined;
+  let briefingSubscription: DisposableLike | undefined;
   // Re-point the push subscriptions at the client this connection produced.
   // Each is torn down first: the old ones belong to a client that is gone, and
   // leaving them attached would double-deliver every request after a reconnect.
@@ -95,6 +97,8 @@ export function watchConnection(deps: {
     approvalsSubscription = c.subscribeApprovalsChanged((ev) => approvals.changed(ev));
     disposeQuietly(incidentsSubscription);
     incidentsSubscription = c.subscribeIncidentAssembled(() => deps.incidentsChanged());
+    disposeQuietly(briefingSubscription);
+    briefingSubscription = c.subscribeBriefingReady(() => deps.briefingReady());
   };
 
   // Fire-and-forget: the caller is a state listener and must not be held open
@@ -157,6 +161,7 @@ export function watchConnection(deps: {
     { dispose: () => disposeQuietly(egressSubscription) },
     { dispose: () => disposeQuietly(approvalsSubscription) },
     { dispose: () => disposeQuietly(incidentsSubscription) },
+    { dispose: () => disposeQuietly(briefingSubscription) },
   );
 
   const cfgSub = workspace.onDidChangeConfiguration((e) => {

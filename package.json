@@ -1918,6 +1918,11 @@
           "default": true,
           "description": "Show a notification when an outside agent proposes a write that waits for your approval. One per new proposal; on connect, one summary of what is already waiting."
         },
+        "nimbus.briefing.notify": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show a notification when the Gateway finishes a morning briefing while this window is connected. Off by default: the Gateway can already raise its own desktop notification for the same briefing, and every open window shows its own."
+        },
         "nimbus.context.enabled": {
           "type": "boolean",
           "default": true,
