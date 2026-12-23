@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.37.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.36.0...v0.37.0) (2026-12-23)
+
+
+### Features
+
+* **deps:** show a package's version history ([#257](https://github.com/nimbus-agent/nimbus-vscode/issues/257)) ([47121a2](https://github.com/nimbus-agent/nimbus-vscode/commit/47121a276863a603f5578b18e66735ed730a7290))
+* **incidents:** open a listed incident-debt symbol in the editor ([#253](https://github.com/nimbus-agent/nimbus-vscode/issues/253)) ([1988e8b](https://github.com/nimbus-agent/nimbus-vscode/commit/1988e8bd4bb4cacbbf981c7252072ef523590a5b))
+* **incidents:** refresh the Incidents view as the Gateway assembles records ([#256](https://github.com/nimbus-agent/nimbus-vscode/issues/256)) ([58c1367](https://github.com/nimbus-agent/nimbus-vscode/commit/58c1367c43dd03bea4bf01f13fa00dea4a3208ae))
+
 ## [0.36.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.35.0...v0.36.0) (2026-12-23)
 
 
