@@ -626,9 +626,8 @@ incidents. It found and fixed seven defects:
   Cascade* saying there is no cascade, and *Show Incident Findings, Cleared
   Too* opening with *No findings*. A real install is needed for an earlier
   version's tab, cleared findings under `## Cleared`, and a real cascade group
-  — whose shape, untyped in the client, has never been seen; check which key
-  names its records (the debug log lists a group's keys when none of the
-  three known ones is there). The owner's real install had no
+  (its tab was driven on 2026-12-23 only on groups built with the Gateway's own ranking code).
+  The owner's real install had no
   incident source connected on 2026-12-21 (no PagerDuty, Sentry, Monte Carlo
   or Bigeye; Jira fails to sync), so these need a Gateway that has one.
 - **Cost of a service.** Driven against the demo Gateway on 2026-12-21.

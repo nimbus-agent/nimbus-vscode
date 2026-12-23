@@ -2879,13 +2879,18 @@ records that reach no model and write nothing, so outside the gate:
   `incident.list({ open: true, cascade: true, limit: 200 })` into
   `Incident cascade.md`. Four outcomes are told apart, and only a non-empty list
   opens a tab: no incident source, a Gateway that sends no `groups` key, `null`
-  (it could not read the open records) and none. A group is **untyped** in the
-  client, so it is only ever shown fenced — its own `markdown` when it has one,
-  else its JSON, 8,000 characters each, at most 50 groups. The incidents a group
-  names (under `records`, `ids` or `recordIds`, as strings or `{ id }`) are listed
-  above it with titles from the same read; a group naming none logs its top-level
-  keys, never their values, at debug. Rejected: cascade groups as tree rows, which
-  would be built from guessed fields.
+  (it could not read the open records) and none. A group is rendered from its
+  structure (typed in client 0.32.0, whose guard refuses a malformed one): the
+  root candidate's title, how the group was ranked, then each incident with its
+  service, source, open time and *Why*, in fixed words per reason kind, at most
+  50 groups of 50. The words are the Gateway's: *root candidate*, never *cause*.
+  An unknown role, relation or reason is kept as text or left out. What a member
+  leaves out comes from the same read's record. Every Gateway string has its
+  addresses replaced, is one escaped line and never starts a line or a list item,
+  since `escapeInline` does not escape a `~~~` fence. The list reply does not say
+  when the Gateway left the oldest incidents out (over 500 open), so the tab
+  always does. Before 0.32.0 the groups were untyped and the tab guessed the key
+  naming the incidents, wrongly. Rejected: cascade groups as tree rows.
 
 ### Advisory status and incident debt
 

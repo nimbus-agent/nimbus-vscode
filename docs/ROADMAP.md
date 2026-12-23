@@ -205,6 +205,9 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 - **A briefing as it lands** — the gateway broadcasts `briefing.ready`, which
   `subscribeBriefingReady` delivers, so a new briefing can be offered.
+- **Anyone on *Show Person*** — client 0.32.0 types `peopleSearch`, so the pick could
+  search the whole index instead of the people met in this window. Waits on the
+  owner: the card was limited to those people by an earlier ruling.
 
 ## Part 2 — Needs a client release
 
@@ -271,9 +274,7 @@ which owns the width of the client surface.
 
 | Ask | For |
 | --- | --- |
-| A typed cascade group on `incident.list({ cascade: true })` (today each group is passed through untyped, so the editor shows it fenced) | *Show Open Cascade* |
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
-| `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
 | A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
 
 ## Gateway asks

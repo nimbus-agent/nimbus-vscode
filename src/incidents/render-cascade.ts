@@ -1,123 +1,172 @@
-// `Incident cascade.md`: the open incidents the Gateway groups as one cascade.
-// A group's shape is untyped (the client passes it through as-is), so a group
-// is only ever shown inside a code fence — its own Markdown when it carries
-// one, else its JSON — never as live Markdown. The incidents a group names are
-// listed with titles taken from the same read's records. Pure: no `vscode`.
+// `Incident cascade.md`: the open incidents the Gateway groups as one cascade,
+// rendered from the groups' structure. The ranking is evidence, never a cause.
+// Every Gateway string is one line with addresses replaced, and none starts a
+// line or a list item, so a `~~~` cannot open a fence. Pure: no `vscode`.
 
-import type { IncidentListResult, IncidentSummary } from "@nimbus-dev/client";
-import type { Logger } from "../logging.js";
-import { fenceFor, inlineCode, plainLine, proseLine, stripLineControls } from "../markdown-text.js";
+import type {
+  IncidentCascadeGroup,
+  IncidentCascadeMember,
+  IncidentCascadeReason,
+  IncidentListResult,
+  IncidentSummary,
+} from "@nimbus-dev/client";
+import { redactAddresses } from "../email-shaped.js";
+import { inlineCode, plainLine, proseLine } from "../markdown-text.js";
+import { formatTabTime, isValidInstant } from "../sidebar/relative-time.js";
 import { NO_DATA_ROW } from "./list.js";
 
 export const CASCADE_TITLE = "Incident cascade.md";
 export const CASCADE_NONE = "No cascade: no two open records opened within 30 minutes.";
 export const CASCADE_UNREAD = "The Gateway could not read the open records to group them.";
 export const CASCADE_UNSUPPORTED = "This Gateway does not report cascade groups.";
-/** The open read's own limit; a read that hits it may leave a grouped incident untitled. */
 export const CASCADE_READ_LIMIT = 200;
 
 const MAX_GROUPS = 50;
-const GROUP_MAX = 8_000;
-const ID_MAX = 200;
-const TITLE_MAX = 200;
-const ID_KEYS = ["records", "ids", "recordIds"] as const;
+const MAX_MEMBERS = 50;
+const TEXT_MAX = 200;
+/** A dependency path longer than `PATH_MAX` names keeps its first `PATH_HEAD` and its last. */
+const PATH_MAX = 10;
+const PATH_HEAD = 8;
+
+const HEADER =
+  "Open incidents the Gateway groups because they opened within 30 minutes of each other, read from the local index. The ranking is evidence, not a cause. With more than 500 incidents open, the oldest are left out.";
+const RELATION: ReadonlyMap<string, string> = new Map([
+  ["declared", "Ranked by declared dependencies, then shared deployment, then open time."],
+  [
+    "none",
+    "No dependency is declared among these services; ranked by shared deployment, then open time.",
+  ],
+]);
+const REACH_CAPPED = "The dependency search stopped early, so a dependency may be missing.";
 
 export type CascadeOutcome = { kind: "message"; text: string } | { kind: "tab"; markdown: string };
 
-type Group = Record<string, unknown>;
+type Records = ReadonlyMap<string, IncidentSummary>;
 
-const isGroup = (g: unknown): g is Group =>
-  typeof g === "object" && g !== null && !Array.isArray(g);
+const prose = (s: string): string => proseLine(redactAddresses(s), TEXT_MAX);
 
-/** The record ids a group names under one of the known keys, as strings or `{ id }` objects. */
-function groupIds(g: Group): string[] | undefined {
-  for (const key of ID_KEYS) {
-    const v = g[key];
-    if (!Array.isArray(v)) continue;
-    const ids: string[] = [];
-    for (const x of v) {
-      if (typeof x === "string") ids.push(x);
-      else if (isGroup(x) && typeof x.id === "string") ids.push(x.id);
+/** An id as inline code, or "" when nothing of it is left once cleaned. */
+function code(id: string): string {
+  const text = plainLine(redactAddresses(id), TEXT_MAX);
+  return text === "" ? "" : inlineCode(text);
+}
+
+function pathText(path: readonly string[]): string | undefined {
+  const names = path.map(prose).filter((n) => n !== "");
+  const last = names.at(-1);
+  if (names.length < 2 || last === undefined) return undefined;
+  if (names.length === 2) return `${names[0]} depends on ${last}.`;
+  const shown =
+    names.length > PATH_MAX
+      ? [...names.slice(0, PATH_HEAD), `… (${names.length - PATH_HEAD - 1} more) …`, last]
+      : names;
+  return `${shown.join(" → ")}, each depending on the next.`;
+}
+
+function dependencyText(r: IncidentCascadeReason): string | undefined {
+  if (r.path !== undefined) return pathText(r.path);
+  const n = r.dependents;
+  if (n === undefined || n < 1) return undefined;
+  return n === 1
+    ? "1 other incident here is on a service that depends on this one."
+    : `${n} other incidents here are on services that depend on this one.`;
+}
+
+function timeText(minutes: number | undefined, isRoot: boolean): string | undefined {
+  const unranked = "no declared dependency or shared deployment ranks it.";
+  if (isRoot) return `it opened first; ${unranked}`;
+  if (minutes === undefined) return undefined;
+  const n = Math.abs(minutes);
+  const when =
+    n === 0
+      ? "within a minute of"
+      : `${n} ${n === 1 ? "minute" : "minutes"} ${minutes < 0 ? "before" : "after"}`;
+  return `it opened ${when} the root candidate; ${unranked}`;
+}
+
+function knownReason(r: IncidentCascadeReason, isRoot: boolean): string | undefined {
+  switch (r.kind) {
+    case "declared_dependency":
+      return dependencyText(r);
+    case "shared_deployment": {
+      const id = code(r.deploymentId ?? "");
+      return id === "" ? undefined : `it shares the deployment ${id} with another incident here.`;
     }
-    return ids;
+    case "time_only":
+      return timeText(r.minutesAfterRoot, isRoot);
+    default:
+      return undefined;
   }
-  return undefined;
 }
 
-function groupBody(g: Group): string {
-  if (typeof g.markdown === "string") {
-    const body = stripLineControls(g.markdown, GROUP_MAX);
-    const fence = fenceFor(body);
-    return `${fence}markdown\n${body}\n${fence}`;
-  }
-  let json: string | undefined;
-  try {
-    json = JSON.stringify(g, null, 2);
-  } catch {
-    json = undefined;
-  }
-  if (json === undefined) return "(could not show this group)";
-  const body = stripLineControls(json, GROUP_MAX);
-  const fence = fenceFor(body);
-  return `${fence}json\n${body}\n${fence}`;
+/** Why a member has its place; "" when the Gateway gave no usable reason. */
+function reasonLine(r: IncidentCascadeReason, isRoot: boolean): string {
+  const known = knownReason(r, isRoot);
+  if (known !== undefined) return `Why: ${known}`;
+  const kind = prose(r.kind);
+  return kind === "" ? "" : `Why: the Gateway's reason is ${kind}.`;
 }
 
-function groupSection(
-  g: Group,
-  n: number,
-  titles: ReadonlyMap<string, string>,
-  log: Logger,
-): string {
-  const parts = [`## Group ${n}`];
-  const ids = groupIds(g);
-  if (ids === undefined) {
-    // The keys only: a group's values are third-party text.
-    log.debug(
-      `incident cascade: a group names no records; its keys: ${plainLine(Object.keys(g).slice(0, 20).join(", "), 200)}`,
-    );
-  } else if (ids.length > 0) {
-    parts.push(
-      ids
-        .map((id) => {
-          const code = inlineCode(plainLine(id, ID_MAX));
-          const title = titles.get(id);
-          return title === undefined ? `- ${code}` : `- ${proseLine(title, TITLE_MAX)} · ${code}`;
-        })
-        .join("\n"),
-    );
-  }
-  parts.push(groupBody(g));
-  return parts.join("\n\n");
+function roleText(role: string): string {
+  if (role === "root") return "**Root candidate**";
+  if (role === "downstream") return "Downstream";
+  const text = prose(role);
+  return text === "" ? "In this group" : `Role: ${text}`;
 }
 
-export function cascadeOutcome(r: IncidentListResult, log: Logger): CascadeOutcome {
+function serviceText(service: string | null | undefined): string {
+  if (service === undefined) return "";
+  return service === null ? "no service" : prose(service);
+}
+
+/** A member's bullet; what the Gateway left out of it comes from the same read's record. */
+function memberLines(m: IncidentCascadeMember, records: Records, now: number): string {
+  const rec = records.get(m.recordId);
+  const opened = m.openedAtMs ?? rec?.openedAtMs ?? undefined;
+  const head = [
+    roleText(m.role),
+    prose(m.title ?? rec?.title ?? ""),
+    serviceText(m.service === undefined ? rec?.service : m.service),
+    prose(m.source ?? rec?.triggerService ?? ""),
+    opened === undefined || !isValidInstant(opened) ? "" : `opened ${formatTabTime(now, opened)}`,
+    code(m.recordId),
+  ].filter((p) => p !== "");
+  const why = reasonLine(m.reason, m.role === "root");
+  return `- ${head.join(" · ")}${why === "" ? "" : `\\\n  ${why}`}`;
+}
+
+const moreLine = (n: number, one: string): string => `+${n} more ${n === 1 ? one : `${one}s`}`;
+
+function groupSection(g: IncidentCascadeGroup, n: number, records: Records, now: number): string {
+  const root = g.members.find((m) => m.recordId === g.root);
+  const title = prose(root?.title ?? records.get(g.root)?.title ?? "");
+  const more = g.members.length - MAX_MEMBERS;
+  return [
+    title === "" ? `## Group ${n}` : `## Group ${n}: ${title}`,
+    RELATION.get(g.relation) ?? "",
+    g.members
+      .slice(0, MAX_MEMBERS)
+      .map((m) => memberLines(m, records, now))
+      .join("\n"),
+    more > 0 ? moreLine(more, "incident") : "",
+    g.reachCapped ? REACH_CAPPED : "",
+  ]
+    .filter((p) => p !== "")
+    .join("\n\n");
+}
+
+export function cascadeOutcome(r: IncidentListResult, now: number): CascadeOutcome {
   if (r.status === "no_data") return { kind: "message", text: NO_DATA_ROW };
-  if (!Object.hasOwn(r, "groups")) return { kind: "message", text: CASCADE_UNSUPPORTED };
-  const raw: unknown = r.groups;
-  if (!Array.isArray(raw)) return { kind: "message", text: CASCADE_UNREAD };
-  if (raw.length === 0) return { kind: "message", text: CASCADE_NONE };
-  const groups = raw.filter(isGroup);
-  if (groups.length === 0) return { kind: "message", text: CASCADE_UNREAD };
-
-  const records: unknown[] = Array.isArray(r.records) ? r.records : [];
-  const titles = new Map<string, string>();
-  for (const s of records) {
-    if (isGroup(s) && typeof s.id === "string" && typeof s.title === "string") {
-      titles.set(s.id, (s as IncidentSummary).title);
-    }
-  }
-  const parts = [
-    "Open incidents the Gateway groups as one cascade (opened within 30 minutes of each other). Read from the local index; each group is shown as the Gateway sent it.",
-  ];
-  if (records.length >= CASCADE_READ_LIMIT) {
-    parts.push(
-      `The read stopped at ${CASCADE_READ_LIMIT} open incidents, so some grouped incidents' titles may be missing.`,
-    );
-  }
+  const { groups } = r;
+  if (groups === undefined) return { kind: "message", text: CASCADE_UNSUPPORTED };
+  if (groups === null) return { kind: "message", text: CASCADE_UNREAD };
+  if (groups.length === 0) return { kind: "message", text: CASCADE_NONE };
+  const records: Records = new Map(r.records.map((s) => [s.id, s]));
+  const parts = [HEADER];
   groups.slice(0, MAX_GROUPS).forEach((g, i) => {
-    parts.push(groupSection(g, i + 1, titles, log));
+    parts.push(groupSection(g, i + 1, records, now));
   });
   const more = groups.length - MAX_GROUPS;
-  if (more > 0) parts.push(`+${more} more ${more === 1 ? "group" : "groups"}`);
+  if (more > 0) parts.push(moreLine(more, "group"));
   return { kind: "tab", markdown: `${parts.join("\n\n")}\n` };
 }
