@@ -2,8 +2,11 @@
  * The Incidents view's commands, incident debt and the gated On-call brief.
  */
 
+import { stat as nodeStat } from "node:fs/promises";
+
 import { type OncallBriefDeps, runOncallBrief } from "../briefs/oncall-command.js";
 import type { CommandUi } from "../command-ui.js";
+import { openFileAt } from "../context/real-context-view.js";
 import type { createEgressGate } from "../egress/gate.js";
 import { gateOncallBrief, type ProgressRunner } from "../egress/gated-client.js";
 import type { createVersionGate } from "../gateway-version.js";
@@ -13,6 +16,7 @@ import { classifyIncidentError, latchedIncident } from "../incidents/errors.js";
 import type { createIncidentsView } from "../incidents/incidents-view.js";
 import type { createUnsupportedLatch } from "../rpc-errors.js";
 
+import { defaultAttachFs } from "./attach-fs.js";
 import type { Core } from "./core.js";
 import type { ServiceCommands } from "./service-commands.js";
 
@@ -28,7 +32,7 @@ export function registerIncidentCommands(deps: {
 }): void {
   const { core, commandUi, latch: unsupportedLatch, incidents, versionGate } = deps;
   const { egressGate, runWithProgress, firstDeclaredService } = deps;
-  const { log, connection, register, connectedClient } = core;
+  const { log, connection, register, connectedClient, workspace } = core;
 
   // The incident commands: a row resolves only through the view's host-held
   // map; anything else picks from the view's last load.
@@ -54,8 +58,22 @@ export function registerIncidentCommands(deps: {
     ...commandUi,
     client: connectedClient,
     latch: unsupportedLatch,
+    folders: () =>
+      (workspace.workspaceFolders ?? [])
+        .filter((f) => (f.uri.scheme ?? "file") === "file")
+        .map((f) => f.uri.fsPath),
+    realpath: (p) => defaultAttachFs.realpath(p),
+    isFile: async (p) => {
+      try {
+        return (await nodeStat(p)).isFile();
+      } catch {
+        return false;
+      }
+    },
+    openSymbol: (path, symbol) => openFileAt(path, undefined, symbol),
   });
   register("nimbus.showIncidentDebt", () => debtCommand.show());
+  register("nimbus.goToDebtSymbol", () => debtCommand.goTo());
 
   // The On-call brief: gated under "brief", with the client resolved only
   // after the preview clears. The bare pick lists the open PagerDuty records,

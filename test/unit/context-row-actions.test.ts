@@ -248,6 +248,26 @@ describe("runRowAction", () => {
   });
 });
 
+describe("symbolLine without a line", () => {
+  const find = (lines: string[], name: string) =>
+    symbolLine((n) => lines[n] ?? "", lines.length, undefined, name);
+
+  test("skips a mention at the top for the first declaration", () => {
+    const lines = ["// refund is below", "", "export function refund() {}", "const refund = 1;"];
+    expect(find(lines, "refund")).toBe(2);
+  });
+
+  test("takes the first mention when nothing declares it, such as a method", () => {
+    expect(find(["class A {", "  refund(): void {}", "}", "a.refund();"], "refund")).toBe(1);
+  });
+
+  test("opens the top when the name is absent or not a plain word", () => {
+    expect(find(["a", "b"], "refund")).toBe(0);
+    expect(find(["a", "A.refund"], "A.refund")).toBe(0);
+    expect(symbolLine(() => "", 2, undefined, undefined)).toBe(0);
+  });
+});
+
 describe("symbolLine", () => {
   // The escapeHtml case from a real index: excerptStartLine 12 (one-based),
   // the declaration on line 18.

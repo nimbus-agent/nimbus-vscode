@@ -732,6 +732,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.goToDebtSymbol",
+        "title": "Go to Incident Debt Symbol…",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.refreshIncidents",
         "title": "Refresh Incidents",
         "category": "Nimbus",

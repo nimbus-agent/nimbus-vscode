@@ -694,7 +694,11 @@ incidents. It found and fixed seven defects:
   per connection. **Debt with symbols**, against the 12.14.0 demo
   on 2026-12-22: *Last 90 days* listing `refunds.ts`'s three symbols, each with
   2 incidents, their titles and *Last touched 50d ago*, and *Last year*
-  `schedule.ts`'s three, 220 days untouched.
+  `schedule.ts`'s three, 220 days untouched. **Go to Incident Debt Symbol…**, on the
+  same demo on 2026-12-23: *Run Show Incident Debt first.* before a result; the
+  offer after the tab, its button and pick opening `schedule.ts` at a symbol;
+  the command opening `refunds.ts` at `issueRefund`'s declaration after the
+  Gateway stopped; and, in a window without those files, no offer and a message.
 
 ## Conventions
 

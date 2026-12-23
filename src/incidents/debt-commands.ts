@@ -7,8 +7,10 @@ import { RETRY, readyClient, tellRefusal } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
 import { isMethodNotFound, rpcDataToken, type UnsupportedLatch } from "../rpc-errors.js";
 import { DEBT_METHOD, DEBT_TITLE, DEBT_WINDOWS, renderDebt } from "./debt.js";
+import { type DebtFileDeps, debtPicks, resolveDebtFile } from "./debt-file.js";
 
-// *Show Incident Debt…*, over injected deps: a window, one read, one tab. Its
+// *Show Incident Debt…*, over injected deps: a window, one read, one tab, then
+// an offer to go to a listed symbol whose file is in this window. Its
 // refusals are classified here and latch only the debt read, never the
 // incident reads beside it. The Gateway's message is neither shown nor logged
 // (it may carry a path on its machine); only its token. No `vscode`.
@@ -32,9 +34,19 @@ const PLACEHOLDER =
 const PROGRESS = "Working out incident debt…";
 const FAILED = "Nimbus could not work out incident debt.";
 
-export interface DebtCommandDeps extends CommandUi {
+export const GO_TO_SYMBOL = "Go to Symbol…";
+export const DEBT_NO_RESULT = "Run Show Incident Debt first.";
+export const DEBT_EMPTY = "The last incident debt result lists no code.";
+export const DEBT_NONE_HERE =
+  "None of the files in the last incident debt result can be opened in this window.";
+export const DEBT_MOVED = "That file can no longer be opened in this window, so it was not opened.";
+const OPEN_FAILED = "That file could not be opened.";
+
+export interface DebtCommandDeps extends CommandUi, DebtFileDeps {
   client(): DebtClientLike | undefined;
   latch: UnsupportedLatch;
+  /** Opens a file at the symbol's declaration. */
+  openSymbol(path: string, symbol: string): Promise<void>;
 }
 
 /** A refusal to latch and tell; undefined for an ordinary failure. */
@@ -63,8 +75,56 @@ async function failed(deps: DebtCommandDeps, c: DebtClientLike, e: unknown): Pro
   return (await deps.error(FAILED, RETRY)) === RETRY;
 }
 
-export function createDebtCommand(deps: DebtCommandDeps): { show(): Promise<void> } {
+/** *Go to Incident Debt Symbol…*: the last result's openable files, checked again at the click. */
+async function goToSymbol(
+  deps: DebtCommandDeps,
+  last: IncidentDebtResult | undefined,
+): Promise<void> {
+  if (last === undefined || last.symbols.length === 0) {
+    void deps.info(last === undefined ? DEBT_NO_RESULT : DEBT_EMPTY);
+    return;
+  }
+  const rows = await debtPicks(last.symbols, deps);
+  if (rows.length === 0) {
+    void deps.info(DEBT_NONE_HERE);
+    return;
+  }
+  const total = last.symbols.length;
+  const picked = await deps.pick(rows, {
+    placeHolder:
+      rows.length === total
+        ? "Go to code tied to several incidents"
+        : `Go to code tied to several incidents — ${rows.length} of ${total} can be opened in this window`,
+  });
+  if (picked === undefined) return;
+  const file = await resolveDebtFile(picked.symbol, deps);
+  if (file === undefined) {
+    void deps.info(DEBT_MOVED);
+    return;
+  }
+  try {
+    await deps.openSymbol(file.target, picked.symbol.name);
+  } catch {
+    // The error names the path, which is neither logged nor shown.
+    deps.log.warn("incident debt: a file could not be opened");
+    void deps.error(OPEN_FAILED);
+  }
+}
+
+export function createDebtCommand(deps: DebtCommandDeps): {
+  show(): Promise<void>;
+  goTo(): Promise<void>;
+} {
+  let last: IncidentDebtResult | undefined;
   const ready = (): DebtClientLike | undefined => readyClient(deps, DEBT_METHOD, DEBT_UNAVAILABLE);
+
+  /** After the tab: offered only when there is a file to go to. */
+  async function offer(r: IncidentDebtResult): Promise<void> {
+    const n = (await debtPicks(r.symbols, deps)).length;
+    if (n === 0) return;
+    const text = `Incident debt: ${n} of ${r.symbols.length} listed can be opened in this window.`;
+    if ((await deps.info(text, GO_TO_SYMBOL)) === GO_TO_SYMBOL) await goToSymbol(deps, r);
+  }
 
   async function show(): Promise<void> {
     if (ready() === undefined) return;
@@ -80,7 +140,10 @@ export function createDebtCommand(deps: DebtCommandDeps): { show(): Promise<void
         const r = await deps.withProgress(PROGRESS, () =>
           c.incidentDebt(picked.params, { timeoutMs: DEBT_TIMEOUT_MS }),
         );
+        last = r;
         await deps.open(DEBT_TITLE, renderDebt(r, deps.now()));
+        // Not awaited: the message waits for a click. The error may name a path.
+        offer(r).catch(() => deps.log.warn("incident debt: the offer to open a file failed"));
         return;
       } catch (e) {
         if (!(await failed(deps, c, e))) return;
@@ -88,5 +151,5 @@ export function createDebtCommand(deps: DebtCommandDeps): { show(): Promise<void
     }
   }
 
-  return { show };
+  return { show, goTo: () => goToSymbol(deps, last) };
 }

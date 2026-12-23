@@ -203,9 +203,8 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
-- **Open a debt symbol's file from the *Incident debt* tab** · *reachable* — it
-  needs the secret scan's containment checks, since its root is a path on the
-  Gateway's machine.
+Nothing left here: Compare Agents names the agent behind each answer, and a
+listed incident-debt symbol opens in the editor.
 
 ## Part 2 — Needs a client release
 
