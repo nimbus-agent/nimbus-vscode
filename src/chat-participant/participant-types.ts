@@ -81,8 +81,6 @@ export interface ParticipantClientLike {
 
 export interface ParticipantDeps {
   client(): ParticipantClientLike | undefined; // undefined = disconnected
-  registerStreamWithHitl(streamId: string): void;
-  unregisterStreamWithHitl(streamId: string): void;
   agent(): string; // askAgent() setting; "" = omit
   citationLimit: number;
   reconnectCommand: string; // e.g. "nimbus.troubleshootConnection"

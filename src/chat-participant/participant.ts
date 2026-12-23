@@ -98,8 +98,8 @@ function handleStreamEvent(
     return false;
   }
   if (ev.type === "hitlBatch") {
-    // Consent is collected out-of-band by the shared HITL modal router (via
-    // registerStreamWithHitl). Just tell the user what's happening.
+    // The shared HITL router asks, in a notification: the Ask panel does not own
+    // this stream, so it is never registered there. Just say what's happening.
     sink.progress("Waiting for your approval…");
     return false;
   }
@@ -117,8 +117,7 @@ function handleStreamEvent(
   return true;
 }
 
-// Consume the stream: register it for HITL on the first event, dispatch each
-// event via handleStreamEvent, and return the accumulated state. Extracted from
+// Consume the stream: dispatch each event via handleStreamEvent, and return the accumulated state. Extracted from
 // runParticipantTurn to keep that function's cognitive complexity in bounds.
 async function consumeStream(
   handle: AskStreamHandle,
@@ -126,12 +125,7 @@ async function consumeStream(
   deps: ParticipantDeps,
 ): Promise<StreamState> {
   const state: StreamState = { sawContent: false, sawToken: false };
-  let registered = false;
   for await (const ev of handle) {
-    if (!registered && handle.streamId.length > 0) {
-      deps.registerStreamWithHitl(handle.streamId);
-      registered = true;
-    }
     if (handleStreamEvent(ev, sink, deps, state)) break;
   }
   return state;
@@ -230,7 +224,6 @@ async function readAnswer(
       );
     }
   } finally {
-    if (handle.streamId.length > 0) deps.unregisterStreamWithHitl(handle.streamId);
     stop.dispose();
   }
   return state;

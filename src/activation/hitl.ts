@@ -9,7 +9,7 @@ import { createHitlRouter, type HitlDecision } from "../hitl/hitl-router.js";
 import { createToastSurface } from "../hitl/hitl-toast.js";
 import { createTypedConfirmSurface } from "../hitl/hitl-typed.js";
 import { errMsg } from "../logging.js";
-import type { ChatSession } from "./chat-session.js";
+import type { ChatSession, PendingInlineHitl } from "./chat-session.js";
 import type { Core } from "./core.js";
 import type { StatusPolling } from "./status-polling.js";
 
@@ -17,18 +17,19 @@ export interface InlineHitlReq {
   requestId: string;
   prompt: string;
   details?: unknown;
+  streamId?: string;
 }
 
 export function createInlineHitlSurface(args: {
   getPanel: () => ChatPanel | undefined;
-  pending: Map<string, (d: HitlDecision | undefined) => void>;
+  pending: PendingInlineHitl;
   fallback: (req: InlineHitlReq) => Promise<HitlDecision | undefined>;
 }): (req: InlineHitlReq) => Promise<HitlDecision | undefined> {
   return async (req) => {
     const panel = args.getPanel();
     if (panel === undefined) return await args.fallback(req);
     return await new Promise<HitlDecision | undefined>((resolve) => {
-      args.pending.set(req.requestId, resolve);
+      args.pending.set(req.requestId, { resolve, streamId: req.streamId });
       const payload: Record<string, unknown> = {
         type: "hitlInline",
         requestId: req.requestId,
@@ -56,6 +57,7 @@ export function createHitl(core: Core, session: ChatSession, status: StatusPolli
       return p?.isVisible() === true && p.isActive();
     },
     streamRegistered: (streamId) => session.streams.has(streamId),
+    settle: () => new Promise((resolve) => setTimeout(resolve, 0)),
     showInline: showInlineInWebview,
     showToast: createToastSurface(window),
     showModal: createModalSurface(window),

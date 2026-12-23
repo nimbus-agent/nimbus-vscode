@@ -94,8 +94,6 @@ export function fakeClient(
 export function deps(over: Partial<ParticipantDeps> = {}): ParticipantDeps {
   return {
     client: () => fakeClient(),
-    registerStreamWithHitl: vi.fn(),
-    unregisterStreamWithHitl: vi.fn(),
     agent: () => "",
     citationLimit: 5,
     reconnectCommand: "nimbus.troubleshootConnection",

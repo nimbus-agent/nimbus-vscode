@@ -62,11 +62,11 @@ export function createChatMessageHandler(deps: {
     const requestId = m_str(msg, "requestId");
     const decision = m_str(msg, "decision");
     if (requestId.length === 0) return;
-    const resolver = pendingInlineHitl.get(requestId);
-    if (resolver === undefined) return;
+    const entry = pendingInlineHitl.get(requestId);
+    if (entry === undefined) return;
     pendingInlineHitl.delete(requestId);
     const valid = decision === "approve" || decision === "reject";
-    resolver(valid ? decision : undefined);
+    entry.resolve(valid ? decision : undefined);
   };
 
   // Mirrors onSubmitAsk's guard: with no try/catch here, a thrown

@@ -139,7 +139,7 @@ describe("ChatController", () => {
     expect(err?.message).toMatch(/no answer|LLM provider|Gateway/i);
   });
 
-  test("a hitlBatch event posts an inline HITL prompt", async () => {
+  test("a hitlBatch event says it is waiting and draws no card of its own", async () => {
     const { panel, posted } = capturingPanel();
     const ctrl = createChatController(
       baseDeps(
@@ -154,11 +154,9 @@ describe("ChatController", () => {
       ),
     );
     await ctrl.start("hi");
-    const inline = posted.find((m) => (m as { type: string }).type === "hitlInline") as
-      | { requestId?: string; prompt?: string }
-      | undefined;
-    expect(inline?.requestId).toBe("req-1");
-    expect(inline?.prompt).toBe("allow?");
+    const types = posted.map((m) => (m as { type: string }).type);
+    expect(types).toContain("waitingForApproval");
+    expect(types).not.toContain("hitlInline");
   });
 
   test("rejects start while a stream is in progress", async () => {

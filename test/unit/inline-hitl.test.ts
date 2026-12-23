@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
+import type { PendingInlineHitl } from "../../src/activation/chat-session.js";
 import type { ChatPanel } from "../../src/chat/chat-panel.js";
 import { createInlineHitlSurface } from "../../src/extension.js";
-import type { HitlDecision } from "../../src/hitl/hitl-router.js";
 
 function makePanel(): {
   panel: ChatPanel;
@@ -27,7 +27,7 @@ function makePanel(): {
 describe("createInlineHitlSurface", () => {
   test("posts hitlInline and resolves on webview hitlResponse", async () => {
     const { panel, posted } = makePanel();
-    const pending = new Map<string, (d: HitlDecision | undefined) => void>();
+    const pending = new Map() as PendingInlineHitl;
     const fallback = vi.fn(async () => undefined);
     const surface = createInlineHitlSurface({
       getPanel: () => panel,
@@ -47,7 +47,7 @@ describe("createInlineHitlSurface", () => {
 
     const resolver = pending.get("r1");
     expect(resolver).toBeDefined();
-    resolver?.("approve");
+    resolver?.resolve("approve");
 
     expect(await promise).toBe("approve");
     expect(fallback).not.toHaveBeenCalled();
@@ -55,7 +55,7 @@ describe("createInlineHitlSurface", () => {
 
   test("forwards details when present", async () => {
     const { panel, posted } = makePanel();
-    const pending = new Map<string, (d: HitlDecision | undefined) => void>();
+    const pending = new Map() as PendingInlineHitl;
     const surface = createInlineHitlSurface({
       getPanel: () => panel,
       pending,
@@ -85,7 +85,7 @@ describe("createInlineHitlSurface", () => {
 
   test("two concurrent requests are tracked independently", async () => {
     const { panel } = makePanel();
-    const pending = new Map<string, (d: HitlDecision | undefined) => void>();
+    const pending = new Map() as PendingInlineHitl;
     const surface = createInlineHitlSurface({
       getPanel: () => panel,
       pending,
@@ -93,8 +93,8 @@ describe("createInlineHitlSurface", () => {
     });
     const a = surface({ requestId: "a", prompt: "A" });
     const b = surface({ requestId: "b", prompt: "B" });
-    pending.get("b")?.("approve");
-    pending.get("a")?.("reject");
+    pending.get("b")?.resolve("approve");
+    pending.get("a")?.resolve("reject");
     expect(await Promise.all([a, b])).toEqual(["reject", "approve"]);
   });
 });

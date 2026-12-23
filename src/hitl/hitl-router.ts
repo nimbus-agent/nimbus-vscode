@@ -5,6 +5,12 @@ export type HitlDecision = "approve" | "reject";
 export interface HitlRouterDeps {
   chatPanelVisibleAndFocused(): boolean;
   streamRegistered(streamId: string): boolean;
+  /**
+   * Resolves once work already queued has run. A request reaches the router and
+   * the panel's own stream at the same moment, and the panel registers the stream
+   * only as it reads that event, so asking sooner would miss it.
+   */
+  settle(): Promise<void>;
   showInline(req: HitlRequest): Promise<HitlDecision | undefined>;
   showToast(req: HitlRequest): Promise<HitlDecision | undefined>;
   showModal(req: HitlRequest): Promise<HitlDecision | undefined>;
@@ -57,6 +63,7 @@ export function createHitlRouter(deps: HitlRouterDeps): HitlRouter {
           : deps.sendResponse(req.requestId, "approve", typed));
         return;
       }
+      if (typeof req.streamId === "string") await deps.settle();
       const useInline =
         typeof req.streamId === "string" &&
         deps.streamRegistered(req.streamId) &&

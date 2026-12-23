@@ -63,8 +63,6 @@ export function registerParticipantAndTools(deps: {
       };
       return participantClient;
     },
-    registerStreamWithHitl: session.streams.register,
-    unregisterStreamWithHitl: session.streams.unregister,
     agent: () => settings.askAgent(),
     citationLimit: 5,
     reconnectCommand: "nimbus.troubleshootConnection",
