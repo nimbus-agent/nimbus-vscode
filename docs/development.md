@@ -722,8 +722,13 @@ incidents. It found and fixed seven defects:
   `engine.askStream` and named the stream on each request: one approval drawn once
   in the focused Ask panel, answered once, and the reply going on; two at once,
   each answered on its own card; *Stop* clearing the card and the pending count
-  with nothing sent. Not yet checked: a real tool call on a real Gateway, and a
-  request that arrives while the panel is not focused.
+  with nothing sent. Repeated the
+  same day with client 0.33.0 and no proxy, against a Gateway built from `main`
+  after 12.15.1, demo-rooted in a scratch folder, whose own planner raised a
+  `file.move` approval (only the model behind it was a stand-in): refused and
+  approved from the panel's card, and refused from the notification when another
+  tab had focus, each asked once. Not yet checked: a tool finishing its work after
+  the approval, since the file tool could not start in that relocated folder.
 - **The briefing notice.** Driven on 2026-12-23 against the 12.14.0 demo through a
   scratch proxy that sent `briefing.ready` and answered `briefing.latest` and
   `briefing.status`, which the demo refuses: with `nimbus.briefing.notify` off, no

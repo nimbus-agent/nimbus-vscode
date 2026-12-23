@@ -8,7 +8,7 @@
 > its latest release, 12.14.0 — its IPC handlers (`packages/gateway/src/ipc/`),
 > the connection kinds it serves (`ipc/_lib/owner-kinds.ts`) and its phase order
 > (`docs/roadmap.md` § Build order; Phase 12, Security Engineering, is in
-> progress) — and against `@nimbus-dev/client` **0.32.0**, the latest release and
+> progress) — and against `@nimbus-dev/client` **0.33.0**, the latest release and
 > this extension's pin. Re-check those before trusting a cell below.
 
 ## Vision
