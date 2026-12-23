@@ -10,7 +10,7 @@
       },
       "devDependencies": {
         "@biomejs/biome": "^2.6.9",
-        "@nimbus-dev/client": "^0.33.0",
+        "@nimbus-dev/client": "^0.34.0",
         "@types/chai": "5",
         "@types/mocha": "10",
         "@types/node": "^26.6.6",
@@ -221,7 +221,7 @@
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@0.2.12", "", { "dependencies": { "@emnapi/core": "^1.4.3", "@emnapi/runtime": "^1.4.3", "@tybys/wasm-util": "^0.10.0" } }, "sha512-ZVWUcfwY4E/yPitQJl481FjFo3K22D6qF0DuFH6Y/nbnE11GY5uguDxZMGXPQ8WQ0128MXQD7TnfHyK4oWoIJQ=="],
 
-    "@nimbus-dev/client": ["@nimbus-dev/client@0.33.0", "", { "dependencies": { "@nimbus-dev/sdk": "^4.0.0" } }, "sha512-DGyQmSVKKgw6aV3/9mMXbhMVXfX0IgPxwm66heLz6ZieY8v+1g0a/w/3eMD3Xpj7DTaeMgbCpyYAOSSfdcKn4w=="],
+    "@nimbus-dev/client": ["@nimbus-dev/client@0.34.0", "", { "dependencies": { "@nimbus-dev/sdk": "^4.0.0" } }, "sha512-ccPZwHPFna2614TiMUrirFlysZvGBax0hBiM6L1BvChwdPM8A5zXjrsNaELYnxuGWc9DL/xvvxCvC4u45iqlRg=="],
 
     "@nimbus-dev/sdk": ["@nimbus-dev/sdk@4.0.0", "", {}, "sha512-bFwgD+FjNLbLu1OHV9q5Q/U17xG50RRlYMT5DESathsVD+GJabn8uH17Kqsj82uTPKsAZoLlAukMewMzueJ5fA=="],
 
