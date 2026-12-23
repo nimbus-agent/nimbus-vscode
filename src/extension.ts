@@ -132,6 +132,7 @@ export function activateWithDeps(
     hitlRouter,
     agentKit,
     refreshAgentsView: () => views.agentsView.refresh(),
+    incidentsChanged: () => incidentsChanged(),
   });
 
   // The sidebar, *Your branch* and the context panel.
@@ -151,7 +152,7 @@ export function activateWithDeps(
     draftReply: (key) => editorCommands.reviewCommands.draftReply(key),
   });
   watchYourBranch({ core, branch, gitApi: forge.gitApi, contextPanel });
-  const { incidents, versionGate } = registerSideViews({
+  const { incidents, incidentsChanged, versionGate } = registerSideViews({
     core,
     views,
     feeds,
