@@ -3079,8 +3079,8 @@ touches a terminal (`createTerminal`, `sendText`).
   run at the terminal and says why the editor does not run it.
 - **Nothing polls.** Each command reads when run. There is no timer, focus
   listener, chip or context-panel signal, and no `briefing.ready` listener:
-  the client types no subscriber for that event, a client ask in
-  `docs/ROADMAP.md`.
+  client 0.31.0 types a subscriber for that event, and offering a new briefing
+  on it is an entry in `docs/ROADMAP.md`.
 - **Our header, the Gateway's Markdown fenced.** The briefing's Markdown
   restates mail subjects, calendar entries and ticket titles. The Gateway
   hardens them, but that is the Gateway's rule, not one this extension can

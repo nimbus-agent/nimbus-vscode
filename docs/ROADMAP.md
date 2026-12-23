@@ -8,7 +8,7 @@
 > its latest release, 12.14.0 — its IPC handlers (`packages/gateway/src/ipc/`),
 > the connection kinds it serves (`ipc/_lib/owner-kinds.ts`) and its phase order
 > (`docs/roadmap.md` § Build order; Phase 12, Security Engineering, is in
-> progress) — and against `@nimbus-dev/client` **0.30.0**, the latest release and
+> progress) — and against `@nimbus-dev/client` **0.31.0**, the latest release and
 > this extension's pin. Re-check those before trusting a cell below.
 
 ## Vision
@@ -203,19 +203,19 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
-Nothing left here: Compare Agents names the agent behind each answer, and a
-listed incident-debt symbol opens in the editor.
+- **A package's history** — `depsAuditHistory`: each version a package was
+  bumped to, from merged dependency-bot pull requests and the local manifest,
+  with the incidents near it. A model-free read the gateway serves to the editor
+  (12.12.0 or later).
+- **Incidents and briefings as they happen** — the gateway broadcasts
+  `incident.assembled` and `briefing.ready`, which `subscribeIncidentAssembled`
+  and `subscribeBriefingReady` deliver. The Incidents view would re-read when a
+  record changes instead of only every 5 minutes, and a new briefing can be offered.
 
 ## Part 2 — Needs a client release
 
-- **A package's history** — `deps.auditHistory`: each version a package was
-  bumped to, from merged dependency-bot pull requests and the local manifest,
-  with the incidents near it. A model-free read the gateway serves to the editor
-  (12.14.0).
-- **Incidents and briefings as they happen** — the gateway broadcasts
-  `incident.assembled` and `briefing.ready` inside its `gateway.event`
-  notification. With a typed subscriber the Incidents view re-reads when a record
-  changes instead of every 5 minutes, and a new briefing can be offered.
+Nothing left here: client 0.31.0 typed what the last two items waited for. The
+smaller typings still wanted are in [Client asks](#client-asks).
 
 ## Part 3 — Needs gateway work
 
@@ -279,9 +279,6 @@ which owns the width of the client surface.
 | --- | --- |
 | A typed cascade group on `incident.list({ cascade: true })` (today each group is passed through untyped, so the editor shows it fenced) | *Show Open Cascade* |
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
-| `deps.auditHistory`, typed | [A package's history](#part-2--needs-a-client-release) |
-| A typed subscriber for the `gateway.event` kinds `incident.assembled` and `briefing.ready` (the client types only the egress, approvals and connector-config events) | [Incidents and briefings as they happen](#part-2--needs-a-client-release) |
-| `agentChoice` typed on `agentInvoke`'s reply (today it arrives as an unknown extra key) | *Compare Agents…*, which reads it defensively |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
 | A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
 
