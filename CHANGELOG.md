@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.38.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.37.0...v0.38.0) (2026-12-23)
+
+
+### Features
+
+* **incidents:** show each incident of an open cascade and why it is ranked ([#259](https://github.com/nimbus-agent/nimbus-vscode/issues/259)) ([dbd244d](https://github.com/nimbus-agent/nimbus-vscode/commit/dbd244d6a3f97aed5c993b6659726caa3da8ed2e))
+* **people:** search the whole index from Show Person ([#261](https://github.com/nimbus-agent/nimbus-vscode/issues/261)) ([282b801](https://github.com/nimbus-agent/nimbus-vscode/commit/282b801d7cb1c87862f052a409fca7ac31e3fcb6))
+
 ## [0.37.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.36.0...v0.37.0) (2026-12-23)
 
 
