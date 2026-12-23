@@ -72,7 +72,7 @@ describe("createInlineHitlSurface", () => {
   });
 
   test("delegates to fallback when no panel is mounted", async () => {
-    const fallback = vi.fn(async () => "reject" as HitlDecision);
+    const fallback = vi.fn(async () => "reject" as const);
     const surface = createInlineHitlSurface({
       getPanel: () => undefined,
       pending: new Map(),
