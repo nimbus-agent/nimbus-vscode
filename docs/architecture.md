@@ -2717,14 +2717,18 @@ clusters it has seen keep coming up in watched chat channels (`tribal.list`).
   shown or logged.
 - **Restricted Mode.** `nimbus.agents` is a restricted configuration: a
   repository's settings cannot pick where the question goes.
-- **The agent choice may not be applied.** Gateway 12.7.4 ignores
-  `agent.invoke`'s `agent` (seen 2026-12-21: no agent, `oncall` and an unknown
-  id each answered from the same prompt), and nothing in an answer says which
-  agent gave it. The preview and the tab therefore always carry one sentence
-  saying the answers may differ only by chance (owner ruling 2026-12-21).
-  Hiding the command until the Gateway honours `agent` was rejected: the
-  comparison still works for one agent asked several times, and the sentence
-  costs nothing once the Gateway is fixed. A Gateway ask in `ROADMAP.md`.
+- **Each answer says who gave it.** Since 12.12.0 the Gateway applies
+  `agent.invoke`'s `agent` for its own three agents, answers any other name as
+  its default, and reports `agentChoice` on the reply. The tab reads it as
+  untrusted data and puts one line under each answer: the agent that answered,
+  that the name is not one the Gateway has, or that the Gateway did not say (an
+  older one ignores the choice). Answers from one agent are named together as
+  differing only by chance. The reply to *Default agent* carries no report, so
+  it is grouped by the default an unknown name reveals, else by `nimbus`
+  (`REPORTING_GATEWAY_DEFAULT`), and only when some reply in the run has a
+  report. This replaced a fixed sentence at the top of the tab (owner ruling
+  2026-12-21, made when no answer said who gave it); the preview keeps its
+  sentence, since nothing is known before sending.
 - **Not done:** streaming each answer as it comes, follow-ups, and a
   model-judged ranking.
 

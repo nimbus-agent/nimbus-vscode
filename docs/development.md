@@ -582,8 +582,9 @@ incidents. It found and fixed seven defects:
   ignores `agent.invoke`'s `agent` — no agent, `oncall` and `no-such-agent`
   each answered from the same prompt (1,008 tokens in, same model) — so on
   that Gateway every column is the default agent, and *Ask*'s
-  `nimbus.askAgent` likely does nothing either (a *Gateway asks* row in
-  `ROADMAP.md`).
+  `nimbus.askAgent` likely does nothing either. Not yet checked: the line under
+  each answer saying which agent gave it, and the same-agent sentence, against a
+  Gateway 12.12.0 or later with a model.
 - **Workflow authoring.** Driven against the demo Gateway on 2026-12-21:
   *Open Workflow as JSON…* → *New workflow…*, saved from the title-bar button
   (the modal said new, 1 model step); reopened (carrying `basedOnUpdatedAt`),

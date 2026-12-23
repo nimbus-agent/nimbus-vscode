@@ -5,18 +5,17 @@ import { noCodicons, plainLine } from "../markdown-text.js";
 // preview's description of the fan-out. No `vscode`.
 
 const QUESTION_MAX = 4000;
-const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+export const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const LABEL_MAX = 80;
 const DEFAULT_DISPLAY = "Default agent (the Gateway's default)";
 
 /**
- * Gateway 12.7.4 ignores `agent.invoke`'s `agent`: seen 2026-12-21, no agent,
- * `oncall` and an unknown id each answered from the same prompt. The editor
- * cannot tell from an answer which agent gave it, so it says so every time
- * (a Gateway ask in docs/ROADMAP.md).
+ * The preview's sentence: before sending, the editor cannot know which agents
+ * the Gateway has. Since 12.12.0 a reply reports who answered (`agentChoice`),
+ * and the tab says it per answer (`render.ts`).
  */
 export const AGENT_CHOICE_CAVEAT =
-  "Some Gateways, 12.7.4 among them, do not apply the agent choice and answer every request with their default agent, so the answers may differ only by chance.";
+  "An agent the Gateway does not know is answered by its default agent, and Gateways before 12.12.0 ignore the choice. The tab says which agent answered when the Gateway reports it.";
 
 export type AgentChoice = {
   /** The pick's label, escaped for a Quick Pick. */

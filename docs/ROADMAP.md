@@ -214,12 +214,6 @@ the period.
 
 ### Later (Part 1)
 
-- **Say which agent answered** · *reachable* — since 12.12.0 the gateway applies
-  `agent.invoke`'s `agent` for its three agents (`nimbus`, `devops`, `research`),
-  answers any other name as the default, and reports which one answered as
-  `agentChoice` on the reply. The client passes that key through. Done when:
-  *Compare Agents…* names the agent behind each answer, says when a name was not
-  known, and shows its general caveat only when the reply has no `agentChoice`.
 - **Open a debt symbol's file from the *Incident debt* tab** · *reachable* — it
   needs the secret scan's containment checks, since its root is a path on the
   Gateway's machine.
@@ -299,7 +293,7 @@ which owns the width of the client surface.
 | A typed `IncidentRecordV1` on `IncidentRecordDetail.record` (today it is untyped), so a record renders from its structure with checked links instead of the Gateway's Markdown in a code fence | *Incidents* record tab |
 | `deps.auditHistory`, typed | [A package's history](#part-2--needs-a-client-release) |
 | A typed subscriber for the `gateway.event` kinds `incident.assembled` and `briefing.ready` (the client types only the egress, approvals and connector-config events) | [Incidents and briefings as they happen](#part-2--needs-a-client-release) |
-| `agentChoice` typed on `agentInvoke`'s reply (today it arrives as an unknown extra key) | [Say which agent answered](#later-part-1) |
+| `agentChoice` typed on `agentInvoke`'s reply (today it arrives as an unknown extra key) | *Compare Agents…*, which reads it defensively |
 | `people.search`, typed, which covers part of an author→person lookup (see [Gateway asks](#gateway-asks)) | *Show Person*, the blame hover |
 | A brief that streams its sections, or `agent.chunk` notifications for briefs as `workflowRunStream` has for runs, and a cancel for a brief in flight — today `agentsOncall`, `agentsStandup` and `agentsExcellence` answer whole and take no signal, so a stopped chat turn can only abandon the call | `/oncall`, `/standup`, `/excellence` in `@nimbus` |
 
