@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.39.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.38.0...v0.39.0) (2026-12-23)
+
+
+### Features
+
+* **briefing:** offer a new morning briefing when it is ready ([#262](https://github.com/nimbus-agent/nimbus-vscode/issues/262)) ([64bd491](https://github.com/nimbus-agent/nimbus-vscode/commit/64bd4915de4ab6efd8fc46b60190a53d36170b1b))
+
+
+### Bug Fixes
+
+* **hitl:** ask for each approval in one place ([#263](https://github.com/nimbus-agent/nimbus-vscode/issues/263)) ([dbb49fb](https://github.com/nimbus-agent/nimbus-vscode/commit/dbb49fbfa0905d27209cf9c355eb2ea37898f187))
+
 ## [0.38.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.37.0...v0.38.0) (2026-12-23)
 
 
