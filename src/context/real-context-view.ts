@@ -435,8 +435,15 @@ async function hasGitDir(dir: string): Promise<boolean> {
   }
 }
 
-/** Opens a file at a zero-based line, clamped to the document so a stale index line cannot throw. */
-export async function openFileAt(absPath: string, line: number, symbol?: string): Promise<void> {
+/**
+ * Opens a file at a zero-based line, clamped to the document so a stale index line cannot throw;
+ * with no line, at the symbol's declaration.
+ */
+export async function openFileAt(
+  absPath: string,
+  line: number | undefined,
+  symbol?: string,
+): Promise<void> {
   const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(absPath));
   const n = symbolLine((k) => doc.lineAt(k).text, doc.lineCount, line, symbol);
   const at = new vscode.Position(n, 0);

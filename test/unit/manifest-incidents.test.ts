@@ -35,6 +35,7 @@ const COMMANDS: ReadonlyArray<readonly [string, string, string | undefined]> = [
   ["nimbus.showIncidentTimelineVersion", "Show an Earlier Timeline…", undefined],
   ["nimbus.showIncidentFindingsAll", "Show Incident Findings, Cleared Too", undefined],
   ["nimbus.showIncidentCascade", "Show Open Cascade", undefined],
+  ["nimbus.goToDebtSymbol", "Go to Incident Debt Symbol…", undefined],
   ["nimbus.refreshIncidents", "Refresh Incidents", "$(refresh)"],
   ["nimbus.brief.oncall", "On-call brief", undefined],
 ];

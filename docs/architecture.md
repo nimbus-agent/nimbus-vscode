@@ -2886,8 +2886,15 @@ Two more reads (client 0.27.0), both local state and no model, so outside the ga
   replaced; the Gateway caps titles at 10, so *N more* is `incidentCount −
   incidents.length`. Gaps show their detail, not the category, which is the
   Gateway's internal code (its CLI omits it too). A file is text, not a link: its
-  root is on the Gateway's machine, and opening it would need the secret scan's
-  containment checks. The refusals are classified in the debt command itself and
+  root is on the Gateway's machine. *Go to Incident Debt Symbol…*
+  (`nimbus.goToDebtSymbol`, `debt-file.ts`, also offered after the tab when a
+  listed file is here) opens one from the last result, sending nothing: the root
+  must be a local absolute path (on Windows with a drive or UNC, since `/app`
+  would mean the current drive), the path pass `safeRepoPath`, and the resolved
+  target be a regular file inside a window folder, checked again at the click. A
+  secret-named file is refused, as Related rows refuse it, and one folder calling
+  it secret is enough. The result has no line, so the cursor goes to the name's
+  first declaration, else its first mention, else the top. The refusals are classified in the debt command itself and
   latch only debt: `ERR_DEBT_UNAVAILABLE` information, `ERR_INCIDENT_FORBIDDEN_CLIENT`
   and `-32601` warnings.
 

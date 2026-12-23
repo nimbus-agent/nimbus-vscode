@@ -1,13 +1,23 @@
-import type { IncidentDebtParams, IncidentDebtResult } from "@nimbus-dev/client";
+import { join } from "node:path";
+import type {
+  IncidentDebtParams,
+  IncidentDebtResult,
+  IncidentDebtSymbol,
+} from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { DEBT_TITLE, renderDebt } from "../../src/incidents/debt.js";
 import {
   createDebtCommand,
+  DEBT_EMPTY,
   DEBT_FORBIDDEN,
+  DEBT_MOVED,
+  DEBT_NO_RESULT,
+  DEBT_NONE_HERE,
   DEBT_TIMEOUT_MS,
   DEBT_UNAVAILABLE,
   DEBT_UNSUPPORTED,
   type DebtClientLike,
+  GO_TO_SYMBOL,
 } from "../../src/incidents/debt-commands.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { fakeUi } from "./memory-tribal-fake-ui.js";
@@ -23,6 +33,27 @@ const RESULT: IncidentDebtResult = {
   counts: { incidentsScanned: 3, rootsScanned: 1, filesJudged: 9 },
 };
 
+const HERE = process.platform === "win32" ? "C:\\work\\pay" : "/work/pay";
+const sym = (name: string, file: string, root = HERE): IncidentDebtSymbol => ({
+  name,
+  file,
+  root,
+  incidentCount: 2,
+  lastTouchMs: null,
+  incidents: [],
+});
+const WITH_CODE: IncidentDebtResult = {
+  ...RESULT,
+  status: "ok",
+  symbols: [
+    sym("refund", "src/refunds.ts"),
+    sym("elsewhere", "src/x.ts", `${HERE}-other`),
+    sym("settle", "src/settle.ts"),
+  ],
+};
+/** Lets the offer, which nothing awaits, run to its end. */
+const settled = () => new Promise((r) => setTimeout(r, 0));
+
 const refusal = (token: string) =>
   Object.assign(new Error(`${token}: at C:/secret`), { code: -32000, data: { code: token } });
 
@@ -34,6 +65,11 @@ function setup(
   const answers = [...(o.answers ?? [RESULT])];
   const sent: Array<[IncidentDebtParams | undefined, unknown]> = [];
   let connected = true;
+  const missing = new Set<string>();
+  const jumped: Array<[string, string]> = [];
+  let openError: Error | undefined;
+  let goneAfterPick: string | undefined;
+  let diskError: Error | undefined;
   const client: DebtClientLike = {
     incidentDebt: async (p, opts) => {
       sent.push([p, opts]);
@@ -42,12 +78,41 @@ function setup(
       return a;
     },
   };
-  const cmd = createDebtCommand({ ...f.ui, client: () => (connected ? client : undefined), latch });
+  const cmd = createDebtCommand({
+    ...f.ui,
+    pick: async (items, opts) => {
+      const picked = await f.ui.pick(items, opts);
+      if (goneAfterPick !== undefined) missing.add(goneAfterPick);
+      return picked;
+    },
+    client: () => (connected ? client : undefined),
+    latch,
+    folders: () => [HERE],
+    realpath: async (p) => p,
+    isFile: async (p) => {
+      if (diskError !== undefined) throw diskError;
+      return !missing.has(p);
+    },
+    openSymbol: async (p, s) => {
+      if (openError !== undefined) throw openError;
+      jumped.push([p, s]);
+    },
+  });
   return {
     ...f,
     cmd,
     sent,
     latch,
+    goneOncePicked: (p: string) => {
+      goneAfterPick = p;
+    },
+    jumped,
+    failDisk: (e: Error) => {
+      diskError = e;
+    },
+    failOpen: (e: Error) => {
+      openError = e;
+    },
     disconnect: () => {
       connected = false;
     },
@@ -110,5 +175,83 @@ describe("Show Incident Debt…", () => {
     expect(t.pickItems).toEqual([]);
     expect(t.sent).toEqual([]);
     expect(t.messages[0]?.[0]).toBe("info");
+  });
+});
+
+describe("Go to Incident Debt Symbol…", () => {
+  const OFFER = "Incident debt: 2 of 3 listed can be opened in this window.";
+
+  it("is offered after the tab, and opens the picked symbol's file", async () => {
+    const t = setup({
+      answers: [WITH_CODE],
+      picks: ["Last 90 days", "settle"],
+      buttons: [GO_TO_SYMBOL],
+    });
+    await t.cmd.show();
+    await settled();
+    expect(t.opened).toHaveLength(1);
+    expect(t.messages).toEqual([["info", OFFER, [GO_TO_SYMBOL]]]);
+    expect(t.pickItems[1]).toEqual(["refund", "settle"]);
+    expect(t.jumped).toEqual([[join(HERE, "src", "settle.ts"), "settle"]]);
+  });
+
+  it("is not offered when no listed file is here", async () => {
+    const t = setup({ answers: [{ ...WITH_CODE, symbols: [sym("a", "a.ts", `${HERE}-other`)] }] });
+    await t.cmd.show();
+    await settled();
+    expect(t.messages).toEqual([]);
+    await t.cmd.goTo();
+    expect(t.messages).toEqual([["info", DEBT_NONE_HERE, []]]);
+    expect(t.pickItems).toHaveLength(1);
+  });
+
+  it("works from the last result while disconnected, sending nothing", async () => {
+    const t = setup({ answers: [WITH_CODE], picks: ["Last 90 days", "refund"] });
+    await t.cmd.show();
+    await settled();
+    t.disconnect();
+    await t.cmd.goTo();
+    expect(t.sent).toHaveLength(1);
+    expect(t.jumped).toHaveLength(1);
+  });
+
+  it("tells no result from an empty one, which replaces an earlier result", async () => {
+    const t = setup({ answers: [WITH_CODE, RESULT], picks: ["Last 90 days", "Last year"] });
+    await t.cmd.goTo();
+    expect(t.messages.at(-1)).toEqual(["info", DEBT_NO_RESULT, []]);
+    await t.cmd.show();
+    await t.cmd.show();
+    await settled();
+    await t.cmd.goTo();
+    expect(t.messages.at(-1)).toEqual(["info", DEBT_EMPTY, []]);
+  });
+
+  it("checks the file again at the click", async () => {
+    const t = setup({ answers: [WITH_CODE], picks: ["Last 90 days", "refund"] });
+    await t.cmd.show();
+    await settled();
+    t.goneOncePicked(join(HERE, "src", "refunds.ts"));
+    await t.cmd.goTo();
+    expect(t.messages.at(-1)).toEqual(["info", DEBT_MOVED, []]);
+    expect(t.jumped).toEqual([]);
+  });
+
+  it("an offer that fails is logged without the error, never an unhandled rejection", async () => {
+    const t = setup({ answers: [WITH_CODE], picks: ["Last 90 days"] });
+    t.failDisk(new Error(`EIO ${HERE}`));
+    await t.cmd.show();
+    await settled();
+    expect(t.logs.some((l) => l.includes("offer to open a file failed"))).toBe(true);
+    expect(JSON.stringify(t.logs)).not.toContain("work");
+  });
+
+  it("a file that fails to open is told without its path, in the message or the log", async () => {
+    const t = setup({ answers: [WITH_CODE], picks: ["Last 90 days", "refund"] });
+    t.failOpen(new Error(`cannot open ${HERE}`));
+    await t.cmd.show();
+    await settled();
+    await t.cmd.goTo();
+    expect(t.messages.at(-1)?.[0]).toBe("error");
+    expect(JSON.stringify([t.messages, t.logs])).not.toContain("work");
   });
 });

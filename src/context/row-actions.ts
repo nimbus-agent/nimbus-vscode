@@ -87,21 +87,29 @@ export const SYMBOL_SCAN_LINES = 12;
  * window, lands on it. When the file has changed since indexing and the name
  * is not in the window, the declaration of it nearest that line, anywhere in
  * the file, is used instead.
+ *
+ * With no `from` (the caller knows the symbol but no line) the window is
+ * skipped, since the top of a file holds imports and comments that name it: the
+ * first declaration, else the first mention, else the top.
  */
 export function symbolLine(
   lineAt: (n: number) => string,
   lineCount: number,
-  from: number,
+  from: number | undefined,
   symbol: string | undefined,
 ): number {
-  const start = Math.min(Math.max(0, from), Math.max(0, lineCount - 1));
+  const start = Math.min(Math.max(0, from ?? 0), Math.max(0, lineCount - 1));
   if (symbol === undefined || !/^[\w$]+$/.test(symbol)) return start;
   const escaped = symbol.replaceAll("$", String.raw`\$`);
   const word = new RegExp(String.raw`(^|[^\w$])${escaped}(?![\w$])`);
-  const end = Math.min(lineCount, start + SYMBOL_SCAN_LINES + 1);
-  for (let n = start; n < end; n++) {
-    if (word.test(lineAt(n))) return n;
-  }
+  const mention = (end: number): number | undefined => {
+    for (let n = start; n < Math.min(lineCount, end); n++) {
+      if (word.test(lineAt(n))) return n;
+    }
+    return undefined;
+  };
+  const near = from === undefined ? undefined : mention(start + SYMBOL_SCAN_LINES + 1);
+  if (near !== undefined) return near;
   // Not there: the file has changed since it was indexed. Its declaration
   // nearest the indexed line, anywhere in the file, rather than any mention,
   // which a call or an import would be.
@@ -117,7 +125,7 @@ export function symbolLine(
       best = n;
     }
   }
-  return best ?? start;
+  return best ?? (from === undefined ? mention(lineCount) : undefined) ?? start;
 }
 
 export interface ActionTable {
