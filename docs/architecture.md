@@ -120,7 +120,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/incidents/` | The Incidents view (`nimbus.incidentsView`, Phase 7, PR 2). Pure `client.ts` (the `IncidentsClientLike` seam: `incidentList` / `incidentGet` / `incidentTimeline` / `incidentFindings` and nothing else), `list.ts` (the two reads merged, one status, rows), `incidents-view.ts` (`createDataView`, the host-held row map, the visible-only refresh), `render-record.ts` / `render-timeline.ts` / `render-findings.ts`, `remediate.ts` (command text, never run) and `errors.ts`, plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. See *On call from the editor (PR 2)*. |
 | `src/briefing/` | The morning briefing (Phase 8, PR 2). `client.ts` (the `BriefingClientLike` seam: `briefingLatest` / `briefingList` / `briefingGet` / `briefingStatus` and nothing else, the error classifier, and the one latch the four methods share), pure `render.ts` (the extension's header, the freshness lines, the Gateway's Markdown fenced, the no-run messages) and `pick.ts` (the earlier-briefings items), plus `commands.ts` over injected deps. No `vscode`, reaches no model, writes nothing, so outside the pre-flight gate. See *Your team and your day (PR 2)*. |
 | `src/tour/` | *Show a Tour…* (Phase 8, PR 2). `client.ts` (`TourClientLike`: `tourPlan` only, and the two refusal sentences), pure `render.ts` (the tab, and `commandBlock`, the allowlist a step's command must pass to be shown), plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. |
-| `src/people/` | The people card (Phase 8, PR 2). `client.ts` (`PeopleClientLike`: `peopleGet` only), pure `person-id.ts` (`isSendablePersonId`), `known-people.ts` (the registry of people met in this window, and `ownershipPeople`), `person-cache.ts` (the cache, misses included) and `render.ts` (the card and its title), plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. |
+| `src/people/` | The people card (Phase 8, PR 2). `client.ts` (`PeopleClientLike`: `peopleGet` and `peopleSearch`), pure `search.ts` (the query check and the matches), pure `person-id.ts` (`isSendablePersonId`), `known-people.ts` (the registry of people met in this window, and `ownershipPeople`), `person-cache.ts` (the cache, misses included) and `render.ts` (the card and its title), plus `commands.ts` over injected deps. No `vscode`, reaches no model, so outside the pre-flight gate. |
 | `src/email-shaped.ts` | `isEmailShaped` and `nameOr`: the one e-mail-shape test behind every name, owner and person id the Phase 8 surfaces render or register. See *Your team and your day (PR 2)*. |
 | `src/security/` | The index secret scan (Phase 6, PR 2). Pure `scope.ts` (the scope pick, and `dropSnippets`, where `context_snippet` is dropped), `findings.ts` (sorting and the findings tab), `locate.ts` (a code finding → its file, via `queryItems`) and `open-finding.ts` (`safeRepoPath` + `realpath` containment); `commands.ts` holds the injected seams. No `vscode` import, no model: outside the pre-flight gate. See *Before you merge (PR 2)*. |
 | `src/services/` | The service catalog and deploy checks (Phase 5). Pure `repo-urn.ts` (forge repo → catalog URN, `servicesForRepo`), `owners.ts` (one service's ownership line), `client.ts` (the `ServicesClientLike` seam), `catalog-cache.ts` (one `servicesList({ limit: 1000 })`, 5-minute TTL, a `truncated` note) and `deploy-check.ts` (`DeployCheckCache`, 2-minute TTL, keyed service + branch). No `vscode` import and no model: outside the pre-flight gate. See *Services and the deploy check*. |
@@ -3236,9 +3236,18 @@ touches a terminal (`createTerminal`, `sendText`).
   connection changed since the brief was sent, since the reconnect has cleared
   the registry), and *you* from the newest
   standup or contribution record. Deduped by id, first label kept, at most 50.
-  The palette's *Show Person* is a Quick Pick over it, grouped by source; with
-  nobody in it, a message says how to meet someone. Rejected: an input box for
+  The palette's *Show Person* is a Quick Pick over it, grouped by source, under
+  the search below; with nobody in it, the search box opens at once. Rejected: an input box for
   an id (nobody types an opaque hash).
+- **A search, only when typed.** Owner ruling 2026-12-23, widening the one above:
+  *Search everyone in the index…* sends what the user typed to `people.search`
+  (client 0.32.0), 25 matches at most, since the Gateway counts each match's
+  items with a full scan. The matches are sorted by name (the Gateway orders by an
+  opaque id) and shown with their GitHub, GitLab and Slack handles and item count;
+  a match on an address does not say so. A match is a whole person, so the card
+  opens from it with no `people.get`, and matches go in neither the registry nor
+  the cache. The query may be an address and a Gateway message may repeat it, so
+  neither is shown or logged. A reply from a replaced connection is dropped.
 - **Which ids are sent.** `isSendablePersonId`: 1–256 characters, no
   whitespace, control or format character, and not a `git:` alias, which
   embeds an address and is not a person id. Anything else is never sent or

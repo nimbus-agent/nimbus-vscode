@@ -2,7 +2,6 @@
 
 import type { ReviewEntry } from "@nimbus-dev/client";
 import { describe, expect, test, vi } from "vitest";
-import { NO_KNOWN_PEOPLE } from "../../../src/people/commands.js";
 import { cmd, teardown } from "./activation-fixture.js";
 import { branchClient, settle, watchBranch } from "./branch-wiring-fixture.js";
 import type { ClientLike } from "./fake-gateway-client.js";
@@ -109,7 +108,11 @@ describe("Your branch wiring", () => {
         expect(quickPick(f)).toHaveBeenCalledTimes(1);
         const items = (quickPick(f).mock.calls[0]?.[0] ?? []) as Array<{ label: string }>;
         const labels = items.map((i) => i.label);
-        expect(labels).toEqual(["Reviewers on this branch's pull request", "Ada"]);
+        expect(labels).toEqual([
+          "$(search) Search everyone in the index…",
+          "Reviewers on this branch's pull request",
+          "Ada",
+        ]);
         expect(peopleGet).toHaveBeenCalledTimes(2);
       } finally {
         teardown(f);
@@ -125,7 +128,7 @@ describe("Your branch wiring", () => {
         await cmd(f, "nimbus.reconnect")();
         await settle();
         await cmd(f, "nimbus.showPerson")();
-        expect(f.infoMessages).toContain(NO_KNOWN_PEOPLE);
+        expect(f.deps.window.showInputBox).toHaveBeenCalledTimes(1);
         expect(quickPick(f)).not.toHaveBeenCalled();
         expect(peopleGet).not.toHaveBeenCalled();
       } finally {

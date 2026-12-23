@@ -46,7 +46,7 @@ function noLongerStored(status: BriefingStatusResult | undefined): string {
 
 function logFailure(deps: BriefingCommandDeps, method: Method, e: unknown): void {
   const code = jsonRpcErrorCode(e);
-  deps.log.info(`${method} failed (code ${code === undefined ? "none" : code})`);
+  deps.log.info(`${method} failed (code ${code ?? "none"})`);
 }
 
 /** The status read, whose failure only drops the status lines. */

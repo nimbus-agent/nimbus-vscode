@@ -60,7 +60,7 @@ export function createTourCommands(deps: TourCommandDeps): { show(): Promise<voi
     // An answer from a connection since replaced says nothing about this one.
     if (!stillLive(c)) return "stop";
     const code = jsonRpcErrorCode(e);
-    deps.log.info(`${TOUR_METHOD} failed (code ${code === undefined ? "none" : code})`);
+    deps.log.info(`${TOUR_METHOD} failed (code ${code ?? "none"})`);
     if (scoped && rpcDataToken(e) === TOUR_ROOT_NOT_CONFIGURED) {
       const choice = await deps.info(ROOT_NOT_CONFIGURED, WHOLE_INDEX);
       return choice === WHOLE_INDEX ? "wholeIndex" : "stop";

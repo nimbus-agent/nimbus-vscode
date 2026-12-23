@@ -22,7 +22,7 @@ function deferred<T>() {
 
 function setup(impl: (id: string) => Promise<PersonView | null>) {
   const peopleGet = vi.fn(impl);
-  const client: PeopleClientLike = { peopleGet };
+  const client: Pick<PeopleClientLike, "peopleGet"> = { peopleGet };
   let t = 0;
   const cache = createPersonCache({ client: () => client, now: () => t });
   return {
