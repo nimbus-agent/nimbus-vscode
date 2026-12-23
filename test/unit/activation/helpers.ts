@@ -35,6 +35,7 @@ export function fakeCore(overrides: { client?: unknown; folders?: string[] } = {
     branchForgeHosts: vi.fn(() => ({})),
     approvalsShowStatusBarItem: vi.fn(() => true),
     approvalsNotify: vi.fn(() => true),
+    briefingNotify: vi.fn(() => false),
   };
   const connection = {
     current: vi.fn(() => ({ kind: client === undefined ? "disconnected" : "connected" })),

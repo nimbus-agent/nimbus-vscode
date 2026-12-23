@@ -29,6 +29,7 @@ export interface Settings {
   oncallShowStatusBarItem(): boolean;
   approvalsShowStatusBarItem(): boolean;
   approvalsNotify(): boolean;
+  briefingNotify(): boolean;
   hitlAlwaysModal(): boolean;
   logLevel(): LogLevel;
 }
@@ -59,6 +60,7 @@ export function createSettings(workspace: WorkspaceApi): Settings {
     oncallShowStatusBarItem: () => cfg().get<boolean>("oncall.showStatusBarItem", true),
     approvalsShowStatusBarItem: () => cfg().get<boolean>("approvals.showStatusBarItem", true),
     approvalsNotify: () => cfg().get<boolean>("approvals.notify", true),
+    briefingNotify: () => cfg().get<boolean>("briefing.notify", false),
     branchForgeHosts: () => {
       const v = cfg().get<unknown>("branch.forgeHosts", {});
       return typeof v === "object" && v !== null && !Array.isArray(v)

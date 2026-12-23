@@ -717,6 +717,12 @@ incidents. It found and fixed seven defects:
   offer after the tab, its button and pick opening `schedule.ts` at a symbol;
   the command opening `refunds.ts` at `issueRefund`'s declaration after the
   Gateway stopped; and, in a window without those files, no offer and a message.
+- **The briefing notice.** Driven on 2026-12-23 against the 12.14.0 demo through a
+  scratch proxy that sent `briefing.ready` and answered `briefing.latest` and
+  `briefing.status`, which the demo refuses: with `nimbus.briefing.notify` off, no
+  notice; turned on without a reload, two events in a row raising one notice;
+  *Show* opening the briefing's tab; and nothing from the event in the log. Not
+  yet checked: the event from a real scheduled run.
 
 ## Conventions
 

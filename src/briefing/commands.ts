@@ -9,14 +9,16 @@ import { type BriefingClientLike, classifyBriefingError, latchedBriefing } from 
 import { briefingPickItems } from "./pick.js";
 import { briefingTitle, lastRunSucceeded, noRunMessage, renderBriefing } from "./render.js";
 
-// Show Morning Briefing and Show Earlier Briefings…, over injected deps. Both
-// only read the Gateway's stored runs: nothing here runs a briefing, polls, or
+// Show Morning Briefing, Show Earlier Briefings… and the notice that one is
+// ready, over injected deps. All only read the Gateway's stored runs: nothing here runs a briefing, polls, or
 // reaches a model. Only the read sits in a try; render and open run after it, so
 // a render failure never offers Retry. No `vscode`.
 
 export const LATEST_PROGRESS = "Reading the briefing…";
 export const LIST_PROGRESS = "Reading the briefings…";
 export const LIST_LIMIT = 30;
+export const READY = "Your morning briefing is ready.";
+export const SHOW = "Show";
 
 const CONNECTION_CHANGED = "The Gateway connection changed; run the command again.";
 const BAD_SHAPE = "The Gateway sent a briefing reply this editor cannot read.";
@@ -28,6 +30,8 @@ type Method = "briefing.latest" | "briefing.list" | "briefing.get" | "briefing.s
 export interface BriefingCommandDeps extends CommandUi {
   client(): BriefingClientLike | undefined;
   latch: UnsupportedLatch;
+  /** Whether a briefing that lands may raise a notice; read each time one does. */
+  notify(): boolean;
 }
 
 type Read<T> =
@@ -217,6 +221,24 @@ async function showEarlier(deps: BriefingCommandDeps): Promise<void> {
 export function createBriefingCommands(deps: BriefingCommandDeps): {
   showLatest(): Promise<void>;
   showEarlier(): Promise<void>;
+  /** A briefing has landed: offer it when the user asked to be told. */
+  onReady(): Promise<void>;
 } {
-  return { showLatest: () => showLatest(deps), showEarlier: () => showEarlier(deps) };
+  let noticeOpen = false;
+  return {
+    showLatest: () => showLatest(deps),
+    showEarlier: () => showEarlier(deps),
+    onReady: async () => {
+      // A second briefing adds nothing to an open notice: Show reads the latest.
+      if (noticeOpen || !deps.notify()) return;
+      noticeOpen = true;
+      let choice: string | undefined;
+      try {
+        choice = await deps.info(READY, SHOW);
+      } finally {
+        noticeOpen = false;
+      }
+      if (choice === SHOW) await showLatest(deps);
+    },
+  };
 }
