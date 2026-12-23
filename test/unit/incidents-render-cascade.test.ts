@@ -31,7 +31,7 @@ function result(groups: unknown, records = RECORDS): IncidentListResult {
     status: "ok",
     records,
     sources: [],
-    groups: groups as Record<string, unknown>[] | null,
+    groups: groups as never,
   };
 }
 
