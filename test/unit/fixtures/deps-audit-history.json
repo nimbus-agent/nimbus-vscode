@@ -1,0 +1,116 @@
+{
+  "kind": "deps_audit_history",
+  "pkg": "lodash",
+  "service": null,
+  "readAtMs": 1796083200000,
+  "repos": [
+    {
+      "repoUrn": "github:acme/pay",
+      "root": null,
+      "owningServices": ["pay"],
+      "versions": [
+        {
+          "source": "local_manifest",
+          "version": "^1.0.0",
+          "from": null,
+          "arrivedAtMs": 1796083200000,
+          "departedAtMs": null,
+          "ongoing": true,
+          "noLongerDeclared": false,
+          "lastSeenAtMs": 1796083200000,
+          "manifestPath": "package.json (dependency)",
+          "pr": null,
+          "spanMs": 0,
+          "incidents": [],
+          "incidentsKnown": false
+        },
+        {
+          "source": "merged_pr",
+          "version": "4.17.21",
+          "from": "4.17.20",
+          "arrivedAtMs": 1795219200000,
+          "manifestPath": "package.json",
+          "pr": {
+            "number": 9,
+            "title": "Bump lodash from 4.17.20 to 4.17.21",
+            "url": "https://github.com/acme/pay/pull/9"
+          },
+          "departedAtMs": null,
+          "ongoing": false,
+          "noLongerDeclared": false,
+          "lastSeenAtMs": null,
+          "spanMs": null,
+          "incidents": [
+            {
+              "service": "pay",
+              "title": "Refunds failing",
+              "openedAtMs": 1795305600000
+            }
+          ],
+          "incidentsKnown": true
+        },
+        {
+          "source": "merged_pr",
+          "version": "4.17.20",
+          "from": "4.17.19",
+          "arrivedAtMs": 1793491200000,
+          "manifestPath": "package.json",
+          "pr": {
+            "number": 7,
+            "title": "Bump lodash from 4.17.20 to 4.17.21",
+            "url": "https://github.com/acme/pay/pull/7"
+          },
+          "departedAtMs": 1795219200000,
+          "ongoing": false,
+          "noLongerDeclared": false,
+          "lastSeenAtMs": null,
+          "spanMs": 1728000000,
+          "incidents": [],
+          "incidentsKnown": true
+        }
+      ],
+      "versionsTotal": 3
+    },
+    {
+      "repoUrn": null,
+      "root": "/w/unlinked",
+      "owningServices": [],
+      "versions": [
+        {
+          "source": "local_manifest",
+          "version": "^1.0.0",
+          "from": null,
+          "arrivedAtMs": 1796083200000,
+          "departedAtMs": null,
+          "ongoing": true,
+          "noLongerDeclared": false,
+          "lastSeenAtMs": 1796083200000,
+          "manifestPath": "package.json (dependency)",
+          "pr": null,
+          "spanMs": 0,
+          "incidents": [],
+          "incidentsKnown": false
+        }
+      ],
+      "versionsTotal": 1
+    }
+  ],
+  "reposTotal": 2,
+  "mergedScanTruncated": false,
+  "localTruncated": false,
+  "gaps": [
+    {
+      "code": "history_window_open",
+      "reason": "a past bump merged less than 7 days ago; incidents in the rest of its window are not known yet",
+      "subject": "github:acme/pay package.json",
+      "count": null
+    },
+    {
+      "code": "history_window_open",
+      "reason": "a past bump merged less than 7 days ago; incidents in the rest of its window are not known yet",
+      "subject": "/w/unlinked package.json",
+      "count": null
+    }
+  ],
+  "markdown": "# Version history of lodash\n"
+}

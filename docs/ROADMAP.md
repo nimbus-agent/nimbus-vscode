@@ -203,10 +203,6 @@ glossary and changelog briefs, and feature flags in the editor have all shipped.
 
 ### Later (Part 1)
 
-- **A package's history** — `depsAuditHistory`: each version a package was
-  bumped to, from merged dependency-bot pull requests and the local manifest,
-  with the incidents near it. A model-free read the gateway serves to the editor
-  (12.12.0 or later).
 - **A briefing as it lands** — the gateway broadcasts `briefing.ready`, which
   `subscribeBriefingReady` delivers, so a new briefing can be offered.
 

@@ -1,11 +1,12 @@
 /**
  * The commands about your services: feature flags, who is on call, the shift
- * handoff and cost. All local-index reads, so ungated.
+ * handoff, cost and package history. All local-index reads, so ungated.
  */
 
 import { safeExternalUrl } from "../branch/safety.js";
 import type { CommandUi } from "../command-ui.js";
 import { createCostCommands } from "../cost/commands.js";
+import { createDepsCommands } from "../deps/commands.js";
 import { showFlags } from "../flags/commands.js";
 import type { createOncallChipController } from "../oncall/chip.js";
 import { createOncallCommands } from "../oncall/commands.js";
@@ -90,6 +91,23 @@ export function registerServiceCommands(deps: {
     services: servicePickCatalog,
   });
   register("nimbus.showCostFor", (arg) => costCommands.showCostFor(arg));
+  const depsCommands = createDepsCommands({
+    ...commandUi,
+    client: connectedClient,
+    latch: unsupportedLatch,
+    editor: () => {
+      const editor = window.activeTextEditor;
+      if (editor === undefined) return undefined;
+      const { document, selection } = editor;
+      return {
+        fileName: document.fileName,
+        selectionText: selection.isEmpty ? "" : document.getText(selection),
+        line: selection.active.line,
+        lineAt: (line) => document.lineAt(line).text,
+      };
+    },
+  });
+  register("nimbus.showPackageHistory", () => depsCommands.showHistory());
 
   return { oncallCommands, firstDeclaredService };
 }

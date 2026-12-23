@@ -172,12 +172,13 @@ describe("incidents reach no gated call", () => {
 // The morning briefing, the tour and Show Person read the local index and reach
 // no model, so they sit outside the gate. Nothing under their folders may reach
 // a gated call, import the choke point, or run anything in a terminal.
-describe("briefing, tour, people and cost reach no gated call", () => {
+describe("briefing, tour, people, cost and package history reach no gated call", () => {
   const DIRS = [
     "briefing",
     "tour",
     "people",
     "cost",
+    "deps",
     "standing",
     "memory",
     "tribal",
@@ -318,7 +319,7 @@ describe("briefing, tour, people and cost reach no gated call", () => {
     expect(importers).toEqual([join(SRC, "share", "create-commands.ts")]);
   });
 
-  test("the scan sees the briefing, tour, people, cost, standing, memory, tribal, extensions and share files", () => {
+  test("the scan sees the briefing, tour, people, cost, deps, standing, memory, tribal, extensions and share files", () => {
     for (const d of DIRS) expect(listTsFiles(d).length, d).toBeGreaterThan(0);
   });
 });
