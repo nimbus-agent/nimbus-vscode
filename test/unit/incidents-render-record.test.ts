@@ -114,11 +114,11 @@ describe("renderRecord", () => {
   });
 
   it("shows a cascade markdown and ignores other shapes", () => {
-    const withC = renderRecord(detail({ cascade: { markdown: "grp" } }), NOW);
+    const withC = renderRecord(detail({ cascade: { status: "ok", markdown: "grp" } }), NOW);
     expect(withC).toContain("Where it sits among open incidents (live):");
     expect(withC).toContain("grp");
     for (const c of [null, { status: "unavailable" }, { markdown: 3 }]) {
-      expect(renderRecord(detail({ cascade: c }), NOW)).not.toContain("Where it sits");
+      expect(renderRecord(detail({ cascade: c as never }), NOW)).not.toContain("Where it sits");
     }
   });
 
