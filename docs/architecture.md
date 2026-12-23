@@ -2457,8 +2457,13 @@ imports no `vscode`; the tree view is created in `src/activation/side-views.ts`.
 - **Refresh only while visible.** On connect, on *Refresh*, and every 5 minutes
   while the view is visible, from `onDidChangeVisibility` on the view
   `createTreeView` returns (a registered provider has no such event). Nothing
-  polls while it is hidden or collapsed. The record is assembled by the
-  Gateway's engine with no event, which is a Gateway ask in the roadmap.
+  polls while it is hidden or collapsed.
+- **And when the Gateway says so.** `incident.assembled` (client 0.31.0) says a
+  record was created or got a new version. A visible view re-reads once a burst
+  has been quiet for 500 ms; a hidden one only remembers, and reads once when it
+  is next shown. The event's payload is not used, so the two list reads stay the
+  only source of rows, and it raises no notification. The 5-minute refresh stays:
+  switching advisory mode sends no event, and an event can be missed.
 - **A replaced client is not asked again.** A command remembers the client its
   incident came from. If the connection has been replaced by the time it reads,
   or a failed read's client is no longer the current one, it says *The Gateway

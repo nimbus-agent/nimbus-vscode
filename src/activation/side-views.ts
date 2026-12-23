@@ -103,6 +103,7 @@ export function registerSideViews(deps: {
   ctx.subscriptions.push(
     incidentsTree,
     incidentsTree.onDidChangeVisibility((e) => incidentsRefresh.visibilityChanged(e.visible)),
+    connection.onState(() => incidentsRefresh.reset()),
     { dispose: () => incidentsRefresh.dispose() },
     { dispose: () => incidents.dispose() },
   );
@@ -146,5 +147,5 @@ export function registerSideViews(deps: {
   contextPanel.set(contextView);
   ctx.subscriptions.push(contextView);
 
-  return { incidents, versionGate };
+  return { incidents, incidentsChanged: () => incidentsRefresh.changed(), versionGate };
 }

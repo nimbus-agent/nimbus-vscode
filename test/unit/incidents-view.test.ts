@@ -1,5 +1,5 @@
 import type { IncidentListParams, IncidentListResult, IncidentSummary } from "@nimbus-dev/client";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionState } from "../../src/connection/connection-manager.js";
 import { ADVISORY_ROW } from "../../src/incidents/advisory.js";
 import type { IncidentsClientLike } from "../../src/incidents/client.js";
@@ -8,6 +8,7 @@ import {
   CONNECTION_CHANGED,
   createIncidentsView,
   createVisibilityRefresh,
+  INCIDENTS_EVENT_DEBOUNCE_MS,
   INCIDENTS_REFRESH_MS,
   RENDER_APPLIED_MS,
 } from "../../src/incidents/incidents-view.js";
@@ -405,5 +406,69 @@ describe("createVisibilityRefresh", () => {
     expect(every).toHaveBeenCalledTimes(2);
     r.dispose();
     expect(timers[1]?.disposed).toBe(true);
+  });
+
+  describe("after the Gateway says a record changed", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it("reads once, half a second after a burst ends, while visible", () => {
+      const { r, refresh } = setup();
+      r.visibilityChanged(true);
+      r.changed();
+      vi.advanceTimersByTime(400);
+      r.changed();
+      vi.advanceTimersByTime(INCIDENTS_EVENT_DEBOUNCE_MS - 1);
+      expect(refresh).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      r.visibilityChanged(false);
+      r.visibilityChanged(true);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads nothing while hidden, then once when shown", () => {
+      const { r, refresh } = setup();
+      r.changed();
+      r.changed();
+      vi.advanceTimersByTime(10_000);
+      expect(refresh).not.toHaveBeenCalled();
+      r.visibilityChanged(true);
+      vi.advanceTimersByTime(10_000);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("a view hidden before the read keeps it for the next showing", () => {
+      const { r, refresh } = setup();
+      r.visibilityChanged(true);
+      r.changed();
+      r.visibilityChanged(false);
+      vi.advanceTimersByTime(10_000);
+      expect(refresh).not.toHaveBeenCalled();
+      r.visibilityChanged(true);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("a connection change drops what was owed for the old one, waiting or remembered", () => {
+      const { r, refresh } = setup();
+      r.visibilityChanged(true);
+      r.changed();
+      r.reset();
+      vi.advanceTimersByTime(10_000);
+      r.visibilityChanged(false);
+      r.changed();
+      r.reset();
+      r.visibilityChanged(true);
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it("dispose drops a read still waiting", () => {
+      const { r, refresh } = setup();
+      r.visibilityChanged(true);
+      r.changed();
+      r.dispose();
+      vi.advanceTimersByTime(10_000);
+      expect(refresh).not.toHaveBeenCalled();
+    });
   });
 });

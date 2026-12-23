@@ -1,4 +1,5 @@
 import type { IncidentListParams, IncidentSummary } from "@nimbus-dev/client";
+import { createDebouncer } from "../context/debounce.js";
 import type { Logger } from "../logging.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
 import {
@@ -31,6 +32,9 @@ export const RENDER_APPLIED_MS = 2_000;
 
 /** While the view is visible, how often its rows are re-read. */
 export const INCIDENTS_REFRESH_MS = 300_000;
+
+/** How long a burst of `incident.assembled` events must be quiet before the rows are re-read. */
+export const INCIDENTS_EVENT_DEBOUNCE_MS = 500;
 
 const OPEN_READ: IncidentListParams = { open: true, limit: 200 };
 const RECENT_READ: IncidentListParams = { limit: 50 };
@@ -197,24 +201,59 @@ export function createIncidentsView(deps: {
   };
 }
 
-/** Re-reads every INCIDENTS_REFRESH_MS while the view is visible, and never while it is hidden. */
+/**
+ * Re-reads every INCIDENTS_REFRESH_MS while the view is visible, and soon after
+ * the Gateway says a record changed. Never while it is hidden: a change then is
+ * remembered, and read once when the view is next shown.
+ */
 export function createVisibilityRefresh(deps: {
   refresh(): void;
   every(ms: number, fn: () => void): DisposableLike;
-}): { visibilityChanged(visible: boolean): void; dispose(): void } {
+}): {
+  visibilityChanged(visible: boolean): void;
+  /** The Gateway said a record was created or got a new version. */
+  changed(): void;
+  /** The connection changed, which reloads the view itself: nothing is owed for the old one. */
+  reset(): void;
+  dispose(): void;
+} {
   let timer: DisposableLike | undefined;
+  let shown = false;
+  let stale = false;
+  const event = createDebouncer(INCIDENTS_EVENT_DEBOUNCE_MS, () => {
+    stale = false;
+    deps.refresh();
+  });
   const stop = (): void => {
     timer?.dispose();
     timer = undefined;
   };
   return {
     visibilityChanged: (visible) => {
+      shown = visible;
       if (!visible) {
         stop();
+        // A re-read still waiting is owed to the next showing; `stale` says so.
+        event.dispose();
         return;
+      }
+      if (stale) {
+        stale = false;
+        deps.refresh();
       }
       timer ??= deps.every(INCIDENTS_REFRESH_MS, () => deps.refresh());
     },
-    dispose: stop,
+    changed: () => {
+      stale = true;
+      if (shown) event.trigger();
+    },
+    reset: () => {
+      stale = false;
+      event.dispose();
+    },
+    dispose: () => {
+      stop();
+      event.dispose();
+    },
   };
 }

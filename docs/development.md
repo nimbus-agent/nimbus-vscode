@@ -656,6 +656,13 @@ incidents. It found and fixed seven defects:
   line read *spike 21 Dec · deploy near it: acme/payments#336 (prod, 21 Dec) ·
   latest days provisional*, preferring the spike day's deploy to one the day
   after, and opened the tab.
+- **Incidents as they are assembled.** Driven on 2026-12-23 on the demo of
+  Gateway 12.14.0 through a logging proxy that sent `incident.assembled` in the
+  Gateway's envelope: three events within half a second gave one re-read about
+  500 ms after the last; two while the view was hidden gave none, then one when
+  it was shown; hiding and showing it again gave none. The demo itself sent no
+  event, because its records were already up to date (`incident.assemble`
+  answered `unchanged`), so an event from a real assembly is not yet checked.
 - **Schedules, advisory status and incident debt.** Driven against the demo
   Gateway on 2026-12-21, with a query-only workflow saved there for the run by
   `nimbus --demo workflow save f5-weekly --file <steps> --schedule "0 8 * * 1"`
