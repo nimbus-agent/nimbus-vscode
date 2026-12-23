@@ -600,6 +600,11 @@
         "category": "Nimbus"
       },
       {
+        "command": "nimbus.showPackageHistory",
+        "title": "Show Package History…",
+        "category": "Nimbus"
+      },
+      {
         "command": "nimbus.showStandingApprovals",
         "title": "Show Standing Approvals…",
         "category": "Nimbus"
@@ -1581,6 +1586,11 @@
         }
       ],
       "editor/context": [
+        {
+          "command": "nimbus.showPackageHistory",
+          "when": "editorTextFocus && resourceFilename == package.json",
+          "group": "nimbus@15"
+        },
         {
           "command": "nimbus.runIndexSql",
           "when": "editorTextFocus && editorLangId == sql",

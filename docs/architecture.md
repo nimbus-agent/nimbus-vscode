@@ -2328,6 +2328,31 @@ with no pick first.
   last load by the row's id, never the payload, and a row no longer there falls
   through to the pick.
 
+## Package history
+
+*Show Package History…* (`nimbus.showPackageHistory`, `src/deps/`), from the
+palette and a `package.json`'s editor menu: one `deps.auditHistory` read into
+`Package history — <name>.md`. It reads the local index, reaches no model and
+writes nothing, so it sits outside the pre-flight gate.
+
+- **An input box, always.** Pre-filled with a selected name, else with the
+  dependency on the cursor's line of a `package.json` (only inside a dependency
+  section, so a script or `version` is never offered), else empty.
+- **No service pick.** The Gateway answers for every repository it knows, at
+  most 20, which is the question; narrowing it first was one step too many.
+- **Rendered from the structure**, not the Gateway's Markdown. A span is how
+  long a version was in the branch or manifest and is never called *deployed*;
+  an incident within 7 days of an arrival is timing, not cause. Incidents that
+  could not all be checked say so, and unknown is never written as none. The
+  Gateway repeats a gap per version, so gaps are grouped by reason.
+- **`react@18.2.0` is not an address.** The shared redaction would replace it,
+  so an `@` followed by a three-part version is spared here.
+- **Nothing found is a message, not a tab**, unless the Gateway names something
+  it could not read; then the tab opens and says what.
+- **Refusals.** `-32601` and `ERR_DEPS_FORBIDDEN_CLIENT` are latched until
+  reconnect; any other failure is a fixed sentence with *Retry*. The Gateway's
+  message is never shown or logged.
+
 ## Cost of a service
 
 A line under each of the first three services in the context panel's Service

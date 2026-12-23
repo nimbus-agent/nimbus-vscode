@@ -663,6 +663,13 @@ incidents. It found and fixed seven defects:
   it was shown; hiding and showing it again gave none. The demo itself sent no
   event, because its records were already up to date (`incident.assemble`
   answered `unchanged`), so an event from a real assembly is not yet checked.
+- **Package history.** Driven on 2026-12-23 on the demo of Gateway 12.14.0,
+  which holds no dependency data, so a proxy answered for `lodash` with the reply
+  the Gateway's own code produced (`test/unit/fixtures/deps-audit-history.json`).
+  Confirmed: the box pre-filled with `lodash` on its line of a `package.json` and
+  empty on a script's line, the whole tab, and `left-pad`, answered by the demo
+  itself, giving the *no version history* message. Not yet checked: the editor
+  menu entry, and a history from a real index.
 - **Schedules, advisory status and incident debt.** Driven against the demo
   Gateway on 2026-12-21, with a query-only workflow saved there for the run by
   `nimbus --demo workflow save f5-weekly --file <steps> --schedule "0 8 * * 1"`
