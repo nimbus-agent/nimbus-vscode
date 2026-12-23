@@ -582,9 +582,11 @@ incidents. It found and fixed seven defects:
   ignores `agent.invoke`'s `agent` — no agent, `oncall` and `no-such-agent`
   each answered from the same prompt (1,008 tokens in, same model) — so on
   that Gateway every column is the default agent, and *Ask*'s
-  `nimbus.askAgent` likely does nothing either. Not yet checked: the line under
-  each answer saying which agent gave it, and the same-agent sentence, against a
-  Gateway 12.12.0 or later with a model.
+  `nimbus.askAgent` likely does nothing either. On 2026-12-23, against Gateway
+  12.14.0 with a local model, *Default agent*, `devops` and `no-such-agent`:
+  *Answered by the `devops` agent*, *The Gateway has no agent named
+  `no-such-agent`, so its default agent (`nimbus`) answered*, and the sentence
+  above the answers naming the two that came from `nimbus`.
 - **Workflow authoring.** Driven against the demo Gateway on 2026-12-21:
   *Open Workflow as JSON…* → *New workflow…*, saved from the title-bar button
   (the modal said new, 1 model step); reopened (carrying `basedOnUpdatedAt`),
@@ -649,6 +651,11 @@ incidents. It found and fixed seven defects:
   lines … in the last 14 days or the period before* — `cost.why` answers that
   case with the same `empty` result as a service with no lines, so the editor
   cannot say that nothing was imported, as the CLI does.
+  On 2026-12-23, on the demo of Gateway 12.14.0: a rise of 13.5% showed no
+  spike; with the earlier total lowered by a test proxy to make it 25%, the
+  line read *spike 21 Dec · deploy near it: acme/payments#336 (prod, 21 Dec) ·
+  latest days provisional*, preferring the spike day's deploy to one the day
+  after, and opened the tab.
 - **Schedules, advisory status and incident debt.** Driven against the demo
   Gateway on 2026-12-21, with a query-only workflow saved there for the run by
   `nimbus --demo workflow save f5-weekly --file <steps> --schedule "0 8 * * 1"`

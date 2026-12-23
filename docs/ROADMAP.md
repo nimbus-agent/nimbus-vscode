@@ -201,17 +201,6 @@ in the troubleshooter have all shipped.
 Nothing left here: the service catalog and deploy check, ownership, the decisions,
 glossary and changelog briefs, and feature flags in the editor have all shipped.
 
-### Phase N7 — Cost beside the change
-
-The gateway's *cost-to-change join* has shipped and `costWhy` returns it. The
-*Cost — <name>* tab already lists the deploys, pull requests and flag changes of
-the period.
-
-- **The spike's deploy in the panel** · *reachable* — the context panel's cost
-  line shows only the change in cost. Done when: on a service whose cost spiked,
-  the line also names the deploy nearest the spike day, worded as timing and
-  never as cause.
-
 ### Later (Part 1)
 
 - **Open a debt symbol's file from the *Incident debt* tab** · *reachable* — it
