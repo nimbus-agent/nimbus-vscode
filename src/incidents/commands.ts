@@ -388,7 +388,7 @@ async function showCascade(deps: IncidentCommandDeps): Promise<void> {
     call: (c) => c.incidentList({ open: true, cascade: true, limit: CASCADE_READ_LIMIT }),
   });
   if (r === undefined) return;
-  const o = cascadeOutcome(r, deps.log);
+  const o = cascadeOutcome(r, deps.now());
   if (o.kind === "message") {
     void deps.info(o.text);
     return;

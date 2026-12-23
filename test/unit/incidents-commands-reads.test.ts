@@ -284,9 +284,18 @@ describe("showCascade", () => {
   });
 
   it("groups open a tab", async () => {
-    const t = setup({
-      lists: [{ status: "ok", records: [OPEN], sources: [], groups: [{ records: [ID] }] }],
-    });
+    const groups = [
+      {
+        root: ID,
+        members: [
+          { recordId: ID, role: "root", reason: { kind: "time_only", minutesAfterRoot: 0 } },
+        ],
+        reachCapped: false,
+        relation: "none",
+        relationLabel: "l",
+      },
+    ];
+    const t = setup({ lists: [{ status: "ok", records: [OPEN], sources: [], groups }] });
     await t.cmds.showCascade();
     expect(t.opened[0]?.[0]).toBe(CASCADE_TITLE);
     expect(t.opened[0]?.[1]).toContain("Payments down");
