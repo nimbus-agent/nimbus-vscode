@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.2](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.1...v0.39.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* say what a command did, and ask only when the answer can be used ([#269](https://github.com/nimbus-agent/nimbus-vscode/issues/269)) ([d51039d](https://github.com/nimbus-agent/nimbus-vscode/commit/d51039dc82f71d6d0c1c66d9c153dfb6d149861b))
+
 ## [0.39.1](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.0...v0.39.1) (2026-12-24)
 
 
