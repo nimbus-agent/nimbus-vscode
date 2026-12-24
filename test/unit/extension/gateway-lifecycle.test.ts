@@ -46,7 +46,7 @@ describe("activateWithDeps", () => {
     for (const s of f.ctx.subscriptions) s.dispose();
   });
 
-  test("without an injected auto-starter, nimbus start is launched detached and its spawn error is reported", async () => {
+  test("without an injected auto-starter, nimbus start is launched detached and hidden, and its spawn error is reported", async () => {
     const spawned: Array<{ cmd: string; args: string[]; options: unknown }> = [];
     const f = makeFixture({ cfg: { autoStartGateway: true }, openClient: disconnectedClient() });
     delete f.deps.autoStarter;
@@ -60,7 +60,12 @@ describe("activateWithDeps", () => {
     await waitForConnect();
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     expect(spawned).toEqual([
-      { cmd: "nimbus", args: ["start"], options: { detached: true, stdio: "ignore" } },
+      {
+        cmd: "nimbus",
+        args: ["start"],
+        // `windowsHide`: on Windows the started `nimbus` must not show a window of its own.
+        options: { detached: true, stdio: "ignore", windowsHide: true },
+      },
     ]);
     expect(f.outputAppendLines.join("\n")).toContain(
       "nimbus start spawn error: spawn nimbus ENOENT",

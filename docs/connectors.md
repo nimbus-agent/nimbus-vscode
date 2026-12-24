@@ -133,6 +133,16 @@ another extension's `executeCommand` — carries no row, so each one falls back
 to a `QuickPick` over `connectorListStatus()` rather than silently doing
 nothing.
 
+That picker offers only the connectors that are set up, whatever
+`nimbus.connectors.showUnconfigured` says: the Gateway lists every service it
+knows, and one that was never set up reports `status: "ok"` with zero items,
+so about a hundred rows read "ok · 0 items" under Sync Now and Remove.
+Authenticate is the exception, because it is how a connector gets set up: it
+offers every connector, the set-up ones first and the rest labelled
+`not set up`. With none set up, the other commands say so and name
+Authenticate instead of opening a picker. A row with no `healthState`, from an
+older Gateway, counts as set up, as in the view.
+
 | Command | RPC | Confirmation |
 | --- | --- | --- |
 | Sync now | `connectorSync({serviceId})` | none |

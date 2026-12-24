@@ -5,9 +5,18 @@ import { errMsg } from "../../logging.js";
 import type { ConnectorCommandDeps } from "../commands.js";
 import type { ConnectorOps } from "../connector-client.js";
 import { type ConnectorOutcome, describeOutcome } from "../outcome.js";
-import { connectorPayloadOf } from "../rows.js";
+import { connectorPayloadOf, isUnconfigured } from "../rows.js";
 
 export type Target = { serviceId: string; itemCount: number };
+
+/**
+ * Which connectors the picker offers. The Gateway lists every service it
+ * knows, about a hundred, and one that was never set up arrives as
+ * `status: "ok"` with zero items (see `isUnconfigured`). A command that acts
+ * on a working connector (sync, pause, remove) offers only those that are
+ * `set-up`; Authenticate is how one gets set up, so it offers `any`.
+ */
+export type TargetScope = "set-up" | "any";
 
 /**
  * The row VS Code passed, or — when there is none — a picker over the
@@ -19,6 +28,7 @@ export type Target = { serviceId: string; itemCount: number };
 export async function resolveTarget(
   deps: ConnectorCommandDeps,
   node?: unknown,
+  scope: TargetScope = "set-up",
 ): Promise<Target | undefined> {
   if (typeof node === "object" && node !== null) {
     const payload = connectorPayloadOf(node as { label: string; payload?: unknown });
@@ -39,10 +49,23 @@ export async function resolveTarget(
     );
     return undefined;
   }
+  const setUp = statuses.filter((s) => !isUnconfigured(s));
+  // Set up first: under `any` the other hundred would bury the few that work.
+  const offered = scope === "any" ? [...setUp, ...statuses.filter(isUnconfigured)] : setUp;
+  if (offered.length === 0) {
+    void deps.window.showInformationMessage(
+      'Nimbus: no connector is set up. Run "Nimbus: Authenticate Connector" to set one up.',
+      {},
+    );
+    return undefined;
+  }
   const chosen = await deps.window.showQuickPick(
-    statuses.map((s) => ({
+    offered.map((s) => ({
       label: s.serviceId,
-      description: `${s.enabled ? s.status : "disabled"} · ${s.itemCount.toLocaleString("en-US")} items`,
+      // Never the Gateway's "ok" for one that was never set up: it only means nothing failed.
+      description: isUnconfigured(s)
+        ? "not set up"
+        : `${s.enabled ? s.status : "disabled"} · ${s.itemCount.toLocaleString("en-US")} items`,
       serviceId: s.serviceId,
       itemCount: s.itemCount,
     })),
