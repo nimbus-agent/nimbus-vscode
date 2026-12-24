@@ -62,7 +62,7 @@ describe("showNowFor", () => {
       { service: "a\nb" },
       "pay",
     ]) {
-      const t = setup({ catalog: { repo: [], all: [] }, picks: ["ESC"] });
+      const t = setup({ catalog: { repo: [], all: [view("a")] }, picks: ["ESC"] });
       await t.cmds.showNowFor(bad);
       expect(t.pickItems).toHaveLength(1);
       expect(t.forCalls).toEqual([]);
@@ -94,13 +94,13 @@ describe("showNowFor", () => {
 
   it("Type a name… reads the trimmed input, validated", async () => {
     const t = setup({
-      catalog: { repo: [], all: [] },
+      catalog: { repo: [], all: [view("ledger")] },
       picks: [TYPE],
       inputs: [" Payroll "],
       forReads: [okRead()],
     });
     await t.cmds.showNowFor();
-    expect(t.pickItems[0]).toEqual([TYPE]);
+    expect(t.pickItems[0]).toEqual(["ledger", TYPE]);
     const v = t.inputOpts[0]?.validateInput;
     expect(v?.("")).toBeDefined();
     expect(v?.("   ")).toBeDefined();
@@ -109,10 +109,24 @@ describe("showNowFor", () => {
     expect(t.forCalls).toEqual([["Payroll", undefined]]);
   });
 
-  it("no catalog: only Type a name…", async () => {
-    const t = setup({ picks: ["ESC"] });
+  it("no catalog: the name is asked for without a list to filter away", async () => {
+    for (const catalog of [undefined, { repo: [], all: [] }]) {
+      const t = setup({
+        ...(catalog === undefined ? {} : { catalog }),
+        inputs: [" Payroll "],
+        forReads: [okRead()],
+      });
+      await t.cmds.showNowFor();
+      expect(t.pickItems).toEqual([]);
+      expect(t.forCalls).toEqual([["Payroll", undefined]]);
+    }
+  });
+
+  it("no catalog: escaping the name box reads nothing", async () => {
+    const t = setup({});
     await t.cmds.showNowFor();
-    expect(t.pickItems[0]).toEqual([TYPE]);
+    expect(t.pickItems).toEqual([]);
+    expect(t.forCalls).toEqual([]);
   });
 
   it("no_match opens the tab and offers Choose Another…", async () => {

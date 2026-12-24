@@ -72,7 +72,7 @@ export function registerApprovalCommands(deps: {
   openTerminalTyped: (cmd: string) => void;
 }): void {
   const { core, commandUi, writeClipboard, openTerminalTyped } = deps;
-  const { workspace, log, register, connectedClient } = core;
+  const { window, workspace, log, register, connectedClient } = core;
   const approvals = deps.approvals.controller;
 
   const approvalsCommands = createApprovalsCommands({
@@ -89,7 +89,12 @@ export function registerApprovalCommands(deps: {
       .catch((e: unknown) => log.warn(`approvals notice failed: ${errMsg(e)}`));
   });
   register("nimbus.showApprovals", () => approvalsCommands.showApprovals());
-  register("nimbus.toggleApprovalNotifications", () =>
-    toggleNimbusBooleanSetting("approvals.notify"),
-  );
+  register("nimbus.toggleApprovalNotifications", async () => {
+    // The setting changes nothing a person can see until the next proposal, so say it.
+    const on = await toggleNimbusBooleanSetting("approvals.notify");
+    void window.showInformationMessage(
+      on ? "Nimbus: approval notifications are on." : "Nimbus: approval notifications are off.",
+      {},
+    );
+  });
 }

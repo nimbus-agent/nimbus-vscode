@@ -57,15 +57,26 @@ export function createChatSession(deps: ChatSessionDeps) {
     }
   };
 
+  /**
+   * Whether a chat can be started now; says why not when it cannot. For a
+   * command to call BEFORE it asks the user for anything, so a typed question
+   * is never thrown away by a refusal that was already known. It reads the live
+   * connection each time: an open chat panel says nothing about it, since the
+   * Gateway can go while the panel stays.
+   */
+  const canChat = (): boolean => {
+    if (connection.client() !== undefined) return true;
+    void window.showErrorMessage(
+      'Nimbus is not connected to the Gateway yet. Try again in a moment, or run "Nimbus: Reconnect to Gateway".',
+    );
+    return false;
+  };
+
   const ensureChatController = (opts?: { preserveFocus?: boolean }): ChatController | undefined => {
     if (chatController !== undefined) return chatController;
+    if (!canChat()) return undefined;
     const c = connection.client();
-    if (c === undefined) {
-      void window.showErrorMessage(
-        'Nimbus is not connected to the Gateway yet. Try again in a moment, or run "Nimbus: Reconnect to Gateway".',
-      );
-      return undefined;
-    }
+    if (c === undefined) return undefined;
     const panel = chatPanelFactory.createOrReveal(opts);
     const gatedChatClient = createGatedChatClient(nimbus, egressGate);
     chatController = createChatController({
@@ -159,6 +170,7 @@ export function createChatSession(deps: ChatSessionDeps) {
   return {
     panels: chatPanelFactory,
     ensure: ensureChatController,
+    canChat,
     current: (): ChatController | undefined => chatController,
     activeAgent: (): string | undefined => activeAgent,
     pinAgent: (id: string): void => {

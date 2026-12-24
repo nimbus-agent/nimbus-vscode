@@ -13,6 +13,14 @@ import type { ChatSession } from "./chat-session.js";
 import type { Core } from "./core.js";
 import type { Openers } from "./openers.js";
 
+const INSTALL_GUIDE = "Install Guide";
+const INSTALL_GUIDE_URL = "https://nimbus-agent.dev/user-guide/install/";
+
+/** Node's wording for a command that is not on the PATH: `spawn nimbus ENOENT`. */
+function isCommandNotFound(message: string): boolean {
+  return message.includes("ENOENT");
+}
+
 export function registerConnectionCommands(deps: {
   core: Core;
   session: ChatSession;
@@ -24,7 +32,23 @@ export function registerConnectionCommands(deps: {
   openReadonlyJson: Openers["openReadonlyJson"];
 }): void {
   const { core, egressGate, preflightSkips, agentsView, autoStart, openReadonlyJson } = deps;
-  const { window, connection, register } = core;
+  const { window, connection, register, openExternalUrl } = core;
+
+  /** Says how an explicit start or reconnect ended; the status bar alone is easy to miss. */
+  const reportConnection = (connected: string): void => {
+    const now = connection.current();
+    if (now.kind === "connected") {
+      void window.showInformationMessage(connected, {});
+    } else if (now.kind === "permission-denied") {
+      void window.showWarningMessage(
+        `Nimbus: the Gateway socket at ${now.socketPath} refused this user.`,
+      );
+    } else {
+      void window.showWarningMessage(
+        'Nimbus: could not connect to the Gateway. Is it running? Try "Nimbus: Start Gateway".',
+      );
+    }
+  };
   const { panels: chatPanelFactory, ensure: ensureChatController, resetChat } = deps.session;
   const { attachEntry } = deps.attachments;
 
@@ -81,10 +105,25 @@ export function registerConnectionCommands(deps: {
 
   register("nimbus.startGateway", async () => {
     const cur = connection.current();
+    if (cur.kind === "connected") {
+      void window.showInformationMessage(
+        "Nimbus: the Gateway is already running and connected.",
+        {},
+      );
+      return;
+    }
     const target = cur.kind === "idle" ? "" : ((cur as { socketPath?: string }).socketPath ?? "");
     const r = await autoStart.spawn(target);
     if (r.kind === "ok") {
       await connection.reconnectNow();
+      reportConnection("Nimbus: the Gateway is started and connected.");
+    } else if (r.kind === "spawn-error" && isCommandNotFound(r.message)) {
+      const choice = await window.showErrorMessage(
+        "Nimbus is not installed, or the nimbus command is not on your PATH.",
+        {},
+        INSTALL_GUIDE,
+      );
+      if (choice === INSTALL_GUIDE) await openExternalUrl(INSTALL_GUIDE_URL);
     } else if (r.kind === "spawn-error") {
       void window.showErrorMessage(`Could not start Nimbus Gateway: ${r.message}`);
     } else {
@@ -96,5 +135,6 @@ export function registerConnectionCommands(deps: {
 
   register("nimbus.reconnect", async () => {
     await connection.reconnectNow();
+    reportConnection("Nimbus: connected to the Gateway.");
   });
 }

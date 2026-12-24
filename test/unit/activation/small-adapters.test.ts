@@ -125,7 +125,14 @@ describe("approvals", () => {
       expect(f.log.warn).toHaveBeenCalledWith("approvals notice failed: boom"),
     );
     await f.run("nimbus.showApprovals");
+    // The toggle says what the setting is now: nothing else on screen changes.
+    toggle.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await f.run("nimbus.toggleApprovalNotifications");
+    await f.run("nimbus.toggleApprovalNotifications");
+    expect(f.window.showInformationMessage.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
+      "Nimbus: approval notifications are off.",
+      "Nimbus: approval notifications are on.",
+    ]);
     expect(approvalsCommands.showApprovals).toHaveBeenCalled();
     expect(toggle).toHaveBeenCalledWith("approvals.notify");
     expect(captured(createApprovalsCommands)["isTrusted"]?.()).toBe(true);

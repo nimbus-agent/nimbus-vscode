@@ -47,6 +47,8 @@ export interface QuickPickItemLike {
   buttons?: ReadonlyArray<{ iconPath: unknown; tooltip?: string }>;
   /** vscode.QuickPickItemKind: Separator = -1, Default = 0. */
   kind?: number;
+  /** Kept in the list whatever the user types in the filter. */
+  alwaysShow?: boolean;
 }
 
 export interface QuickPickLike<T> {

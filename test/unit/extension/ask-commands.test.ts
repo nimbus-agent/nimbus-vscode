@@ -4,7 +4,12 @@ import { describe, expect, test, vi } from "vitest";
 import { activateWithDeps } from "../../../src/extension.js";
 import { cmd, flush, makeFixture, waitForConnect } from "./activation-fixture.js";
 import { doneAskStream, neverEndingAskStream } from "./fake-ask-stream.js";
-import { type ClientLike, disconnectedClient, makeFakeClient } from "./fake-gateway-client.js";
+import {
+  type ClientLike,
+  connectsOnce,
+  disconnectedClient,
+  makeFakeClient,
+} from "./fake-gateway-client.js";
 
 describe("activateWithDeps", () => {
   test("nimbus.ask asks the user and starts a chat stream when input is non-empty", async () => {
@@ -29,6 +34,46 @@ describe("activateWithDeps", () => {
     expect(askStream).toHaveBeenCalledTimes(1);
     const firstCall = askStream.mock.calls[0] as unknown as [string, ...unknown[]];
     expect(firstCall[0]).toBe("what's up?");
+  });
+
+  test("with the Gateway unreachable, Ask and Ask about Selection say so before asking for anything", async () => {
+    // Asked first and refused second, the typed question was thrown away.
+    const f = makeFixture({
+      activeEditor: { text: "const x = 1;" },
+      inputBoxAnswers: ["a question that must not be asked for"],
+      openClient: disconnectedClient(),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.ask")();
+    await cmd(f, "nimbus.askAboutSelection")();
+    expect(f.deps.window.showInputBox).not.toHaveBeenCalled();
+    expect(f.errorMessages.filter((m) => m.includes("not connected to the Gateway"))).toHaveLength(
+      2,
+    );
+    for (const s of f.ctx.subscriptions) s.dispose();
+  });
+
+  test("with the chat panel open and the Gateway gone, Ask and Ask about Selection still say so first", async () => {
+    // An open panel was taken as proof of a connection, so the question was asked for and then lost.
+    const askStream = doneAskStream();
+    const f = makeFixture({
+      activeEditor: { text: "const x = 1;" },
+      inputBoxAnswers: ["first question", "must not be asked for", "nor this"],
+      openClient: connectsOnce(makeFakeClient({ askStream } as Partial<ClientLike>)),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.ask")(); // the panel exists...
+    expect(f.deps.window.showInputBox).toHaveBeenCalledTimes(1);
+    await cmd(f, "nimbus.reconnect")(); // ...and then the Gateway goes
+    await cmd(f, "nimbus.ask")();
+    await cmd(f, "nimbus.askAboutSelection")();
+    expect(f.deps.window.showInputBox).toHaveBeenCalledTimes(1);
+    expect(f.errorMessages.filter((m) => m.includes("not connected to the Gateway"))).toHaveLength(
+      2,
+    );
+    for (const s of f.ctx.subscriptions) s.dispose();
   });
 
   test("nimbus.ask is a no-op when the user cancels the input box", async () => {

@@ -64,6 +64,15 @@ describe("connectorToItem", () => {
     );
   });
 
+  test("the tooltip says how long until the next sync, and that an overdue one is due", () => {
+    // The fixture's next sync is three minutes away: a time to come, so not "just now".
+    expect(connectorToItem(status(), NOW).tooltip).toContain("Next sync: in 3m");
+    expect(connectorToItem(status({ nextSyncAt: NOW - 60_000 }), NOW).tooltip).toContain(
+      "Next sync: due now",
+    );
+    expect(connectorToItem(status({ nextSyncAt: null }), NOW).tooltip).not.toContain("Next sync");
+  });
+
   test("the tooltip carries the error and the failure count", () => {
     const item = connectorToItem(
       status({ status: "error", lastError: "401 Unauthorized", consecutiveFailures: 3 }),
