@@ -241,8 +241,10 @@ describe("renderRegistries", () => {
   it("none", () => {
     const out = renderRegistries({ registries: [] }, NOW);
     expect(out).toContain(
-      "You have added no registries. The public registry is always searched.\n",
+      'You have added no registries. A search reaches the public registry when you choose "Your registries and the public registry", and never while the Gateway is air-gapped.\n',
     );
+    // "Your registries" leaves the public one out, and an air-gapped Gateway skips it.
+    expect(out).not.toContain("always");
     expect(out).not.toContain("searched with");
     expect(out).toContain("nimbus registry add");
   });

@@ -220,7 +220,7 @@ export function renderExtension(
 export function renderRegistries(r: RegistryListResult, now: number): string {
   if (r.registries.length === 0) {
     return [
-      "You have added no registries. The public registry is always searched.",
+      'You have added no registries. A search reaches the public registry when you choose "Your registries and the public registry", and never while the Gateway is air-gapped.',
       "",
       "Adding one stays at the terminal:",
       "",
