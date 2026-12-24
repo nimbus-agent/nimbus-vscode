@@ -285,6 +285,12 @@ describe("the picker and connectors that are not set up", () => {
     row("apple", { healthState: "not_configured" }),
     row("filesystem", { itemCount: 36 }),
   ];
+  /** Runs a command with no tree row, as the palette does; an unregistered one fails by name. */
+  const pick = (h: ReturnType<typeof harness>, id: string) => {
+    const command = h.commands[id];
+    if (command === undefined) throw new Error(`${id} is not registered`);
+    return command(undefined);
+  };
   const offered = (h: ReturnType<typeof harness>) =>
     (h.window.showQuickPick.mock.calls[0]?.[0] ?? []) as Array<{
       label: string;
@@ -301,13 +307,13 @@ describe("the picker and connectors that are not set up", () => {
     "nimbus.removeConnector",
   ])("%s offers only connectors that are set up", async (command) => {
     const h = harness({ ops: { list: vi.fn(async () => mixed()) } });
-    await h.commands[command]!(undefined);
+    await pick(h, command);
     expect(offered(h).map((i) => i.label)).toEqual(["github", "filesystem"]);
   });
 
   test("a row with no health state, from an older Gateway, is still offered", async () => {
     const h = harness({ ops: { list: vi.fn(async () => [row("github"), row("jira")]) } });
-    await h.commands["nimbus.syncConnector"]!(undefined);
+    await pick(h, "nimbus.syncConnector");
     expect(offered(h).map((i) => i.label)).toEqual(["github", "jira"]);
   });
 
@@ -315,7 +321,7 @@ describe("the picker and connectors that are not set up", () => {
     const h = harness({
       ops: { list: vi.fn(async () => [row("airflow", { healthState: "not_configured" })]) },
     });
-    await h.commands["nimbus.removeConnector"]!(undefined);
+    await pick(h, "nimbus.removeConnector");
     expect(h.window.showQuickPick).not.toHaveBeenCalled();
     const said = String(h.window.showInformationMessage.mock.calls[0]?.[0]);
     expect(said).toContain("no connector is set up");
@@ -325,7 +331,7 @@ describe("the picker and connectors that are not set up", () => {
 
   test("Authenticate offers every connector, and does not call the others ok", async () => {
     const h = harness({ ops: { list: vi.fn(async () => mixed()) } });
-    await h.commands["nimbus.authenticateConnector"]!(undefined);
+    await pick(h, "nimbus.authenticateConnector");
     const items = offered(h);
     // Set up first, then the rest; the Gateway's order inside each group.
     expect(items.map((i) => i.label)).toEqual(["github", "filesystem", "airflow", "apple"]);
