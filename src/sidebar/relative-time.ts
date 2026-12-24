@@ -13,6 +13,22 @@ export function formatRelativeTime(now: number, timestamp: number): string {
   return `${day}d ago`;
 }
 
+/**
+ * How long until a coming instant: `in 40s`, `in 9m`, `in 2h`, `in 3d`. An
+ * instant that is not after `now` reads `due now`: something scheduled for a
+ * time already reached is waiting to run, it did not happen "just now".
+ */
+export function formatTimeUntil(now: number, timestamp: number): string {
+  const deltaSec = Math.ceil((timestamp - now) / 1000);
+  if (!(deltaSec > 0)) return "due now";
+  if (deltaSec < 60) return `in ${deltaSec}s`;
+  const min = Math.floor(deltaSec / 60);
+  if (min < 60) return `in ${min}m`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `in ${hr}h`;
+  return `in ${Math.floor(hr / 24)}d`;
+}
+
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

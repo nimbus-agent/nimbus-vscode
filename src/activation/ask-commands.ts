@@ -25,6 +25,8 @@ export function registerAskCommands(deps: {
   const { selectionEditor } = deps;
 
   register("nimbus.ask", async () => {
+    // Checked first: a question typed into the box is lost if the refusal comes after it.
+    if (!deps.session.canChat()) return;
     const input = await window.showInputBox({ prompt: "Ask Nimbus" });
     if (input === undefined || input.trim().length === 0) return;
     const ctl = ensureChatController();
@@ -39,6 +41,7 @@ export function registerAskCommands(deps: {
     const selection = editor.document.getText(editor.selection);
     const trimmed = typeof selection === "string" ? selection.trim() : "";
     if (trimmed.length === 0) return;
+    if (!deps.session.canChat()) return;
     const prefix = await window.showInputBox({
       prompt: "Ask about the selected code",
       value: "Explain this:",

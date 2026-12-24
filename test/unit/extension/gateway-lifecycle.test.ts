@@ -3,6 +3,7 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { describe, expect, test, vi } from "vitest";
+import { env } from "vscode";
 import type { AutoStartResult } from "../../../src/connection/auto-start.js";
 import { activateWithDeps } from "../../../src/extension.js";
 import {
@@ -17,16 +18,91 @@ import { type ClientLike, disconnectedClient, makeFakeClient } from "./fake-gate
 import { onViewChange } from "./wiring-probes.js";
 
 describe("activateWithDeps", () => {
-  test("nimbus.startGateway exercises the auto-starter without throwing", async () => {
+  test("nimbus.startGateway starts a Gateway that is not running, connects, and says so", async () => {
     const spawn = vi.fn(async (): Promise<AutoStartResult> => ({ kind: "ok" }));
-    const f = makeFixture({ autoStarter: { spawn } });
+    let attempts = 0;
+    const openClient: () => Promise<ClientLike> = async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("ECONNREFUSED"); // not running yet
+      return makeFakeClient()(); // reachable once started
+    };
+    const f = makeFixture({ openClient, autoStarter: { spawn } });
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
     const handler = f.commandHandlers.get("nimbus.startGateway");
     if (handler === undefined) throw new Error("startGateway handler not registered");
     await expect(handler()).resolves.toBeUndefined();
     expect(spawn).toHaveBeenCalledTimes(1);
+    expect(f.infoMessages).toContain("Nimbus: the Gateway is started and connected.");
     expect(f.ctx.subscriptions.length).toBeGreaterThan(0);
+  });
+
+  test("nimbus.startGateway with the Gateway already connected says so and starts nothing", async () => {
+    const spawn = vi.fn(async (): Promise<AutoStartResult> => ({ kind: "ok" }));
+    const f = makeFixture({ autoStarter: { spawn } });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.startGateway")();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(f.infoMessages).toEqual(["Nimbus: the Gateway is already running and connected."]);
+    for (const s of f.ctx.subscriptions) s.dispose();
+  });
+
+  test("nimbus.startGateway that starts a Gateway it still cannot reach warns instead of claiming success", async () => {
+    const f = makeFixture({
+      openClient: disconnectedClient(),
+      autoStarter: { spawn: async () => ({ kind: "ok" }) },
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.startGateway")();
+    expect(f.infoMessages).toEqual([]);
+    expect(f.warnMessages.some((m) => m.includes("could not connect to the Gateway"))).toBe(true);
+    for (const s of f.ctx.subscriptions) s.dispose();
+  });
+
+  test("nimbus.startGateway without nimbus on the PATH says it is not installed and offers the install guide", async () => {
+    const open = vi.spyOn(env, "openExternal");
+    try {
+      const f = makeFixture({
+        openClient: disconnectedClient(),
+        errorMessageClicks: ["Install Guide"],
+        autoStarter: {
+          spawn: async () => ({ kind: "spawn-error", message: "spawn nimbus ENOENT" }),
+        },
+      });
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await cmd(f, "nimbus.startGateway")();
+      expect(f.errorMessages).toEqual([
+        "Nimbus is not installed, or the nimbus command is not on your PATH.",
+      ]);
+      expect(f.errorMessages.join()).not.toContain("ENOENT");
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(String(open.mock.calls[0]?.[0])).toBe("https://nimbus-agent.dev/user-guide/install/");
+      for (const s of f.ctx.subscriptions) s.dispose();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  test("nimbus.reconnect says whether it reached the Gateway", async () => {
+    const up = makeFixture({});
+    activateWithDeps(up.ctx, up.deps);
+    await waitForConnect();
+    await cmd(up, "nimbus.reconnect")();
+    expect(up.infoMessages).toEqual(["Nimbus: connected to the Gateway."]);
+    for (const s of up.ctx.subscriptions) s.dispose();
+
+    const down = makeFixture({ openClient: disconnectedClient() });
+    activateWithDeps(down.ctx, down.deps);
+    await waitForConnect();
+    await cmd(down, "nimbus.reconnect")();
+    expect(down.infoMessages).toEqual([]);
+    expect(down.warnMessages).toEqual([
+      'Nimbus: could not connect to the Gateway. Is it running? Try "Nimbus: Start Gateway".',
+    ]);
+    for (const s of down.ctx.subscriptions) s.dispose();
   });
 
   test("auto-starts the Gateway when a disconnect occurs and autoStartGateway is on", async () => {
@@ -117,6 +193,7 @@ describe("activateWithDeps", () => {
 
   test("nimbus.startGateway surfaces a spawn error", async () => {
     const f = makeFixture({
+      openClient: disconnectedClient(),
       autoStarter: { spawn: async () => ({ kind: "spawn-error", message: "no nimbus binary" }) },
     });
     activateWithDeps(f.ctx, f.deps);
@@ -128,6 +205,7 @@ describe("activateWithDeps", () => {
 
   test("nimbus.startGateway surfaces a socket timeout", async () => {
     const f = makeFixture({
+      openClient: disconnectedClient(),
       autoStarter: { spawn: async () => ({ kind: "timeout", socketPath: "/tmp/nimbus.sock" }) },
     });
     activateWithDeps(f.ctx, f.deps);

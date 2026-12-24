@@ -164,9 +164,23 @@ describe("showCostFor", () => {
   });
 
   it("an invalid argument falls back to the pick", async () => {
-    const s = setup({ catalog: { repo: [], all: [] } });
+    const s = setup({ catalog: { repo: [svc("pay")], all: [] } });
     await s.cmds.showCostFor({ service: "" });
     expect(s.pickItems).toHaveLength(1);
+  });
+
+  it("with no service to list, the name is asked for without a list to filter away", async () => {
+    // A list whose only row is "Type a name…" invites typing the name into the
+    // filter, which hides that row and leaves nothing to choose.
+    const s = setup({
+      catalog: { repo: [], all: [] },
+      picks: ["Last 14 days"],
+      inputs: ["  checkout  "],
+      reads: [ok(REPORT)],
+    });
+    await s.cmds.showCostFor();
+    expect(s.pickItems).toEqual([PERIODS.map((p) => p.label)]);
+    expect(s.readCalls[0]?.[0]).toBe("checkout");
   });
 
   it("the palette: repository services first, then others, deduped, then Type a name…, then a period", async () => {
@@ -184,7 +198,7 @@ describe("showCostFor", () => {
 
   it("Type a name…: the trimmed name is read", async () => {
     const s = setup({
-      catalog: { repo: [], all: [] },
+      catalog: { repo: [svc("pay")], all: [] },
       picks: ["Type a name…", "Last 14 days"],
       inputs: ["  checkout  "],
       reads: [ok(REPORT)],
@@ -263,7 +277,7 @@ describe("showCostFor", () => {
 
   it("escape at the pick that Choose Another… opens reads nothing more", async () => {
     const s = setup({
-      catalog: { repo: [], all: [] },
+      catalog: { repo: [svc("ledger")], all: [] },
       buttons: ["Choose Another…"],
       picks: ["ESC"],
       reads: [{ kind: "unknown-target" }],

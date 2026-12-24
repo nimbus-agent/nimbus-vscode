@@ -31,6 +31,24 @@ describe("activateWithDeps", () => {
     expect(firstCall[0]).toBe("what's up?");
   });
 
+  test("with the Gateway unreachable, Ask and Ask about Selection say so before asking for anything", async () => {
+    // Asked first and refused second, the typed question was thrown away.
+    const f = makeFixture({
+      activeEditor: { text: "const x = 1;" },
+      inputBoxAnswers: ["a question that must not be asked for"],
+      openClient: disconnectedClient(),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.ask")();
+    await cmd(f, "nimbus.askAboutSelection")();
+    expect(f.deps.window.showInputBox).not.toHaveBeenCalled();
+    expect(f.errorMessages.filter((m) => m.includes("not connected to the Gateway"))).toHaveLength(
+      2,
+    );
+    for (const s of f.ctx.subscriptions) s.dispose();
+  });
+
   test("nimbus.ask is a no-op when the user cancels the input box", async () => {
     const askStream = vi.fn();
     const f = makeFixture({

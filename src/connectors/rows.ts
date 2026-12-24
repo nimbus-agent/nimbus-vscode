@@ -4,7 +4,7 @@ import type {
   ConnectorSyncTelemetry,
 } from "@nimbus-dev/client";
 
-import { formatRelativeTime } from "../sidebar/relative-time.js";
+import { formatRelativeTime, formatTimeUntil } from "../sidebar/relative-time.js";
 import type { SidebarItem } from "../sidebar/tree-view.js";
 
 /**
@@ -89,7 +89,7 @@ function tooltipFor(s: ConnectorSyncStatus, now: number): string {
     `Depth: ${s.depth}`,
     `Interval: ${Math.round(s.intervalMs / 1000)}s`,
   ];
-  if (s.nextSyncAt !== null) lines.push(`Next sync: ${formatRelativeTime(now, s.nextSyncAt)}`);
+  if (s.nextSyncAt !== null) lines.push(`Next sync: ${formatTimeUntil(now, s.nextSyncAt)}`);
   if (s.consecutiveFailures > 0) lines.push(`${s.consecutiveFailures} consecutive failures`);
   // Verbatim, and never logged: it is the user's own error about their own
   // connector, and the host/path detail is what makes it actionable.

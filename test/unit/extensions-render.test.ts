@@ -240,7 +240,10 @@ describe("renderRegistries", () => {
 
   it("none", () => {
     const out = renderRegistries({ registries: [] }, NOW);
-    expect(out).toContain("You have added no registries");
+    expect(out).toContain(
+      "You have added no registries. The public registry is always searched.\n",
+    );
+    expect(out).not.toContain("searched with");
     expect(out).toContain("nimbus registry add");
   });
 });

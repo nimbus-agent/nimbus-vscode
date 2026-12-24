@@ -26,6 +26,8 @@ export interface FakeWindowOptions {
   inputBoxAnswers?: Array<string | undefined>;
   quickPickAnswers?: QuickPickAnswer[];
   infoMessageClicks?: Array<string | undefined>;
+  /** The button clicked on each error message, in order; none when absent. */
+  errorMessageClicks?: Array<string | undefined>;
   warnMessageClicks?: Array<string | undefined>;
   activeEditor?: ActiveEditorSeed;
   /** What every created TreeView's `visible` reads at creation. Defaults to false. */
@@ -48,6 +50,7 @@ export function makeFakeWindow(opts: FakeWindowOptions) {
   const inputAnswers = [...(opts.inputBoxAnswers ?? [])];
   const quickPickAnswers = [...(opts.quickPickAnswers ?? [])];
   const infoClicks = [...(opts.infoMessageClicks ?? [])];
+  const errorClicks = [...(opts.errorMessageClicks ?? [])];
   // Answers for the pre-flight gate's modal. Defaults to "Send" so tests about
   // Quick Ask / SCM behaviour are not all rewritten to click through a gate
   // they are not testing. Pass [undefined] to exercise a dismissal — see
@@ -81,7 +84,7 @@ export function makeFakeWindow(opts: FakeWindowOptions) {
     }),
     showErrorMessage: vi.fn(async (m: string) => {
       errorMessages.push(m);
-      return undefined;
+      return errorClicks.shift();
     }),
     showWarningMessage: vi.fn(async (m: string) => {
       warnMessages.push(m);
