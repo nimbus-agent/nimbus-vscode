@@ -40,7 +40,10 @@ export function createGatewayStarter(
   return (
     overrides.autoStarter ??
     createAutoStarter({
-      spawn: (cmd, args) => spawnProcess(cmd, args, { detached: true, stdio: "ignore" }),
+      // `windowsHide`: the started `nimbus` shows no window of its own on Windows. A window
+      // the gateway opens later is the gateway's to prevent, not something this flag reaches.
+      spawn: (cmd, args) =>
+        spawnProcess(cmd, args, { detached: true, stdio: "ignore", windowsHide: true }),
       pingSocket,
       log,
     })

@@ -38,7 +38,8 @@ export async function authenticateConnector(
   run: RunOp,
   node?: unknown,
 ): Promise<void> {
-  const t = await resolveTarget(deps, node);
+  // The one command that is for a connector not set up yet.
+  const t = await resolveTarget(deps, node, "any");
   if (t === undefined) return;
   const fields = authFieldsFor(t.serviceId);
   const collected: Record<string, unknown> = {};

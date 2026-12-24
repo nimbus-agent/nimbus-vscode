@@ -29,7 +29,7 @@ export interface ActivateDeps {
   spawnProcess?: (
     cmd: string,
     args: string[],
-    options: { detached: boolean; stdio: "ignore" },
+    options: { detached: boolean; stdio: "ignore"; windowsHide: boolean },
   ) => ChildProcess;
   openReadonlyJson?: (title: string, content: string) => Promise<void>;
   openSource?: (item: { url?: string }) => Promise<void>;

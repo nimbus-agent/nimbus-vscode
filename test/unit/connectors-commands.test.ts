@@ -262,6 +262,87 @@ describe("invoked without a row", () => {
   });
 });
 
+// The Gateway lists every service it knows, about a hundred, and one that was never set up
+// arrives as `status: "ok"` with zero items. The pickers showed them all as "ok · 0 items",
+// also under "Remove Connector" and "Sync Now".
+describe("the picker and connectors that are not set up", () => {
+  const row = (serviceId: string, over: Record<string, unknown> = {}) => ({
+    serviceId,
+    status: "ok" as const,
+    lastSyncAt: null,
+    nextSyncAt: null,
+    intervalMs: 60_000,
+    itemCount: 0,
+    lastError: null,
+    consecutiveFailures: 0,
+    depth: "summary" as const,
+    enabled: true,
+    ...over,
+  });
+  const mixed = () => [
+    row("airflow", { healthState: "not_configured" }),
+    row("github", { itemCount: 1204, healthState: "healthy" }),
+    row("apple", { healthState: "not_configured" }),
+    row("filesystem", { itemCount: 36 }),
+  ];
+  /** Runs a command with no tree row, as the palette does; an unregistered one fails by name. */
+  const pick = (h: ReturnType<typeof harness>, id: string) => {
+    const command = h.commands[id];
+    if (command === undefined) throw new Error(`${id} is not registered`);
+    return command(undefined);
+  };
+  const offered = (h: ReturnType<typeof harness>) =>
+    (h.window.showQuickPick.mock.calls[0]?.[0] ?? []) as Array<{
+      label: string;
+      description: string;
+    }>;
+
+  test.each([
+    "nimbus.syncConnector",
+    "nimbus.fullResyncConnector",
+    "nimbus.pauseConnector",
+    "nimbus.resumeConnector",
+    "nimbus.configureConnector",
+    "nimbus.reindexConnector",
+    "nimbus.removeConnector",
+  ])("%s offers only connectors that are set up", async (command) => {
+    const h = harness({ ops: { list: vi.fn(async () => mixed()) } });
+    await pick(h, command);
+    expect(offered(h).map((i) => i.label)).toEqual(["github", "filesystem"]);
+  });
+
+  test("a row with no health state, from an older Gateway, is still offered", async () => {
+    const h = harness({ ops: { list: vi.fn(async () => [row("github"), row("jira")]) } });
+    await pick(h, "nimbus.syncConnector");
+    expect(offered(h).map((i) => i.label)).toEqual(["github", "jira"]);
+  });
+
+  test("when none is set up it says so, and names the command that sets one up", async () => {
+    const h = harness({
+      ops: { list: vi.fn(async () => [row("airflow", { healthState: "not_configured" })]) },
+    });
+    await pick(h, "nimbus.removeConnector");
+    expect(h.window.showQuickPick).not.toHaveBeenCalled();
+    const said = String(h.window.showInformationMessage.mock.calls[0]?.[0]);
+    expect(said).toContain("no connector is set up");
+    expect(said).toContain("Nimbus: Authenticate Connector");
+    expect(h.ops.remove).not.toHaveBeenCalled();
+  });
+
+  test("Authenticate offers every connector, and does not call the others ok", async () => {
+    const h = harness({ ops: { list: vi.fn(async () => mixed()) } });
+    await pick(h, "nimbus.authenticateConnector");
+    const items = offered(h);
+    // Set up first, then the rest; the Gateway's order inside each group.
+    expect(items.map((i) => i.label)).toEqual(["github", "filesystem", "airflow", "apple"]);
+    expect(items.find((i) => i.label === "airflow")?.description).toBe("not set up");
+    expect(items.find((i) => i.label === "github")?.description).toBe("ok · 1,204 items");
+    for (const i of items.filter((x) => x.label === "airflow" || x.label === "apple")) {
+      expect(i.description).not.toContain("ok");
+    }
+  });
+});
+
 test("every applied mutation refreshes the view", async () => {
   const h = harness();
   await h.commands["nimbus.pauseConnector"]!(node());
