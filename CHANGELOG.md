@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.1](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.0...v0.39.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **connectors:** offer only set-up connectors in the command pickers ([#267](https://github.com/nimbus-agent/nimbus-vscode/issues/267)) ([fd9dfdf](https://github.com/nimbus-agent/nimbus-vscode/commit/fd9dfdf505c36536ccee6915074a316eb2fc1b1f))
+
 ## [0.39.0](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.38.0...v0.39.0) (2026-12-23)
 
 
