@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.5](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.4...v0.39.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* a paused connector can be resumed, and reports lost in a reload close ([#278](https://github.com/nimbus-agent/nimbus-vscode/issues/278)) ([a825e57](https://github.com/nimbus-agent/nimbus-vscode/commit/a825e579c4b975fb36445f9e9763cf6214b76b98))
+
 ## [0.39.4](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.3...v0.39.4) (2026-12-25)
 
 
