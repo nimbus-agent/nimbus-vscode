@@ -40,7 +40,7 @@ function modelUse(stepsJson: string): string {
     (step) => !KINDS_WITHOUT_MODEL.has((step as { kind?: unknown } | null)?.kind),
   ).length;
   if (steps.length > 0 && prompts === 0) {
-    return "No step of this workflow uses a model: the Gateway runs them itself, and asks you before each write. The extension sends only the workflow name and the options above.";
+    return "No step of this workflow uses a model: the Gateway runs them itself. It asks you before each write unless a standing approval covers it. The extension sends only the workflow name and the options above.";
   }
   const which =
     prompts === steps.length ? "each step" : `${prompts} of the ${stepCount(steps.length)}`;
