@@ -171,6 +171,20 @@ describe("HitlRouter", () => {
       expect(vi.mocked(deps.sendResponse).mock.calls).toEqual([["req-1", "approve"]]);
     });
 
+    test("is not asked again when it was answered while its details opened", async () => {
+      const deps = makeDeps({ chatVisibleAndFocused: false });
+      vi.mocked(deps.showToast).mockResolvedValueOnce("details");
+      vi.mocked(deps.showModal).mockResolvedValueOnce("reject");
+      const router = createHitlRouter(deps);
+      vi.mocked(deps.openDetails).mockImplementationOnce(async () => {
+        await router.askPending();
+      });
+      await router.handle(REQ);
+      expect(deps.showToast).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(deps.sendResponse).mock.calls).toEqual([["req-1", "reject"]]);
+      expect(deps.alreadyAnswered).not.toHaveBeenCalled();
+    });
+
     test("details asked for in the dialog are followed by a notification, not a dialog over them", async () => {
       const deps = makeDeps({ chatVisibleAndFocused: false, alwaysModal: true });
       vi.mocked(deps.showModal).mockResolvedValueOnce("details");

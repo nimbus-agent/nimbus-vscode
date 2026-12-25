@@ -105,6 +105,8 @@ export function createHitlRouter(deps: HitlRouterDeps): HitlRouter {
     let answer = await show(entry.req);
     while (answer === "details" && !entry.answered) {
       await deps.openDetails(entry.req);
+      // Answered elsewhere while they opened: there is nothing left to ask.
+      if (entry.answered) return;
       // A notification whichever surface asked: a dialog would cover the details.
       answer = await deps.showToast(entry.req);
     }
