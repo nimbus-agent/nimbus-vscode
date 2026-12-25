@@ -72,7 +72,6 @@ export type { ActivateDeps, SearchPreview } from "./activation/deps.js";
 export { createInlineHitlSurface, type InlineHitlReq } from "./activation/hitl.js";
 export { createIndexPageLoader } from "./activation/index-page-loader.js";
 export { readWorkspaceMcpJson } from "./activation/workspace-mcp-json.js";
-export { renderDetailsHtml } from "./hitl/hitl-details-webview.js";
 
 export function activateWithDeps(
   ctx: ExtensionContextLike,
@@ -113,7 +112,8 @@ export function activateWithDeps(
   const handleMessage = createChatMessageHandler({ core, session, attachments, out, editor });
 
   // Approvals and the on-call chip, then what reacts to the connection.
-  const hitlRouter = createHitl(core, session, status);
+  const openers = createOpeners(core, deps, editor);
+  const hitlRouter = createHitl(core, session, status, openers.openReadonlyJson);
   const feeds = createLiveFeeds(core, status);
   const caches = createServiceCaches(core);
   const oncallChip = createOncallChip(core, caches);
@@ -165,7 +165,6 @@ export function activateWithDeps(
     editor,
   });
 
-  const openers = createOpeners(core, deps, editor);
   const { openReadonlyJson, openUntitled, openDiff } = openers;
   const editorCommands = createEditorCommands({
     core,

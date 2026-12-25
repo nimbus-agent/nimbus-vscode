@@ -161,12 +161,12 @@ describe("activateWithDeps", () => {
     await flush();
     await flush();
     const revealed = f.panelRevealedCount;
-    cmd(f, "nimbus.showPendingHitl")();
+    await cmd(f, "nimbus.showPendingHitl")();
     expect(f.panelRevealedCount).toBe(revealed + 1);
     f.webviewMessageHandlers.at(-1)?.({ type: "stopStream" });
     await flush();
     await flush();
-    cmd(f, "nimbus.showPendingHitl")();
+    await cmd(f, "nimbus.showPendingHitl")();
     expect(f.panelRevealedCount).toBe(revealed + 1);
     expect(consentRespond).not.toHaveBeenCalled();
     for (const s of f.ctx.subscriptions) s.dispose();
@@ -175,7 +175,7 @@ describe("activateWithDeps", () => {
   test("an ordinary approval is answered with answerSource human and no typed text", async () => {
     const consentRespond = vi.fn(async () => ({ ok: true }));
     const f = makeFixture({
-      infoMessageClicks: ["Approve"],
+      errorMessageClicks: ["Approve"],
       openClient: makeFakeClient({ consentRespond } as unknown as Partial<ClientLike>),
     });
     const handle = activateWithDeps(f.ctx, f.deps);
@@ -245,7 +245,7 @@ describe("activateWithDeps", () => {
     });
   });
   test("an approved HITL request while disconnected is dropped with a warning, not sent", async () => {
-    const f = makeFixture({ openClient: disconnectedClient(), infoMessageClicks: ["Approve"] });
+    const f = makeFixture({ openClient: disconnectedClient(), errorMessageClicks: ["Approve"] });
     const handle = activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
     handle.fireHitl({
@@ -253,10 +253,53 @@ describe("activateWithDeps", () => {
       prompt: "Allow?",
     } as Parameters<typeof handle.fireHitl>[0]);
     await flush();
-    expect(f.deps.window.showInformationMessage).toHaveBeenCalled(); // routed via toast
+    expect(f.deps.window.showErrorMessage).toHaveBeenCalled(); // routed via toast
     expect(
       f.outputAppendLines.some((l) => l.includes("HITL response dropped: no Gateway connection")),
     ).toBe(true);
+    expect(f.warnMessages.some((m) => m.includes("Nothing was approved"))).toBe(true);
+  });
+
+  test("an answer the Gateway no longer waits for is reported, not dropped silently", async () => {
+    const consentRespond = vi.fn(async () => {
+      throw new Error("Unknown or foreign consent request");
+    });
+    const f = makeFixture({
+      errorMessageClicks: ["Approve"],
+      openClient: makeFakeClient({ consentRespond } as unknown as Partial<ClientLike>),
+    });
+    const handle = activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    handle.fireHitl({ requestId: "req-late", prompt: "Allow?" });
+    await flush();
+    expect(f.warnMessages.some((m) => m.includes("your answer came too late"))).toBe(true);
+  });
+
+  test("the pending count asks a closed question again, and View Details opens it to read", async () => {
+    const consentRespond = vi.fn(async () => ({ ok: true }));
+    const opened: string[] = [];
+    const f = makeFixture({
+      errorMessageClicks: [undefined, "Approve"],
+      infoMessageClicks: ["View Details"],
+      openClient: makeFakeClient({ consentRespond } as unknown as Partial<ClientLike>),
+    });
+    f.deps.openReadonlyJson = async (title, content, as) => {
+      opened.push(`${title}|${as}|${content}`);
+    };
+    const handle = activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    handle.fireHitl({ requestId: "req-c", prompt: "Allow?", details: { path: "a.md" } });
+    await flush();
+    expect(consentRespond).not.toHaveBeenCalled();
+    await cmd(f, "nimbus.showPendingHitl")();
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toContain("Nimbus approval.txt|source|Allow?");
+    expect(opened[0]).toContain('"path": "a.md"');
+    expect(consentRespond).toHaveBeenCalledWith({
+      requestId: "req-c",
+      approved: true,
+      answerSource: "human",
+    });
   });
 
   test("disposing the chat panel resolves a pending inline HITL prompt and drops the stale controller", async () => {
@@ -292,7 +335,7 @@ describe("activateWithDeps", () => {
     expect(askStream).toHaveBeenCalledTimes(2);
   });
 
-  test("nimbus.showPendingHitl reveals the panel while a request is pending", async () => {
+  test("nimbus.showPendingHitl reveals the panel while its card is pending", async () => {
     const { f } = makeInlineHitlFixture();
     const handle = activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
@@ -302,10 +345,8 @@ describe("activateWithDeps", () => {
 
     // Fire, then check synchronously — handleOne's pending.set()/emitCount()
     // run before its first await, so the request is already "pending" here.
-    handle.fireHitl({ requestId: "req-z", prompt: "Allow?" } as Parameters<
-      typeof handle.fireHitl
-    >[0]);
-    cmd(f, "nimbus.showPendingHitl")();
+    handle.fireHitl({ requestId: "req-z", prompt: "Allow?", streamId: "s-inline" });
+    await cmd(f, "nimbus.showPendingHitl")();
     expect(f.panelRevealedCount).toBeGreaterThan(revealedBefore);
   });
 
@@ -324,6 +365,6 @@ describe("activateWithDeps", () => {
     expect(hitlCallback).toBeDefined();
     hitlCallback?.({ requestId: "req-live", prompt: "Allow live push?" });
     await flush();
-    expect(f.infoMessages.some((m) => m.includes("Allow live push?"))).toBe(true);
+    expect(f.errorMessages.some((m) => m.includes("Allow live push?"))).toBe(true);
   });
 });

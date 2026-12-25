@@ -275,8 +275,9 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
 
 - **Type:** boolean · **Default:** `false`
 - When `true`, out-of-chat human-in-the-loop (HITL) consent renders as a blocking
-  **modal** instead of a non-modal toast. Enable it if you never want a consent
-  prompt to be missed; leave it off for a less interruptive flow.
+  **modal** instead of a notification. A notification stays until you answer or
+  close it; one you closed is still in the status bar's *pending* count, and
+  clicking that asks again. The Gateway waits 2 minutes for an answer.
 
 ### `nimbus.logLevel`
 

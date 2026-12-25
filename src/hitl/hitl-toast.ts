@@ -1,12 +1,21 @@
 import type { HitlRequest } from "@nimbus-dev/client";
 
 import type { WindowApi } from "../vscode-shim.js";
-import type { HitlDecision } from "./hitl-router.js";
+import type { HitlAnswer } from "./hitl-router.js";
+import { unlinked, visibleText } from "./hitl-typed.js";
 
+/**
+ * An ERROR-level notification, though nothing is wrong: it is the only kind with buttons that VS
+ * Code leaves on the screen. Any other is hidden after some 10 seconds, and the Gateway then waits
+ * for an answer to a question nobody can see.
+ */
 export function createToastSurface(window: WindowApi) {
-  return async (req: HitlRequest): Promise<HitlDecision | undefined> => {
-    const answer = await window.showInformationMessage(
-      `Nimbus consent: ${req.prompt}`,
+  return async (req: HitlRequest): Promise<HitlAnswer> => {
+    // A notification runs lines together, so mark where they were. Its text is untrusted and VS
+    // Code would make links in it clickable.
+    const text = unlinked(visibleText(req.prompt.trim().replace(/\s*\n\s*/g, " · ")));
+    const answer = await window.showErrorMessage(
+      `Nimbus needs your approval: ${text}`,
       {},
       "Approve",
       "Reject",
@@ -14,9 +23,6 @@ export function createToastSurface(window: WindowApi) {
     );
     if (answer === "Approve") return "approve";
     if (answer === "Reject") return "reject";
-    if (answer === "View Details") {
-      return undefined;
-    }
-    return undefined;
+    return answer === "View Details" ? "details" : undefined;
   };
 }
