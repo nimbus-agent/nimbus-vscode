@@ -14,7 +14,7 @@ export interface CommandUi {
     validateInput(v: string): string | undefined;
   }): Thenable<string | undefined>;
   withProgress<T>(title: string, body: () => Promise<T>): Promise<T>;
-  open(title: string, content: string): Promise<void>;
+  open(title: string, content: string, as?: "source"): Promise<void>;
   info(msg: string, ...items: string[]): Thenable<string | undefined>;
   warn(msg: string, ...items: string[]): Thenable<string | undefined>;
   error(msg: string, ...items: string[]): Thenable<string | undefined>;

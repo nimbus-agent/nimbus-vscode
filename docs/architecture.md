@@ -850,6 +850,12 @@ Output is always a suggestion (the SCM input box, an untitled buffer, a
 read-only tab, or a diff view); the extension never writes to disk and never
 applies a `WorkspaceEdit`.
 
+A Markdown report opens in VS Code's own preview (`readonlyJsonOpener` in
+`src/activation/editor-tabs.ts`). `previewSafe` first breaks every image and HTML
+tag with an invisible character, because the preview would otherwise load a remote
+image quoted in a report. Text that is about to be sent or approved, and text meant
+to be copied, is opened with `"source"` and is never changed or rendered.
+
 ### Draft Pull Request Description
 
 `collectDiff` takes a **`DiffSource`** (`list()` + `diff(path)`), not a repo and

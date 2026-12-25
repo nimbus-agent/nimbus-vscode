@@ -3,6 +3,7 @@
  * drafts, diffs, a source link and a Save dialog. Each takes the slice of the
  * VS Code API it calls.
  */
+import { previewSafe } from "../markdown-text.js";
 import { uniqueScheme } from "../unique-scheme.js";
 import type { DisposableLike } from "../vscode-shim.js";
 
@@ -26,10 +27,16 @@ export interface VirtualDocumentsApi<U, D> {
 // The provider is registered lazily on first use; each call gets a unique URI
 // so VS Code re-resolves the content. The `.json` path extension drives syntax
 // highlighting.
+//
+// A Markdown report opens as VS Code's rendered preview. `"source"` keeps the
+// exact text instead: what is about to be sent or approved, and text to copy.
 export function readonlyJsonOpener<U extends { path: string }, D>(
   api: VirtualDocumentsApi<U, D> & {
     readonly window: {
       showTextDocument(doc: D, options: { preview: boolean }): PromiseLike<unknown>;
+    };
+    readonly commands: {
+      executeCommand(command: string, ...args: unknown[]): PromiseLike<unknown>;
     };
   },
   ctx: { subscriptions: DisposableLike[] },
@@ -39,7 +46,7 @@ export function readonlyJsonOpener<U extends { path: string }, D>(
   // a full outbound prompt is among the biggest strings this extension builds,
   // and 50 of them would sit in memory for the whole session.
   maxDocs = 50,
-): (title: string, content: string) => Promise<void> {
+): (title: string, content: string, as?: "source") => Promise<void> {
   const scheme = uniqueScheme("nimbus-audit");
   const docs = new Map<string, string>();
   let seq = 0;
@@ -55,7 +62,8 @@ export function readonlyJsonOpener<U extends { path: string }, D>(
   const provider: ContentProvider<U> = {
     provideTextDocumentContent: (uri) => docs.get(uri.path.split("/")[1] ?? "") ?? "",
   };
-  return async (title, content) => {
+  return async (title, content, as) => {
+    const rendered = as !== "source" && title.endsWith(".md");
     if (!registered) {
       ctx.subscriptions.push(api.workspace.registerTextDocumentContentProvider(scheme, provider));
       registered = true;
@@ -65,7 +73,7 @@ export function readonlyJsonOpener<U extends { path: string }, D>(
     // language from the `.md` suffix; only the lookup key is the sequence, so a
     // path that does reach the provider truncated still resolves.
     const path = `/${seq}/${title}`;
-    docs.set(String(seq), content);
+    docs.set(String(seq), rendered ? previewSafe(content) : content);
     while (docs.size > maxDocs) {
       const oldest = docs.keys().next().value;
       if (oldest === undefined) break;
@@ -74,7 +82,16 @@ export function readonlyJsonOpener<U extends { path: string }, D>(
     // Uri.from, never Uri.parse: parsing reads a "?" or "#" in the title as
     // the query or fragment, which cut the tab's name there and dropped its
     // `.md`, so every brief whose label ends in "?" opened as plain text.
-    const doc = await api.workspace.openTextDocument(api.Uri.from({ scheme, path }));
+    const uri = api.Uri.from({ scheme, path });
+    const doc = await api.workspace.openTextDocument(uri);
+    if (rendered) {
+      try {
+        await api.commands.executeCommand("markdown.showPreview", uri);
+        return;
+      } catch {
+        // The built-in Markdown extension is off: show the source.
+      }
+    }
     await api.window.showTextDocument(doc, { preview: true });
   };
 }

@@ -36,7 +36,7 @@ export interface ScmCommandDeps {
   // Character offsets of the active selection, or undefined when there is no
   // editor or the selection is empty. Supplied by the EditorHost in extension.ts.
   selectionOffsets(): { start: number; end: number } | undefined;
-  openReadonly(title: string, content: string): Promise<void>;
+  openReadonly(title: string, content: string, as?: "source"): Promise<void>;
   openUntitled(opts: { fileName: string; content: string }): Promise<void>;
   // fileName is the redacted basename (e.g. "a.ts"); the opener puts it in both
   // virtual URIs so VS Code infers the language from the extension natively.

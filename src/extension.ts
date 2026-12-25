@@ -358,7 +358,7 @@ export function deactivate(): void {
 export function createReadonlyJsonOpener(
   ctx: { subscriptions: DisposableLike[] },
   maxDocs?: number,
-): (title: string, content: string) => Promise<void> {
+): (title: string, content: string, as?: "source") => Promise<void> {
   return readonlyJsonOpener(vscode, ctx, maxDocs);
 }
 

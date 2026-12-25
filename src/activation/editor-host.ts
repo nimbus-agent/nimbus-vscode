@@ -29,7 +29,7 @@ export interface EditorHost {
   readonlyJsonOpener(
     ctx: { subscriptions: DisposableLike[] },
     maxDocs?: number,
-  ): (title: string, content: string) => Promise<void>;
+  ): (title: string, content: string, as?: "source") => Promise<void>;
   sourceOpener(): (item: { url?: string }) => Promise<void>;
   proofSaver(): (defaultName: string, content: string) => Promise<{ fsPath: string } | undefined>;
   untitledOpener(): (opts: { fileName: string; content: string }) => Promise<() => string>;

@@ -137,6 +137,8 @@ First time? Run **`Nimbus: Open Walkthrough`** (or open it from the **Get Starte
 
 A running Nimbus Gateway. See <https://nimbus-agent.dev/user-guide/install/> for setup.
 
+Desktop VS Code, or an editor built on it. VS Code in a browser (`code serve-web`, code-server, vscode.dev) is not supported: the extension stays disabled there.
+
 ## Settings
 
 | Setting | Default | What it does |

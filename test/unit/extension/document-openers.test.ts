@@ -122,6 +122,47 @@ describe("createReadonlyJsonOpener", () => {
     spy.mockRestore();
   });
 
+  test("a report opens rendered; a source document and JSON open as text, unchanged", async () => {
+    const register = vi.spyOn(vscodeWorkspace, "registerTextDocumentContentProvider");
+    const exec = vi.spyOn(commands, "executeCommand").mockResolvedValue(undefined);
+    const show = vi.spyOn(stubWindow, "showTextDocument");
+    const shown = show.mock.calls.length;
+    const ctx: ExtensionContextLike = {
+      subscriptions: [],
+      workspaceState: new FakeMemento(),
+      globalState: new FakeMemento(),
+    };
+    const open = createReadonlyJsonOpener(ctx);
+    const text = "![x](https://evil.example/a.png) <img src=x> `<name>` 1 < 2";
+    await open("Nimbus — Who owns this?.md", text);
+    expect(exec).toHaveBeenCalledWith(
+      "markdown.showPreview",
+      expect.objectContaining({ path: "/1/Nimbus — Who owns this?.md" }),
+    );
+    expect(show.mock.calls.length).toBe(shown);
+
+    exec.mockClear();
+    await open("Nimbus outbound.md", text, "source");
+    await open("entry.json", text);
+    expect(exec).not.toHaveBeenCalled();
+    expect(show.mock.calls.length).toBe(shown + 2);
+
+    const provider = register.mock.calls.at(-1)?.[1] as {
+      provideTextDocumentContent(uri: { path: string }): string;
+    };
+    const body = (n: number) => provider.provideTextDocumentContent({ path: `/${n}/x` });
+    expect(body(1)).not.toMatch(/!\[|<[a-z]/);
+    expect(body(1).replaceAll("\u2060", "")).toBe(text);
+    expect(body(2)).toBe(text);
+    expect(body(3)).toBe(text);
+
+    // With the built-in Markdown extension off, the report still opens.
+    exec.mockRejectedValue(new Error("command 'markdown.showPreview' not found"));
+    await open("Nimbus review.md", "text");
+    expect(show.mock.calls.length).toBe(shown + 3);
+    for (const s of [register, exec, show]) s.mockRestore();
+  });
+
   // activate() builds TWO of these — the shared one (50) and the pre-flight
   // preview's own (5) — each with its own document map and its own sequence
   // counter. A scheme, though, resolves through ONE provider: register a second

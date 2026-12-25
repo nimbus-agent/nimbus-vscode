@@ -92,7 +92,7 @@ export function createApprovalsCommands(deps: ApprovalsCommandDeps): {
       if (mayReopen) await list(false, id);
       return;
     }
-    await deps.open(detailTitle(r.detail), renderDetail(r.detail, deps.now()));
+    await deps.open(detailTitle(r.detail), renderDetail(r.detail, deps.now()), "source");
     await offerCommand(r.detail.id);
   }
 

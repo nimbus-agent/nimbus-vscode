@@ -94,7 +94,7 @@ async function writeDraft(
     void deps.window.showWarningMessage(
       "Nimbus: that repository closed while the message was being drafted — showing the draft instead.",
     );
-    await deps.openReadonly("Nimbus commit message.md", message);
+    await deps.openReadonly("Nimbus commit message.md", message, "source");
     return;
   }
   if (live.inputBox.value.trim().length === 0) {
