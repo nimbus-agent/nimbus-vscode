@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.39.4](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.3...v0.39.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **approvals:** a question stays until it is answered ([#275](https://github.com/nimbus-agent/nimbus-vscode/issues/275)) ([9c1e249](https://github.com/nimbus-agent/nimbus-vscode/commit/9c1e249c54a60db0e436f7a4917ceba5d07c2470))
+* **workflows:** long runs are not reported as failed, and the send question is accurate ([#277](https://github.com/nimbus-agent/nimbus-vscode/issues/277)) ([f37410e](https://github.com/nimbus-agent/nimbus-vscode/commit/f37410e1b7ed3959d98bcd563d8a5b2fb7bc75af))
+
 ## [0.39.3](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.2...v0.39.3) (2026-12-25)
 
 
