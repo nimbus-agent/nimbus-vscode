@@ -24,6 +24,29 @@ export function summarizeSteps(stepsJson: string): string[] {
   });
 }
 
+/** The step kinds the Gateway runs itself; any other step is a prompt to the model. */
+const KINDS_WITHOUT_MODEL: ReadonlySet<unknown> = new Set(["query", "write", "report"]);
+
+/** Which steps reach a model, in words. Unreadable steps are described as if each one did. */
+function modelUse(stepsJson: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stepsJson);
+  } catch {
+    parsed = undefined;
+  }
+  const steps: unknown[] = Array.isArray(parsed) ? parsed : [];
+  const prompts = steps.filter(
+    (step) => !KINDS_WITHOUT_MODEL.has((step as { kind?: unknown } | null)?.kind),
+  ).length;
+  if (steps.length > 0 && prompts === 0) {
+    return "No step of this workflow uses a model: the Gateway runs them itself. It asks you before each write unless a standing approval covers it. The extension sends only the workflow name and the options above.";
+  }
+  const which =
+    prompts === steps.length ? "each step" : `${prompts} of the ${stepCount(steps.length)}`;
+  return `The Gateway expands ${which} into its own model prompt from the saved workflow; the extension sends only the workflow name and the options above, and never sees the expanded text.`;
+}
+
 export interface RunOptions {
   readonly dryRun: boolean;
   readonly paramsOverride?: Record<string, Record<string, unknown>>;
@@ -55,9 +78,7 @@ export function buildRunManifest(
     lines.push("", "Parameter overrides:", JSON.stringify(opts.paramsOverride, null, 2));
   }
 
-  const omissions = [
-    "The Gateway expands each step into its own model prompt from the saved workflow; the extension sends only the workflow name and the options above, and never sees the expanded text.",
-  ];
+  const omissions = [modelUse(row.steps_json)];
   if (steps.length === 0) {
     omissions.push("This workflow's steps_json could not be read, so no step list is shown.");
   }
