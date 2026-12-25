@@ -81,10 +81,12 @@ describe("buildCommitPrompt", () => {
 describe("sanitizeCommitMessage", () => {
   test("drops the gateway's own notes from the end, and nothing else", () => {
     const note = "_Note: this looks like an absence question; run `nimbus query` instead._";
-    expect(sanitizeCommitMessage(`feat: a\n\nBody.\n\n${note}\n\n_Another note._\n`)).toBe(
+    expect(sanitizeCommitMessage(`feat: a\n\nBody.\n\n${note}\n\n_Note: another._\n`)).toBe(
       "feat: a\n\nBody.",
     );
     expect(sanitizeCommitMessage(`\`\`\`\nfeat: a\n\`\`\`\n\n${note}`)).toBe("feat: a");
+    const body = "refactor: rename fields\n\n_old_name_ -> _new_name_";
+    expect(sanitizeCommitMessage(body)).toBe(body);
     expect(sanitizeCommitMessage("feat: rename _old_ to _new_")).toBe(
       "feat: rename _old_ to _new_",
     );

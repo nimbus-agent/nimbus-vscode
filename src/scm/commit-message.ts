@@ -63,8 +63,8 @@ export function buildCommitPrompt(input: {
 // content. Deliberately no length enforcement: truncating a message mid-word
 // is worse than a long one.
 // The gateway may end a reply with notes of its own ("_Note: …_"): each a paragraph on one line,
-// wholly in italics. They are about the answer, not part of the message.
-const GATEWAY_NOTE = /\n\s*\n_[^\n]+_$/;
+// wholly in italics and opening with "Note:". They are about the answer, not part of the message.
+const GATEWAY_NOTE = /\n\s*\n_Note: [^\n]+_$/;
 
 function dropGatewayNotes(reply: string): string {
   let text = reply.trim();
