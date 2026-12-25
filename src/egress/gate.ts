@@ -66,7 +66,7 @@ export interface EgressGateDeps {
       ...items: string[]
     ): Thenable<string | undefined>;
   };
-  openReadonly(title: string, content: string): Promise<void>;
+  openReadonly(title: string, content: string, as?: "source"): Promise<void>;
   skips: PreflightSkipStore;
   /** False in Restricted Mode, where no skip is honoured. */
   isTrusted(): boolean;
@@ -114,7 +114,11 @@ export function createEgressGate(deps: EgressGateDeps): EgressGate {
       ? `${(payload.inputs ?? []).length} Nimbus agents`
       : "the Nimbus agent";
   const askAfterFullText = async (payload: EgressPayload): Promise<GateDecision> => {
-    await deps.openReadonly(`Nimbus outbound — ${payload.action}.md`, renderFullEgress(payload));
+    await deps.openReadonly(
+      `Nimbus outbound — ${payload.action}.md`,
+      renderFullEgress(payload),
+      "source",
+    );
     const writes = (payload.effects ?? []).length > 0 ? " This writes on the Gateway." : "";
     const answer = await deps.window.showWarningMessage(
       `Send ${payload.action} to ${recipient(payload)}?${writes} (${payload.prompt.length} characters)`,

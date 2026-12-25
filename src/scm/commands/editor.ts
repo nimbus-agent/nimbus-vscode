@@ -131,7 +131,7 @@ export async function generateDocstrings(deps: ScmCommandDeps, invoke: ScmSend):
   // Without offsets we cannot splice honestly, so fall back to a read-only tab
   // rather than showing a misleading diff.
   if (ctx.hasSelection && ctx.selectionOffsets === undefined) {
-    await deps.openReadonly("Nimbus docstrings.md", rewritten);
+    await deps.openReadonly("Nimbus docstrings.md", rewritten, "source");
     return;
   }
   await deps.openDiff({

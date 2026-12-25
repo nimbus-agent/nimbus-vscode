@@ -39,6 +39,15 @@ export function escapeInline(text: string): string {
   );
 }
 
+/**
+ * Markdown for VS Code's preview, which would load a remote image and render HTML: a report quotes
+ * text the extension does not control, and showing it must contact nobody. An invisible word joiner
+ * after `!` and `<` stops both, inside a code span as well as outside it.
+ */
+export function previewSafe(markdown: string): string {
+  return markdown.replace(/!(?=\[)|<(?=[a-z/!?])/gi, "$&\u2060");
+}
+
 /** `text` on one line: every run of control, format and line/paragraph-separator characters becomes one space. */
 export function oneLine(text: string): string {
   return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();

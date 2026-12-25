@@ -31,7 +31,7 @@ export interface ActivateDeps {
     args: string[],
     options: { detached: boolean; stdio: "ignore"; windowsHide: boolean },
   ) => ChildProcess;
-  openReadonlyJson?: (title: string, content: string) => Promise<void>;
+  openReadonlyJson?: (title: string, content: string, as?: "source") => Promise<void>;
   openSource?: (item: { url?: string }) => Promise<void>;
   saveJson?: (defaultName: string, content: string) => Promise<{ fsPath: string } | undefined>;
   searchDebounceMs?: number;

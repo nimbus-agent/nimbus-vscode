@@ -64,7 +64,7 @@ export function registerConnectionCommands(deps: {
       );
       return;
     }
-    await openReadonlyJson("Nimbus outbound.md", renderFullEgress(payload));
+    await openReadonlyJson("Nimbus outbound.md", renderFullEgress(payload), "source");
   });
 
   // The way back from an over-eager "Always send …".

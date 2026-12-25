@@ -1,6 +1,6 @@
 import { expect } from "chai";
 import { EditorView, ModalDialog, TextEditor, VSBrowser, Workbench } from "vscode-extension-tester";
-import { waitForEditorText } from "../helpers/editor-text.js";
+import { waitForPreviewText } from "../helpers/editor-text.js";
 import { fake, modelBoundMethods, waitForRequest } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
 import { clearNotifications } from "../helpers/notifications.js";
@@ -101,7 +101,7 @@ describe("briefs through the gate", () => {
   it("sends and renders the brief when the modal is confirmed", async () => {
     await new Workbench().executeCommand("Nimbus: Who knew this code?");
     await (await waitForModal()).pushButton("Send");
-    const text = await waitForEditorText("Who knew", "Dana");
+    const text = await waitForPreviewText("Who knew", "Dana");
     expect(text).to.contain("Who knew");
     expect(text).to.contain("Dana");
     expect(modelBoundMethods()).to.deep.equal(["agents.ghost"]);
