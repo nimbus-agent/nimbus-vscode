@@ -37,7 +37,7 @@ describe("renderPremortem", () => {
     expect(out).toContain("Created now (paused)");
     expect(out).toContain("Already there");
     expect(out).toContain("Not re-created — you deleted these before");
-    expect(out).toContain("pay · incident\\_coupling `w1`");
+    expect(out).toContain("pay · incident_coupling `w1`");
     expect(out).toContain("(`nimbus watch list`)");
     expect(out.indexOf("Created now")).toBeLessThan(out.indexOf("Payments rewrite"));
   });

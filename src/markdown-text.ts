@@ -23,7 +23,8 @@ export function inlineCode(text: string): string {
 /**
  * Text safe to put outside a fence, on one line: whitespace runs collapse to one
  * space, C0/C1 controls go, every inline Markdown special is backslash-escaped,
- * and so is a leading list marker (`-`, `+`, `N.`, `N)`).
+ * and so is a leading list marker (`-`, `+`, `N.`, `N)`). An underscore between two letters or
+ * digits is not special (`git_commit`), and stays readable in a tab that shows the source.
  */
 export function escapeInline(text: string): string {
   return (
@@ -32,7 +33,7 @@ export function escapeInline(text: string): string {
       // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping controls is the point
       .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
       .trim()
-      .replace(/[\\`*_[\]<>!#|]/g, String.raw`\$&`)
+      .replace(/[\\`*[\]<>!#|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, String.raw`\$&`)
       .replace(/^[-+]/, String.raw`\$&`)
       .replace(/^(\d+)([.)])/, String.raw`$1\$2`)
   );

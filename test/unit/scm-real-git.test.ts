@@ -125,12 +125,43 @@ describe("createRealGitApi — the adapted repository", () => {
     expect((await adapted(repo)).branch()).toBeUndefined();
   });
 
-  test("changedFiles reads the index for staged and the working tree for all, repo-relative", async () => {
+  test("scope all compares with HEAD, so staged work is in it", async () => {
+    const { repo, calls } = fakeRepository({
+      diffWith: true,
+      head: { name: "main", commit: "abc" },
+    });
+    const r = await adapted(repo);
+    expect((await r.changedFiles("all")).map((f) => f.path)).toEqual([
+      "src/staged.ts",
+      "src/edited.ts",
+    ]);
+    expect(await r.fileDiff("all", "src/a.ts")).toBe("diff of src/a.ts against HEAD");
+    expect(calls).toEqual([
+      ["diffWith", "HEAD", undefined],
+      ["diffWith", "HEAD", "src/a.ts"],
+    ]);
+  });
+
+  test("before the first commit there is no HEAD, so both sides are read and joined", async () => {
+    const { repo, calls } = fakeRepository({ diffWith: true, head: { name: "main" } });
+    const r = await adapted(repo);
+    expect((await r.changedFiles("all")).map((f) => f.path)).toEqual([
+      "src/staged.ts",
+      "src/edited.ts",
+    ]);
+    expect(calls.map((c) => c[0])).toEqual(["diffIndexWithHEAD", "diffWithHEAD"]);
+  });
+
+  test("changedFiles reads the index for staged, and both sides for all, repo-relative", async () => {
     const { repo, calls } = fakeRepository();
     const r = await adapted(repo);
     expect(await r.changedFiles("staged")).toEqual([{ path: "src/staged.ts", status: "0" }]);
-    expect(await r.changedFiles("all")).toEqual([{ path: "src/edited.ts", status: "5" }]);
+    expect(await r.changedFiles("all")).toEqual([
+      { path: "src/staged.ts", status: "0" },
+      { path: "src/edited.ts", status: "5" },
+    ]);
     expect(calls).toEqual([
+      ["diffIndexWithHEAD", undefined],
       ["diffIndexWithHEAD", undefined],
       ["diffWithHEAD", undefined],
     ]);
@@ -140,8 +171,11 @@ describe("createRealGitApi — the adapted repository", () => {
     const { repo, calls } = fakeRepository();
     const r = await adapted(repo);
     expect(await r.fileDiff("staged", "src/a.ts")).toBe("index diff of src/a.ts");
-    expect(await r.fileDiff("all", "src/a.ts")).toBe("worktree diff of src/a.ts");
+    expect(await r.fileDiff("all", "src/a.ts")).toBe(
+      "index diff of src/a.tsworktree diff of src/a.ts",
+    );
     expect(calls).toEqual([
+      ["diffIndexWithHEAD", "src/a.ts"],
       ["diffIndexWithHEAD", "src/a.ts"],
       ["diffWithHEAD", "src/a.ts"],
     ]);

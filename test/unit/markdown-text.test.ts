@@ -21,6 +21,10 @@ describe("escapeInline", () => {
   it("escapes angle brackets", () => {
     expect(escapeInline("<img src=x>")).toBe("\\<img src=x\\>");
   });
+  it("leaves an underscore inside a word, and escapes one that could start emphasis", () => {
+    expect(escapeInline("git_commit and merged_as")).toBe("git_commit and merged_as");
+    expect(escapeInline("_x_ a__b")).toBe("\\_x\\_ a\\_\\_b");
+  });
   it("escapes a leading ordered-list marker", () => {
     expect(escapeInline("1) x")).toBe("1\\) x");
     expect(escapeInline("2. x")).toBe("2\\. x");

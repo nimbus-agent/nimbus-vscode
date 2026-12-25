@@ -96,11 +96,18 @@ export function applyError(r: Refs, message: string): void {
   setStreaming(r, false);
 }
 
+// The gateway streams "Running: <action>…" lines before a planned action's result. They are
+// progress, so they go once the answer is there; with nothing after them they stay.
+function withoutProgressLines(text: string): string {
+  const answer = text.replace(/^(?:Running: [\w.-]+…\n+)+/, "");
+  return answer.trim() === "" ? text : answer;
+}
+
 function finalizeStreamingTurn(r: Refs): void {
   const target = r.transcript.querySelector<HTMLElement>('div.markdown[data-streaming="1"]');
   if (target !== null) {
     delete target.dataset["streaming"];
-    target.innerHTML = renderTurnBodyHtml(state.streamingText);
+    target.innerHTML = renderTurnBodyHtml(withoutProgressLines(state.streamingText));
     target.parentElement?.classList.remove("turn-streaming");
   }
   state.streamingText = "";

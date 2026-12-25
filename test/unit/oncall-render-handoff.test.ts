@@ -338,7 +338,7 @@ describe("renderHandoff watch", () => {
     );
     expect(t).toContain("reopened");
     expect(t).toContain("changed state repeatedly");
-    expect(t).toContain("new\\_thing");
+    expect(t).toContain("new_thing");
     expect(t).toContain("d\\*d");
     expect(t).toContain(
       "Timing only — a deploy before an incident is not shown to have caused it.",

@@ -144,7 +144,7 @@ describe("cascadeOutcome: an incident's line", () => {
 
   it("what the member leaves out comes from the same read's record", () => {
     expect(bullet(bare, [summary("inc_a")])).toContain(
-      "- **Root candidate** · title of inc\\_a · pay · pagerduty · opened 1h ago",
+      "- **Root candidate** · title of inc_a · pay · pagerduty · opened 1h ago",
     );
   });
 
@@ -221,21 +221,21 @@ describe("cascadeOutcome: why an incident is ranked", () => {
       "it opened within a minute of the root candidate; no declared dependency or shared deployment ranks it.",
     ],
     ["an unknown kind", { kind: "later_*" }, "the Gateway's reason is later\\_\\*."],
-    ["no field", { kind: "time_only" }, "the Gateway's reason is time\\_only."],
+    ["no field", { kind: "time_only" }, "the Gateway's reason is time_only."],
     [
       "no dependents",
       { kind: "declared_dependency", dependents: 0 },
-      "the Gateway's reason is declared\\_dependency.",
+      "the Gateway's reason is declared_dependency.",
     ],
     [
       "a path with one name left",
       { kind: "declared_dependency", path: ["web", "\n"] },
-      "the Gateway's reason is declared\\_dependency.",
+      "the Gateway's reason is declared_dependency.",
     ],
     [
       "a blank deployment",
       { kind: "shared_deployment", deploymentId: " " },
-      "the Gateway's reason is shared\\_deployment.",
+      "the Gateway's reason is shared_deployment.",
     ],
   ])("%s", (_name, reason, text) => {
     expect(why(reason)).toBe(`Why: ${text}`);

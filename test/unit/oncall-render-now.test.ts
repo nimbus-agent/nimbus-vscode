@@ -135,7 +135,7 @@ describe("renderOncallNow", () => {
     expect(out).toContain("## Next");
     expect(out).toContain(`- N · level 1 · from ${formatTabTime(NOW, NOW + 7200_000)} · api`);
     expect(out).toContain("## Gaps");
-    expect(out).toContain("a\\_b");
+    expect(out).toContain("a_b");
   });
 
   it("never emits an email", () => {

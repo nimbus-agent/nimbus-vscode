@@ -104,7 +104,7 @@ describe("renderPackageHistory", () => {
     expect(one({ departedAtMs: T0, spanMs: 5 })).toContain("until 2026-12-01, under an hour");
     expect(one({ departedAtMs: T0, spanMs: 3_600_000 })).toContain("until 2026-12-01, 1 hour");
     expect(one({ source: "lock_file" })).toContain(
-      "lock\\_file · arrived 2026-12-01 · end not known",
+      "lock_file · arrived 2026-12-01 · end not known",
     );
   });
 

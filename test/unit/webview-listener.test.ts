@@ -69,6 +69,17 @@ describe("webview message listener", () => {
     expect(transcriptHtml()).toContain("hi from extension");
   });
 
+  test("progress lines leave the answer once it is finished", () => {
+    const send = (m: unknown): void => dispatch("vscode-webview://abc", m);
+    send({ type: "userMessage", text: "find it" });
+    send({ type: "token", text: "Running: filesystem_search_files…\n" });
+    expect(transcriptHtml()).toContain("Running: filesystem_search_files");
+    send({ type: "token", text: "\nTwo files match.\n" });
+    send({ type: "done", reply: "", sessionId: "" });
+    expect(transcriptHtml()).toContain("Two files match.");
+    expect(transcriptHtml()).not.toContain("Running: filesystem_search_files");
+  });
+
   test("drops messages with an empty origin", () => {
     dispatch("", { type: "userMessage", text: "from harness" });
     expect(transcriptHtml()).not.toContain("from harness");
