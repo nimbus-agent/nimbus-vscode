@@ -46,7 +46,7 @@ export function buildCommitPrompt(input: {
     "Write a commit message for the following staged changes.",
     style,
     "Keep the subject line under 72 characters. Add a short body only if the change needs explaining.",
-    "Reply with the commit message only — no commentary, no code fences.",
+    "Reply with only the text of the message, as plain text.",
     "",
     input.diffBlock,
   ].join("\n");
@@ -62,8 +62,18 @@ export function buildCommitPrompt(input: {
 // fenced reply's fence is the message and anything past it is commentary, not
 // content. Deliberately no length enforcement: truncating a message mid-word
 // is worse than a long one.
-export function sanitizeCommitMessage(reply: string): string {
+// The gateway may end a reply with notes of its own ("_Note: …_"): each a paragraph on one line,
+// wholly in italics. They are about the answer, not part of the message.
+const GATEWAY_NOTE = /\n\s*\n_[^\n]+_$/;
+
+function dropGatewayNotes(reply: string): string {
   let text = reply.trim();
+  while (GATEWAY_NOTE.test(text)) text = text.replace(GATEWAY_NOTE, "").trimEnd();
+  return text;
+}
+
+export function sanitizeCommitMessage(reply: string): string {
+  let text = dropGatewayNotes(reply);
   const preambleRe = /^(here(''|'|)s|here is)[^\n:]*:\s*\n+/i;
   const fenceRe = /^```[^\n]*\n([\s\S]*?)\n?```/;
   for (let i = 0; i < 5; i++) {

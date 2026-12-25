@@ -282,7 +282,7 @@ describe("renderCost", () => {
     );
     expect(md).toContain("a line naming a person is not shown");
     expect(md).not.toContain("dana@example.com");
-    expect(md).toContain("dbt model orders\\_daily");
+    expect(md).toContain("dbt model orders_daily");
   });
 
   it("services the Gateway did not read", () => {
@@ -311,7 +311,7 @@ describe("renderCost", () => {
         context: [ctx({ gaps: ["no ownership entry"] })],
       }),
     );
-    expect(md).toContain("aws\\_cur");
+    expect(md).toContain("aws_cur");
     expect(md).toContain("data up to 2026-12-20");
     expect(md).toContain("provisional from 2026-12-18");
     expect(md).toContain("could not read \\*bucket\\*");

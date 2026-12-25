@@ -51,6 +51,9 @@ interface RawRepository {
   diffIndexWithHEAD(path: string): Promise<string>;
   diffWithHEAD(): Promise<RawChange[]>;
   diffWithHEAD(path: string): Promise<string>;
+  // Optional for the same reason as the verbs below; without it the two sides are read apart.
+  diffWith?(ref: string): Promise<RawChange[]>;
+  diffWith?(ref: string, path: string): Promise<string>;
   log(opts: {
     maxEntries: number;
     range?: string;
@@ -97,10 +100,29 @@ function adaptRepository(raw: RawRepository): GitRepositoryLike {
       ...(before === undefined || before === path ? {} : { originalPath: before }),
     };
   };
-  const listing = async (scope: DiffScope): Promise<readonly ChangedFile[]> => {
-    const changes = scope === "staged" ? await raw.diffIndexWithHEAD() : await raw.diffWithHEAD();
-    return changes.map(toChangedFile);
+  // Despite its name, `diffWithHEAD` runs `git diff` with no ref: the working tree against the
+  // INDEX, so everything staged is missing from it. `diffWith("HEAD")` is the real comparison. It
+  // needs a commit to compare with; before the first one, or without the verb, the index side and
+  // the working-tree side are read separately and joined.
+  const hasHead = (): boolean =>
+    typeof raw.diffWith === "function" && raw.state.HEAD?.commit !== undefined;
+  const allChanges = async (): Promise<ChangedFile[]> => {
+    if (hasHead() && raw.diffWith !== undefined) {
+      return (await raw.diffWith("HEAD")).map(toChangedFile);
+    }
+    const byPath = new Map<string, ChangedFile>();
+    for (const c of [...(await raw.diffIndexWithHEAD()), ...(await raw.diffWithHEAD())]) {
+      const file = toChangedFile(c);
+      if (!byPath.has(file.path)) byPath.set(file.path, file);
+    }
+    return [...byPath.values()];
   };
+  const allFileDiff = async (path: string): Promise<string> => {
+    if (hasHead() && raw.diffWith !== undefined) return raw.diffWith("HEAD", path);
+    return (await raw.diffIndexWithHEAD(path)) + (await raw.diffWithHEAD(path));
+  };
+  const listing = async (scope: DiffScope): Promise<readonly ChangedFile[]> =>
+    scope === "staged" ? (await raw.diffIndexWithHEAD()).map(toChangedFile) : allChanges();
   return {
     rootPath: root,
     changedFiles: listing,
@@ -121,7 +143,7 @@ function adaptRepository(raw: RawRepository): GitRepositoryLike {
     stagedPathsNow: () =>
       (raw.state.indexChanges ?? []).map((c) => relativeOrBasename(root, c.uri.fsPath)),
     fileDiff: async (scope, path) =>
-      scope === "staged" ? raw.diffIndexWithHEAD(path) : raw.diffWithHEAD(path),
+      scope === "staged" ? raw.diffIndexWithHEAD(path) : allFileDiff(path),
     untrackedPaths: () => {
       const statused = (changes: RawChange[] | undefined): StatusedPath[] =>
         (changes ?? []).map((c) => ({

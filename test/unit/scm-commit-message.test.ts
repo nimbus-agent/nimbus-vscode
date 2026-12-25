@@ -70,12 +70,26 @@ describe("buildCommitPrompt", () => {
     expect(p).toContain("Conventional Commits");
     expect(p).not.toContain("Recent commit messages");
   });
-  test("asks for the message only, with no commentary", () => {
-    expect(buildCommitPrompt({ diffBlock: "d", examples: [] })).toContain("no commentary");
+  test("asks for the message only, in words the gateway does not read as an absence question", () => {
+    const prompt = buildCommitPrompt({ diffBlock: "d", examples: [] });
+    expect(prompt).toContain("only the text of the message");
+    // "no <word>" beside "commit" made the gateway add a note about unchecked absences to the reply.
+    expect(prompt).not.toMatch(/\bno\s+\w+/i);
   });
 });
 
 describe("sanitizeCommitMessage", () => {
+  test("drops the gateway's own notes from the end, and nothing else", () => {
+    const note = "_Note: this looks like an absence question; run `nimbus query` instead._";
+    expect(sanitizeCommitMessage(`feat: a\n\nBody.\n\n${note}\n\n_Another note._\n`)).toBe(
+      "feat: a\n\nBody.",
+    );
+    expect(sanitizeCommitMessage(`\`\`\`\nfeat: a\n\`\`\`\n\n${note}`)).toBe("feat: a");
+    expect(sanitizeCommitMessage("feat: rename _old_ to _new_")).toBe(
+      "feat: rename _old_ to _new_",
+    );
+  });
+
   test("strips a surrounding code fence", () => {
     expect(sanitizeCommitMessage("```\nfeat: a\n```")).toBe("feat: a");
   });

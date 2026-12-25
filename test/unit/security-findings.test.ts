@@ -128,7 +128,7 @@ describe("renderScan", () => {
       now,
       safeUrl,
     });
-    expect(t).toContain("No likely secrets in mcp\\_my\\_server.");
+    expect(t).toContain("No likely secrets in mcp_my_server.");
   });
   it("qualifies the empty state of a stopped scan", () => {
     const t = render([], { ...outcome, findings_count: 0, cancelled: true });

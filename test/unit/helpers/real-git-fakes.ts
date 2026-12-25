@@ -35,7 +35,8 @@ export const change = (rel: string, status = 5): FakeChange => ({
 // The structural subset of the git extension's Repository that real-git.ts reads.
 export function fakeRepository(
   over: {
-    head?: { name?: string; upstream?: { remote: string; name: string } };
+    diffWith?: boolean;
+    head?: { name?: string; commit?: string; upstream?: { remote: string; name: string } };
     remotes?: Array<{ name: string; fetchUrl?: string }>;
     untrackedChanges?: FakeChange[];
     workingTreeChanges?: FakeChange[];
@@ -68,6 +69,16 @@ export function fakeRepository(
       calls.push(["diffWithHEAD", path]);
       return path === undefined ? [change("src/edited.ts", 5)] : `worktree diff of ${path}`;
     },
+    ...(over.diffWith === true
+      ? {
+          diffWith: async (ref: string, path?: string): Promise<unknown> => {
+            calls.push(["diffWith", ref, path]);
+            return path === undefined
+              ? [change("src/staged.ts", 0), change("src/edited.ts", 5)]
+              : `diff of ${path} against ${ref}`;
+          },
+        }
+      : {}),
     log: async (opts: { maxEntries: number }) => {
       calls.push(["log", opts]);
       return [{ message: "feat: newest" }, { message: "fix: older" }];

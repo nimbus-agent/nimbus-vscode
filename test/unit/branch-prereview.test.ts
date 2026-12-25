@@ -244,7 +244,7 @@ describe("renderPrereview", () => {
       NOW,
       safe,
     );
-    expect(md).toContain("CHANGES\\_REQUESTED");
+    expect(md).toContain("CHANGES_REQUESTED");
     expect(md).toContain("[Old](https://x/old)");
     expect(md).toContain("> please fix");
     expect(md).not.toMatch(/(^|[^\\])!\[/);
@@ -260,7 +260,7 @@ describe("renderPrereview", () => {
       safe,
     );
     expect(md).toContain("`idempotent` × 4 reviews");
-    expect(md).toContain("d\\_1 (run \\*it\\*)");
+    expect(md).toContain("d_1 (run \\*it\\*)");
     expect(md).toContain("generated 3h ago");
     expect(md).toContain("5 reviews matched");
     expect(md).toContain("7 used");
