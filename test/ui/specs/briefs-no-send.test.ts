@@ -1,6 +1,7 @@
 import { expect } from "chai";
 import { EditorView, InputBox, VSBrowser, Workbench } from "vscode-extension-tester";
 
+import { waitForPreviewText } from "../helpers/editor-text.js";
 import { fake, modelBoundMethods, waitForRequest } from "../helpers/gateway.js";
 import { dismissPrompts, waitForModal } from "../helpers/modal.js";
 import { openFixtureFile } from "../helpers/open-file.js";
@@ -48,13 +49,18 @@ const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 // fixture file — so re-focus it explicitly first, or the sentinel silently
 // has no valid ref and no modal ever appears.
 //
-// It returns only once its own request is recorded. Without that wait the list
-// can still be empty when the caller reads it.
+// It returns only once its own request is recorded and its own report is on
+// screen. Without the first wait the list can still be empty when the caller
+// reads it. Without the second the report opens during the NEXT case, takes the
+// focus, and closes that case's input box. The editors are closed first so the
+// report it finds is this one, not an earlier sentinel's.
 async function sendSentinel(): Promise<void> {
+  await new EditorView().closeAllEditors();
   await openFixtureFile(FIXTURE_FILE);
   await runCommand("Nimbus: Who knew this code?");
   await (await waitForModal()).pushButton("Send");
   await waitForRequest("agents.ghost");
+  expect(await waitForPreviewText("Who knew", "Dana")).to.contain("Dana");
 }
 
 describe("cancelling a brief sends nothing", () => {
