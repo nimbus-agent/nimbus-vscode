@@ -54,6 +54,18 @@ describe("summarizeSteps", () => {
 });
 
 describe("buildRunManifest", () => {
+  test("says which steps reach a model", () => {
+    const said = (steps: unknown[]): string =>
+      buildRunManifest(workflow({ steps_json: JSON.stringify(steps) }), { dryRun: false }).meta
+        .omissions?.[0] ?? "";
+    const write = { kind: "write", label: "w" };
+    expect(said([{ kind: "query", label: "q" }, write])).toContain("No step of this workflow uses");
+    expect(said([{ label: "ask" }, write])).toContain("expands 1 of the 2 steps into its own");
+    expect(said([{ label: "ask" }, { kind: "run" }])).toContain("expands each step into its own");
+    // Unreadable: never claim that no model is used.
+    expect(said([])).toContain("expands each step into its own");
+  });
+
   test("the previewed prompt names the workflow and every step that will run", () => {
     const { prompt } = buildRunManifest(workflow(), { dryRun: false });
     expect(prompt).toContain("nightly-sync");
