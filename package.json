@@ -1941,7 +1941,7 @@
         "nimbus.hitlAlwaysModal": {
           "type": "boolean",
           "default": false,
-          "description": "When true, out-of-chat HITL is rendered as a blocking modal instead of a non-modal toast."
+          "description": "When true, out-of-chat HITL is rendered as a blocking modal instead of a notification."
         },
         "nimbus.logLevel": {
           "type": "string",

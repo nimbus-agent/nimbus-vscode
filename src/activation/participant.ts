@@ -97,8 +97,8 @@ export function registerParticipantAndTools(deps: {
     }),
   );
 
-  register("nimbus.showPendingHitl", () => {
-    if (hitlRouter.snapshot().length === 0) return;
-    chatPanelFactory.current()?.reveal();
+  register("nimbus.showPendingHitl", async () => {
+    if (await hitlRouter.askPending()) return;
+    if (hitlRouter.snapshot().length > 0) chatPanelFactory.current()?.reveal();
   });
 }

@@ -15,6 +15,8 @@ function makeDeps(opts: { chatVisibleAndFocused: boolean; alwaysModal?: boolean 
     showToast: vi.fn(async () => "approve" as const),
     showModal: vi.fn(async () => "approve" as const),
     askTyped: vi.fn(async () => undefined as string | undefined),
+    openDetails: vi.fn(async () => undefined),
+    alreadyAnswered: vi.fn(),
     sendResponse: vi.fn(async () => undefined),
     onCountChange: vi.fn(),
     alwaysModal: () => opts.alwaysModal ?? false,
@@ -113,6 +115,109 @@ describe("HitlRouter", () => {
     void router.handle({ requestId: "r-pending", prompt: "p" });
     await new Promise((r) => setTimeout(r, 5));
     expect(router.snapshot().map((r) => r.requestId)).toContain("r-pending");
+  });
+
+  describe("a question nobody has answered yet", () => {
+    const waiting = (): Promise<undefined> => new Promise(() => undefined);
+
+    test("closing it answers nothing and keeps it waiting", async () => {
+      const deps = makeDeps({ chatVisibleAndFocused: false });
+      vi.mocked(deps.showToast).mockResolvedValueOnce(undefined);
+      const router = createHitlRouter(deps);
+      await router.handle(REQ);
+      expect(deps.sendResponse).not.toHaveBeenCalled();
+      expect(router.snapshot()).toEqual([REQ]);
+      expect(deps.onCountChange).toHaveBeenLastCalledWith(1);
+    });
+
+    test("is asked again as a dialog, and only the first answer is sent", async () => {
+      const deps = makeDeps({ chatVisibleAndFocused: false });
+      let answerToast: (d: HitlDecision) => void = () => undefined;
+      vi.mocked(deps.showToast).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerToast = resolve;
+          }),
+      );
+      vi.mocked(deps.showModal).mockResolvedValueOnce("reject");
+      const router = createHitlRouter(deps);
+      const asked = router.handle(REQ);
+      expect(await router.askPending()).toBe(true);
+      answerToast("approve");
+      await asked;
+      expect(vi.mocked(deps.sendResponse).mock.calls).toEqual([["req-1", "reject"]]);
+      expect(deps.alreadyAnswered).toHaveBeenCalledTimes(1);
+      expect(router.snapshot()).toEqual([]);
+      expect(await router.askPending()).toBe(false);
+    });
+
+    test("one dialog at a time, for the question that has waited longest", async () => {
+      const deps = makeDeps({ chatVisibleAndFocused: false });
+      vi.mocked(deps.showToast).mockImplementation(waiting);
+      vi.mocked(deps.showModal).mockImplementation(waiting);
+      const router = createHitlRouter(deps);
+      void router.handle({ ...REQ, requestId: "a" });
+      void router.handle({ ...REQ, requestId: "b" });
+      void router.askPending();
+      void router.askPending();
+      expect(vi.mocked(deps.showModal).mock.calls.map(([r]) => r.requestId)).toEqual(["a"]);
+    });
+
+    test("its details open, and it is asked again beside them", async () => {
+      const deps = makeDeps({ chatVisibleAndFocused: false });
+      vi.mocked(deps.showToast).mockResolvedValueOnce("details").mockResolvedValueOnce("approve");
+      await createHitlRouter(deps).handle(REQ);
+      expect(deps.openDetails).toHaveBeenCalledWith(REQ);
+      expect(vi.mocked(deps.sendResponse).mock.calls).toEqual([["req-1", "approve"]]);
+    });
+
+    test("details asked for in the dialog are followed by a notification, not a dialog over them", async () => {
+      const deps = makeDeps({ chatVisibleAndFocused: false, alwaysModal: true });
+      vi.mocked(deps.showModal).mockResolvedValueOnce("details");
+      await createHitlRouter(deps).handle(REQ);
+      expect(deps.showModal).toHaveBeenCalledTimes(1);
+      expect(deps.showToast).toHaveBeenCalledTimes(1);
+      expect(deps.sendResponse).toHaveBeenCalledWith("req-1", "approve");
+    });
+
+    test("stops counting when the Gateway has given up on it, but a late answer is still sent", async () => {
+      vi.useFakeTimers();
+      try {
+        const deps = makeDeps({ chatVisibleAndFocused: false });
+        let answer: (d: HitlDecision) => void = () => undefined;
+        vi.mocked(deps.showToast).mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              answer = resolve;
+            }),
+        );
+        const router = createHitlRouter(deps);
+        const asked = router.handle(REQ);
+        vi.advanceTimersByTime(119_000);
+        expect(router.snapshot()).toHaveLength(1);
+        vi.advanceTimersByTime(1_000);
+        expect(router.snapshot()).toHaveLength(0);
+        expect(deps.onCountChange).toHaveBeenLastCalledWith(0);
+        answer("approve");
+        await asked;
+        // The Gateway decides whether it was too late.
+        expect(deps.sendResponse).toHaveBeenCalledWith("req-1", "approve");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("one in the chat panel or an input box is not asked a second time", async () => {
+      const deps = makeDeps({ chatVisibleAndFocused: true });
+      vi.mocked(deps.showInline).mockImplementation(waiting);
+      vi.mocked(deps.askTyped).mockImplementation(waiting);
+      const router = createHitlRouter(deps);
+      void router.handle({ ...REQ, requestId: "a", streamId: "active-stream" });
+      void router.handle({ ...REQ, requestId: "b", confirmText: "x" });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(await router.askPending()).toBe(false);
+      expect(deps.showModal).not.toHaveBeenCalled();
+    });
   });
 
   describe("type-to-confirm", () => {

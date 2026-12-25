@@ -21,7 +21,7 @@ function fakeWindow(answer: string | undefined): WindowApi {
       dispose: () => undefined,
     }),
     showInformationMessage: showInformationMessage,
-    showErrorMessage: vi.fn(),
+    showErrorMessage: vi.fn(async () => answer),
     showWarningMessage: vi.fn(),
     showInputBox: vi.fn(),
     showQuickPick: vi.fn(),
@@ -64,10 +64,21 @@ describe("ToastSurface", () => {
     const r = await surf({ requestId: "r1", prompt: "ok?" });
     expect(r).toBeUndefined();
   });
-  test("returns undefined when the user clicks View Details", async () => {
+  test("View Details asks for the details, and decides nothing", async () => {
     const surf = createToastSurface(fakeWindow("View Details"));
-    const r = await surf({ requestId: "r1", prompt: "ok?" });
-    expect(r).toBeUndefined();
+    expect(await surf({ requestId: "r1", prompt: "ok?" })).toBe("details");
+  });
+  test("is an error-level notification: VS Code hides every other kind after seconds", async () => {
+    const window = fakeWindow("Approve");
+    await createToastSurface(window)({
+      requestId: "r1",
+      prompt: "Write the note?\n  Before: empty\n[x](command:evil)",
+    });
+    expect(window.showInformationMessage).not.toHaveBeenCalled();
+    // On one line, readable, and with no link the Gateway's text could smuggle in.
+    expect(vi.mocked(window.showErrorMessage).mock.calls[0]?.[0]).toBe(
+      "Nimbus needs your approval: Write the note? · Before: empty · [x] (command:evil)",
+    );
   });
 });
 
@@ -82,8 +93,9 @@ describe("ModalSurface", () => {
       },
     };
     const surf = createModalSurface(window);
-    await surf({ requestId: "r1", prompt: "ok?" });
-    expect(calls[0]?.args[1]).toEqual({ modal: true });
+    await surf({ requestId: "r1", prompt: "ok?\nBefore: empty" });
+    // The whole question, with its line breaks.
+    expect(calls[0]?.args[1]).toEqual({ modal: true, detail: "ok?\nBefore: empty" });
   });
 
   test("returns approve when user clicks Approve", async () => {
@@ -94,6 +106,11 @@ describe("ModalSurface", () => {
   test("returns reject when user clicks Reject", async () => {
     const surf = createModalSurface(fakeWindow("Reject"));
     expect(await surf({ requestId: "r1", prompt: "ok?" })).toBe("reject");
+  });
+
+  test("View Details asks for the details", async () => {
+    const surf = createModalSurface(fakeWindow("View Details"));
+    expect(await surf({ requestId: "r1", prompt: "ok?" })).toBe("details");
   });
 
   test("returns undefined when the modal is dismissed", async () => {
