@@ -10,7 +10,8 @@ import type { EditorHost } from "./editor-host.js";
 export function createOpeners(core: Core, deps: ActivateDeps, editor: EditorHost) {
   const { ctx } = core;
 
-  const openReadonlyJson = deps.openReadonlyJson ?? editor.readonlyJsonOpener(ctx);
+  const openReadonlyJson =
+    deps.openReadonlyJson ?? editor.readonlyJsonOpener(ctx, undefined, core.log);
   const openSource = deps.openSource ?? editor.sourceOpener();
   const saveJson = deps.saveJson ?? editor.proofSaver();
   const realUntitled = editor.untitledOpener();

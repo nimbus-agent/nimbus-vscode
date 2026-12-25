@@ -41,7 +41,11 @@ import { registerHovers } from "./activation/hovers.js";
 import { registerIncidentCommands } from "./activation/incident-commands.js";
 import { registerIndexChecks } from "./activation/index-checks.js";
 import { createLiveFeeds } from "./activation/live-feeds.js";
-import { closeLostReports, rememberReport } from "./activation/lost-reports.js";
+import {
+  closeLostReports,
+  forgetClosedReports,
+  rememberReport,
+} from "./activation/lost-reports.js";
 import { createOncallChip } from "./activation/oncall-chip.js";
 import { createOpeners } from "./activation/openers.js";
 import { registerParticipantAndTools } from "./activation/participant.js";
@@ -95,6 +99,7 @@ export function activateWithDeps(
   const { log, connection } = core;
   // Nothing has opened a report yet: what is there is left from before a reload.
   void closeLostReports(vscode, ctx.workspaceState, log);
+  ctx.subscriptions.push(forgetClosedReports(vscode, ctx.workspaceState, log));
   const contextPanel = createContextSlot();
   const status = createStatusPolling(core, contextPanel);
 
@@ -360,10 +365,11 @@ export function deactivate(): void {
 export function createReadonlyJsonOpener(
   ctx: Pick<ExtensionContextLike, "subscriptions" | "workspaceState">,
   maxDocs?: number,
+  log?: Logger,
 ): (title: string, content: string, as?: "source") => Promise<void> {
   const open = readonlyJsonOpener(vscode, ctx, maxDocs);
   return async (title, content, as) => {
-    await rememberReport(ctx.workspaceState, title);
+    await rememberReport(ctx.workspaceState, title, log);
     await open(title, content, as);
   };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   closeLostReports,
+  forgetClosedReports,
   rememberReport,
   type TabsApi,
 } from "../../../src/activation/lost-reports.js";
@@ -29,6 +30,7 @@ describe("reports left over from before a reload", () => {
     ];
     const others = [
       preview("[Preview] README.md"),
+      preview("[Preview] Notes Nimbus — What changed lately?.md"),
       text("Nimbus — What changed lately?.md", "file"),
       { label: "Nimbus — What changed lately?.md", input: { viewType: "someone.else" } },
       { label: "empty", input: undefined },
@@ -59,6 +61,71 @@ describe("reports left over from before a reload", () => {
     expect(after.close.mock.calls.map(([tabs]) => tabs.map((t) => t.label))).toEqual([
       ["[Preview] b.md"],
     ]);
+  });
+
+  test("a preview that is not locked is ours too", async () => {
+    const state = new FakeMemento();
+    await rememberReport(state, "a.md");
+    const h = api([preview("Preview a.md"), preview("Preview Notes a.md")]);
+    await closeLostReports(h.api, state, spyLogger());
+    expect(h.close.mock.calls.map(([tabs]) => tabs.map((t) => t.label))).toEqual([
+      ["Preview a.md"],
+    ]);
+  });
+
+  test("a report is forgotten when its last tab closes, so the owner's own file of that name stays", async () => {
+    const state = new FakeMemento();
+    await rememberReport(state, "a.md");
+    await rememberReport(state, "b.md");
+    let changed: (e: { closed: Tab[] }) => void = () => undefined;
+    const tab = preview("[Preview] a.md");
+    const tabs = [tab, preview("Preview b.md")];
+    const groups = {
+      all: [{ tabs }],
+      close: vi.fn(async (_tabs: readonly Tab[]) => true),
+      onDidChangeTabs: (listener: typeof changed) => {
+        changed = listener;
+        return { dispose: () => undefined };
+      },
+    };
+    const window = { window: { tabGroups: groups } } as TabsApi<Tab>;
+    forgetClosedReports(window, state, spyLogger());
+
+    changed({ closed: [tab, text("x.ts", "file")] }); // one of two tabs: another is still open
+    tabs.shift();
+    await closeLostReports(window, state, spyLogger());
+    expect(groups.close.mock.calls[0]?.[0].map((t) => t.label)).toEqual(["Preview b.md"]);
+
+    await rememberReport(state, "a.md");
+    changed({ closed: [tab] });
+    tabs.splice(0, tabs.length, preview("Preview a.md"));
+    await closeLostReports(window, state, spyLogger());
+    expect(groups.close).toHaveBeenCalledTimes(1);
+  });
+
+  test("a title that cannot be stored or forgotten is logged, never thrown", async () => {
+    const state = new FakeMemento();
+    await rememberReport(state, "a.md");
+    state.update = () => Promise.reject(new Error("disk full"));
+    const log = spyLogger();
+    await expect(rememberReport(state, "b.md", log)).resolves.toBeUndefined();
+    let changed: (e: { closed: Tab[] }) => void = () => undefined;
+    const groups = {
+      all: [],
+      close: async () => true,
+      onDidChangeTabs: (listener: typeof changed) => {
+        changed = listener;
+        return { dispose: () => undefined };
+      },
+    };
+    forgetClosedReports({ window: { tabGroups: groups } } as TabsApi<Tab>, state, log);
+    changed({ closed: [preview("Preview a.md")] });
+    await vi.waitFor(() => expect(log.debug).toHaveBeenCalledTimes(2));
+  });
+
+  test("without a tab API nothing is watched", () => {
+    const none = { window: { tabGroups: undefined } } as TabsApi<Tab>;
+    expect(() => forgetClosedReports(none, new FakeMemento(), spyLogger()).dispose()).not.toThrow();
   });
 
   test("a close that fails breaks nothing", async () => {
