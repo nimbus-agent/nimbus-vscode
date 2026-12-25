@@ -15,7 +15,7 @@ describe("reporting", () => {
     expect(h.refresh).toHaveBeenCalled();
   });
 
-  test("the palette picker labels a disabled connector as disabled, not by its stale status", async () => {
+  test("the palette picker labels a connector that is not enabled as paused, not by its stale status", async () => {
     const h = harness({
       ops: {
         list: vi.fn(async () => [
@@ -36,7 +36,7 @@ describe("reporting", () => {
     });
     await h.commands["nimbus.pauseConnector"]!(undefined);
     const items = h.window.showQuickPick.mock.calls[0]?.[0] as Array<{ description: string }>;
-    expect(items[0]?.description).toBe("disabled · 1,204 items");
+    expect(items[0]?.description).toBe("paused · 1,204 items");
   });
 });
 describe("no target, no call", () => {

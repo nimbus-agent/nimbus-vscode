@@ -79,7 +79,7 @@ export function createCore(ctx: ExtensionContextLike, deps: ActivateDeps, editor
     window: deps.window,
     // A small retention bound: a full outbound prompt is among the largest
     // strings this extension builds, and the shared opener keeps 50.
-    openReadonly: deps.openReadonlyJson ?? editor.readonlyJsonOpener(ctx, 5),
+    openReadonly: deps.openReadonlyJson ?? editor.readonlyJsonOpener(ctx, 5, log),
     skips: preflightSkips,
     isTrusted: () => deps.workspace.isTrusted,
     roots: egressRoots,

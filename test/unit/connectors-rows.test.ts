@@ -52,10 +52,12 @@ describe("connectorToItem", () => {
     expect(connectorToItem(status({ status: "syncing" }), NOW).iconId).toBe("sync");
   });
 
-  test("disabled overrides the icon and the contextValue whatever the status says", () => {
-    const item = connectorToItem(status({ status: "error", enabled: false }), NOW);
-    expect(item.iconId).toBe("circle-slash");
-    expect(item.contextValue).toBe(CONNECTOR_CONTEXT.disabled);
+  test("a paused connector says so and offers Resume: the Gateway also calls it not enabled", () => {
+    const item = connectorToItem(status({ status: "paused", enabled: false }), NOW);
+    expect(item.iconId).toBe("debug-pause");
+    expect(item.contextValue).toBe(CONNECTOR_CONTEXT.paused);
+    expect(item.tooltip).toContain("· paused");
+    expect(item.tooltip).not.toContain("Next sync");
   });
 
   test("a syncing connector carries the syncing contextValue, so the sync family hides", () => {

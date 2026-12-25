@@ -15,7 +15,6 @@ import type { SidebarItem } from "../sidebar/tree-view.js";
 export const CONNECTOR_CONTEXT = {
   active: "nimbus.connector.active",
   paused: "nimbus.connector.paused",
-  disabled: "nimbus.connector.disabled",
   syncing: "nimbus.connector.syncing",
 } as const;
 
@@ -67,8 +66,17 @@ function severityOf(s: ConnectorSyncStatus): number {
   return isUnconfigured(s) ? UNCONFIGURED_SEVERITY : SEVERITY[s.status];
 }
 
+/** The Gateway has one switch: it reports a paused connector as `status: "paused"` and `enabled: false`. */
+function isPaused(s: ConnectorSyncStatus): boolean {
+  return s.status === "paused" || !s.enabled;
+}
+
+export function statusWord(s: ConnectorSyncStatus): ConnectorSyncStatus["status"] {
+  return isPaused(s) ? "paused" : s.status;
+}
+
 function iconFor(s: ConnectorSyncStatus): string {
-  if (!s.enabled) return "circle-slash";
+  if (isPaused(s)) return STATUS_ICONS.paused;
   // Ahead of the status icon: an unconfigured connector reporting "ok" (or
   // "error", as the never-spawned ones do) is describing a scheduler tick, not
   // a connector, and neither a tick nor a cross is honest about it.
@@ -77,19 +85,19 @@ function iconFor(s: ConnectorSyncStatus): string {
 }
 
 function contextValueFor(s: ConnectorSyncStatus): string {
-  if (!s.enabled) return CONNECTOR_CONTEXT.disabled;
-  if (s.status === "paused") return CONNECTOR_CONTEXT.paused;
+  if (isPaused(s)) return CONNECTOR_CONTEXT.paused;
   if (s.status === "syncing") return CONNECTOR_CONTEXT.syncing;
   return CONNECTOR_CONTEXT.active;
 }
 
 function tooltipFor(s: ConnectorSyncStatus, now: number): string {
   const lines = [
-    `${s.serviceId} · ${s.enabled ? s.status : "disabled"}`,
+    `${s.serviceId} · ${statusWord(s)}`,
     `Depth: ${s.depth}`,
     `Interval: ${Math.round(s.intervalMs / 1000)}s`,
   ];
-  if (s.nextSyncAt !== null) lines.push(`Next sync: ${formatTimeUntil(now, s.nextSyncAt)}`);
+  if (s.nextSyncAt !== null && !isPaused(s))
+    lines.push(`Next sync: ${formatTimeUntil(now, s.nextSyncAt)}`);
   if (s.consecutiveFailures > 0) lines.push(`${s.consecutiveFailures} consecutive failures`);
   // Verbatim, and never logged: it is the user's own error about their own
   // connector, and the host/path detail is what makes it actionable.

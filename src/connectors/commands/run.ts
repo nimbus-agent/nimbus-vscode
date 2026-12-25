@@ -5,7 +5,7 @@ import { errMsg } from "../../logging.js";
 import type { ConnectorCommandDeps } from "../commands.js";
 import type { ConnectorOps } from "../connector-client.js";
 import { type ConnectorOutcome, describeOutcome } from "../outcome.js";
-import { connectorPayloadOf, isUnconfigured } from "../rows.js";
+import { connectorPayloadOf, isUnconfigured, statusWord } from "../rows.js";
 
 export type Target = { serviceId: string; itemCount: number };
 
@@ -65,7 +65,7 @@ export async function resolveTarget(
       // Never the Gateway's "ok" for one that was never set up: it only means nothing failed.
       description: isUnconfigured(s)
         ? "not set up"
-        : `${s.enabled ? s.status : "disabled"} · ${s.itemCount.toLocaleString("en-US")} items`,
+        : `${statusWord(s)} · ${s.itemCount.toLocaleString("en-US")} items`,
       serviceId: s.serviceId,
       itemCount: s.itemCount,
     })),
