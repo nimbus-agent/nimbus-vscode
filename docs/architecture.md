@@ -857,6 +857,12 @@ image quoted in a report. The preview is locked, so it never follows the editor 
 another Markdown document. Text that is about to be sent or approved, and text meant
 to be copied, is opened with `"source"` and is never changed or rendered.
 
+The text of a report lives in memory only. After a window reload VS Code brings
+the tabs back without it, so `closeLostReports` (`src/activation/lost-reports.ts`)
+closes them when the extension starts. A rendered preview tab carries no document
+address, so the titles opened since the last start are kept in `workspaceState`
+to recognise it.
+
 ### Draft Pull Request Description
 
 `collectDiff` takes a **`DiffSource`** (`list()` + `diff(path)`), not a repo and

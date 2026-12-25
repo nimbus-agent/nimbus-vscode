@@ -41,6 +41,7 @@ import { registerHovers } from "./activation/hovers.js";
 import { registerIncidentCommands } from "./activation/incident-commands.js";
 import { registerIndexChecks } from "./activation/index-checks.js";
 import { createLiveFeeds } from "./activation/live-feeds.js";
+import { closeLostReports, rememberReport } from "./activation/lost-reports.js";
 import { createOncallChip } from "./activation/oncall-chip.js";
 import { createOpeners } from "./activation/openers.js";
 import { registerParticipantAndTools } from "./activation/participant.js";
@@ -92,6 +93,8 @@ export function activateWithDeps(
     runWithCancellableProgress,
   } = createCore(ctx, deps, editor);
   const { log, connection } = core;
+  // Nothing has opened a report yet: what is there is left from before a reload.
+  void closeLostReports(vscode, ctx.workspaceState, log);
   const contextPanel = createContextSlot();
   const status = createStatusPolling(core, contextPanel);
 
@@ -355,10 +358,14 @@ export function deactivate(): void {
 // The openers over the real VS Code API. Injectable through `ActivateDeps` so
 // tests of activation do not touch `vscode`.
 export function createReadonlyJsonOpener(
-  ctx: { subscriptions: DisposableLike[] },
+  ctx: Pick<ExtensionContextLike, "subscriptions" | "workspaceState">,
   maxDocs?: number,
 ): (title: string, content: string, as?: "source") => Promise<void> {
-  return readonlyJsonOpener(vscode, ctx, maxDocs);
+  const open = readonlyJsonOpener(vscode, ctx, maxDocs);
+  return async (title, content, as) => {
+    await rememberReport(ctx.workspaceState, title);
+    await open(title, content, as);
+  };
 }
 
 export function createDiffOpener(ctx: {

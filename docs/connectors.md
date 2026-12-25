@@ -20,9 +20,10 @@ then `backoff`, `paused`, `syncing`, `ok`, then everything unconfigured, ties
 broken by `serviceId` — so a health surface puts the connector that needs
 attention on top rather than burying it alphabetically. The cost is accepted on
 purpose: a row moves when its connector recovers or breaks mid-view, which is
-what a health surface should do. A disabled connector
-(`enabled: false`) always shows a slashed-circle icon and reads *disabled*
-regardless of its underlying `status`.
+what a health surface should do. A paused connector
+reads *paused*, whatever else is wrong with it. The Gateway has one switch for
+this: it reports `status: "paused"` and `enabled: false` together, so either one
+means paused here.
 
 ### `connectorListStatus` returns every service, not just yours
 
@@ -165,7 +166,7 @@ called, so the adapter does not wrap it.
 ### Two concurrency guards
 
 **The context menu**, keyed off each row's `contextValue`
-(`nimbus.connector.active` / `.paused` / `.disabled` / `.syncing`): a
+(`nimbus.connector.active` / `.paused` / `.syncing`): a
 connector whose last-read status is `syncing` hides **Sync now**, **Full
 re-sync** and **Re-index**, because asking for a sync mid-sync is redundant at
 best. **Pause** and **Remove** stay available while syncing on purpose — a
@@ -347,7 +348,7 @@ it ships in a future client release.
 
 The ambient context panel (`src/context/`) gains a fifth signal, **Sources**,
 shown only when at least one connector is in `error` or `backoff` **and was
-working before** — a connector the user deliberately paused or disabled raises
+working before** — a connector the user deliberately paused raises
 no row here, since that is a state the user chose, and it is already visible in
 the Connectors view. The row names the failing connector and when it last
 synced successfully.
