@@ -12,6 +12,7 @@ import {
 
 import type { RecordedRequest } from "../fake-gateway.js";
 import { NIGHTLY_STEP_LABELS, NIGHTLY_TRIAGE } from "../fixtures/workflows.js";
+import { waitForPreviewText } from "../helpers/editor-text.js";
 import { fake } from "../helpers/gateway.js";
 
 // Checks 2 and 3 of the workflow surface, driven in a real VS Code.
@@ -327,14 +328,16 @@ describe("running a workflow", () => {
 
     // The run report — opened once the run settles, after the in-flight step
     // finished. formatRunReport, src/workflows/run.ts.
-    const report = await waitForEditorText("# Workflow run —");
-    expect(report).to.contain("- Status: cancelled");
+    // It is rendered, so the Markdown marks are gone from the text.
+    const report = await waitForPreviewText("Workflow run —", "Status: cancelled");
+    expect(report).to.contain("Workflow run —");
+    expect(report).to.contain("Status: cancelled");
     expect(report).to.contain(
       "Cancelled at the next step boundary. The step that was already running",
     );
     expect(report).to.contain("ran to completion — steps after it never started.");
     // The step the fake let finish is recorded, not discarded.
-    expect(report).to.contain(`1. ${NIGHTLY_STEP_LABELS[0]} — done`);
+    expect(report).to.contain(`${NIGHTLY_STEP_LABELS[0]} — done`);
 
     // The one-line outcome. describeRunOutcome, src/workflows/run.ts.
     await waitForNotificationMessage(

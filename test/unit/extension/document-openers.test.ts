@@ -109,14 +109,14 @@ describe("createReadonlyJsonOpener", () => {
   });
 
   test("a title ending in '?' keeps its whole name and its .md in the opened Uri", async () => {
-    const spy = vi.spyOn(vscodeWorkspace, "openTextDocument");
+    const spy = vi.spyOn(commands, "executeCommand").mockResolvedValue(undefined);
     const ctx: ExtensionContextLike = {
       subscriptions: [],
       workspaceState: new FakeMemento(),
       globalState: new FakeMemento(),
     };
     await createReadonlyJsonOpener(ctx)("Nimbus — Who owns this?.md", "BODY");
-    const uri = spy.mock.calls.at(-1)?.[0] as { path: string; query: string };
+    const uri = spy.mock.calls.at(-1)?.[1] as unknown as { path: string; query: string };
     expect(uri.path.endsWith("/Nimbus — Who owns this?.md")).toBe(true);
     expect(uri.query).toBe("");
     spy.mockRestore();
@@ -138,14 +138,16 @@ describe("createReadonlyJsonOpener", () => {
     expect(exec).toHaveBeenCalledWith(
       "markdown.showPreview",
       expect.objectContaining({ path: "/1/Nimbus — Who owns this?.md" }),
+      undefined,
+      { locked: true },
     );
-    expect(show.mock.calls.length).toBe(shown);
+    expect(show.mock.calls).toHaveLength(shown);
 
     exec.mockClear();
     await open("Nimbus outbound.md", text, "source");
     await open("entry.json", text);
     expect(exec).not.toHaveBeenCalled();
-    expect(show.mock.calls.length).toBe(shown + 2);
+    expect(show.mock.calls).toHaveLength(shown + 2);
 
     const provider = register.mock.calls.at(-1)?.[1] as {
       provideTextDocumentContent(uri: { path: string }): string;
@@ -156,10 +158,11 @@ describe("createReadonlyJsonOpener", () => {
     expect(body(2)).toBe(text);
     expect(body(3)).toBe(text);
 
-    // With the built-in Markdown extension off, the report still opens.
+    // With the built-in Markdown extension off, the report still opens, as it was written.
     exec.mockRejectedValue(new Error("command 'markdown.showPreview' not found"));
-    await open("Nimbus review.md", "text");
-    expect(show.mock.calls.length).toBe(shown + 3);
+    await open("Nimbus review.md", text);
+    expect(show.mock.calls).toHaveLength(shown + 3);
+    expect(body(5)).toBe(text);
     for (const s of [register, exec, show]) s.mockRestore();
   });
 
@@ -185,8 +188,8 @@ describe("createReadonlyJsonOpener", () => {
     };
     const preview = createReadonlyJsonOpener(ctx, 5);
     const shared = createReadonlyJsonOpener(ctx);
-    await preview("Nimbus outbound.md", "PREVIEW BODY");
-    await shared("workflow-run-run-1.md", "REPORT BODY");
+    await preview("Nimbus outbound.md", "PREVIEW BODY", "source");
+    await shared("workflow-run-run-1.md", "REPORT BODY", "source");
 
     const [previewScheme, previewProvider] = spy.mock.calls[0] as unknown as [
       string,

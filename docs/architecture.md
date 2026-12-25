@@ -853,7 +853,8 @@ applies a `WorkspaceEdit`.
 A Markdown report opens in VS Code's own preview (`readonlyJsonOpener` in
 `src/activation/editor-tabs.ts`). `previewSafe` first breaks every image and HTML
 tag with an invisible character, because the preview would otherwise load a remote
-image quoted in a report. Text that is about to be sent or approved, and text meant
+image quoted in a report. The preview is locked, so it never follows the editor to
+another Markdown document. Text that is about to be sent or approved, and text meant
 to be copied, is opened with `"source"` and is never changed or rendered.
 
 ### Draft Pull Request Description

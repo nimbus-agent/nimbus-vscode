@@ -62,8 +62,7 @@ export function readonlyJsonOpener<U extends { path: string }, D>(
   const provider: ContentProvider<U> = {
     provideTextDocumentContent: (uri) => docs.get(uri.path.split("/")[1] ?? "") ?? "",
   };
-  return async (title, content, as) => {
-    const rendered = as !== "source" && title.endsWith(".md");
+  const publish = (title: string, content: string): U => {
     if (!registered) {
       ctx.subscriptions.push(api.workspace.registerTextDocumentContentProvider(scheme, provider));
       registered = true;
@@ -73,7 +72,7 @@ export function readonlyJsonOpener<U extends { path: string }, D>(
     // language from the `.md` suffix; only the lookup key is the sequence, so a
     // path that does reach the provider truncated still resolves.
     const path = `/${seq}/${title}`;
-    docs.set(String(seq), rendered ? previewSafe(content) : content);
+    docs.set(String(seq), content);
     while (docs.size > maxDocs) {
       const oldest = docs.keys().next().value;
       if (oldest === undefined) break;
@@ -82,16 +81,21 @@ export function readonlyJsonOpener<U extends { path: string }, D>(
     // Uri.from, never Uri.parse: parsing reads a "?" or "#" in the title as
     // the query or fragment, which cut the tab's name there and dropped its
     // `.md`, so every brief whose label ends in "?" opened as plain text.
-    const uri = api.Uri.from({ scheme, path });
-    const doc = await api.workspace.openTextDocument(uri);
-    if (rendered) {
+    return api.Uri.from({ scheme, path });
+  };
+  return async (title, content, as) => {
+    if (as !== "source" && title.endsWith(".md")) {
       try {
-        await api.commands.executeCommand("markdown.showPreview", uri);
+        const uri = publish(title, previewSafe(content));
+        // Locked: an unlocked preview follows the active Markdown editor, and would then render
+        // the exact outbound text opened as source, remote images included.
+        await api.commands.executeCommand("markdown.showPreview", uri, undefined, { locked: true });
         return;
       } catch {
-        // The built-in Markdown extension is off: show the source.
+        // The built-in Markdown extension is off: show the source, as it was written.
       }
     }
+    const doc = await api.workspace.openTextDocument(publish(title, content));
     await api.window.showTextDocument(doc, { preview: true });
   };
 }
