@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.39.3](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.2...v0.39.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* open reports as a rendered preview, and say VS Code in a browser is not supported ([#273](https://github.com/nimbus-agent/nimbus-vscode/issues/273)) ([60c2a9b](https://github.com/nimbus-agent/nimbus-vscode/commit/60c2a9b6037a95d7efee00727530f16f4cd04838))
+* review staged changes, and keep the gateway's notes out of the commit message ([#271](https://github.com/nimbus-agent/nimbus-vscode/issues/271)) ([b75a4c0](https://github.com/nimbus-agent/nimbus-vscode/commit/b75a4c08c1f3092debba64d36a8ac168eb64c0a6))
+
 ## [0.39.2](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.1...v0.39.2) (2026-12-24)
 
 
