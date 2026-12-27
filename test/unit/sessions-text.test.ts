@@ -214,7 +214,7 @@ describe("renderTranscriptMarkdown", () => {
       at,
     );
     expect(md.split("\n")[0]).toBe(
-      "# \\<img src=x\\> \\[a\\](http://e) \\*b\\* \\_c\\_ \\`d\\` \\!e \\#f \\\\g",
+      "# \\<\u2060img src=x\\> \\[a\\](http://e) \\*b\\* \\_c\\_ \\`d\\` \\!e \\#f \\\\g",
     );
   });
 
