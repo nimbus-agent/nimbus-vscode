@@ -2,13 +2,39 @@
 // does not control. Pure: no `vscode`.
 
 /**
- * `text` with every run of control and format characters (a bidi override among them) as one space,
- * so it reads as it is. Tabs stay, and every kind of line break stays as `\n`.
+ * A control or format character that can reorder, hide or break what a line shows. Left alone, because
+ * text is written with them:
+ *
+ * - tab and line feed;
+ * - the format characters that are visible signs themselves (Arabic and Syriac number and verse marks);
+ * - one joiner (U+200C, U+200D) between characters outside ASCII, as in Persian and Hindi words and
+ *   joined emoji. Beside an ASCII character, or in a row, a joiner only hides something.
+ */
+const UNSAFE = String.raw`(?![\t\n\u0600-\u0605\u06DD\u070F\u08E2]|(?<![!-~\u200C\u200D])[\u200C\u200D](?![!-~\u200C\u200D]))[\p{Cc}\p{Cf}]`;
+const UNSAFE_CHARS = new RegExp(UNSAFE, "gu");
+const UNSAFE_RUNS = new RegExp(`(?:${UNSAFE})+`, "gu");
+const UNSAFE_OR_BREAK_RUNS = new RegExp(String.raw`(?:${UNSAFE}|[\t\n\p{Zl}\p{Zp}])+`, "gu");
+const UNSAFE_IN_JSON = new RegExp(String.raw`${UNSAFE}|[\p{Zl}\p{Zp}]`, "gu");
+
+/**
+ * `text` with every run of `UNSAFE` characters (a bidi override among them) as one space, so it reads
+ * as it is. Tabs stay, and every kind of line break stays as `\n`.
  */
 export function stripControls(text: string): string {
-  return text
-    .replace(/\r\n|[\r\u2028\u2029]/g, "\n")
-    .replace(/(?:(?![\t\n])[\p{Cc}\p{Cf}])+/gu, " ");
+  return text.replace(/\r\n|[\r\u2028\u2029]/g, "\n").replace(UNSAFE_RUNS, " ");
+}
+
+/**
+ * `value` as indented JSON with each `UNSAFE` character written as a `\uXXXX` escape: a record that
+ * must stay exact, and still reads as it is.
+ */
+export function jsonText(value: unknown): string {
+  return JSON.stringify(value, null, 2).replace(UNSAFE_IN_JSON, (c) =>
+    c
+      .split("")
+      .map((unit) => String.raw`\u${(unit.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`)
+      .join(""),
+  );
 }
 
 /** Third-party text as a code block: stripped, in a fence that no backtick run inside it closes. */
@@ -40,14 +66,14 @@ export function inlineCode(raw: string): string {
 
 /**
  * Text safe to put outside a fence, on one line: whitespace runs collapse to one
- * space, control and format characters go, every inline Markdown special is backslash-escaped,
+ * space, `UNSAFE` characters go, every inline Markdown special is backslash-escaped,
  * and so is a leading list marker (`-`, `+`, `N.`, `N)`). An underscore between two letters or
  * digits is not special (`git_commit`), and stays readable in a tab that shows the source.
  */
 export function escapeInline(text: string): string {
   return text
     .replace(/\s+/g, " ")
-    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .replace(UNSAFE_CHARS, "")
     .trim()
     .replace(/[\\`*[\]<>!#|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, String.raw`\$&`)
     .replace(/^[-+]/, String.raw`\$&`)
@@ -64,9 +90,9 @@ export function previewSafe(markdown: string): string {
   return stripControls(markdown).replace(/!(?=\[)|<(?=[a-z/!?])/gi, "$&\u2060");
 }
 
-/** `text` on one line: every run of control, format and line/paragraph-separator characters becomes one space. */
+/** `text` on one line: every run of `UNSAFE` characters, tabs and line breaks becomes one space. */
 export function oneLine(text: string): string {
-  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
+  return text.replace(UNSAFE_OR_BREAK_RUNS, " ").trim();
 }
 
 /**

@@ -1,5 +1,6 @@
 import type { AuditSummary } from "@nimbus-dev/client";
 
+import { jsonText } from "../markdown-text.js";
 import { asRecord } from "./parse-helpers.js";
 import { formatRelativeTime } from "./relative-time.js";
 import type { SidebarItem } from "./tree-view.js";
@@ -93,7 +94,7 @@ export function formatAuditDetail(raw: unknown): { title: string; content: strin
   };
   return {
     title: `audit-${entry.id}.json`,
-    content: JSON.stringify(body, null, 2),
+    content: jsonText(body),
   };
 }
 

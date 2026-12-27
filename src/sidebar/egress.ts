@@ -1,3 +1,4 @@
+import { jsonText } from "../markdown-text.js";
 import { asRecord } from "./parse-helpers.js";
 import { formatRelativeTime } from "./relative-time.js";
 import type { SidebarItem } from "./tree-view.js";
@@ -85,7 +86,7 @@ export function formatEgressDetail(raw: unknown): { title: string; content: stri
   const row = parseEgressRow(raw);
   if (row === undefined) return undefined;
   const body = { ...row, timestampIso: new Date(row.timestamp).toISOString() };
-  return { title: `egress-${row.id}.json`, content: JSON.stringify(body, null, 2) };
+  return { title: `egress-${row.id}.json`, content: jsonText(body) };
 }
 
 export interface EgressWindowPreset {

@@ -163,6 +163,15 @@ describe("compare", () => {
     expect(t.messages.find((m) => m[2].includes("Diff Two Answers"))).toBeUndefined();
   });
 
+  it("the diff shows each answer without a bidi override or a control character", async () => {
+    const t = setup({
+      fanOut: async () => [ok(undefined, "first\u202E\u0085"), ok("a", "second\u202E\u0085")],
+      buttons: ["Diff Two Answers"],
+    });
+    await t.cmds.compare();
+    expect(t.diffs).toEqual([["Default agent ↔ a", "first ", "second "]]);
+  });
+
   it("three replies: the diff asks which two", async () => {
     const t = setup({
       pick: (i) => i.slice(0, 3),
