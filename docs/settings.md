@@ -147,8 +147,8 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
   "not_configured"` and otherwise look ordinary (`status: "ok"`, a `lastSyncAt`
   that is only the scheduler ticking, zero items), so before this setting existed
   they drew a green tick indistinguishable from a connector that was genuinely
-  working. None of them can be registered from the editor either — standing up a
-  built-in connector is a CLI job — so they are hidden by default.
+  working. *Authenticate* offers them from its own
+  picker either way, so they are hidden by default.
 - Turn it on and they are listed **below** every configured connector, labelled
   `not configured` with a hollow icon, so a connector that needs attention is
   never pushed under rows that cannot be acted on. Nothing is reclassified: a

@@ -25,7 +25,7 @@ facts behind it — what each gate does not cover, and which sites move together
 `workspace:*`, no direct cloud calls. A fourth is enforced but stated only here
 and in `CLAUDE.md`'s non-negotiables — **no raw SQL**: prefer the typed client
 method over `querySql`, and `test/unit/no-raw-sql-guard.test.ts` fails on the
-string `querySql(` anywhere under `src/`. Two consequences they don't spell out:
+string `querySql(` under `src/` outside `src/sql/client.ts`. Two consequences they don't spell out:
 
 - **`@nimbus-dev/client` sits in `devDependencies`, and that is not a bug.**
   `esbuild.mjs` inlines everything except `vscode`, and both `bun run package` and
@@ -102,7 +102,7 @@ send, name or reach. Read both before touching anything agent-bound:
 | Layer | Runner / config | Runs in CI? |
 | --- | --- | --- |
 | `test/unit/**/*.test.ts` | vitest, `vitest.config.ts` | **Yes** — Ubuntu + a lean Windows job |
-| `test/ui/**` (8 specs) | mocha via `scripts/run-ui-tests.mjs` + `.mocharc.ui.js` | **Yes** — the `ui-test` job, Ubuntu under Xvfb |
+| `test/ui/**` | mocha via `scripts/run-ui-tests.mjs` + `.mocharc.ui.js` | **Yes** — the `ui-test` job, Ubuntu under Xvfb |
 
 `test/ui` runs in CI under `xvfb-run` (the `ui-test` job), which uploads the
 screenshots and VS Code's logs when a case fails. What it needs, each learned
@@ -118,7 +118,7 @@ connects — `test/unit/ui-fake-gateway.test.ts` guards it); and assertions on
 described CI wiring that did not exist (a UI download cache, a `Build` step
 "before `test:ui` there", a `CI/publish-vscode.yml`); all three were removed.
 Today `ci.yml`'s `ui-test` job is the only workflow that runs `test:ui`, and it
-caches nothing: each run downloads the pinned VS Code afresh.
+caches only Bun's dependencies: each run downloads the pinned VS Code afresh.
 
 Four things in `run-ui-tests.mjs` that each cost an afternoon to rediscover:
 
@@ -143,7 +143,7 @@ Four things in `run-ui-tests.mjs` that each cost an afternoon to rediscover:
 
 The fake Gateway is itself covered by the unit suite —
 `test/unit/ui-fake-gateway.test.ts` speaks real NDJSON to it over a real socket.
-That is how the harness stays honest while its own suite sits outside CI.
+That is how the harness stays honest between runs of the UI suite.
 
 **Ambient-types footnote:** `@types/mocha` reaches the program transitively via
 `vscode-extension-tester`'s `.d.ts` (despite `types: ["node"]`), so `describe` /
@@ -254,12 +254,9 @@ and every word of prose are unchecked.
 
 `coverage.exclude` in `vitest.config.ts` and `sonar.coverage.exclusions` in
 `sonar-project.properties` are independent lists. A file must be in **both** to
-leave both denominators. One divergence exists, deliberately, named with a
-reason in `test/unit/coverage-exclusions.test.ts` — which fails on any other, in
-either direction:
+leave both denominators. `test/unit/coverage-exclusions.test.ts` fails on any
+divergence it does not name with a reason, and it names none today:
 
-- `src/chat/webview/main.ts` — excluded in Sonar, deliberately measured by vitest
-  under jsdom.
 - `src/briefs/real-hover.ts` and `src/scm/real-git.ts` are in **neither** list —
   both are measured by both tools, each through a test of its own
   (`test/unit/briefs-real-hover.test.ts`, `test/unit/scm-real-git.test.ts`).
@@ -291,7 +288,7 @@ Full runbook is `docs/releasing.md`. The parts that bite:
   copies (`docs/releasing.md:41-55`).
 - **`VSCE_PAT` has a declared expiry of `2027-12-20`** (`scripts/secret-health.ts:62`; regenerated 2026-12-20, previously `2026-09-20`, then `2026-12-15`).
   `secret-health.yml` (Mondays 09:00 UTC) warns from 90 days out and escalates to a
-  **job failure plus a filed issue at 14 days — i.e. from 2026-12-01**
+  **job failure plus a filed issue at 14 days — i.e. from 2027-12-06**
   (`EXPIRY_CRITICAL_DAYS = 14`, `severityOf` → `hard`). That map is a **mirror**;
   the source of truth is `scripts/release/credential-registry.ts` in
   `nimbus-agent/Nimbus`. Update the registry first, the mirror second. Drift can
