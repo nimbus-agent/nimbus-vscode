@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.39.6](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.5...v0.39.6) (2026-12-27)
+
+
+### Bug Fixes
+
+* text quoted from a commit can add no link to the blame hover ([#288](https://github.com/nimbus-agent/nimbus-vscode/issues/288)) ([3f8a03e](https://github.com/nimbus-agent/nimbus-vscode/commit/3f8a03e0398b39acfffda45481b7341700cc0a04))
+* very long text no longer stalls the extension ([#280](https://github.com/nimbus-agent/nimbus-vscode/issues/280)) ([40df938](https://github.com/nimbus-agent/nimbus-vscode/commit/40df93832d37ba849173bb44ff96b9a479589835))
+
 ## [0.39.5](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.4...v0.39.5) (2026-12-25)
 
 
