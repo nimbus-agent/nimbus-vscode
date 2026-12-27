@@ -7,12 +7,13 @@ import type {
   WhyBrief,
 } from "@nimbus-dev/client";
 
+import { safeExternalUrl } from "../branch/safety.js";
+import { escapeInline, inlineCode, oneLine } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
-import { gapsFooter, plural } from "./render/common.js";
+import { gapsFooter, plural, titledLink } from "./render/common.js";
 
-// Pure brief → markdown. Sink-agnostic by design: the editor surfaces pipe these
-// strings into a read-only tab, the chat participant pipes the same strings into
-// sink.markdown. One renderer, two sinks.
+// Pure brief → markdown for read-only tabs. The briefs quote other services, so
+// their text is escaped, or put in a code span on one line.
 
 export { renderChangelog } from "./render/changelog.js";
 export {
@@ -28,6 +29,11 @@ export { renderDecisions } from "./render/decisions.js";
 export { renderGlossary } from "./render/glossary.js";
 export { renderOwnership } from "./render/ownership.js";
 
+/** `text` as a code span. One line, because a span ends at a blank line. */
+function codeSpan(text: string): string {
+  return inlineCode(oneLine(text));
+}
+
 const LANE_HEADINGS: Record<WhyBrief["findings"][number]["lane"], string> = {
   authorship: "Authorship",
   pull_request: "Pull request",
@@ -39,22 +45,26 @@ const LANE_HEADINGS: Record<WhyBrief["findings"][number]["lane"], string> = {
 
 export function renderWhy(brief: WhyBrief): string {
   const line = brief.query.line === null ? "" : `:${brief.query.line}`;
-  const target = `\`${brief.query.ref}${line}\``;
+  const target = codeSpan(`${brief.query.ref}${line}`);
   // subject.repoRoot is an absolute path on this machine. It is displayed
   // locally, not sent, but echoing it into a tab the user may paste elsewhere
   // leaks it just the same — so only symbol and filePath are rendered.
   const symbol =
     brief.subject?.symbol === null || brief.subject?.symbol === undefined
       ? ""
-      : ` (\`${brief.subject.symbol}\`)`;
+      : ` (${codeSpan(brief.subject.symbol)})`;
   if (brief.findings.length === 0) {
     return `No history found for ${target}${symbol}.${gapsFooter(brief)}`;
   }
   const lanes = new Map<string, string[]>();
   for (const f of brief.findings) {
     const heading = LANE_HEADINGS[f.lane];
-    const label = f.url === null ? `**${f.title}**` : `[${f.title}](${f.url})`;
-    const entry = f.detail.length > 0 ? `- ${label} — ${f.detail}` : `- ${label}`;
+    const label =
+      safeExternalUrl(f.url) === undefined
+        ? `**${escapeInline(f.title)}**`
+        : titledLink(f.title, f.url);
+    const detail = escapeInline(f.detail);
+    const entry = detail.length > 0 ? `- ${label} — ${detail}` : `- ${label}`;
     lanes.set(heading, [...(lanes.get(heading) ?? []), entry]);
   }
   const sections = [...lanes].map(([heading, entries]) => `### ${heading}\n${entries.join("\n")}`);
@@ -62,28 +72,28 @@ export function renderWhy(brief: WhyBrief): string {
 }
 
 export function renderGhost(brief: GhostBrief): string {
-  const target = `\`${brief.query.file}\``;
+  const target = codeSpan(brief.query.file);
   if (brief.findings.length === 0) {
     return `No knowledge-holder signals found for ${target} in the local index.${gapsFooter(brief)}`;
   }
   const lines = brief.findings.map((f) => {
-    const who = f.expert ?? "unattributed";
+    const who = escapeInline(f.expert ?? "unattributed");
     const context = f.context.length === 0 ? "" : ` — ${plural(f.context.length, "related item")}`;
-    return `- **${who}** — ${f.rank} confidence, contact ${f.suggestedContact}${context}`;
+    return `- **${who}** — ${escapeInline(f.rank)} confidence, contact ${escapeInline(f.suggestedContact)}${context}`;
   });
   return `Who knew ${target}:\n${lines.join("\n")}${gapsFooter(brief)}`;
 }
 
 export function renderConflicts(brief: ConflictBrief, now: number): string {
-  const target = `\`${brief.query.file}\``;
+  const target = codeSpan(brief.query.file);
   if (brief.collisions.length === 0) {
     return `Nobody else is touching ${target} right now.${gapsFooter(brief)}`;
   }
   const lines = brief.collisions.map((c) => {
-    const who = c.who ?? "unattributed";
-    const kind = c.collisionType.replaceAll("_", " ");
+    const who = escapeInline(c.who ?? "unattributed");
+    const kind = escapeInline(c.collisionType.replaceAll("_", " "));
     const when = formatRelativeTime(now, c.modifiedAt);
-    return `- **${who}** — ${kind} in ${c.service}, ${when}: ${c.title}`;
+    return `- **${who}** — ${kind} in ${escapeInline(c.service)}, ${when}: ${escapeInline(c.title)}`;
   });
   return `Also touching ${target}:\n${lines.join("\n")}${gapsFooter(brief)}`;
 }
@@ -93,13 +103,14 @@ export function renderHuddle(brief: HuddleBrief, now: number): string {
     return `Nothing to huddle about in this window.${gapsFooter(brief)}`;
   }
   const blocks = brief.contributions.map((c) => {
-    const who = c.who ?? "unattributed";
+    const who = escapeInline(c.who ?? "unattributed");
     const counts: string[] = [];
     if (c.prs.length > 0) counts.push(plural(c.prs.length, "PR"));
     if (c.tickets.length > 0) counts.push(plural(c.tickets.length, "ticket"));
     if (c.incidents.length > 0) counts.push(plural(c.incidents.length, "incident"));
     const items = [...c.prs, ...c.tickets, ...c.incidents].map(
-      (i) => `  - ${i.title} (${i.service}, ${formatRelativeTime(now, i.modifiedAt)})`,
+      (i) =>
+        `  - ${escapeInline(i.title)} (${escapeInline(i.service)}, ${formatRelativeTime(now, i.modifiedAt)})`,
     );
     const header = `- **${who}** — ${counts.length === 0 ? "no activity" : counts.join(", ")}`;
     return items.length === 0 ? header : `${header}\n${items.join("\n")}`;
@@ -118,7 +129,7 @@ const PREFLIGHT_STATUS: Record<PreflightBrief["downstreams"][number]["status"], 
 };
 
 export function renderJanitor(brief: JanitorBrief): string {
-  const target = `\`${brief.query.resourceRef}\``;
+  const target = codeSpan(brief.query.resourceRef);
   const window = plural(brief.query.idleDays, "day");
   const lines: string[] = [
     brief.idle
@@ -133,7 +144,7 @@ export function renderJanitor(brief: JanitorBrief): string {
         peer.lastSeenDaysAgo === null
           ? "at an unknown time"
           : `${plural(peer.lastSeenDaysAgo, "day")} ago`;
-      lines.push(`- **${peer.who ?? "unattributed"}** — last seen ${when}`);
+      lines.push(`- **${escapeInline(peer.who ?? "unattributed")}** — last seen ${when}`);
     }
   }
   if (brief.peersClear > 0) {
@@ -145,7 +156,7 @@ export function renderJanitor(brief: JanitorBrief): string {
   if (brief.cleanupAction !== null) {
     lines.push(
       "",
-      `Suggested cleanup: \`${brief.cleanupAction}\``,
+      `Suggested cleanup: ${codeSpan(brief.cleanupAction)}`,
       "",
       "_Nimbus never performs this. Run it yourself if you agree._",
     );
@@ -163,13 +174,14 @@ function preflightHeadline(brief: PreflightBrief, target: string): string {
 }
 
 export function renderPreflight(brief: PreflightBrief): string {
-  const target = `\`${brief.query.ref}\` in \`${brief.query.namespace}\``;
+  const target = `${codeSpan(brief.query.ref)} in ${codeSpan(brief.query.namespace)}`;
   const headline = preflightHeadline(brief, target);
   if (brief.downstreams.length === 0) {
     return `${headline}\n\nNo downstreams answered, so nothing was actually checked.${gapsFooter(brief)}`;
   }
   const lines = brief.downstreams.map(
-    (d) => `- **${d.who ?? d.peerId}** — ${PREFLIGHT_STATUS[d.status]}: ${d.summary}`,
+    (d) =>
+      `- **${escapeInline(d.who ?? d.peerId)}** — ${PREFLIGHT_STATUS[d.status]}: ${escapeInline(d.summary)}`,
   );
   return `${headline}\n${lines.join("\n")}${gapsFooter(brief)}`;
 }

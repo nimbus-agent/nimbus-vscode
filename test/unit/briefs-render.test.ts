@@ -81,7 +81,7 @@ describe("renderWhy", () => {
       }),
     );
     expect(out).toContain("### Pull request");
-    expect(out).toContain("[Fix retry loop](https://example.test/pr/412) — PR #412");
+    expect(out).toContain("[Fix retry loop](https://example.test/pr/412) — PR \\#412");
     expect(out).toContain("### Ticket");
     expect(out).toContain("**NIM-88** — Session drops under load");
   });
@@ -160,7 +160,7 @@ describe("renderGhost", () => {
         },
       ]),
     );
-    expect(out).toContain("**Robin Hale** — high confidence, contact #team-auth");
+    expect(out).toContain("**Robin Hale** — high confidence, contact \\#team-auth");
   });
 
   test("falls back to 'unattributed' when the expert is null", () => {
@@ -169,7 +169,7 @@ describe("renderGhost", () => {
         { peerId: "peer-2", expert: null, rank: "low", context: [], suggestedContact: "#general" },
       ]),
     );
-    expect(out).toContain("**unattributed** — low confidence, contact #general");
+    expect(out).toContain("**unattributed** — low confidence, contact \\#general");
   });
 
   test("counts the related items an expert's signal rests on, singular and plural", () => {
@@ -193,10 +193,10 @@ describe("renderGhost", () => {
       ]),
     );
     expect(out).toContain(
-      "- **Robin Hale** — high confidence, contact #team-auth — 2 related items\n",
+      "- **Robin Hale** — high confidence, contact \\#team-auth — 2 related items\n",
     );
     expect(out).toContain(
-      "- **Sam Okafor** — medium confidence, contact #team-auth — 1 related item",
+      "- **Sam Okafor** — medium confidence, contact \\#team-auth — 1 related item",
     );
     expect(out).not.toContain("1 related items");
   });

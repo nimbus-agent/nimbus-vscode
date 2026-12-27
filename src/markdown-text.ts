@@ -23,8 +23,9 @@ export function inlineCode(text: string): string {
 /**
  * Text safe to put outside a fence, on one line: whitespace runs collapse to one
  * space, C0/C1 controls go, every inline Markdown special is backslash-escaped,
- * and so is a leading list marker (`-`, `+`, `N.`, `N)`). An underscore between two letters or
+ * and so is a leading list marker (`-`, `+`, `N.`, `N)`) or `~`. An underscore between two letters or
  * digits is not special (`git_commit`), and stays readable in a tab that shows the source.
+ * A bare address keeps its `#`, `_` and `*`, or the link would hold the backslashes.
  */
 export function escapeInline(text: string): string {
   return (
@@ -34,8 +35,11 @@ export function escapeInline(text: string): string {
       .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
       .trim()
       .replace(/[\\`*[\]<>!#|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, String.raw`\$&`)
-      .replace(/^[-+]/, String.raw`\$&`)
+      .replace(/^[-+~]/, String.raw`\$&`)
       .replace(/^(\d+)([.)])/, String.raw`$1\$2`)
+      .replace(/(?:(?:https?|ftp):\/\/|www\.)[^\s<]*/gi, (url) => url.replace(/\\([#_*])/g, "$1"))
+      // A bare address takes the backslash before `<` into itself; the word joiner still holds.
+      .replaceAll("<", "<\u2060")
   );
 }
 
@@ -69,14 +73,14 @@ export function clampText(text: string, max: number): { text: string; clamped: b
 /**
  * `[text](href)` with every `(` and `)` in the accepted href written `%28` /
  * `%29` (a lone `)` closes the link early, an unbalanced `(` leaves it open);
- * `text` alone when `url` is null or `safeUrl` rejects it.
+ * `text` alone when `url` is missing or `safeUrl` rejects it.
  */
 export function mdLink(
   text: string,
-  url: string | null,
+  url: string | null | undefined,
   safeUrl: (u: string) => string | undefined,
 ): string {
-  const safe = url === null ? undefined : safeUrl(url);
+  const safe = url === null || url === undefined ? undefined : safeUrl(url);
   return safe === undefined
     ? text
     : `[${text}](${safe.replaceAll("(", "%28").replaceAll(")", "%29")})`;
