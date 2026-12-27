@@ -1,5 +1,6 @@
 import type { WhyPeek } from "@nimbus-dev/client";
 
+import { stripControls } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { EditorTarget } from "./params.js";
 
@@ -97,5 +98,6 @@ export function renderPeek(peek: WhyPeek, target: EditorTarget, now: number): st
 
   // subject.repoRoot is an absolute path on this machine; it is never rendered.
   lines.push(whyLink(target));
-  return lines.join("\n\n");
+  // The author and the commit subject are text from the repository and its forge.
+  return stripControls(lines.join("\n\n"));
 }

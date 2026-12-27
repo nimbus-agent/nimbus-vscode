@@ -3,6 +3,7 @@
 import { RETRY } from "../../command-read.js";
 import { type GatedBriefs, isEgressCancelled } from "../../egress/gated-client.js";
 import { errMsg, type Logger } from "../../logging.js";
+import { stripControls } from "../../markdown-text.js";
 import type { MessageOptionsLike } from "../../vscode-shim.js";
 import { type BriefId, briefSpec } from "../catalog.js";
 
@@ -75,7 +76,7 @@ export async function afterSend(
 }
 
 export async function show(deps: BriefSendDeps, id: BriefId, content: string): Promise<void> {
-  await deps.openReadonly(`Nimbus — ${briefSpec(id).label}.md`, content);
+  await deps.openReadonly(`Nimbus — ${briefSpec(id).label}.md`, stripControls(content));
 }
 
 /** A send and, when it answered, its tab. */

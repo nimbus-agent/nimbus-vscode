@@ -3,7 +3,7 @@ import { isEmailShaped, redactAddresses } from "../email-shaped.js";
 import { redactJson } from "../extensions/render.js";
 import {
   clampText,
-  fenceFor,
+  fenced,
   plainLine,
   safeTitlePart,
   splitStrippedLines,
@@ -150,8 +150,7 @@ export function fullPreviewMarkdown(preview: unknown): string {
   const json = JSON.stringify(redactJson(preview), null, 2) ?? "null";
   const { text, clamped } = clampText(json, FULL_MAX);
   const body = clamped ? `${text}\n… (cut)` : text;
-  const fence = fenceFor(body);
-  return `${fence}json\n${body}\n${fence}\n`;
+  return `${fenced(body, "json")}\n`;
 }
 
 export function previewTitle(title: string): string {

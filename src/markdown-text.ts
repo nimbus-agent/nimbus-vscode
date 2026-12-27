@@ -1,10 +1,27 @@
 // Shared Markdown helpers for the documents the extension builds from text it
 // does not control. Pure: no `vscode`.
 
-/** A backtick fence one longer than the longest run in `text`, at least three. */
-export function fenceFor(text: string): string {
+/**
+ * `text` with every run of control and format characters (a bidi override among them) as one space,
+ * so it reads as it is. Tabs stay, and every kind of line break stays as `\n`.
+ */
+export function stripControls(text: string): string {
+  return text
+    .replace(/\r\n|[\r\u2028\u2029]/g, "\n")
+    .replace(/(?:(?![\t\n])[\p{Cc}\p{Cf}])+/gu, " ");
+}
+
+/** Third-party text as a code block: stripped, in a fence that no backtick run inside it closes. */
+export function fenced(text: string, lang = ""): string {
+  const body = stripControls(text);
+  const fence = fenceFor(body);
+  return `${fence}${lang}\n${body}\n${fence}`;
+}
+
+/** A backtick fence one longer than the longest run in any of `texts`, at least three. */
+export function fenceFor(...texts: string[]): string {
   let longest = 0;
-  for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+  for (const run of texts.join("\n").match(/`+/g) ?? []) longest = Math.max(longest, run.length);
   return "`".repeat(Math.max(3, longest + 1));
 }
 
@@ -12,7 +29,8 @@ export function fenceFor(text: string): string {
  * An inline code span whose delimiter is one backtick longer than the longest
  * run in `text`, padded with a space when `text` starts or ends with a backtick.
  */
-export function inlineCode(text: string): string {
+export function inlineCode(raw: string): string {
+  const text = stripControls(raw);
   let longest = 0;
   for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
   const delim = "`".repeat(longest + 1);
@@ -22,30 +40,28 @@ export function inlineCode(text: string): string {
 
 /**
  * Text safe to put outside a fence, on one line: whitespace runs collapse to one
- * space, C0/C1 controls go, every inline Markdown special is backslash-escaped,
+ * space, control and format characters go, every inline Markdown special is backslash-escaped,
  * and so is a leading list marker (`-`, `+`, `N.`, `N)`). An underscore between two letters or
  * digits is not special (`git_commit`), and stays readable in a tab that shows the source.
  */
 export function escapeInline(text: string): string {
-  return (
-    text
-      .replace(/\s+/g, " ")
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping controls is the point
-      .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
-      .trim()
-      .replace(/[\\`*[\]<>!#|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, String.raw`\$&`)
-      .replace(/^[-+]/, String.raw`\$&`)
-      .replace(/^(\d+)([.)])/, String.raw`$1\$2`)
-  );
+  return text
+    .replace(/\s+/g, " ")
+    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .trim()
+    .replace(/[\\`*[\]<>!#|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, String.raw`\$&`)
+    .replace(/^[-+]/, String.raw`\$&`)
+    .replace(/^(\d+)([.)])/, String.raw`$1\$2`);
 }
 
 /**
  * Markdown for VS Code's preview, which would load a remote image and render HTML: a report quotes
  * text the extension does not control, and showing it must contact nobody. An invisible word joiner
- * after `!` and `<` stops both, inside a code span as well as outside it.
+ * after `!` and `<` stops both, inside a code span as well as outside it. The preview draws no
+ * control character, so they are stripped here too, whatever the renderer left in.
  */
 export function previewSafe(markdown: string): string {
-  return markdown.replace(/!(?=\[)|<(?=[a-z/!?])/gi, "$&\u2060");
+  return stripControls(markdown).replace(/!(?=\[)|<(?=[a-z/!?])/gi, "$&\u2060");
 }
 
 /** `text` on one line: every run of control, format and line/paragraph-separator characters becomes one space. */
@@ -105,11 +121,9 @@ export function noCodicons(text: string): string {
   return text.replaceAll("$(", String.raw`\$(`);
 }
 
-/** `text` split on every line-break kind, each line with control, format and separator runs turned into one space. */
+/** `stripControls(text)`, split into its lines. */
 export function splitStrippedLines(text: string): string[] {
-  return text
-    .split(/\r\n|\r|\n|\u2028|\u2029/)
-    .map((l) => l.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " "));
+  return stripControls(text).split("\n");
 }
 
 /**

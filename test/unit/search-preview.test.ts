@@ -18,7 +18,7 @@ describe("renderSearchPreview", () => {
   );
   test("collapses newlines in the name and strips control characters", () => {
     const t = renderSearchPreview({ name: "a\nb\u0007c", service: "s", score: 1 }, NOW);
-    expect(t.split("\n")[0]).toBe("a bc");
+    expect(t.split("\n")[0]).toBe("a b c");
   });
   test("no snippet means no blank snippet block", () => {
     const t = renderSearchPreview({ name: "n", service: "s", score: 1 }, NOW);

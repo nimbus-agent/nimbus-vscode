@@ -3,7 +3,7 @@
 
 import type { IncidentGetResult, IncidentRecordDetail, IncidentVersion } from "@nimbus-dev/client";
 import {
-  fenceFor,
+  fenced,
   inlineCode,
   oneLine,
   plainLine,
@@ -22,11 +22,8 @@ export function recordTitle(id: string): string {
   return isRecordId(id) ? `Incident ${id}.md` : "Incident record.md";
 }
 
-function fenced(text: string, max: number): string {
-  const body = stripLineControls(text, max);
-  const fence = fenceFor(body);
-  return `${fence}markdown\n${body}\n${fence}`;
-}
+const markdownBlock = (text: string, max: number): string =>
+  fenced(stripLineControls(text, max), "markdown");
 
 function versionLines(versions: IncidentVersion[], now: number): string[] {
   const sorted = [...versions].sort((a, b) => b.version - a.version);
@@ -64,11 +61,14 @@ export function renderRecord(
     proposals === undefined ? "" : renderProposals(s.id, proposals, now),
     remediationMarkdown(s.id, advisory, proposals !== undefined),
     "As the Gateway assembled it:",
-    fenced(d.markdown, RECORD_MAX),
+    markdownBlock(d.markdown, RECORD_MAX),
   );
   const c: unknown = d.cascade;
   if (typeof c === "object" && c !== null && "markdown" in c && typeof c.markdown === "string") {
-    parts.push("Where it sits among open incidents (live):", fenced(c.markdown, CASCADE_MAX));
+    parts.push(
+      "Where it sits among open incidents (live):",
+      markdownBlock(c.markdown, CASCADE_MAX),
+    );
   }
   return `${parts.filter((p) => p !== "").join("\n\n")}\n`;
 }

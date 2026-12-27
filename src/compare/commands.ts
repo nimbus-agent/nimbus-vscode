@@ -7,7 +7,7 @@ import {
   GatewayNotConnected,
   isEgressCancelled,
 } from "../egress/gated-client.js";
-import { safeTitlePart } from "../markdown-text.js";
+import { safeTitlePart, stripControls } from "../markdown-text.js";
 import {
   type AgentChoice,
   agentChoices,
@@ -76,7 +76,11 @@ async function offerDiff(
   const [a, b] = (await pickPair(deps, replied)) ?? [];
   if (a === undefined || b === undefined) return;
   const name = (c: AgentChoice): string => safeTitlePart(c.name) || "agent";
-  await deps.openDiff(`${name(a.choice)} ↔ ${name(b.choice)}`, a.text, b.text);
+  await deps.openDiff(
+    `${name(a.choice)} ↔ ${name(b.choice)}`,
+    stripControls(a.text),
+    stripControls(b.text),
+  );
 }
 
 /** The agents to choose among, or undefined once the settings hint has been offered. */

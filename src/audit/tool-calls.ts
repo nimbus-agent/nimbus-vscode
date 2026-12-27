@@ -1,6 +1,6 @@
 import type { ToolCallLogEntry } from "@nimbus-dev/client";
 
-import { clampText, escapeInline, fenceFor, inlineCode } from "../markdown-text.js";
+import { clampText, escapeInline, fenced, inlineCode } from "../markdown-text.js";
 import { shortId } from "../sidebar/sessions.js";
 import { formatLocalTime, PAGING_STOPPED_EARLY } from "./approvals.js";
 
@@ -112,11 +112,6 @@ export function toolCallsTitle(scope: ToolCallScope): string {
   return `Tool calls — ${safe}.md`;
 }
 
-function fenced(text: string, lang: string): string[] {
-  const fence = fenceFor(text);
-  return [`${fence}${lang}`, text, fence];
-}
-
 function clampNote(original: number, max: number): string {
   return `*Output clamped: showing the first ${max.toLocaleString("en-US")} of ${original.toLocaleString("en-US")} characters.*`;
 }
@@ -144,7 +139,7 @@ function paramsBlock(params: unknown): string[] {
   if (params === null || params === undefined) return ["no parameters recorded"];
   const pretty = JSON.stringify(params, null, 2) ?? "null";
   const clamped = clampText(pretty, PARAMS_MAX);
-  const out = fenced(clamped.text, "json");
+  const out = [fenced(clamped.text, "json")];
   if (clamped.clamped) out.push(clampNote(pretty.length, PARAMS_MAX));
   return out;
 }
@@ -193,7 +188,7 @@ export function renderToolCalls(input: {
       "",
     );
     const env = clampText(c.resultEnvelope, ENVELOPE_MAX);
-    out.push("Result:", "", ...fenced(env.text, ""));
+    out.push("Result:", "", fenced(env.text));
     if (env.clamped) out.push(clampNote(c.resultEnvelope.length, ENVELOPE_MAX));
     out.push("");
   }

@@ -1,5 +1,5 @@
 import type { StandingFire, StandingRuleView } from "@nimbus-dev/client";
-import { inlineCode, plainLine, proseLine, safeTitlePart } from "../markdown-text.js";
+import { fenced, inlineCode, plainLine, proseLine, safeTitlePart } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { isRuleId } from "./client.js";
 import { DELETED_WORKFLOW, windowText } from "./rows.js";
@@ -97,9 +97,7 @@ function terminalSection(r: StandingRuleView): string[] {
     "",
     "Changing a standing approval stays at the terminal. Copy a line to run it there:",
     "",
-    "```",
-    ...lines,
-    "```",
+    fenced(lines.join("\n")),
   ];
 }
 

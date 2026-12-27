@@ -93,8 +93,7 @@ describe("oneLine", () => {
 });
 
 describe("proseLine", () => {
-  it("strips a bidi override that escapeInline alone keeps", () => {
-    expect(escapeInline("a\u202eb")).toContain("\u202e");
+  it("strips a bidi override", () => {
     expect(proseLine("a\u202eb", 200)).not.toContain("\u202e");
   });
   it("does not let stripped characters use up the cap", () => {

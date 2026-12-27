@@ -1,7 +1,7 @@
 import { isJsonRpcError } from "@nimbus-dev/client";
 
 import { errMsg } from "../logging.js";
-import { escapeInline, fenceFor } from "../markdown-text.js";
+import { escapeInline, fenced } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import { shortId } from "../sidebar/sessions.js";
 
@@ -146,15 +146,7 @@ export function renderTranscriptMarkdown(t: TranscriptForExport, exportedAt: num
   if (t.hasMore) out.push(`> Incomplete: ${turns} shown; the Gateway holds more.`, "");
   for (const turn of t.turns) {
     const who = turn.role === "user" ? "You" : "Nimbus";
-    const fence = fenceFor(turn.text);
-    out.push(
-      `## ${who} — ${new Date(turn.timestamp).toISOString()}`,
-      "",
-      fence,
-      turn.text,
-      fence,
-      "",
-    );
+    out.push(`## ${who} — ${new Date(turn.timestamp).toISOString()}`, "", fenced(turn.text), "");
   }
   return out.join("\n");
 }

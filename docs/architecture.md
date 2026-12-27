@@ -112,7 +112,7 @@ code paths without a running editor — including, where it is worth it, a
 | `src/status-bar/` | The egress badge, plus the status-bar item that renders `summarizeConnectorHealth` (now in `src/connectors/health.ts`, below). |
 | `src/connectors/` | The Connectors view (`nimbus.connectorsView`): pure `health.ts` (`summarizeConnectorHealth`, moved here from `src/status-bar/` once it gained a third consumer — the status bar, this view, and the context panel's Sources row all read it), `catalog.ts` (the credential-field catalog, sourced from the pinned client's JSDoc and documented as apt to drift in `docs/connectors.md`), `rows.ts` (status → icon/description/tooltip/`contextValue`, severity-then-id sort), `outcome.ts` (the `ConnectorOutcome` union — the adapter normalising four different RPC failure shapes, two of which mean *denied* rather than *broken*), `interval.ts` (human interval strings ↔ milliseconds) — plus `connector-client.ts` (the `ConnectorClientLike` seam and the outcome adapter) and `connectors-view.ts` (the `createDataView` wrapper with on-expand `loadChildren` for telemetry and health history, the same pattern `src/sidebar/`'s Workflows view established). `commands.ts` is the one file here holding injected `vscode`-shaped deps (`window`, the ops seam), mirroring `src/scm/commands.ts`. None of the twelve `connector*` RPCs takes a prompt or returns a completion, so this surface reaches no model and sits outside the pre-flight gate exactly as `searchRanked` does — see `docs/connectors.md`. |
 | `src/audit/` | The audit commands — *Show Approval History…*, *Show Tool Calls…*, *Verify Audit Chain*: pure `approvals.ts`, `tool-calls.ts`, `errors.ts` and `active-file.ts`, plus `commands.ts` over injected deps. Reaches no model, so it sits outside the pre-flight gate; see *Trust you can see* below. |
-| `src/markdown-text.ts` | The fence rule (`fenceFor`), inline code spans and the one inline Markdown escaper, shared by the session export and the audit documents. |
+| `src/markdown-text.ts` | Third-party text made safe to show: `stripControls`, the fence rule (`fenceFor`, `fenced`), inline code spans and the one inline Markdown escaper. |
 | `src/sessions/` | The Sessions view's commands (rename, pin/unpin, search, export, clear, clear all): pure `text.ts` and `commands.ts` over injected deps, wired in `src/activation/store-commands.ts` with the reset *New Conversation* uses. Reaches no model, so it sits outside the pre-flight gate; see *Sessions* below. |
 | `src/context/` | The ambient context panel (`nimbus.contextView`), the container's one `WebviewView`. Pure core — `snapshot.ts` (what is on screen, as plain data), `signals.ts` (the five sections: problems, git, blame, related, connector *Sources*), `offers.ts` (which briefs are satisfiable right now, derived from `BRIEF_CATALOG` so a new brief is offered for free), `debounce.ts` (selection 300 ms / editor 150 ms / diagnostics 500 ms), `controller.ts` (per-signal LRU caching, coalescing and invalidation epochs) and `protocol.ts` (the host↔webview contract **plus** its validation: a webview is untrusted input, so a posted command must pass both a catalog-derived id allowlist and a per-command argument check before any `executeCommand`) — plus `webview/` (the `media/context.js` browser bundle) and `real-context-view.ts`, the only file here touching `vscode`. Its two Gateway-backed signals reach no model, so the panel sits outside the pre-flight gate; `test/unit/egress-choke-point.test.ts` fails if that ever changes. |
 | `src/approvals/` | The read-only approvals queue. Pure `client.ts` (the `ApprovalsClientLike` seam: `approvalsList` and `approvalsGet` only, and the error classifier that reads the `ERR_*` token from the error's data), `queue-cache.ts` (one list read at a time, as the on-call cache), `item.ts` (the status-bar item), `notify.ts` (which proposals notify), `render.ts` (the pick rows, the detail tab and the command text), `controller.ts` (the reads: the poll, the event, the lapse) and `commands.ts` over injected deps. No `vscode` import, no model: outside the pre-flight gate. See *The approvals queue, read-only*. |
@@ -855,7 +855,13 @@ A Markdown report opens in VS Code's own preview (`readonlyJsonOpener` in
 tag with an invisible character, because the preview would otherwise load a remote
 image quoted in a report. The preview is locked, so it never follows the editor to
 another Markdown document. Text that is about to be sent or approved, and text meant
-to be copied, is opened with `"source"` and is never changed or rendered.
+to be copied, is opened with `"source"`, which the opener never changes or renders.
+
+Text from another service can carry bidirectional and control characters that change
+how a line reads. `stripControls` (`src/markdown-text.ts`) turns each run into one
+space and keeps tabs and line breaks. Renderers fence such text with `fenced`, which
+strips it first, and `previewSafe` strips every rendered report once more. Code that
+a diff or a suggested fix writes back into a file is left exact.
 
 The text of a report lives in memory only. After a window reload VS Code brings
 the tabs back without it, so `closeLostReports` (`src/activation/lost-reports.ts`)
@@ -2012,7 +2018,7 @@ or *All recent calls* (one page of 100).
   read once and search; a document can be searched, saved and diffed.
 - **One Markdown escaper.** `src/markdown-text.ts` holds the fence rule
   (`fenceFor`), an inline code span built on it, and one inline escaper that
-  collapses whitespace runs, strips C0/C1 controls, then backslash-escapes
+  collapses whitespace runs, strips control and format characters, then backslash-escapes
   `` \ ` * _ [ ] < > ! # | `` and a leading list marker (`-`, `+`, `N.`,
   `N)`). `src/sessions/text.ts` imports them, so the session export's title
   escape gained `|` and `N)`.

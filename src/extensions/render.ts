@@ -7,7 +7,7 @@ import type {
 import { ADDRESS_PLACEHOLDER, isEmailShaped } from "../email-shaped.js";
 import {
   escapeInline,
-  fenceFor,
+  fenced,
   inlineCode,
   mdLink,
   plainLine,
@@ -65,8 +65,7 @@ function jsonBlock(v: Record<string, unknown> | undefined, absent: string): stri
   if (v === undefined) return [absent];
   if (Object.keys(v).length === 0) return ["(empty)"];
   const body = stripLineControls(JSON.stringify(redactJson(v), null, 2), JSON_MAX);
-  const fence = fenceFor(body);
-  return [`${fence}json`, body, fence];
+  return [fenced(body, "json")];
 }
 
 function isBlocked(blocked: boolean, versions: readonly RegistryInfoVersion[]): boolean {

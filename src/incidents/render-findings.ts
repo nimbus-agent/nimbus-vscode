@@ -3,7 +3,7 @@
 
 import type { IncidentFindingsResult, IncidentRadarFinding } from "@nimbus-dev/client";
 import {
-  fenceFor,
+  fenced,
   inlineCode,
   oneLine,
   plainLine,
@@ -72,9 +72,7 @@ function findingBlock(f: IncidentRadarFinding, now: number, showCleared: boolean
   const serviceText = service === "" ? "no service" : inlineCode(service);
   const cleared = showCleared && isCleared(f) ? ` · cleared ${time(now, f.clearedAtMs)}` : "";
   const head = `${keyText} · ${serviceText} · opened ${time(now, f.openedAtMs)} · last seen ${time(now, f.lastSeenAtMs)}${cleared}`;
-  const body = detailJson(f.detail);
-  const fence = fenceFor(body);
-  return `${head}\n\n${fence}json\n${body}\n${fence}`;
+  return `${head}\n\n${fenced(detailJson(f.detail), "json")}`;
 }
 
 function kindHeading(kind: string): string {
