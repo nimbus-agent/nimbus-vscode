@@ -9,8 +9,8 @@ import type { SidebarItem } from "../sidebar/tree-view.js";
 
 /**
  * The contextValues the manifest keys its menus on. A connector is exactly one
- * of these: `disabled` wins over everything (an enabled:false connector is not
- * "paused"), then `syncing`, which is what hides the sync family mid-sync.
+ * of these: `paused` wins over everything (an enabled:false connector counts as
+ * paused), then `syncing`, which is what hides the sync family mid-sync.
  */
 export const CONNECTOR_CONTEXT = {
   active: "nimbus.connector.active",
@@ -57,9 +57,9 @@ const SEVERITY: Record<ConnectorSyncStatus["status"], number> = {
   ok: 4,
 };
 
-// Below every configured row, whatever its status. An unconfigured connector
-// cannot be acted on from here — registering a built-in one is a CLI job — so
-// it must never push a row that needs attention down the view.
+// Below every configured row, whatever its status. Nobody has set an
+// unconfigured connector up, so it has no health to report and must never push
+// a row that needs attention down the view.
 const UNCONFIGURED_SEVERITY = 5;
 
 function severityOf(s: ConnectorSyncStatus): number {
@@ -137,9 +137,10 @@ export function connectorToItem(s: ConnectorSyncStatus, now: number): SidebarIte
 
 /**
  * `showUnconfigured` mirrors `nimbus.connectors.showUnconfigured`, and is off
- * by default: a real Gateway returns ~74 services nobody here set up, and none
- * of them can be registered from the extension anyway. Turning it on relabels
- * them rather than hiding them — nothing is ever silently reclassified.
+ * by default: a real Gateway returns dozens of services nobody here set up.
+ * Turning it on lists them, labelled "not configured" — nothing is ever
+ * silently reclassified. Authenticate sets one up, for the services
+ * `nimbus connector auth` supports.
  */
 export function connectorRows(
   statuses: readonly ConnectorSyncStatus[],

@@ -259,3 +259,22 @@ describe("reads", () => {
     });
   });
 });
+
+describe("a sign-in that outlives the request", () => {
+  const timedOut = () =>
+    stub({
+      connectorAuth: vi.fn(async () => {
+        throw new Error("IPC request timed out after 135000ms: connector.auth");
+      }),
+    });
+
+  test("with nothing sent, it is a browser sign-in that may still be open", async () => {
+    const ops = createConnectorOps(() => timedOut());
+    expect(await ops.auth("gmail", {})).toEqual({ kind: "signing-in" });
+  });
+
+  test("with a token sent, it is a failure", async () => {
+    const ops = createConnectorOps(() => timedOut());
+    expect((await ops.auth("github", { personalAccessToken: "ghp_x" })).kind).toBe("failed");
+  });
+});

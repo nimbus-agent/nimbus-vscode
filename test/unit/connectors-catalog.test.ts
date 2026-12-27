@@ -27,6 +27,46 @@ describe("authFieldsFor", () => {
     expect(isKnownProvider("google_drive")).toBe(true);
   });
 
+  test("every service the Gateway signs in through the browser asks for nothing", () => {
+    const browser = [
+      "google_drive",
+      "gmail",
+      "google_meet",
+      "google_calendar",
+      "onedrive",
+      "outlook",
+      "teams",
+      "slack",
+      "notion",
+      "mendeley",
+      "zoom",
+      "hubspot",
+      "miro",
+      "canva",
+      "figma",
+      "salesforce",
+      "workday",
+    ];
+    expect(browser.filter((id) => !isKnownProvider(id) || authFieldsFor(id).length > 0)).toEqual(
+      [],
+    );
+  });
+
+  test("Bitbucket asks for the account email and an API token", () => {
+    expect(authFieldsFor("bitbucket").map((f) => [f.name, f.secret, f.required])).toEqual([
+      ["bitbucketUsername", false, true],
+      ["token", true, true],
+    ]);
+  });
+
+  test("Azure asks for the tenant id, client id and client secret", () => {
+    expect(authFieldsFor("azure").map((f) => [f.name, f.secret, f.required])).toEqual([
+      ["azureTenantId", false, true],
+      ["azureClientId", false, true],
+      ["azureClientSecret", true, true],
+    ]);
+  });
+
   test("an unknown provider is not known, and gets the generic descriptor", () => {
     expect(isKnownProvider("mcp_acme")).toBe(false);
     expect(authFieldsFor("mcp_acme")).toEqual([GENERIC_FIELD]);
