@@ -3,11 +3,15 @@ import { describe, expect, test } from "vitest";
 import { authFieldsFor, GENERIC_FIELD, isKnownProvider } from "../../src/connectors/catalog.js";
 
 describe("authFieldsFor", () => {
-  test("a PAT provider asks for one masked token", () => {
-    const fields = authFieldsFor("github");
-    expect(fields).toHaveLength(1);
-    expect(fields[0]).toMatchObject({ name: "personalAccessToken", secret: true, required: true });
-  });
+  test.each(["github", "gitlab"])(
+    "%s asks for a masked token, then for the address of an own server, which may stay empty",
+    (serviceId) => {
+      expect(authFieldsFor(serviceId).map((f) => [f.name, f.secret, f.required])).toEqual([
+        ["personalAccessToken", true, true],
+        ["apiBaseUrl", false, false],
+      ]);
+    },
+  );
 
   test("Jira asks for its three fields, in order, and masks only the token", () => {
     expect(authFieldsFor("jira").map((f) => [f.name, f.secret])).toEqual([

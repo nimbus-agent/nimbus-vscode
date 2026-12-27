@@ -1,4 +1,7 @@
-/** One credential field to prompt for. `secret` fields use a masked input box. */
+/**
+ * One credential field to prompt for. `secret` fields use a masked input box. A field that is
+ * not `required` may stay empty, and is then not sent.
+ */
 export type AuthField = {
   name: string;
   label: string;
@@ -12,6 +15,19 @@ const PAT = (label: string): AuthField => ({
   label,
   secret: true,
   required: true,
+});
+
+/**
+ * The address of a self-hosted server. It has to be asked for: without it the Gateway checks the
+ * token against the public service, and forgets the address it had stored. After the token, so a
+ * token pasted out of habit lands in the masked box.
+ */
+const OWN_SERVER = (label: string, placeholder: string): AuthField => ({
+  name: "apiBaseUrl",
+  label,
+  secret: false,
+  required: false,
+  placeholder,
 });
 
 const ATLASSIAN_FIELDS: readonly AuthField[] = [
@@ -36,8 +52,20 @@ const ATLASSIAN_FIELDS: readonly AuthField[] = [
  * the Gateway opens a browser, listens on a local port and ignores any token sent.
  */
 const AUTH_CATALOG: Record<string, readonly AuthField[]> = {
-  github: [PAT("GitHub personal access token")],
-  gitlab: [PAT("GitLab personal access token")],
+  github: [
+    PAT("GitHub personal access token"),
+    OWN_SERVER(
+      "Address of your GitHub Enterprise Server (leave empty for github.com)",
+      "https://github.example.com",
+    ),
+  ],
+  gitlab: [
+    PAT("GitLab personal access token"),
+    OWN_SERVER(
+      "API address of your own GitLab server (leave empty for gitlab.com)",
+      "https://gitlab.example.com/api/v4",
+    ),
+  ],
   bitbucket: [
     { name: "bitbucketUsername", label: "Atlassian account email", secret: false, required: true },
     { name: "token", label: "Atlassian API token", secret: true, required: true },

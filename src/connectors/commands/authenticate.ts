@@ -47,7 +47,9 @@ export async function authenticateConnector(
     const value = await promptField(deps, field);
     // Cancelling any prompt abandons the flow: nothing partial is sent.
     if (value === undefined) return;
-    collected[field.name] = value.trim();
+    const text = value.trim();
+    // Only an optional field can be empty. Not sent, it leaves the Gateway its default.
+    if (text !== "") collected[field.name] = text;
   }
   // The catalog has no entry for this provider, so GENERIC_FIELD's single
   // "token" is a guess, not a full credential — offer the escape hatch

@@ -14,7 +14,8 @@ describe("credentials", () => {
   });
 
   test("no credential value ever reaches the log", async () => {
-    const h = harness();
+    const answers = [SENTINEL, ""];
+    const h = harness({ window: { showInputBox: vi.fn(async () => answers.shift()) } });
     await h.commands["nimbus.authenticateConnector"]!(node());
     expect(h.ops.auth).toHaveBeenCalledWith("github", { personalAccessToken: SENTINEL });
     expect(h.logged.join("\n")).not.toContain(SENTINEL);
@@ -30,10 +31,33 @@ describe("credentials", () => {
     expect(JSON.stringify(surfaces)).not.toContain(SENTINEL);
   });
 
-  test("cancelling any prompt sends nothing", async () => {
-    const h = harness({ window: { showInputBox: vi.fn(async () => undefined) } });
+  test.each([
+    ["the first", [undefined]],
+    ["the last", [SENTINEL, undefined]],
+  ])("cancelling %s prompt sends nothing", async (_which, answers: Array<string | undefined>) => {
+    const left = [...answers];
+    const h = harness({ window: { showInputBox: vi.fn(async () => left.shift()) } });
     await h.commands["nimbus.authenticateConnector"]!(node());
+    expect(h.window.showInputBox).toHaveBeenCalledTimes(answers.length);
     expect(h.ops.auth).not.toHaveBeenCalled();
+  });
+
+  test("the address of an own server is asked in the clear, and sent beside the token", async () => {
+    const answers = [SENTINEL, "  https://gitlab.example.com/api/v4 "];
+    const h = harness({
+      window: { showInputBox: vi.fn(async (..._args: unknown[]) => answers.shift()) },
+    });
+    await h.commands["nimbus.authenticateConnector"]!(node("gitlab"));
+    const box = h.window.showInputBox.mock.calls[1]?.[0] as {
+      password: boolean;
+      validateInput: (v: string) => string | undefined;
+    };
+    expect(box.password).toBe(false);
+    expect(box.validateInput("")).toBeUndefined();
+    expect(h.ops.auth).toHaveBeenCalledWith("gitlab", {
+      personalAccessToken: SENTINEL,
+      apiBaseUrl: "https://gitlab.example.com/api/v4",
+    });
   });
 
   test("a blank required field is rejected in the box, before any call", async () => {
@@ -82,10 +106,11 @@ describe("credentials: unknown-provider add-another-field loop", () => {
     expect(h.ops.auth).not.toHaveBeenCalled();
   });
 
-  test("a known provider is never offered the loop", async () => {
-    const h = harness();
+  test("a known provider is never offered the loop, and an empty address is not sent", async () => {
+    const answers = [SENTINEL, "  "];
+    const h = harness({ window: { showInputBox: vi.fn(async () => answers.shift()) } });
     await h.commands["nimbus.authenticateConnector"]!(node("github"));
-    expect(h.window.showInputBox).toHaveBeenCalledTimes(1);
+    expect(h.window.showInputBox).toHaveBeenCalledTimes(2);
     expect(h.ops.auth).toHaveBeenCalledWith("github", { personalAccessToken: SENTINEL });
   });
 
