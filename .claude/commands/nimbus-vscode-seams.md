@@ -33,8 +33,8 @@ string `querySql(` anywhere under `src/`. Two consequences they don't spell out:
   a user from either section. `marked` and `dompurify` are in `dependencies` and
   are inlined identically. Do not "fix" this.
 - **A missing Gateway capability is a blocked feature, not a workaround.** New
-  capability is reached by bumping the pinned `@nimbus-dev/client` (`^0.24.1`
-  today — read the pin off `package.json`, not this line) first.
+  capability is reached by bumping the pinned `@nimbus-dev/client` (see
+  `package.json`) first.
 
 `scripts/check-bundle.mjs` is the runtime half — it regex-scans `dist/extension.js`
 for `require("…")` and fails on any specifier outside node builtins + `vscode`.

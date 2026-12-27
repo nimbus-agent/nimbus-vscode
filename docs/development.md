@@ -5,7 +5,7 @@ these commands see [architecture.md](./architecture.md).
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) v1.2+ (package manager + test runner)
+- [Bun](https://bun.sh) 1.4 (package manager and script runner; CI pins 1.4.5)
 - [Node.js](https://nodejs.org) 22.12+ — the scripts run on it, Vitest included (`bunx` honours
   its `node` shebang): Vitest 5 requires 22.12+, and on Bun's own runtime its jsdom
   environment fails to start

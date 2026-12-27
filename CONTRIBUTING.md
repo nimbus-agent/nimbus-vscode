@@ -24,7 +24,7 @@ be posted publicly anywhere: follow [SECURITY.md](./SECURITY.md).
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) v1.2+
+- [Bun](https://bun.sh) 1.4 (CI pins 1.4.5)
 - [Node.js](https://nodejs.org) 22.12+ — the scripts run on it, Vitest included
   (`bunx` honours its `node` shebang): Vitest 5 requires 22.12+, and on Bun's
   own runtime its jsdom environment fails to start
