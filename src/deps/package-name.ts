@@ -27,7 +27,8 @@ const SECTIONS = new Set([
   "peerDependencies",
   "optionalDependencies",
 ]);
-const ENTRY = /^\s*"([^"\\]+)"\s*:\s*"[^"]*"\s*,?\s*$/;
+// The space after the comma sits inside its group: two runs of space side by side backtrack.
+const ENTRY = /^\s*"([^"\\]+)"\s*:\s*"[^"]*"\s*(?:,\s*)?$/;
 const OPENER = /^\s*"([^"\\]+)"\s*:\s*\{\s*$/;
 
 /**
