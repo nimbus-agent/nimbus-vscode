@@ -2213,10 +2213,9 @@ Gateway 12.13.0 or later (see *Signed shares* below).
 
 The **connector** surface is no longer blocked, and is now built — see
 **Connectors** above and [connectors.md](./connectors.md). What it still
-cannot do is onboard a *built-in* connector (no RPC registers one;
-`connectorAddMcp` only registers an MCP source) or show a registered MCP
-connector's command line (`commandLine` is only an input; returning it is a
-Gateway ask in the roadmap, under *An ask of the gateway*). The **workflow** family, by contrast, is built for
+cannot do is show a registered MCP connector's command line (`commandLine` is
+only an input; returning it is a Gateway ask in the roadmap, under *An ask of
+the gateway*). The **workflow** family, by contrast, is built for
 monitor + run + cancel (`src/workflows/`, above), and authoring
 (`workflowSave` / `workflowDelete`) is built too (see *Workflow authoring*
 below). See [ROADMAP.md](./ROADMAP.md).
