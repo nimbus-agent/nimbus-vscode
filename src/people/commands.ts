@@ -181,6 +181,22 @@ export function createPeopleCommands(deps: PeopleCommandDeps): {
     }
   }
 
+  /** Says why a search failed. True when the person chose Retry. */
+  async function onSearchFailure(e: unknown, client: unknown): Promise<boolean> {
+    if (replaced(client)) return false;
+    const code = jsonRpcErrorCode(e);
+    deps.log.info(`people.search failed (code ${code ?? "none"})`);
+    if (isMethodNotFound(e)) {
+      unsupported();
+      return false;
+    }
+    if (code === -32602) {
+      void deps.error(SEARCH_FAILED);
+      return false;
+    }
+    return (await deps.error(SEARCH_FAILED, RETRY)) === RETRY;
+  }
+
   /**
    * The matches, with Retry; undefined once said why not. The query may be an
    * address and a Gateway message may repeat it, so only the code is logged.
@@ -198,18 +214,7 @@ export function createPeopleCommands(deps: PeopleCommandDeps): {
         );
         return replaced(client) ? undefined : found;
       } catch (e) {
-        if (replaced(client)) return undefined;
-        const code = jsonRpcErrorCode(e);
-        deps.log.info(`people.search failed (code ${code ?? "none"})`);
-        if (isMethodNotFound(e)) {
-          unsupported();
-          return undefined;
-        }
-        if (code === -32602) {
-          void deps.error(SEARCH_FAILED);
-          return undefined;
-        }
-        if ((await deps.error(SEARCH_FAILED, RETRY)) !== RETRY) return undefined;
+        if (!(await onSearchFailure(e, client))) return undefined;
       }
     }
   }

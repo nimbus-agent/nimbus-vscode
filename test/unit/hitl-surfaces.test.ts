@@ -80,6 +80,35 @@ describe("ToastSurface", () => {
       "Nimbus needs your approval: Write the note? · Before: empty · [x] (command:evil)",
     );
   });
+
+  const shownFor = async (prompt: string): Promise<unknown> => {
+    const window = fakeWindow(undefined);
+    await createToastSurface(window)({ requestId: "r1", prompt });
+    return vi.mocked(window.showErrorMessage).mock.calls[0]?.[0];
+  };
+  const LEAD = "Nimbus needs your approval: ";
+
+  test("only space holding a line break becomes a mark, one for the whole run", async () => {
+    for (const [prompt, text] of [
+      ["", ""],
+      [" \n \n ", ""],
+      ["a\nb", "a · b"],
+      ["a \t\r\n\n\u00a0 \n  b", "a · b"],
+      ["a\n\nb\nc", "a · b · c"],
+      ["a    b", "a    b"],
+      // A carriage return or a line separator alone is no line break: it is shown as itself.
+      ["a \r b", "a \\u{d} b"],
+      ["a\u2028b", "a\\u{2028}b"],
+    ] as const) {
+      expect(await shownFor(prompt)).toBe(LEAD + text);
+    }
+  });
+
+  test("a very long run of space, with a break or without, does not stall", async () => {
+    const gap = " ".repeat(100_000);
+    expect(await shownFor(`a${gap}b`)).toBe(`${LEAD}a${gap}b`);
+    expect(await shownFor(`a${gap}\n${gap}b`)).toBe(`${LEAD}a · b`);
+  });
 });
 
 describe("ModalSurface", () => {

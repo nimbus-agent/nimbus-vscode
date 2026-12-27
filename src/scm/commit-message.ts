@@ -64,12 +64,26 @@ export function buildCommitPrompt(input: {
 // is worse than a long one.
 // The gateway may end a reply with notes of its own ("_Note: …_"): each a paragraph on one line,
 // wholly in italics and opening with "Note:". They are about the answer, not part of the message.
-const GATEWAY_NOTE = /\n\s*\n_Note: [^\n]+_$/;
+const NOTE_OPEN = "_Note: ";
 
+function isNoteLine(line: string): boolean {
+  // Longer than the opening and the closing underscore, so the note says something.
+  return line.length > NOTE_OPEN.length + 1 && line.startsWith(NOTE_OPEN) && line.endsWith("_");
+}
+
+// Read from the end by position, not by a pattern: one that seeks the blank line backtracks
+// on a reply with many.
 function dropGatewayNotes(reply: string): string {
   let text = reply.trim();
-  while (GATEWAY_NOTE.test(text)) text = text.replace(GATEWAY_NOTE, "").trimEnd();
-  return text;
+  for (;;) {
+    const lastBreak = text.lastIndexOf("\n");
+    if (lastBreak === -1 || !isNoteLine(text.slice(lastBreak + 1))) return text;
+    const above = text.slice(0, lastBreak);
+    const kept = above.trimEnd();
+    // A blank line: another break in the space that ends what is above.
+    if (!above.slice(kept.length).includes("\n")) return text;
+    text = kept;
+  }
 }
 
 export function sanitizeCommitMessage(reply: string): string {
