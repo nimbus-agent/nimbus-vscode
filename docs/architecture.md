@@ -90,6 +90,8 @@ code paths without a running editor — including, where it is worth it, a
 
 ## Module map
 
+The file-by-file map is [source-map.md](./source-map.md).
+
 | Area | Responsibility |
 | --- | --- |
 | `src/extension.ts` | Composition root: builds the core objects and calls one function per feature in a fixed order; implements the `EditorHost` seam over `vscode`. |
@@ -2146,6 +2148,8 @@ TypeScript **strict**, **no `any`** (use `unknown` for external data). Biome
 `noNonNullAssertion`, and more. Log via the output channel, never `console`.
 
 ## Current surface
+
+Each surface is described in full in [surfaces.md](./surfaces.md).
 
 Implemented: **Ask** (streaming chat panel, with a Stop affordance that cancels
 an in-flight generation, and file / selection / index-item attachments shown as

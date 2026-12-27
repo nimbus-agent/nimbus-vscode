@@ -54,7 +54,8 @@ test setup.
 ## Docs
 
 Deeper reference lives in [`docs/`](./docs/): architecture (including the
-design decisions behind each surface), connectors, development, settings, the
+design decisions behind each surface), what each surface does, the source map,
+connectors, development, settings, the
 release runbook, and the roadmap. Design specs and implementation plans are
 working documents: once their work ships they are deleted, after anything
 durable moves into those docs — git history keeps the originals.
@@ -67,7 +68,7 @@ durable moves into those docs — git history keeps the originals.
 - Logic modules program against the narrow `*Like` interfaces in
   `src/vscode-shim.ts` (aliased to a stub in tests), which keeps them
   unit-testable. The real `vscode` module is imported only by `src/extension.ts`
-  and the ten `real-*.ts` adapters — new `vscode` surface goes in an adapter.
+  and the `real-*.ts` adapters — new `vscode` surface goes in an adapter.
 - TypeScript strict; **no `any`**. Biome enforces the rules in `biome.json`
   (including `noConsole` in `src/` — log via the output channel in `logging.ts`).
 

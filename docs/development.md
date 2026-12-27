@@ -75,7 +75,7 @@ the command palette, or right-click a selection → *Ask About Selection* /
 
 `bun run test:ui` drives a real VS Code (via [ExTester](https://github.com/redhat-developer/vscode-extension-tester)/Selenium) against a fake Gateway
 (`test/ui/fake-gateway.ts`) that records every request, to prove flows against
-actual UI rather than a `vscode` stub. Its eight specs (`test/ui/specs/`) cover
+actual UI rather than a `vscode` stub. Its specs (`test/ui/specs/`) cover
 a harness smoke test, the built-in briefs' modal gate and their no-send paths,
 the context panel (sections, blame, an offer routed through the gate), Ask
 attachments (attach, send, detach), *Show Last Outbound Payload* after a real
@@ -125,7 +125,7 @@ aliased to a stub (`test/unit/vscode-stub.ts`) in
 [`vitest.config.ts`](../vitest.config.ts), so tests exercise the real `src/`
 logic without a running editor — this is the payoff of keeping the logic behind
 the narrow `*Like` interfaces in [`src/vscode-shim.ts`](../src/vscode-shim.ts)
-and confining the real `vscode` import to `src/extension.ts` and the eleven
+and confining the real `vscode` import to `src/extension.ts` and the
 `real-*.ts` adapters. Because the alias applies to every test, an adapter *can*
 be unit-tested too where that is worth it
 (`test/unit/diagnostics-provider.test.ts`, `briefs-real-hover.test.ts`,
