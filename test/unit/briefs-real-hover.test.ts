@@ -10,12 +10,12 @@ import { registerWhyPeekHover } from "../../src/briefs/real-hover.js";
 import { silentLog } from "./helpers/fake-loggers.js";
 import { Hover, languages, MarkdownString } from "./vscode-stub.js";
 
-// real-hover.ts is thin vscode glue, but two of its three lines are load-bearing
-// and neither is expressible in peek-hover.ts (which holds the logic and never
-// sees a vscode type):
+// real-hover.ts is thin vscode glue, but two things in it are load-bearing and
+// neither is expressible in peek-hover.ts (which holds the logic and never sees
+// a vscode type):
 //
-//   * `isTrusted = true` — without it the rendered "Why? →" `command:` link is
-//     inert, and the hover looks like it works right up until it is clicked;
+//   * the trust of each part — the "Why? →" `command:` link is inert without it,
+//     and any other part with it would run commands other people wrote;
 //   * the `undefined` short-circuit — returning a Hover wrapping "undefined"
 //     would paint an empty tooltip over every line of every file.
 
@@ -46,8 +46,11 @@ describe("registerWhyPeekHover", () => {
     expect(languages.lastHoverSelector).toEqual({ scheme: "file" });
   });
 
-  test("a trusted MarkdownString carries the markdown, so the command link works", async () => {
-    const provider = drive(async () => ({ trusted: "**why** [Why? →](command:nimbus.brief.why)" }));
+  const WHY_LINK = "[Why? →](command:nimbus.brief.why)";
+  const ONLY_WHY = { enabledCommands: ["nimbus.brief.why"] };
+
+  test("only the link part is trusted, and only for the Why command", async () => {
+    const provider = drive(async () => ({ facts: "**why**", link: WHY_LINK }));
     const hover = (await provider.provideHover(
       document("/repo/src/a.ts"),
       { line: 41 },
@@ -55,28 +58,29 @@ describe("registerWhyPeekHover", () => {
     )) as Hover;
 
     expect(hover).toBeInstanceOf(Hover);
-    const content = hover.contents as MarkdownString;
-    expect(content).toBeInstanceOf(MarkdownString);
-    expect(content.value).toContain("command:nimbus.brief.why");
-    // The whole reason this glue exists rather than returning a bare string.
-    expect(content.isTrusted).toBe(true);
+    const parts = hover.contents as MarkdownString[];
+    expect(parts.map((p) => p.value)).toEqual(["**why**", WHY_LINK]);
+    expect(parts.map((p) => p.isTrusted)).toEqual([false, ONLY_WHY]);
+    expect(parts.map((p) => p.supportHtml)).toEqual([false, false]);
   });
 
-  test("an untrusted part becomes a second, untrusted MarkdownString", async () => {
+  test("the service line becomes a third, untrusted part", async () => {
     const provider = drive(async () => ({
-      trusted: "**why** [Why? →](command:nimbus.brief.why)",
-      untrusted: "Service: pay",
+      facts: "**why**",
+      link: WHY_LINK,
+      service: "Service: pay",
     }));
     const hover = (await provider.provideHover(
       document("/repo/src/a.ts"),
       { line: 1 },
       undefined,
     )) as Hover;
-    const [first, second] = hover.contents as MarkdownString[];
-    expect(first?.isTrusted).toBe(true);
-    expect(second).toBeInstanceOf(MarkdownString);
-    expect(second?.value).toBe("Service: pay");
-    expect(second?.isTrusted).toBe(false);
+    const parts = hover.contents as MarkdownString[];
+    expect(parts).toHaveLength(3);
+    expect(parts[2]).toBeInstanceOf(MarkdownString);
+    expect(parts[2]?.value).toBe("Service: pay");
+    expect(parts[2]?.isTrusted).toBe(false);
+    expect(parts[2]?.supportHtml).toBe(false);
   });
 
   test("no peek means no hover at all, not an empty one", async () => {
@@ -94,7 +98,7 @@ describe("registerWhyPeekHover", () => {
     const token = { isCancellationRequested: false };
     const provider = drive(async (req) => {
       seen.push(req);
-      return { trusted: "x" };
+      return { facts: "x", link: "y" };
     });
     await provider.provideHover(document("/repo/src/a.ts"), { line: 41 }, token);
     expect(seen[0]).toEqual({
@@ -104,9 +108,8 @@ describe("registerWhyPeekHover", () => {
     });
   });
 
-  // End to end: a hostile catalog value goes through the real controller and the
-  // real adapter. Pins that the escape holds AND that only the first part is trusted.
-  test("a hostile service line never becomes a trusted command link", async () => {
+  /** The real controller and the real adapter, over one hostile reply. */
+  async function partsFor(over: Partial<WhyPeek>, serviceLine?: string): Promise<MarkdownString[]> {
     const hover = createPeekHover({
       peek: async (): Promise<WhyPeek> => ({
         subject: { repoRoot: "/r", filePath: "src/a.ts", lineNo: 4 },
@@ -118,28 +121,66 @@ describe("registerWhyPeekHover", () => {
         pr: null,
         ticket: null,
         hasMore: false,
+        ...over,
       }),
       relativise: (ref) => ref,
       enabled: () => true,
-      serviceLine: () => "Service: [x](command:nimbus.evil)",
+      ...(serviceLine === undefined ? {} : { serviceLine: () => serviceLine }),
       settle: async () => undefined,
       now: () => 0,
       log,
     } satisfies PeekHoverDeps);
     const provider = drive(hover.provide);
     const out = (await provider.provideHover(
-      document("/repo/src/a.ts"),
+      document("src/a.ts"),
       { line: 1 },
       { isCancellationRequested: false },
     )) as Hover;
-    const parts = out.contents as MarkdownString[];
-    expect(parts).toHaveLength(2);
-    const [first, second] = parts;
-    expect(first?.isTrusted).toBe(true);
-    expect(first?.value).not.toContain("nimbus.evil");
-    expect(second?.isTrusted).toBe(false);
+    return out.contents as MarkdownString[];
+  }
+
+  const OWN_LINK = `[Why? →](command:nimbus.brief.why?${encodeURIComponent(
+    JSON.stringify([{ ref: "src/a.ts", line: 1 }]),
+  )})`;
+
+  test("a commit's author and subject can add no link, image or HTML", async () => {
+    const hostile =
+      "[Details](command:workbench.action.terminal.sendSequence?%5B%5D) " +
+      "![i](https://evil.test/p.png) <img src=x>\n`x`";
+    const [facts, link, ...rest] = await partsFor({ author: hostile, commitSubject: hostile });
+    expect(rest).toEqual([]);
+    expect(link?.value).toBe(OWN_LINK);
+    expect(link?.isTrusted).toEqual(ONLY_WHY);
+    expect(facts?.isTrusted).toBe(false);
+    expect(facts?.supportHtml).toBe(false);
+    expect(facts?.value).toContain("\\[Details\\]");
+    expect(facts?.value).not.toMatch(/(?<!\\)\]\(/);
+    expect(facts?.value).not.toMatch(/(?<!\\)!\[/);
+    expect(facts?.value).not.toMatch(/(?<!\\)<img/);
+  });
+
+  test("a PR or ticket address that is not http(s) leaves the label as plain text", async () => {
+    for (const url of ["command:nimbus.evil", "javascript:alert(1)"]) {
+      const [facts, link] = await partsFor({
+        author: null,
+        commitSha: null,
+        committedAt: null,
+        commitSubject: null,
+        pr: { number: 7, title: "t", url },
+        ticket: { key: "NIM-1", title: "t", url },
+      });
+      expect(facts?.value).toBe("PR \\#7 · NIM-1");
+      expect(link?.value).toBe(OWN_LINK);
+    }
+  });
+
+  test("a hostile service line never becomes a trusted command link", async () => {
+    const [facts, link, service] = await partsFor({}, "Service: [x](command:nimbus.evil)");
+    expect(facts?.isTrusted).toBe(false);
+    expect(link?.value).toBe(OWN_LINK);
+    expect(service?.isTrusted).toBe(false);
     // `\\](command:` is escaped text, not a link; an unescaped `](command:` would be.
-    expect(second?.value).not.toMatch(/(?<!\\)\]\(command:/);
-    expect(second?.value).toContain("\\[x\\]");
+    expect(service?.value).not.toMatch(/(?<!\\)\]\(command:/);
+    expect(service?.value).toContain("\\[x\\]");
   });
 });

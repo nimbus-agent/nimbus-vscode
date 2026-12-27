@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 
 import type { Logger } from "../logging.js";
+import { WHY_COMMAND } from "./peek.js";
 import type { PeekHover } from "./peek-hover.js";
 
 // Thin vscode-API glue — mirrors real-lm-tools.ts and real-participant.ts. The
@@ -25,15 +26,19 @@ export function registerWhyPeekHover(opts: { hover: PeekHover; log: Logger }): {
         token,
       });
       if (out === undefined) return undefined;
-      const content = new vscode.MarkdownString(out.trusted);
-      // Required for the `command:` link to be clickable. Safe: every byte of
-      // this string is built by renderPeek from typed Gateway fields — no user
-      // HTML, no untrusted markup.
-      content.isTrusted = true;
-      if (out.untrusted === undefined) return new vscode.Hover(content);
-      // Catalog text: a separate string that is never trusted, so nothing in it
-      // can be a command link.
-      return new vscode.Hover([content, new vscode.MarkdownString(out.untrusted)]);
+      // One MarkdownString has one trust level, so each part is its own.
+      const part = (
+        value: string,
+        isTrusted: false | { readonly enabledCommands: readonly string[] } = false,
+      ): vscode.MarkdownString => {
+        const md = new vscode.MarkdownString(value);
+        md.isTrusted = isTrusted;
+        md.supportHtml = false;
+        return md;
+      };
+      const parts = [part(out.facts), part(out.link, { enabledCommands: [WHY_COMMAND] })];
+      if (out.service !== undefined) parts.push(part(out.service));
+      return new vscode.Hover(parts);
     },
   });
 }

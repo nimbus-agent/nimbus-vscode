@@ -138,7 +138,7 @@ describe("renderProposals", () => {
       }),
     );
     expect(md).toContain("reversible if ask \\*ops\\* at (an address)");
-    expect(md).toContain("deletes \\<data\\>");
+    expect(md).toContain("deletes \\<\u2060data\\>");
   });
 
   it("says a derived proposal is stored only at the terminal", () => {
@@ -173,7 +173,7 @@ describe("renderProposals", () => {
     }));
     const md = read(result({ unavailable: rows }));
     expect(md).toContain("mail \\*me\\* at (an address)");
-    expect(md).toContain("\\<slack\\>");
+    expect(md).toContain("\\<\u2060slack\\>");
     expect(md).not.toContain("a@b.co");
     expect(md).toContain("2 more");
   });

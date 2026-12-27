@@ -340,10 +340,9 @@ describe("the report tabs", () => {
         pr: null,
         ticket: null,
       } as never,
-      { ref: "src/a.ts", line: 1 },
       NOW,
     );
-    expectClean(out, "fix: it");
+    expectClean(out ?? "", "fix: it");
   });
 
   it("the review card and the conversation it opens", () => {

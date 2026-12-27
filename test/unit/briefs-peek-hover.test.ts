@@ -104,16 +104,17 @@ describe("createPeekHover", () => {
     expect(h.settles).toEqual([HOVER_SETTLE_MS]);
   });
 
-  test("renders markdown carrying the Why link on a hit", async () => {
+  test("returns the facts and the Why link apart on a hit", async () => {
     const h = harness();
     const hover = createPeekHover(h.deps);
-    const out = (await hover.provide({ target: TARGET, docKey: "d1", token: live() }))?.trusted;
-    expect(out).toContain("**Robin Hale**");
-    expect(out).toContain("command:nimbus.brief.why?");
+    const out = await hover.provide({ target: TARGET, docKey: "d1", token: live() });
+    expect(out?.facts).toContain("**Robin Hale**");
+    expect(out?.facts).not.toContain("command:");
+    expect(out?.link).toContain("command:nimbus.brief.why?");
   });
 
   // Found in live verification, not here: the conversion used to live inside
-  // `peek`, so the RPC got a relative ref while renderPeek got the raw editor
+  // `peek`, so the RPC got a relative ref while the renderer got the raw editor
   // path — and the rendered "Why? →" link therefore carried the absolute path.
   // Clicking it hands nimbus.brief.why pre-resolved args, which that command
   // trusts over the editor, so the absolute path would have gone to the Gateway.
@@ -127,7 +128,7 @@ describe("createPeekHover", () => {
           docKey: "d1",
           token: live(),
         })
-      )?.trusted ?? "";
+      )?.link ?? "";
 
     expect(h.calls).toEqual([{ ref: "src/a.ts", line: 3 }]);
     expect(out).toContain(
@@ -194,7 +195,7 @@ describe("createPeekHover", () => {
       docKey: "d1",
       token: live(),
     });
-    expect((await newer)?.trusted).toContain("FRESH");
+    expect((await newer)?.facts).toContain("FRESH");
     release?.();
     expect(await older).toBeUndefined();
   });
@@ -250,7 +251,7 @@ describe("createPeekHover", () => {
   });
 
   describe("service line", () => {
-    test("is the untrusted part; trusted is unchanged, and it gets the raw absolute path", async () => {
+    test("is its own part; the others are unchanged, and it gets the raw absolute path", async () => {
       const seen: string[] = [];
       const plain = harness({ relativise: () => "src/a.ts" });
       const withLine = harness({
@@ -272,9 +273,10 @@ describe("createPeekHover", () => {
         token: live(),
       });
       expect(seen).toEqual(["/abs/repo/src/a.ts"]);
-      expect(out?.untrusted).toBe("Service: pay · owners: x");
-      expect(out?.trusted).toBe(before?.trusted);
-      expect(before?.untrusted).toBeUndefined();
+      expect(out?.service).toBe("Service: pay · owners: x");
+      expect(out?.facts).toBe(before?.facts);
+      expect(out?.link).toBe(before?.link);
+      expect(before?.service).toBeUndefined();
     });
 
     test("escapes markdown, so a catalog value cannot become a link", async () => {
@@ -284,9 +286,9 @@ describe("createPeekHover", () => {
         docKey: "d1",
         token: live(),
       });
-      expect(out?.untrusted).toContain("\\[x\\]");
-      expect(out?.untrusted).not.toContain("[x](");
-      expect(out?.trusted).not.toContain("nimbus.evil");
+      expect(out?.service).toContain("\\[x\\]");
+      expect(out?.service).not.toContain("[x](");
+      expect(out?.link).not.toContain("nimbus.evil");
     });
 
     test("is not called when disabled, suppressed, or when peek fails", async () => {
@@ -322,11 +324,11 @@ describe("createPeekHover", () => {
         docKey: "d1",
         token: live(),
       });
-      expect(out?.trusted).toBeDefined();
-      expect(out?.untrusted).toBeUndefined();
+      expect(out?.facts).toBeDefined();
+      expect(out?.service).toBeUndefined();
     });
 
-    test("an undefined line leaves no untrusted part", async () => {
+    test("an undefined line leaves no service part", async () => {
       const h = harness({ serviceLine: () => undefined });
       const out = await createPeekHover(h.deps).provide({
         target: TARGET,
@@ -334,7 +336,7 @@ describe("createPeekHover", () => {
         token: live(),
       });
       expect(out).toBeDefined();
-      expect("untrusted" in (out ?? {})).toBe(false);
+      expect("service" in (out ?? {})).toBe(false);
     });
   });
 });

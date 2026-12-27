@@ -212,7 +212,7 @@ describe("deployCheckMarkdown", () => {
     expect(deployVerdictLine(r(x))).toContain("<b>*x*</b>");
     const md = deployCheckMarkdown("pay", "main", r(x), safe);
     expect(md).not.toContain("<b>");
-    expect(md).toContain("Deploy check: \\<b\\>\\*x\\*\\</b\\> — 1 failing CI run");
+    expect(md).toContain("Deploy check: \\<\u2060b\\>\\*x\\*\\<\u2060/b\\> — 1 failing CI run");
   });
 });
 
