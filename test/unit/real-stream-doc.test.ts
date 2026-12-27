@@ -102,6 +102,54 @@ describe("createStreamDocs", () => {
     docs.dispose();
   });
 
+  test("replace shows the final text at once and drops the refresh that was waiting", async () => {
+    vi.useFakeTimers();
+    const c = capture();
+    const docs = createStreamDocs();
+    const w = docs.writerFor("r.md");
+    await w.open("a");
+    const fired: string[] = [];
+    c.provider().onDidChange(() => fired.push(c.provider().provideTextDocumentContent(uriOf(1))));
+    w.append("b");
+    await w.replace("final");
+    expect(fired).toEqual(["final"]);
+    vi.advanceTimersByTime(500);
+    expect(fired).toEqual(["final"]);
+    docs.dispose();
+  });
+
+  test("flush with nothing new does not refresh the tab", async () => {
+    const c = capture();
+    const docs = createStreamDocs();
+    const w = docs.writerFor("r.md");
+    await w.open("a");
+    const fired = vi.fn();
+    c.provider().onDidChange(fired);
+    await w.flush();
+    expect(fired).not.toHaveBeenCalled();
+    docs.dispose();
+  });
+
+  test("a second open shares the first: one tab, the first text", async () => {
+    const c = capture();
+    const docs = createStreamDocs();
+    const w = docs.writerFor("r.md");
+    await Promise.all([w.open("first"), w.open("second")]);
+    expect(c.shown).toHaveLength(1);
+    expect(c.provider().provideTextDocumentContent(uriOf(1))).toBe("first");
+    docs.dispose();
+  });
+
+  test("keeps the newest 50 replies and forgets the oldest", async () => {
+    const c = capture();
+    const docs = createStreamDocs();
+    for (let i = 1; i <= 51; i += 1) await docs.writerFor("r.md").open(`reply ${i}`);
+    expect(c.provider().provideTextDocumentContent(uriOf(1))).toBe("");
+    expect(c.provider().provideTextDocumentContent(uriOf(2))).toBe("reply 2");
+    expect(c.provider().provideTextDocumentContent(uriOf(51))).toBe("reply 51");
+    docs.dispose();
+  });
+
   test("dispose clears a pending refresh", async () => {
     vi.useFakeTimers();
     const c = capture();
