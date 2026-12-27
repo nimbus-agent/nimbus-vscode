@@ -65,7 +65,7 @@ export async function prepareDraft(
   const repo = repos.find((r) => sameFile(r.rootPath, state.repoRoot));
   // Every range read is against the live HEAD; this pins which one.
   const head = repo?.headCommit();
-  if (repo === undefined || repo.branch() !== state.branch) {
+  if (repo?.branch() !== state.branch) {
     void window.showInformationMessage(CHANGED, {});
     return undefined;
   }

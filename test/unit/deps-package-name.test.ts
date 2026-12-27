@@ -63,6 +63,42 @@ describe("suggestedPackage", () => {
     expect(suggestedPackage(at(7, { fileName: "a.ts", selectionText: "two words" }))).toBe("");
   });
 
+  const entry = (line: string): string =>
+    suggestedPackage(at(1, { lineAt: (i) => (i === 0 ? '"dependencies": {' : line) }));
+
+  test("an entry line may have space and one comma around its end, and nothing else", () => {
+    for (const ok of [
+      '"a":"1"',
+      ' "a" : "" , ',
+      '"a": "1"   ',
+      '"a": "1",\t\r',
+      '"a": "1" \u00a0,',
+    ]) {
+      expect(entry(ok)).toBe("a");
+    }
+    for (const bad of [
+      "",
+      "   ",
+      '"a": "1",,',
+      '"a": "1" , ,',
+      '"a": "1" x',
+      '"a": "1", x',
+      '"a": "1',
+      '"a": 1,',
+      '"": "1"',
+      '"a\\b": "1"',
+    ]) {
+      expect(entry(bad)).toBe("");
+    }
+  });
+
+  test("a very long entry line is read, and a near miss of one is refused without stalling", () => {
+    const gap = " ".repeat(100_000);
+    expect(entry(`${gap}"a"${gap}:${gap}"1"${gap},${gap}`)).toBe("a");
+    expect(entry(`"a": "1"${gap}x`)).toBe("");
+    expect(entry(`"a": "1",${gap}x`)).toBe("");
+  });
+
   test("another JSON file and no editor give nothing", () => {
     expect(suggestedPackage(at(7, { fileName: "/w/my-package.json" }))).toBe("");
     expect(suggestedPackage(undefined)).toBe("");

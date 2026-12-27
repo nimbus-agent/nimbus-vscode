@@ -77,10 +77,9 @@ function timeText(minutes: number | undefined, isRoot: boolean): string | undefi
   if (isRoot) return `it opened first; ${unranked}`;
   if (minutes === undefined) return undefined;
   const n = Math.abs(minutes);
-  const when =
-    n === 0
-      ? "within a minute of"
-      : `${n} ${n === 1 ? "minute" : "minutes"} ${minutes < 0 ? "before" : "after"}`;
+  const unit = n === 1 ? "minute" : "minutes";
+  const side = minutes < 0 ? "before" : "after";
+  const when = n === 0 ? "within a minute of" : `${n} ${unit} ${side}`;
   return `it opened ${when} the root candidate; ${unranked}`;
 }
 
@@ -132,10 +131,15 @@ function memberLines(m: IncidentCascadeMember, records: Records, now: number): s
     code(m.recordId),
   ].filter((p) => p !== "");
   const why = reasonLine(m.reason, m.role === "root");
-  return `- ${head.join(" · ")}${why === "" ? "" : `\\\n  ${why}`}`;
+  // A backslash before the newline is a Markdown line break.
+  const whyLine = why === "" ? "" : `\\\n  ${why}`;
+  return `- ${head.join(" · ")}${whyLine}`;
 }
 
-const moreLine = (n: number, one: string): string => `+${n} more ${n === 1 ? one : `${one}s`}`;
+function moreLine(n: number, one: string): string {
+  const noun = n === 1 ? one : `${one}s`;
+  return `+${n} more ${noun}`;
+}
 
 function groupSection(g: IncidentCascadeGroup, n: number, records: Records, now: number): string {
   const root = g.members.find((m) => m.recordId === g.root);

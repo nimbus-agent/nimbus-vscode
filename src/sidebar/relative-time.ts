@@ -20,7 +20,8 @@ export function formatRelativeTime(now: number, timestamp: number): string {
  */
 export function formatTimeUntil(now: number, timestamp: number): string {
   const deltaSec = Math.ceil((timestamp - now) / 1000);
-  if (!(deltaSec > 0)) return "due now";
+  // NaN, an unreadable instant, is due now too.
+  if (Number.isNaN(deltaSec) || deltaSec <= 0) return "due now";
   if (deltaSec < 60) return `in ${deltaSec}s`;
   const min = Math.floor(deltaSec / 60);
   if (min < 60) return `in ${min}m`;
