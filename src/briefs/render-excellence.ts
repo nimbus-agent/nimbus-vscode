@@ -198,6 +198,23 @@ function lane(heading: string, v: unknown, body: (value: unknown) => string[]): 
   return [...out, ...body(v.value), ""];
 }
 
+/** An older Gateway sends no lane. This view shows no counts, even for a measured one. */
+function securityLane(v: unknown): string[] {
+  if (v === undefined) return [];
+  const out = ["## Security", ""];
+  if (isRec(v) && v.ok === false) {
+    const reason = prose(v.reason);
+    const why = reason === "" ? "no reason given" : reason;
+    return [...out, `Security: withheld on this surface — ${why}.`, ""];
+  }
+  const measured = isRec(v) && v.ok === true;
+  return [
+    ...out,
+    measured ? "Security was measured; this view shows no counts." : NOT_MEASURED,
+    "",
+  ];
+}
+
 function changeLines(value: unknown): string[] {
   if (!isRec(value)) return [NOT_MEASURED];
   const rows = list(value.rows)
@@ -228,6 +245,7 @@ export function renderExcellence(b: ExcellenceBrief): RenderedBrief {
     ...lane("DORA", brief.dora, (v) => doraLines(v, scoped)),
     ...lane("Feature flags", brief.flags, flagLines),
     ...lane("Open incidents", brief.incidents, incidentLines),
+    ...securityLane(brief.security),
   ];
   return renderedTab(out, gapNotes(brief.gaps));
 }

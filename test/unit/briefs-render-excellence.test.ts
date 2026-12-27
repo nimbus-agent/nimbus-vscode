@@ -306,6 +306,46 @@ describe("renderExcellence", () => {
     expect(out).not.toContain("y".repeat(501));
   });
 
+  describe("security", () => {
+    const reason = "security counts are shown only to the owner's local CLI";
+
+    test("an older gateway sends no field, so there is no section", () => {
+      expect(md()).not.toContain("Security");
+    });
+
+    test("a withheld lane says so, with the reason", () => {
+      expect(md({ security: { ok: false, reason } })).toContain(
+        `## Security\n\nSecurity: withheld on this surface — ${reason}.`,
+      );
+    });
+
+    test("a blank or missing reason reads no reason given", () => {
+      for (const security of [{ ok: false, reason: "  " }, { ok: false }]) {
+        expect(md({ security })).toContain("Security: withheld on this surface — no reason given.");
+      }
+    });
+
+    test("markdown in the reason is escaped", () => {
+      const out = md({ security: { ok: false, reason: "*bold* [link](https://example.com)" } });
+      expect(out).toContain("\\*bold\\*");
+      expect(out).not.toContain("[link](https://example.com)");
+    });
+
+    test("a measured lane says so and shows no counts", () => {
+      const row = { id: "pay", kind: "counts", critical: 7, high: 9 };
+      const out = md({ security: { ok: true, value: [row] } });
+      expect(out).toContain("## Security\n\nSecurity was measured; this view shows no counts.");
+      expect(out).not.toContain("7");
+      expect(out).not.toContain("9");
+    });
+
+    test("an odd shape is not measured", () => {
+      expect(md({ security: 5 })).toContain(
+        "## Security\n\nCould not be measured — the Gateway sent no result for this part.",
+      );
+    });
+  });
+
   test("odd shapes do not throw", () => {
     for (const b of [null, 5, "s", [], {}]) {
       expect(() => renderExcellence(b as unknown as ExcellenceBrief)).not.toThrow();

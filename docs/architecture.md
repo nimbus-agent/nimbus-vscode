@@ -3036,6 +3036,10 @@ structured brief, never the Gateway's prose.
 - **Unknown is not zero.** A missing or non-numeric count reads *unknown*; a
   lane that failed reads *could not be measured*, with the data gaps saying why.
   Neither is ever drawn as `0`, which would read as a quiet week.
+- **The security lane is named, not counted.** The Gateway counts open security
+  findings only for its owner's local CLI, so the excellence tab says that part
+  was withheld, with the Gateway's reason. A Gateway that sends no lane gets no
+  section, and a measured lane says only that it was measured.
 - **No e-mail addresses in names or owners.** A name, a display name or an
   owner shaped like an e-mail address is never shown (`src/email-shaped.ts`; a
   person's name falls back to *you*). A review author's name is held to the same
