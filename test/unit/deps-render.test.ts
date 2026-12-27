@@ -173,6 +173,40 @@ describe("renderPackageHistory", () => {
     }
   });
 
+  test("a version may end in punctuation, never in more of a name", () => {
+    const titled = (title: string): string => one({ pr: { number: 1, title, url: null } });
+    for (const kept of [
+      "a@~1.2.3",
+      "a@1.2.3+build.7",
+      "a@1.2.3-rc.1.2...",
+      "a@1.2.3-x-",
+      "a@10.20.30",
+    ]) {
+      expect(titled(kept)).not.toContain("(an address)");
+    }
+    for (const gone of [
+      "ops@1.2.3-rc.1.example",
+      "ops@1.2.3-rc.1a",
+      "ops@1.2.3-rc+x.io",
+      "ops@1.2.3-.io",
+      "ops@1.2.3+",
+      "ops@1.2.3..4a",
+    ]) {
+      expect(titled(gone)).toContain("(an address)");
+    }
+  });
+
+  test("a long near miss of a version is read without stalling", () => {
+    const long = 100_000;
+    for (const title of [
+      `ops@1.2.3-${"a".repeat(long)}+x`,
+      `ops@1.2.3-a${".1".repeat(long)}+x`,
+      `ops@1.2.${"3".repeat(long)}a`,
+    ]) {
+      expect(one({ pr: { number: 1, title, url: null } })).toContain("(an address)");
+    }
+  });
+
   test("an unowned repository, a rootless one and unreadable times", () => {
     expect(one({}, { owningServices: [] })).toContain("No service owns this repository.");
     expect(one({}, { repoUrn: null })).toContain("## `unknown folder`");

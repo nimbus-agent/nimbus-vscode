@@ -109,7 +109,8 @@ function deployNear(r: CostWhyReport, spikeMs: number): Near | undefined {
       return [{ name, environment: plainLine(d.environment, 40), ms, sha: d.sha, rank }];
     }),
   );
-  return near.sort(byCloseness)[0];
+  near.sort(byCloseness);
+  return near[0];
 }
 
 /**
