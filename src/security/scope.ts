@@ -39,11 +39,8 @@ export function scopeLabel(s: ScanScope): string {
 
 /** A window folder as a scope, named by its last path segment. */
 export function folderScope(root: string): ScanScope {
-  const name =
-    root
-      .split(/[\\/]/)
-      .filter((part) => part !== "")
-      .at(-1) ?? root;
+  const segments = root.split(/[\\/]/).filter((part) => part !== "");
+  const name = segments.at(-1) ?? root;
   return { kind: "folder", root, name };
 }
 
