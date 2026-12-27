@@ -80,7 +80,7 @@ describe("approvals render", () => {
     const md = renderDetail(detail({ summary: "[x](command:foo)", note: "<img src=x> *n*" }), NOW);
     expect(md).toContain("\\[x\\](command:foo)");
     expect(md).not.toMatch(/(^|[^\\])\[x\]\(command:foo\)/);
-    expect(md).toContain("\\<img src=x\\> \\*n\\*");
+    expect(md).toContain("\\<\u2060img src=x\\> \\*n\\*");
   });
 
   it("the detail names the label's source", () => {

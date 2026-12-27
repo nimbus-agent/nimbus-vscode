@@ -3,7 +3,7 @@ import type { WhyPeek } from "@nimbus-dev/client";
 import { errMsg, type Logger } from "../logging.js";
 import { escapeInline } from "../markdown-text.js";
 import type { EditorTarget } from "./params.js";
-import { renderPeek } from "./peek.js";
+import { renderPeek, whyLink } from "./peek.js";
 
 // A second-stage guard on top of VS Code's own mouse-rest delay: it filters a
 // cursor sweeping across a file. Below ~100ms it stops filtering anything;
@@ -38,7 +38,7 @@ export interface PeekHoverDeps {
    * The one-line service and owners for the file, from the catalog already held
    * in memory. Given the RAW absolute path, before relativising. Synchronous: it
    * must never make the hover wait on the Gateway. Its text is catalog data, so
-   * it is rendered escaped and in a part that is not trusted.
+   * it is rendered escaped, in its own part that is not trusted.
    */
   serviceLine?(absPath: string): string | undefined;
   /** Injected so tests do not wait in real time. */
@@ -47,10 +47,14 @@ export interface PeekHoverDeps {
   log: Logger;
 }
 
-/** `trusted` carries the command link; `untrusted` is third-party text, already escaped. */
+/**
+ * The hover's parts, in order. `link` is the extension's own command link; `facts`
+ * and `service` quote other people and are already escaped.
+ */
 export interface PeekHoverContent {
-  trusted: string;
-  untrusted?: string;
+  facts: string;
+  link: string;
+  service?: string;
 }
 
 export interface PeekHover {
@@ -96,8 +100,8 @@ export function createPeekHover(deps: PeekHoverDeps): PeekHover {
 
       if (token.isCancellationRequested) return undefined;
       if (seqByDoc.get(docKey) !== mine) return undefined;
-      const trusted = renderPeek(peek, target, deps.now());
-      if (trusted === undefined) return undefined;
+      const facts = renderPeek(peek, deps.now());
+      if (facts === undefined) return undefined;
       let line: string | undefined;
       try {
         line = deps.serviceLine?.(raw.ref);
@@ -106,7 +110,8 @@ export function createPeekHover(deps: PeekHoverDeps): PeekHover {
         deps.log.debug(`hover service line failed: ${errMsg(e)}`);
         line = undefined;
       }
-      return line === undefined ? { trusted } : { trusted, untrusted: escapeInline(line) };
+      const content = { facts, link: whyLink(target) };
+      return line === undefined ? content : { ...content, service: escapeInline(line) };
     },
   };
 }

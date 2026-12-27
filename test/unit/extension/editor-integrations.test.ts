@@ -58,8 +58,9 @@ describe("editor integrations reach the Gateway through extension.ts", () => {
       expect(agentsWhyPeek).toHaveBeenCalledWith({ ref: "src/a.ts", line: 42 });
       expect(hover).toBeInstanceOf(Hover);
       const contents = (hover as Hover).contents;
-      expect(contents).toBeInstanceOf(MarkdownString);
-      const md = (contents as MarkdownString).value;
+      const [facts] = contents as MarkdownString[];
+      expect(facts).toBeInstanceOf(MarkdownString);
+      const md = facts?.value;
       expect(md).toContain("**Ada**");
       expect(md).toContain("fix: clear the retry loop");
     } finally {
