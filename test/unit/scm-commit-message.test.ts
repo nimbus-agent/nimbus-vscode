@@ -92,6 +92,40 @@ describe("sanitizeCommitMessage", () => {
     );
   });
 
+  test("a note counts only as a whole last line after a blank one", () => {
+    for (const reply of [
+      "feat: a\n\n_Note: x_",
+      "feat: a\n \t\r\n_Note: x_",
+      "feat: a\n\n\n\n_Note: x_",
+      "feat: a\n\n_Note: _old_ and\u2028more_",
+      "feat: a\n\n_Note: one_\n\n_Note: two_",
+    ]) {
+      expect(sanitizeCommitMessage(reply)).toBe("feat: a");
+    }
+    for (const kept of [
+      "_Note: x_",
+      "feat: a\n_Note: x_",
+      "feat: a\n\n_Note: _",
+      "feat: a\n\n_Note:x_",
+      "feat: a\n\n_note: x_",
+      "feat: a\n\n _Note: x_",
+      "feat: a\n\n_Note: x_.",
+      "feat: a\n\n_Note: x",
+      "feat: a\n\n_Note: x\ny_",
+      "feat: a\n\n_Note: x_\nmore",
+    ]) {
+      expect(sanitizeCommitMessage(kept)).toBe(kept);
+    }
+  });
+
+  test("a very long run of blank lines, or of notes, does not stall", () => {
+    const blank = "\n".repeat(100_000);
+    const unfinished = `feat: a${blank}_Note: x`;
+    expect(sanitizeCommitMessage(unfinished)).toBe(unfinished);
+    expect(sanitizeCommitMessage(`feat: a${blank}_Note: x_`)).toBe("feat: a");
+    expect(sanitizeCommitMessage(`feat: a${"\n\n_Note: x_".repeat(2_000)}`)).toBe("feat: a");
+  });
+
   test("strips a surrounding code fence", () => {
     expect(sanitizeCommitMessage("```\nfeat: a\n```")).toBe("feat: a");
   });

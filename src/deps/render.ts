@@ -24,8 +24,15 @@ type SafeUrl = (u: string) => string | undefined;
 /** Stands in for an `@` that starts a version; a private-use character, dropped from the input. */
 const VERSION_AT = "\uE000";
 
-/** An `@` before a whole three-part version, so a host such as `1.2.3.example.com` is not one. */
-const VERSION = /@(?=[~^]?v?\d+\.\d+\.\d+(?:[-+][\w-]+(?:\.\d+)*)?(?![\w.+-]*[\w+-]))/g;
+// Each negative lookahead after a repeat refuses a shorter repeat at once: it could never
+// end a version, and trying `ENDS_WHOLE` at every length of a long one takes quadratic time.
+const CORE = String.raw`[~^]?v?\d+\.\d+\.\d+(?!\d)`;
+const PRERELEASE = String.raw`(?:[-+][\w-]+(?![\w-])(?:\.\d+)*(?!\.?\d))?`;
+/** Nothing but punctuation may follow, so a host such as `1.2.3.example.com` is not a version. */
+const ENDS_WHOLE = String.raw`(?![\w.+-]*[\w+-])`;
+
+/** An `@` before a whole three-part version. */
+const VERSION = new RegExp(`@(?=${CORE}${PRERELEASE}${ENDS_WHOLE})`, "g");
 
 /** `redactAddresses`, sparing `react@18.2.0`, which has the shape of an address. */
 function redacted(s: string): string {
@@ -127,12 +134,12 @@ function repoSection(r: DepsAuditRepo, safeUrl: SafeUrl): string[] {
   const owned = r.owningServices.length > 0;
   const out: string[] = [];
   if (r.repoUrn !== null) {
-    out.push(`## ${text(r.repoUrn, 200)}`, "");
     const owners = r.owningServices.map((s) => text(s, 80)).join(", ");
-    out.push(owned ? `Services: ${owners}` : "No service owns this repository.", "");
+    const services = owned ? `Services: ${owners}` : "No service owns this repository.";
+    out.push(`## ${text(r.repoUrn, 200)}`, "", services, "");
   } else {
-    out.push(`## ${code(r.root ?? "unknown folder", 200)}`, "");
-    out.push("A local folder not linked to a repository.", "");
+    const folder = code(r.root ?? "unknown folder", 200);
+    out.push(`## ${folder}`, "", "A local folder not linked to a repository.", "");
   }
   for (const v of r.versions) out.push(...versionLines(v, owned, safeUrl));
   if (r.versionsTotal > r.versions.length) {
@@ -155,7 +162,8 @@ function gapLines(gaps: readonly DepsAuditGap[]): string[] {
   return [...byReason].map(([reason, subjects]) => {
     const shown = [...subjects].slice(0, GAP_SUBJECTS).map((s) => text(s, 200));
     const more = subjects.size > shown.length ? ` and ${subjects.size - shown.length} more` : "";
-    return `- ${text(reason, 300)}${shown.length === 0 ? "" : `: ${shown.join("; ")}${more}`}`;
+    const listed = shown.length === 0 ? "" : `: ${shown.join("; ")}${more}`;
+    return `- ${text(reason, 300)}${listed}`;
   });
 }
 
@@ -171,8 +179,9 @@ function limits(h: DepsAuditHistoryResult): string[] {
 
 export function renderPackageHistory(h: DepsAuditHistoryResult, safeUrl: SafeUrl): string {
   const readAt = iso(h.readAtMs)?.slice(0, 16).replace("T", " ");
+  const asOf = readAt === undefined ? "" : `, read ${readAt} UTC`;
   const out = [
-    `Versions of ${code(h.pkg, 214)}${readAt === undefined ? "" : `, read ${readAt} UTC`}.`,
+    `Versions of ${code(h.pkg, 214)}${asOf}.`,
     "",
     "Built from the local index, without a model: merged dependency-bot pull requests, and the `package.json` files on the branch checked out at each sync.",
     "",
