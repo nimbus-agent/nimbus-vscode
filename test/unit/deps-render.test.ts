@@ -161,7 +161,7 @@ describe("renderPackageHistory", () => {
     expect(md).toContain("(an address)");
     expect(md).not.toMatch(/^# /m);
     expect(md).not.toContain("javascript:");
-    expect(md).toContain("\\<b\\>pay\\</b\\>");
+    expect(md).toContain("\\<\u2060b\\>pay\\<\u2060/b\\>");
   });
 
   test("only an @ before a whole version is spared", () => {

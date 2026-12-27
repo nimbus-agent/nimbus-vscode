@@ -19,7 +19,7 @@ describe("escapeInline", () => {
     expect(escapeInline("a\nb|c")).toBe("a b\\|c");
   });
   it("escapes angle brackets", () => {
-    expect(escapeInline("<img src=x>")).toBe("\\<img src=x\\>");
+    expect(escapeInline("<img src=x>")).toBe("\\<\u2060img src=x\\>");
   });
   it("leaves an underscore inside a word, and escapes one that could start emphasis", () => {
     expect(escapeInline("git_commit and merged_as")).toBe("git_commit and merged_as");
@@ -37,6 +37,22 @@ describe("escapeInline", () => {
     expect(escapeInline("a\u0007b")).toBe("ab");
     expect(escapeInline("a\u0085b")).toBe("ab");
     expect(escapeInline("a\u009fb")).toBe("ab");
+  });
+  it("escapes a tilde, which could open a fence or strike text through, but not a home path's", () => {
+    expect(escapeInline("~~~")).toBe("\\~\\~\\~");
+    expect(escapeInline("a ~~b~~ ~c~")).toBe("a \\~\\~b\\~\\~ \\~c\\~");
+    expect(escapeInline("~/a ~/b~/c")).toBe("~/a ~/b\\~/c");
+  });
+  it("leaves #, _ and * alone inside a bare address, and only there", () => {
+    expect(escapeInline("#a https://x.test/_b*#c #d")).toBe("\\#a https://x.test/_b*#c \\#d");
+  });
+  it("escapes what follows a prefix that makes no address", () => {
+    expect(escapeInline("www.**a** xwww.b**c** https://**d**")).toBe(
+      "www.\\*\\*a\\*\\* xwww.b\\*\\*c\\*\\* https://\\*\\*d\\*\\*",
+    );
+    expect(escapeInline("www.x.test/#a_ https://x.test/~b~")).toBe(
+      "www.x.test/#a_ https://x.test/~b~",
+    );
   });
   it("escapes image syntax", () => {
     expect(escapeInline("![x](y)")).toBe("\\!\\[x\\](y)");

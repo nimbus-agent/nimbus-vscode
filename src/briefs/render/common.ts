@@ -3,7 +3,7 @@
 
 import type { GapNote } from "@nimbus-dev/client";
 import { safeExternalUrl } from "../../branch/safety.js";
-import { escapeInline, oneLine, plainLine } from "../../markdown-text.js";
+import { escapeInline, mdLink, oneLine, plainLine } from "../../markdown-text.js";
 
 // Shared with the chat participant's ops commands so a data gap reads the same
 // wherever a brief is rendered. A thin brief must never read as a confident one.
@@ -106,9 +106,7 @@ export function renderedTab(
 
 /** `title` escaped, and linked only when `url` is http(s). */
 export function titledLink(title: string, url: Parameters<typeof safeExternalUrl>[0]): string {
-  const label = escapeInline(title);
-  const safe = safeExternalUrl(url);
-  return safe === undefined ? label : `[${label}](${safe})`;
+  return mdLink(escapeInline(title), url, safeExternalUrl);
 }
 
 /** "all services", or the one the brief was asked about. */
