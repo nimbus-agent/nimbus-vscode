@@ -23,9 +23,11 @@ export function inlineCode(text: string): string {
 /**
  * Text safe to put outside a fence, on one line: whitespace runs collapse to one
  * space, C0/C1 controls go, every inline Markdown special is backslash-escaped,
- * and so is a leading list marker (`-`, `+`, `N.`, `N)`) or `~`. An underscore between two letters or
- * digits is not special (`git_commit`), and stays readable in a tab that shows the source.
- * A bare address keeps its `#`, `_` and `*`, or the link would hold the backslashes.
+ * and so is a leading list marker (`-`, `+`, `N.`, `N)`). An underscore between two letters or
+ * digits is not special (`git_commit`), and stays readable in a tab that shows the source; so does
+ * the `~` of a home path (`~/x`).
+ * A bare address keeps its `#`, `_` and `*`, or the link would hold the backslashes. What the
+ * renderer does not link is no address here either (`www.**x**`): there they would start emphasis.
  */
 export function escapeInline(text: string): string {
   return (
@@ -35,9 +37,12 @@ export function escapeInline(text: string): string {
       .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
       .trim()
       .replace(/[\\`*[\]<>!#|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, String.raw`\$&`)
-      .replace(/^[-+~]/, String.raw`\$&`)
+      .replace(/(?<=\S)~|~(?!\/)/g, String.raw`\$&`)
+      .replace(/^[-+]/, String.raw`\$&`)
       .replace(/^(\d+)([.)])/, String.raw`$1\$2`)
-      .replace(/(?:(?:https?|ftp):\/\/|www\.)[^\s<]*/gi, (url) => url.replace(/\\([#_*])/g, "$1"))
+      .replace(/(?:(?:https?|ftp):\/\/|(?<![^\s*_~(])www\.)[a-zA-Z\d-][^\s<]*/g, (url) =>
+        url.replace(/\\([#_*~])/g, "$1"),
+      )
       // A bare address takes the backslash before `<` into itself; the word joiner still holds.
       .replaceAll("<", "<\u2060")
   );

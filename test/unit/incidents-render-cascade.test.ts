@@ -160,7 +160,7 @@ describe("cascadeOutcome: an incident's line", () => {
   });
 
   it("an unknown role is text after fixed words; a blank one is not shown", () => {
-    expect(bullet(member({ role: "~~~" }))).toContain("- Role: \\~~~ ·");
+    expect(bullet(member({ role: "~~~" }))).toContain("- Role: \\~\\~\\~ ·");
     expect(bullet(member({ role: "\n" }))).toContain("- In this group ·");
   });
 

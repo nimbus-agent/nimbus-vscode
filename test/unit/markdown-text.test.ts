@@ -38,12 +38,21 @@ describe("escapeInline", () => {
     expect(escapeInline("a\u0085b")).toBe("ab");
     expect(escapeInline("a\u009fb")).toBe("ab");
   });
-  it("escapes a leading tilde, which could open a code fence", () => {
-    expect(escapeInline("~~~")).toBe("\\~~~");
-    expect(escapeInline("a ~/b")).toBe("a ~/b");
+  it("escapes a tilde, which could open a fence or strike text through, but not a home path's", () => {
+    expect(escapeInline("~~~")).toBe("\\~\\~\\~");
+    expect(escapeInline("a ~~b~~ ~c~")).toBe("a \\~\\~b\\~\\~ \\~c\\~");
+    expect(escapeInline("~/a ~/b~/c")).toBe("~/a ~/b\\~/c");
   });
   it("leaves #, _ and * alone inside a bare address, and only there", () => {
     expect(escapeInline("#a https://x.test/_b*#c #d")).toBe("\\#a https://x.test/_b*#c \\#d");
+  });
+  it("escapes what follows a prefix that makes no address", () => {
+    expect(escapeInline("www.**a** xwww.b**c** https://**d**")).toBe(
+      "www.\\*\\*a\\*\\* xwww.b\\*\\*c\\*\\* https://\\*\\*d\\*\\*",
+    );
+    expect(escapeInline("www.x.test/#a_ https://x.test/~b~")).toBe(
+      "www.x.test/#a_ https://x.test/~b~",
+    );
   });
   it("escapes image syntax", () => {
     expect(escapeInline("![x](y)")).toBe("\\!\\[x\\](y)");
