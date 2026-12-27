@@ -1,17 +1,22 @@
 import type { WhyPeek } from "@nimbus-dev/client";
 
+import { safeExternalUrl } from "../branch/safety.js";
+import { escapeInline, inlineCode, mdLink, oneLine } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { EditorTarget } from "./params.js";
 
-// WhyPeek → hover markdown. Pure: the vscode MarkdownString is built in
-// real-hover.ts, which is also where `isTrusted` is set so the command link
-// below is clickable.
+// WhyPeek → hover markdown. Pure: the vscode MarkdownStrings are built in
+// real-hover.ts. The facts quote what other people wrote, so they are escaped and
+// kept apart from the command link, which is the only part that is trusted.
 //
 // whyPeek is NOT a brief: no timeoutMs, no `brief` string, no AgentBriefBase.
 // It is a synchronous git-and-index lookup that never reaches a model, which is
 // what makes it safe to run on every mouse-rest and exempt from the egress gate.
 
 const SHORT_SHA = 7;
+
+/** The one command a link in the hover may run. */
+export const WHY_COMMAND = "nimbus.brief.why";
 
 function shortSha(sha: string): string {
   return sha.slice(0, SHORT_SHA);
@@ -60,42 +65,42 @@ export function peekFields(peek: WhyPeek, now: number): PeekFields | undefined {
 // A vscode command link. Args must be a JSON *array* of the command's
 // parameters, URI-encoded. The line stays 0-based — nimbus.brief.why converts
 // via toOneBased, and pre-converting here would answer about the wrong line.
-function whyLink(target: EditorTarget): string {
-  const args = encodeURIComponent(JSON.stringify([{ ref: target.ref, line: target.line }]));
-  return `[Why? →](command:nimbus.brief.why?${args})`;
+export function whyLink(target: EditorTarget): string {
+  // A lone `)` in a file name would end the link early.
+  const args = encodeURIComponent(JSON.stringify([{ ref: target.ref, line: target.line }]))
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29");
+  return `[Why? →](command:${WHY_COMMAND}?${args})`;
 }
 
-export function renderPeek(peek: WhyPeek, target: EditorTarget, now: number): string | undefined {
-  // Nothing resolved — decline the hover rather than render an empty box. This
-  // is the common case until the repo root is indexed (`nimbus init`).
+/** The label escaped and linked when its address is http(s); nothing for an empty label. */
+function refLink(ref: PeekFields["pr"]): string | undefined {
+  const label = escapeInline(ref?.label ?? "");
+  return label === "" ? undefined : mdLink(label, ref?.url, safeExternalUrl);
+}
+
+/** The blame facts, without the command link. */
+export function renderPeek(peek: WhyPeek, now: number): string | undefined {
   const fields = peekFields(peek, now);
   if (fields === undefined) return undefined;
 
   const head: string[] = [];
-  if (fields.author !== undefined) head.push(`**${fields.author}**`);
+  const author = escapeInline(fields.author ?? "");
+  if (author !== "") head.push(`**${author}**`);
   if (fields.relativeTime !== undefined) head.push(fields.relativeTime);
-  if (fields.shortSha !== undefined) head.push(`\`${fields.shortSha}\``);
+  const sha = oneLine(fields.shortSha ?? "");
+  if (sha !== "") head.push(inlineCode(sha));
 
   const lines: string[] = [];
   if (head.length > 0) lines.push(head.join(" · "));
-  if (fields.commitSubject !== undefined) lines.push(fields.commitSubject);
+  const subject = escapeInline(fields.commitSubject ?? "");
+  if (subject !== "") lines.push(subject);
 
-  const refs: string[] = [];
-  if (fields.pr !== undefined) {
-    refs.push(
-      fields.pr.url === undefined ? fields.pr.label : `[${fields.pr.label}](${fields.pr.url})`,
-    );
-  }
-  if (fields.ticket !== undefined) {
-    refs.push(
-      fields.ticket.url === undefined
-        ? fields.ticket.label
-        : `[${fields.ticket.label}](${fields.ticket.url})`,
-    );
-  }
+  const refs = [refLink(fields.pr), refLink(fields.ticket)].filter((r) => r !== undefined);
   if (refs.length > 0) lines.push(refs.join(" · "));
 
   // subject.repoRoot is an absolute path on this machine; it is never rendered.
-  lines.push(whyLink(target));
-  return lines.join("\n\n");
+  // Nothing to show declines the hover rather than render an empty box. This is
+  // the common case until the repo root is indexed (`nimbus init`).
+  return lines.length === 0 ? undefined : lines.join("\n\n");
 }
