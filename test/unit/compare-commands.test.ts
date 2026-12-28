@@ -183,3 +183,31 @@ describe("compare", () => {
     expect(t.diffs).toEqual([["a ↔ b", "reply a", "reply b"]]);
   });
 });
+describe("compare: stopping, and an error it does not know", () => {
+  const three = {
+    pick: (i: AgentChoice[]) => i.slice(0, 3),
+    buttons: ["Diff Two Answers"],
+  };
+  it.each([
+    ["the first answer", []],
+    ["the second answer", ["a"]],
+  ])("leaving the pick of %s opens no diff; the tab stays", async (_name, picks) => {
+    const t = setup({ ...three, picks });
+    await t.cmds.compare();
+    expect(t.diffs).toEqual([]);
+    expect(t.opened).toHaveLength(1);
+  });
+
+  it("leaves the settings closed when their button is not pressed", async () => {
+    const t = setup({ agents: [] });
+    await t.cmds.compare();
+    expect(t.settings()).toBe(0);
+    expect(t.inputs).toEqual([]);
+  });
+
+  it("hands on an error that is neither a declined preview nor a lost connection", async () => {
+    const t = setup({ fanOut: async () => Promise.reject(new Error("a bug")) });
+    await expect(t.cmds.compare()).rejects.toThrow("a bug");
+    expect(t.opened).toEqual([]);
+  });
+});

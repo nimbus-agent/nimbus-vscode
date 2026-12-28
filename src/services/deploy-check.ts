@@ -5,7 +5,7 @@ import {
   type ServiceView,
 } from "@nimbus-dev/client";
 import { errMsg } from "../logging.js";
-import { escapeInline } from "../markdown-text.js";
+import { escapeInline, mdLink } from "../markdown-text.js";
 import type { CacheDeps } from "./catalog-cache.js";
 
 const DEPLOY_TTL_MS = 2 * 60_000;
@@ -28,31 +28,37 @@ export function isInvalidParams(e: unknown): boolean {
 }
 
 type Entry = { check: DeployCheck; at: number; branch: string };
+type Running = { answer: Promise<DeployCheck>; branch: string };
 
 export function createDeployCheckCache(deps: CacheDeps): DeployCheckCache {
   const done = new Map<string, Entry>();
-  const inflight = new Map<string, Promise<DeployCheck>>();
-  let epoch = 0;
+  const running = new Map<string, Running>();
   const keyOf = (service: string, branch: string): string => JSON.stringify([service, branch]);
 
-  const run = async (key: string, service: string, branch: string): Promise<DeployCheck> => {
+  /** Never rejects. */
+  const ask = async (service: string, branch: string): Promise<DeployCheck> => {
     const client = deps.client();
     if (client === undefined) return { kind: "failed", message: "Gateway not connected" };
-    const mine = epoch;
     try {
       const result = await client.deployPreflight({ service, targetRef: branch });
-      const check: DeployCheck = { kind: "result", result };
-      if (mine === epoch) done.set(key, { check, at: deps.now(), branch });
-      return check;
+      return { kind: "result", result };
     } catch (e) {
-      if (isInvalidParams(e)) {
-        const check: DeployCheck = { kind: "not-configured" };
-        if (mine === epoch) done.set(key, { check, at: deps.now(), branch });
-        return check;
-      }
+      if (isInvalidParams(e)) return { kind: "not-configured" };
       deps.log.debug(`deploy check failed for ${service}: ${errMsg(e)}`);
       return { kind: "failed", message: errMsg(e) };
     }
+  };
+
+  const start = (key: string, service: string, branch: string): Promise<DeployCheck> => {
+    const answer = ask(service, branch).then((check) => {
+      // Dropped by invalidate() or clear() while it ran: it may tell the state from before.
+      if (running.get(key)?.answer !== answer) return check;
+      running.delete(key);
+      if (check.kind !== "failed") done.set(key, { check, at: deps.now(), branch });
+      return check;
+    });
+    running.set(key, { answer, branch });
+    return answer;
   };
 
   return {
@@ -61,27 +67,18 @@ export function createDeployCheckCache(deps: CacheDeps): DeployCheckCache {
       const key = keyOf(service.id, branch);
       const hit = done.get(key);
       if (hit !== undefined && deps.now() - hit.at < DEPLOY_TTL_MS) return hit.check;
-      const pending = inflight.get(key);
-      if (pending !== undefined) return await pending;
-      const p = run(key, service.id, branch);
-      inflight.set(key, p);
-      // Cleanup hangs off the stored promise itself, so no early-return path in
-      // `run` can leave a settled promise behind. `run` never rejects.
-      const mine = epoch;
-      void p.then(() => {
-        if (mine === epoch && inflight.get(key) === p) inflight.delete(key);
-      });
-      return await p;
+      return await (running.get(key)?.answer ?? start(key, service.id, branch));
     },
     invalidate: (branch) => {
-      for (const [k, v] of done) {
-        if (branch === undefined || v.branch === branch) done.delete(k);
+      for (const checks of [done, running]) {
+        for (const [key, check] of checks) {
+          if (branch === undefined || check.branch === branch) checks.delete(key);
+        }
       }
     },
     clear: () => {
-      epoch++;
       done.clear();
-      inflight.clear();
+      running.clear();
     },
   };
 }
@@ -159,9 +156,7 @@ function finding(
   url: string | null,
   safeUrl: (u: string) => string | undefined,
 ): string {
-  const text = escapeInline(title);
-  const safe = url === null ? undefined : safeUrl(url);
-  return safe === undefined ? `- ${text}` : `- [${text}](${safe.replaceAll(")", "%29")})`;
+  return `- ${mdLink(escapeInline(title), url, safeUrl)}`;
 }
 
 /** Untrusted-safe Markdown for the full check; every title is escaped, links only via `safeUrl`. */

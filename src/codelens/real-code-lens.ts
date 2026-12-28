@@ -337,9 +337,9 @@ export async function toggleCodeLensSetting(): Promise<void> {
 
 /**
  * Flips a window-scoped boolean `nimbus.*` setting (default `true`) at the level
- * its value comes from, by the same rule as the lens toggle above.
+ * its value comes from, by the same rule as the lens toggle above. Resolves to
+ * the new value.
  */
-/** Flips a boolean `nimbus.*` setting and resolves to its new value. */
 export async function toggleNimbusBooleanSetting(key: string): Promise<boolean> {
   const config = vscode.workspace.getConfiguration("nimbus");
   const current = config.get<boolean>(key, true);

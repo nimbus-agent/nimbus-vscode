@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createIncidentCommands,
   PICK_PLACEHOLDER,
   RECORD_PROGRESS,
   TIMELINE_PROGRESS,
@@ -225,4 +226,35 @@ describe("the advisory sentence in the tabs", () => {
     await t.cmds.showTimelineVersion(row(OPEN));
     expect(t.opened[0]?.[1]).toBe(renderTimeline({ ...TIMELINE, currentVersion: 2 }, NOW, true));
   });
+});
+describe("the incident list, when it cannot be read or nothing is picked", () => {
+  it("a list that failed because the connection went away says so, with no Retry", async () => {
+    let connected = true;
+    const t = setup({ loads: [{ kind: "failed", message: "socket closed" }] });
+    const cmds = createIncidentCommands({
+      ...t.deps,
+      client: () => (connected ? t.deps.client() : undefined),
+      view: {
+        ...t.deps.view,
+        ensureLoaded: async (o) => {
+          connected = false;
+          return t.deps.view.ensureLoaded(o);
+        },
+      },
+    });
+    await cmds.showRecord();
+    expect(t.messages).toEqual([["info", NOT_CONNECTED, []]]);
+    expect(t.calls).toEqual([]);
+  });
+
+  it.each(["showTimeline", "showTimelineVersion", "showFindings", "showFindingsAll"] as const)(
+    "%s: leaving the pick reads nothing",
+    async (name) => {
+      const t = setup({ last: ROWS, picks: [undefined] });
+      await t.cmds[name]({ id: "no such row" });
+      expect(t.pickCalls).toHaveLength(1);
+      expect(t.calls).toEqual([]);
+      expect(t.opened).toEqual([]);
+    },
+  );
 });

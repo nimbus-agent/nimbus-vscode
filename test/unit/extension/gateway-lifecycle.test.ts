@@ -427,6 +427,36 @@ describe("gateway lifecycle and settings wiring", () => {
     );
   });
 
+  test("a diag read that never answers is skipped after 3 s; the ping's answer still shows", async () => {
+    const never = () => new Promise<never>(() => undefined);
+    const f = makeFixture({
+      cfg: { logLevel: "debug" },
+      openClient: makeFakeClient({
+        diagSnapshot: never,
+        diagGetVersion: never,
+        indexMetrics: never,
+      } as never),
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    vi.useFakeTimers();
+    let run: Promise<void>;
+    try {
+      run = cmd(f, "nimbus.troubleshootConnection")() as Promise<void>;
+      await vi.advanceTimersByTimeAsync(6000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await run;
+    const call = vi.mocked(f.deps.window.showInformationMessage).mock.calls[0];
+    expect(call?.[1]).toEqual({ modal: true });
+    for (const read of ["diagSnapshot", "diagGetVersion", "indexMetrics"]) {
+      expect(
+        f.outputAppendLines.some((l) => l.includes(`${read} took over 3000 ms; skipped`)),
+      ).toBe(true);
+    }
+  });
+
   test("the troubleshooter passes no detail when the Gateway offers no diag reads", async () => {
     const f = makeFixture({});
     activateWithDeps(f.ctx, f.deps);

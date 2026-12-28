@@ -1,7 +1,7 @@
 import type { FlagDetail, FlagView } from "@nimbus-dev/client";
 import type { CancellationLike } from "../briefs/peek-hover.js";
 import { errMsg, type Logger } from "../logging.js";
-import { escapeInline } from "../markdown-text.js";
+import { escapeInline, mdLink } from "../markdown-text.js";
 import { formatAge } from "../sidebar/relative-time.js";
 import type { FlagsCache } from "./flags-cache.js";
 
@@ -61,8 +61,9 @@ export function renderFlag(
     lines.push(`Environments: ${view.environments.map(escapeInline).join(", ")}`);
   }
   if (view.updatedAt !== null) lines.push(`Last changed: ${formatAge(now - view.updatedAt)}`);
-  const safe = view.url === null ? undefined : safeUrl(view.url);
-  if (safe !== undefined) lines.push(`[Open in ${provider}](${safe.replaceAll(")", "%29")})`);
+  const label = `Open in ${provider}`;
+  const link = mdLink(label, view.url, safeUrl);
+  if (link !== label) lines.push(link);
   return lines.join("\n\n");
 }
 

@@ -331,3 +331,54 @@ describe("review fixes", () => {
     expect(t.messages.map((m) => m[1])).toEqual([SHARE_TEXT.answerFailed]);
   });
 });
+describe("stopping before anything is sent", () => {
+  it.each<[string, Opts]>([
+    ["what to share", { picks: [undefined] }],
+    ["where it goes", { picks: ["Transcript", undefined] }],
+    ["the file", { picks: ["Transcript", "Save to a file…"], save: undefined }],
+    ["when it expires", { picks: ["Transcript", "Keep it in Nimbus only", undefined] }],
+  ])("leaving the question about %s sends nothing, and the next run may start", async (_q, o) => {
+    const t = setup(o);
+    await t.cmds.shareSession(row);
+    expect(t.creates).toEqual([]);
+    expect(t.messages).toEqual([]);
+    t.deps.saveDialog = async () => ({ scheme: "file", fsPath: PATH });
+    const { run } = await start(t);
+    t.settle({ status: "rejected" });
+    await run;
+  });
+
+  it("leaving the session pick sends nothing", async () => {
+    const t = setup();
+    t.deps.pickSession = async () => undefined;
+    await t.cmds.shareSession();
+    expect(t.events).toEqual(["sessionList"]);
+    expect(t.pickPlaceholders).toEqual([]);
+    expect(t.creates).toEqual([]);
+  });
+
+  it("not connected says so, and asks nothing", async () => {
+    const t = setup();
+    t.replaceClient(undefined);
+    await t.cmds.shareSession(row);
+    expect(t.messages).toEqual([["info", "Nimbus: not connected to the Gateway.", []]]);
+    expect(t.pickPlaceholders).toEqual([]);
+  });
+});
+
+describe("a consent question that cannot be shown", () => {
+  it("answers nothing, so the Gateway decides, and logs no text of the error", async () => {
+    const t = setup();
+    t.deps.confirm = () => Promise.reject(new Error(SENTINEL));
+    const { run } = await start(t);
+    t.emit(request());
+    await vi.waitFor(() =>
+      expect(t.logs.some((l) => l.includes("the consent prompt failed"))).toBe(true),
+    );
+    expect(t.answers).toEqual([]);
+    t.settle({ status: "rejected" });
+    await run;
+    expect(t.messages.map((m) => m[1])).toEqual([SHARE_TEXT.rejected]);
+    expect(t.logs.join("\n")).not.toContain(SENTINEL);
+  });
+});

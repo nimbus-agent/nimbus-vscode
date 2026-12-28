@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { IncidentDebtParams, IncidentDebtResult } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
-import { DEBT_TITLE, renderDebt } from "../../src/incidents/debt.js";
+import { DEBT_METHOD, DEBT_TITLE, renderDebt } from "../../src/incidents/debt.js";
 import {
   createDebtCommand,
   DEBT_EMPTY,
@@ -54,6 +54,7 @@ function setup(
   const answers = [...(o.answers ?? [RESULT])];
   const sent: Array<[IncidentDebtParams | undefined, unknown]> = [];
   let connected = true;
+  let goneOnceSent = false;
   const missing = new Set<string>();
   const jumped: Array<[string, string]> = [];
   let openError: Error | undefined;
@@ -62,6 +63,7 @@ function setup(
   const client: DebtClientLike = {
     incidentDebt: async (p, opts) => {
       sent.push([p, opts]);
+      if (goneOnceSent) connected = false;
       const a = answers.shift() ?? RESULT;
       if (a instanceof Error) throw a;
       return a;
@@ -104,6 +106,9 @@ function setup(
     },
     disconnect: () => {
       connected = false;
+    },
+    disconnectOnceSent: () => {
+      goneOnceSent = true;
     },
   };
 }
@@ -244,5 +249,24 @@ describe("Go to Incident Debt Symbol…", () => {
     await t.cmd.goTo();
     expect(t.messages.at(-1)?.[0]).toBe("error");
     expect(JSON.stringify([t.messages, t.logs])).not.toContain("work");
+  });
+});
+describe("a connection that goes away while incident debt is worked out", () => {
+  it("says so, offers no Retry and remembers no refusal", async () => {
+    const t = setup({
+      answers: [Object.assign(new Error("Method not found"), { code: -32601 })],
+      buttons: ["Retry"],
+    });
+    t.disconnectOnceSent();
+    await t.cmd.show();
+    expect(t.sent).toHaveLength(1);
+    expect(t.messages).toEqual([
+      [
+        "warn",
+        "The Gateway connection changed while incident debt was being worked out. Try again.",
+        [],
+      ],
+    ]);
+    expect(t.latch.get(DEBT_METHOD)).toBeUndefined();
   });
 });

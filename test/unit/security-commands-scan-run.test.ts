@@ -261,18 +261,32 @@ describe("scan: errors", () => {
     expect(t.open).not.toHaveBeenCalled();
   });
 
-  test("the connection closing says so", async () => {
-    const t = make();
-    t.setDone(Promise.reject(new Error("IPC connection closed")));
-    await createSecretScan(t.deps).scan();
-    expect(t.error).toHaveBeenCalledWith("The connection to the Gateway closed during the scan.");
-  });
+  test.each(["IPC connection closed", "IPC write failed: transport not connected"])(
+    "%s says that the connection closed",
+    async (message) => {
+      const t = make();
+      t.setDone(Promise.reject(new Error(message)));
+      await createSecretScan(t.deps).scan();
+      expect(t.error).toHaveBeenCalledWith("The connection to the Gateway closed during the scan.");
+    },
+  );
 
-  test("a SecurityScanError says The scan failed: <message>", async () => {
+  test.each([
+    ["a SecurityScanError", new SecurityScanError("j1", -32000, "disk\nfull")],
+    ["any other error", new Error("disk\nfull")],
+  ])("%s says The scan failed: <message>", async (_name, error) => {
     const t = make();
-    t.setDone(Promise.reject(new SecurityScanError("j1", -32000, "disk\nfull")));
+    t.setDone(Promise.reject(error));
     await createSecretScan(t.deps).scan();
     expect(t.error).toHaveBeenCalledWith("The scan failed: disk full");
+  });
+
+  test("a report that cannot be opened is logged; the scan still says what it found", async () => {
+    const t = make();
+    t.open.mockRejectedValueOnce(new Error("no\ntab"));
+    await createSecretScan(t.deps).scan();
+    expect(allMessages(t.log)).toContain("secret scan: opening the tab failed: no tab");
+    expect(allMessages(t.info).at(-1)).toBe("Secret scan of code (filesystem): 1 likely secret.");
   });
 });
 

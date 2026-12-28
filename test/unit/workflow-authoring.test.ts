@@ -45,6 +45,9 @@ describe("parseWorkflowDoc", () => {
     expect(fail(doc({ steps: [{ prompt: "x" }] }))).toMatch(/step 1.*run/i);
     expect(fail(doc({ steps: [{ run: "a" }, { kind: "run" }] }))).toMatch(/step 2.*run/i);
     expect(fail(doc({ steps: [{ kind: "run", run: "" }] }))).toMatch(/step 1.*run/i);
+    expect(fail(doc({ steps: [{ run: "a" }, { kind: 5 }] }))).toBe(
+      "Step 2 has a kind that is not text.",
+    );
   });
 
   it("leaves other kinds to the Gateway; trims the name; an absent description is undefined", () => {

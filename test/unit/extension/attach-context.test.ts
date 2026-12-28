@@ -2,10 +2,10 @@
 
 import { describe, expect, test, vi } from "vitest";
 import { activateWithDeps } from "../../../src/extension.js";
-import { cmd, makeFixture, waitForConnect } from "./activation-fixture.js";
+import { cmd, makeFixture, teardown, waitForConnect } from "./activation-fixture.js";
 import { lastAttachments } from "./attachment-messages.js";
 import { doneAskStream } from "./fake-ask-stream.js";
-import { type ClientLike, makeFakeClient } from "./fake-gateway-client.js";
+import { type ClientLike, connectsOnce, makeFakeClient } from "./fake-gateway-client.js";
 
 describe("activateWithDeps", () => {
   test("nimbus.attachContext excludes node_modules and primes+attaches the chosen file", async () => {
@@ -109,6 +109,50 @@ describe("activateWithDeps", () => {
     expect(items.some((i) => i.label === "$(file) src/a.ts")).toBe(true);
     const status = items.find((i) => i.pickKind === "status");
     expect(status?.label).toContain("Index unavailable");
+  });
+
+  test("nimbus.attachContext after the Gateway dropped: files only, and a row that says why", async () => {
+    const f = makeFixture({
+      workspaceFolders: [{ uri: { fsPath: "/home/dev/proj" } }],
+      findFilesResult: [{ fsPath: "/home/dev/proj/src/a.ts" }],
+      openClient: connectsOnce(makeFakeClient()),
+      quickPickAnswers: [undefined],
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.newConversation")(); // the panel exists...
+    await cmd(f, "nimbus.reconnect")(); // ...and then the Gateway goes
+    await cmd(f, "nimbus.attachContext")();
+
+    const items = vi.mocked(f.deps.window.showQuickPick).mock.calls[0]?.[0];
+    expect(items?.map((i) => [i.label, i.description])).toEqual([
+      ["$(file) src/a.ts", undefined],
+      [
+        "$(warning) Index unavailable",
+        "Nimbus is not connected to the Gateway — showing files only",
+      ],
+    ]);
+    teardown(f);
+  });
+
+  test("nimbus.attachContext refuses a picked file that a link leads out of the workspace", async () => {
+    const link = "/home/dev/proj/notes.md";
+    const f = makeFixture({
+      workspaceFolders: [{ uri: { fsPath: "/home/dev/proj" } }],
+      findFilesResult: [{ fsPath: link }],
+      realpaths: { [link]: "/home/dev/elsewhere/notes.md" },
+      openClient: makeFakeClient({ searchRanked: async () => [] } as never),
+      quickPickAnswers: [
+        { label: "$(file) notes.md", pickKind: "file", path: "notes.md", fsPath: link },
+      ],
+    });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.attachContext")();
+    expect(f.warnMessages).toEqual([
+      'Nimbus: "notes.md" resolves outside the workspace folder and was not attached.',
+    ]);
+    expect(lastAttachments(f)).toBeUndefined();
   });
 
   // Selecting the status row must be a no-op — it exists to explain absence,
