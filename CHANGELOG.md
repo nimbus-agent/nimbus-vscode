@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.8](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.7...v0.39.8) (2026-12-28)
+
+
+### Bug Fixes
+
+* ask deploy checks again after a sync, and keep links with a parenthesis whole ([#297](https://github.com/nimbus-agent/nimbus-vscode/issues/297)) ([49c6c4b](https://github.com/nimbus-agent/nimbus-vscode/commit/49c6c4b8d833c75f1ee3d05b1d18c320e2d17d2b))
+
 ## [0.39.7](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.6...v0.39.7) (2026-12-28)
 
 
