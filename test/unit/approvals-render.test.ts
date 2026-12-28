@@ -121,6 +121,8 @@ describe("approvals render", () => {
     expect(t.startsWith("Approval — ")).toBe(true);
     expect(t.endsWith(".md")).toBe(true);
     expect(detailTitle(detail({ label: "///" }))).toBe("Approval — proposal.md");
+    // Nothing to see in the label: the action names the page.
+    expect(detailTitle(detail({ label: "\u200D" }))).toBe("Approval — github.comment.md");
   });
 
   it("pick rows say where the label came from", () => {

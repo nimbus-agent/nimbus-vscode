@@ -7,15 +7,16 @@
  *
  * - tab and line feed;
  * - the format characters that are visible signs themselves (Arabic and Syriac number and verse marks);
- * - one joiner (U+200C, U+200D) between characters outside ASCII, as in Persian and Hindi words and
- *   joined emoji. Beside an ASCII character, or in a row, a joiner only hides something.
+ * - one joiner (U+200C, U+200D) between two visible characters outside ASCII, as in Persian and Hindi
+ *   words and joined emoji. Anywhere else a joiner only hides something.
  */
-const UNSAFE = String.raw`(?![\t\n\u0600-\u0605\u06DD\u070F\u08E2]|(?<![!-~\u200C\u200D])[\u200C\u200D](?![!-~\u200C\u200D]))[\p{Cc}\p{Cf}]`;
+const JOINED = String.raw`[^\p{ASCII}\p{White_Space}\p{Cc}\p{Cf}]`;
+const UNSAFE = String.raw`(?![\t\n\u0600-\u0605\u06DD\u070F\u08E2]|(?<=${JOINED})[\u200C\u200D](?=${JOINED}))[\p{Cc}\p{Cf}]`;
 const UNSAFE_CHARS = new RegExp(UNSAFE, "gu");
 /** Not the word joiner after `<` and `!`: `escapeInline` and `previewSafe` put it there themselves. */
 const UNSAFE_RUNS = new RegExp(String.raw`(?:(?!(?<=[<!])\u2060)${UNSAFE})+`, "gu");
 const UNSAFE_OR_BREAK_RUNS = new RegExp(String.raw`(?:${UNSAFE}|[\t\n\p{Zl}\p{Zp}])+`, "gu");
-const UNSAFE_IN_JSON = new RegExp(String.raw`${UNSAFE}|[\p{Zl}\p{Zp}]`, "gu");
+const UNSAFE_OR_SEPARATOR = new RegExp(String.raw`${UNSAFE}|[\p{Zl}\p{Zp}]`, "gu");
 
 /**
  * `text` with every run of `UNSAFE` characters (a bidi override among them) as one space, so it reads
@@ -26,16 +27,21 @@ export function stripControls(text: string): string {
 }
 
 /**
- * `value` as indented JSON with each `UNSAFE` character written as a `\uXXXX` escape: a record that
- * must stay exact, and still reads as it is.
+ * `text` with each `UNSAFE` character written out as a `\uXXXX` escape. For a question a person has
+ * to answer: what hides in it must show. Tabs and line breaks stay.
  */
-export function jsonText(value: unknown): string {
-  return JSON.stringify(value, null, 2).replace(UNSAFE_IN_JSON, (c) =>
+export function showControls(text: string): string {
+  return text.replaceAll("\r\n", "\n").replace(UNSAFE_OR_SEPARATOR, (c) =>
     c
       .split("")
       .map((unit) => String.raw`\u${(unit.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`)
       .join(""),
   );
+}
+
+/** `value` as indented JSON, through `showControls`: the record stays exact, and reads as it is. */
+export function jsonText(value: unknown): string {
+  return showControls(JSON.stringify(value, null, 2) ?? "null");
 }
 
 /** Third-party text as a code block: stripped, in a fence that no backtick run inside it closes. */

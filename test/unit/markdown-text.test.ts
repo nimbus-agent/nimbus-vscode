@@ -194,5 +194,6 @@ describe("safeTitlePart", () => {
   });
   it("is empty when nothing is left", () => {
     expect(safeTitlePart("#?")).toBe("");
+    expect(safeTitlePart("\u200D")).toBe("");
   });
 });

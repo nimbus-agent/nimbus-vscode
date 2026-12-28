@@ -5,6 +5,7 @@ import {
   escapeInline,
   fenced,
   inlineCode,
+  jsonText,
   plainLine,
   safeTitlePart,
   stripLineControls,
@@ -41,7 +42,7 @@ function cutBlock(body: string, lang = ""): string[] {
 }
 
 function jsonFenced(v: unknown): string[] {
-  return cutBlock(JSON.stringify(redactJson(v), null, 2) ?? "null", "json");
+  return cutBlock(jsonText(redactJson(v)), "json");
 }
 
 function titled(prefix: string, part: string, fallback: string): string {

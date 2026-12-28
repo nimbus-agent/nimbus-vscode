@@ -113,6 +113,16 @@ describe("renderHitlCard", () => {
     const withoutDetails = renderHitlCard({ requestId: "r", prompt: "p" });
     expect(withoutDetails).not.toContain("hitl-details");
   });
+  test("shows a character that hides or reorders text as an escape", () => {
+    const html = renderHitlCard({
+      requestId: "r",
+      prompt: "Send to\u202E moc.live?",
+      details: { to: "ops\u200B" },
+    });
+    expect(html).toContain(String.raw`Send to\u202e moc.live?`);
+    expect(html).toContain(String.raw`ops\u200b`);
+    expect(html).not.toMatch(/[\u202E\u200B]/);
+  });
 });
 
 describe("renderSubTaskRow", () => {

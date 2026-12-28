@@ -25,6 +25,7 @@ import {
   jsonText,
   oneLine,
   previewSafe,
+  showControls,
   stripControls,
 } from "../../src/markdown-text.js";
 import { renderMemory } from "../../src/memory/render.js";
@@ -106,6 +107,10 @@ describe("the shared helpers", () => {
     ["a joiner in an ASCII word", "pay\u200Dpal", "pay pal"],
     ["a joiner beside an ASCII character", "\u0645\u200C/etc", "\u0645 /etc"],
     ["joiners in a row", "\u0645\u200C\u200C\u200C\u0645", "\u0645 \u0645"],
+    ["a joiner alone", "\u200D", " "],
+    ["a joiner at the end of a word", "\u0645\u200C", "\u0645 "],
+    ["a joiner between spaces", "\u0645 \u200C \u0645", "\u0645   \u0645"],
+    ["a joiner beside a character that goes", "\u0645\u200C\u202E\u0645", "\u0645 \u0645"],
     ["tag characters", "\u{1F3F4}\u{E0067}\u{E0062}x", "\u{1F3F4} x"],
     ["direction marks, which can swap two numbers", "\u200F2 \u2192 10\u200F", " 2 \u2192 10 "],
     ["a soft hyphen", "co\u00ADoperate", "co operate"],
@@ -120,6 +125,13 @@ describe("the shared helpers", () => {
     expect(out).toContain(String.raw`"tag\udb40\udc67"`);
     expect(out).toContain(String.raw`"line\u2028end"`);
     expect(JSON.parse(out)).toEqual(value);
+  });
+
+  it("a question shows each such character as an escape, and keeps its lines", () => {
+    expect(showControls(`${dirty("Send it?")}\r\n\tto: ops\u2028now\r`)).toBe(
+      String.raw`Send it?\u202e\u0085${"\n\t"}to: ops\u2028now\u000d`,
+    );
+    expect(showControls("\u{1F469}\u200D\u{1F4BB} ok")).toBe("\u{1F469}\u200D\u{1F4BB} ok");
   });
 
   it("the inline escaper and the code span drop them", () => {
@@ -245,7 +257,8 @@ describe("the report tabs", () => {
       prompt: dirty("Send it?"),
       details: { to: dirty("ops") },
     });
-    expectClean(out, "Send it?");
+    expectClean(out, String.raw`Send it?\u202e\u0085`);
+    expect(out).toContain(String.raw`"to": "ops\u202e\u0085"`);
   });
 
   it("agent comparison", () => {

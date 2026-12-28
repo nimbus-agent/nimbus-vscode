@@ -5,7 +5,7 @@ import type {
 } from "@nimbus-dev/client";
 import { redactAddresses } from "../email-shaped.js";
 import { redactJson } from "../extensions/render.js";
-import { fenced, proseLine, stripLineControls } from "../markdown-text.js";
+import { fenced, jsonText, proseLine, stripLineControls } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { isRecordId } from "./remediate.js";
 
@@ -36,8 +36,7 @@ function text(s: string): string {
 }
 
 function inputBlock(input: unknown): string {
-  const json = JSON.stringify(redactJson(input), null, 2) ?? "null";
-  return fenced(stripLineControls(json, INPUT_MAX), "json");
+  return fenced(stripLineControls(jsonText(redactJson(input)), INPUT_MAX), "json");
 }
 
 function headline(p: IncidentProposal | IncidentDerivedProposal): string {

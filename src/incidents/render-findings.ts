@@ -5,6 +5,7 @@ import type { IncidentFindingsResult, IncidentRadarFinding } from "@nimbus-dev/c
 import {
   fenced,
   inlineCode,
+  jsonText,
   oneLine,
   plainLine,
   proseLine,
@@ -52,13 +53,12 @@ function stamp(v: unknown): number {
 }
 
 function detailJson(detail: unknown): string {
-  let json: string | undefined;
+  if (detail === undefined) return "(no detail)";
   try {
-    json = JSON.stringify(detail, null, 2);
+    return stripLineControls(jsonText(detail), DETAIL_MAX);
   } catch {
-    json = undefined;
+    return "(no detail)";
   }
-  return stripLineControls(json ?? "(no detail)", DETAIL_MAX);
 }
 
 function isCleared(f: IncidentRadarFinding): boolean {

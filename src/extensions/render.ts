@@ -9,6 +9,7 @@ import {
   escapeInline,
   fenced,
   inlineCode,
+  jsonText,
   mdLink,
   plainLine,
   proseLine,
@@ -64,7 +65,7 @@ export function redactJson(v: unknown, depth = 0): unknown {
 function jsonBlock(v: Record<string, unknown> | undefined, absent: string): string[] {
   if (v === undefined) return [absent];
   if (Object.keys(v).length === 0) return ["(empty)"];
-  const body = stripLineControls(JSON.stringify(redactJson(v), null, 2), JSON_MAX);
+  const body = stripLineControls(jsonText(redactJson(v)), JSON_MAX);
   return [fenced(body, "json")];
 }
 

@@ -1,6 +1,6 @@
 import type { ToolCallLogEntry } from "@nimbus-dev/client";
 
-import { clampText, escapeInline, fenced, inlineCode } from "../markdown-text.js";
+import { clampText, escapeInline, fenced, inlineCode, jsonText } from "../markdown-text.js";
 import { shortId } from "../sidebar/sessions.js";
 import { formatLocalTime, PAGING_STOPPED_EARLY } from "./approvals.js";
 
@@ -137,7 +137,7 @@ function paramsBlock(params: unknown): string[] {
   if (isTruncatedSentinel(params))
     return ["the Gateway kept no parameters for this call (too large)"];
   if (params === null || params === undefined) return ["no parameters recorded"];
-  const pretty = JSON.stringify(params, null, 2) ?? "null";
+  const pretty = jsonText(params);
   const clamped = clampText(pretty, PARAMS_MAX);
   const out = [fenced(clamped.text, "json")];
   if (clamped.clamped) out.push(clampNote(pretty.length, PARAMS_MAX));

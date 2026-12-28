@@ -863,11 +863,11 @@ to be copied, is opened with `"source"`, which the opener never changes or rende
 Text from another service can carry bidirectional and control characters that change
 how a line reads. `stripControls` (`src/markdown-text.ts`) turns each run into one
 space. It keeps tabs, line breaks, visible Arabic and Syriac signs, and a joiner
-between two characters outside ASCII, which Persian and Hindi words and joined emoji
-need. Renderers fence such text with `fenced`, which strips it first, and `previewSafe`
-strips every rendered report once more. The JSON tabs of an audit or egress entry
-(`jsonText`) write these characters as `\uXXXX` escapes, so the record stays exact.
-Code that a diff or a suggested fix writes back into a file is left exact.
+between two visible characters outside ASCII, which Persian and Hindi words and joined
+emoji need. Renderers fence such text with `fenced`, which strips it first, and
+`previewSafe` strips every rendered report once more. JSON (`jsonText`) and the question
+of an approval request (`showControls`) write these characters as `\uXXXX` escapes
+instead: a record stays exact, and what hides in a question shows. Code that a diff or a suggested fix writes back into a file is left exact.
 
 The text of a report lives in memory only. After a window reload VS Code brings
 the tabs back without it, so `closeLostReports` (`src/activation/lost-reports.ts`)

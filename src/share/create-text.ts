@@ -4,6 +4,7 @@ import { redactJson } from "../extensions/render.js";
 import {
   clampText,
   fenced,
+  jsonText,
   plainLine,
   safeTitlePart,
   splitStrippedLines,
@@ -147,8 +148,7 @@ export function modalDetail(req: ShareApprovalRequest, expiryLabel: string): str
 
 /** The whole preview as fenced JSON, e-mail-shaped leaves replaced, cut at 200,000 characters. */
 export function fullPreviewMarkdown(preview: unknown): string {
-  const json = JSON.stringify(redactJson(preview), null, 2) ?? "null";
-  const { text, clamped } = clampText(json, FULL_MAX);
+  const { text, clamped } = clampText(jsonText(redactJson(preview)), FULL_MAX);
   const body = clamped ? `${text}\n… (cut)` : text;
   return `${fenced(body, "json")}\n`;
 }
