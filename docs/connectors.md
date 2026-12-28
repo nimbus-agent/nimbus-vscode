@@ -194,6 +194,7 @@ mean *denied* rather than *broken* — the entire reason
 | **rejects** on denial | reindex at `depth: "full"` | `denied`, distinguished from a genuine error by inspecting the rejection message |
 | rejects | any of them, on a real fault | `failed` |
 | rejects with an IPC timeout | the three gated calls **only** | `unreachable` — see *Consent that never arrives* |
+| rejects with an IPC timeout | a browser sign-in (`auth` with no fields) | `signing-in` — the Gateway allows 5 minutes, longer than the request |
 | the user cancels the wait | the three gated calls **only** | `abandoned` |
 
 `denied` is worded as a decision, never as a breakage — *"Removing github was
@@ -221,50 +222,24 @@ it hadn't.
 
 The progress notification **is** cancellable, which is a different thing from a
 timeout. Cancelling abandons the *wait*, not the request: there is no cancel
-RPC, so the Gateway's consent request stays open and the change still applies
-if it is answered elsewhere. The `abandoned` wording says exactly that instead
-of implying the action was called off.
+RPC, so the approval prompt in this window stays open and an approved change
+still applies. The Gateway takes the answer from this connection only, and
+refuses an unanswered prompt after 2 minutes. The `abandoned` wording says the
+request is not cancelled instead of implying the action was called off.
 
 ### Consent that never arrives
 
-Against **Gateway 7.1.0 with `@nimbus-dev/client` 0.17.0, the consent request
-never reaches the editor at all**, so none of the three gated calls can be
-approved or denied from VS Code. Client 0.18.0, the pin when this was written, did not
-change this: its `subscribeHitl` still registered on `agent.hitlBatch`. Client
-0.19.0 and later also listen to `consent.request`, and the extension now pins
-a later one, so the request does reach the editor.
-Established on the wire during the F5 pass of 2026-09-01:
+The request timeout (135 s) is longer than the Gateway's approval prompt
+(120 s), so an unanswered prompt comes back as the Gateway's own refusal. A
+timeout on a gated call therefore means that the Gateway did not answer at all,
+or that an approved change is still running. `fromThrownGated` maps it to
+`unreachable`, says so, and asks the user to look at the Connectors view before
+trying again. This is deliberately kept **out of `fromThrown`**: the other calls
+ask for no approval. A genuine denial is still checked first, because an expired
+consent request arrives with "timed out" in its text and that *is* an answer.
 
-- The Gateway emits the consent request as a `consent.request` notification.
-- The client's `subscribeHitl` registers its handler on `agent.hitlBatch`.
-- `agent.hitlBatch` does not appear **anywhere** in the Gateway 7.1.0 binary;
-  `consent.request` appears four times.
-
-The payload shape is otherwise exactly what `subscribeHitl` validates
-(`{requestId, prompt, details}`) — it is purely the method name. The respond
-side is fine: the client sends `consent.respond`, which is what the Gateway
-expects. `src/activation/connection-lifecycle.ts` has exactly one HITL wiring point
-(`c.subscribeHitl(...)` → `hitlRouter.handle`), so this silences the modal, the
-toast and the details webview for **every** gated action, not only connectors.
-
-What the user saw before this was handled: the progress notification sat there
-until the client's `requestTimeoutMs` elapsed, then reported
-`failed: IPC request timed out after 30000ms` — which reads as a broken
-Gateway. The Gateway meanwhile logged the request as
-`rejected — client disconnected`.
-
-`fromThrownGated` still maps that timeout to `unreachable`. Its message, that the
-request never reached the editor and to answer it with the Nimbus CLI, dates from
-that client: only the connection that raised a request can answer it. This is deliberately kept **out of `fromThrown`** — on the nine
-ungated calls a timeout means exactly what it says, and reading consent into it
-there would be an invention. A genuine denial is still checked first, because
-an expired consent request arrives with "timed out" in its text and that *is*
-an answer.
-
-**This was an upstream client bug, not something this repo could fix** — the
-non-negotiable is that the extension never reaches past the typed client, and
-`subscribeHitl` is the client's. It was resolved by client 0.19.0, which also
-listens on the notification the Gateway actually sends.
+Clients before 0.19.0 did not listen to `consent.request`, so the prompt never
+reached the editor. The pinned client does.
 
 ## Credentials
 
@@ -279,17 +254,25 @@ artifact and this call is not gated. `test/unit/connectors-commands-configure.te
 asserts this with a sentinel value: a fake logger must see nothing derived
 from it, so a redacted preview would fail the assertion too, not just a raw
 value. Values are trimmed; a blank `required` field is rejected in the input
-box before any call is made. The Gateway's own Vault owns the secret — that is
+box before any call is made, and an optional field left empty is not sent. The Gateway's own Vault owns the secret — that is
 the point of writing it through `connectorAuth` rather than into a VS Code
 setting.
 
 `src/connectors/catalog.ts` maps a known `serviceId` to its ordered field
-list — `github`, `gitlab`, `bitbucket` (a PAT-style token), `jira` /
-`confluence` (Atlassian email, site URL, API token), `azure` (tenant id plus
-access token), `gcp` (a credentials JSON path), `slack` (a token), and
-`google_drive` (an empty field list — an OAuth provider, where
-`connectorAuth({serviceId})` alone is enough and the Gateway opens a browser
-and listens on a local port). An unrecognised `serviceId` falls back to the
+list — `github` and `gitlab` (a personal access token, then the address of an
+own server, which may stay empty), `bitbucket` (Atlassian account email and API
+token), `jira` / `confluence` (Atlassian email, site URL, API token), `azure`
+(tenant id, client id, client secret), `gcp` (a credentials JSON path), and the
+browser sign-ins (`google_drive`, `gmail`, `google_meet`, `google_calendar`,
+`onedrive`, `outlook`, `teams`, `slack`, `notion`, `mendeley`, `zoom`, `hubspot`,
+`miro`, `canva`, `figma`, `salesforce`, `workday`), which have an empty field
+list: `connectorAuth({serviceId})` alone is enough, the Gateway opens a browser
+and listens on a local port, and it ignores any token sent.
+
+The address has to be asked for: without it the Gateway checks the token against
+github.com or gitlab.com, and forgets the address it had stored.
+
+An unrecognised `serviceId` falls back to the
 **generic flow**: one masked credential prompt named simply "Credential" (wire
 name `token`), followed by an **add-another-field loop** — after that prompt,
 Authenticate keeps asking "Add another field to send?" for a field name, then
@@ -302,34 +285,28 @@ follows. This loop is offered only when the catalog has no entry for the
 it.
 
 **This catalog will drift, and that is expected, not a bug to eliminate.**
-Its field names come from exactly one source: the pinned `@nimbus-dev/client`
-package's JSDoc for `ConnectorAuthParams`. This extension may not read the
-Gateway's own `auth.ts` handler — the IPC-only non-negotiable forbids reaching
-past the typed client — so the catalog is seeded from what the client's
-comments say and nothing else. When the Gateway adds a provider, renames a
-field, or changes what it requires, this catalog goes stale until someone
-updates it by hand. The generic fallback above is the deliberate escape
-hatch: between the initial "Credential" prompt and the add-another-field
+It is a copy of what the Gateway's `connector.auth` accepts; no RPC reports the
+fields. (`catalog.list` reports only the kind of sign-in, and the client has no
+method for it yet:
+[nimbus-client#165](https://github.com/nimbus-agent/nimbus-client/issues/165).)
+When the Gateway adds a provider, renames a field, or changes what it
+requires, this catalog goes stale until someone updates it by hand. The generic
+fallback above is the deliberate escape hatch: between the initial "Credential" prompt and the add-another-field
 loop, it can send any field the Gateway wants, under any name, even for a
 `serviceId` the catalog has never heard of.
 
-**AWS is deliberately absent from the catalog for exactly this reason.** The
-client's JSDoc names `awsAccessKeyId` but never documents its secret
-counterpart. Rather than invent a field name for the secret half of a
-credential pair, AWS uses the generic flow: the "Credential" prompt fills
-`token`, and the add-another-field loop is where a user supplies
-`awsAccessKeyId`, its secret counterpart, or anything else the Gateway asks
-for by name — a prompt this extension is allowed to build, versus a field
-name this extension is not allowed to guess.
+**AWS is deliberately absent from the catalog.** The Gateway takes a key pair
+with a region or profile, or a profile alone, which a list of required fields
+cannot say. AWS uses the generic flow: the "Credential" prompt fills `token`,
+which AWS ignores, and the add-another-field loop is where a user supplies
+`awsAccessKeyId`, `awsSecretAccessKey`, `awsDefaultRegion` or `awsProfile`.
 
 Format validation is deliberately absent too: nothing here checks that
 `apiBaseUrl` parses as a URL, or that `gcpCredentialsJsonPath` exists on disk
 (disk existence would also be checked against the *wrong* filesystem in any
 remote or containerized setup — the path is resolved by the Gateway's
-process, not this one). The catalog's field *names* are sourced; their
-*formats* are not documented anywhere this extension may read, so a format
-rule would be an invention that could reject a credential the Gateway would
-have accepted. The Gateway's own rejection message, shown verbatim, is the
+process, not this one). The Gateway has its own rule for each format, so a
+second one here could reject a credential the Gateway would have accepted. The Gateway's own rejection message, shown verbatim, is the
 feedback loop instead.
 
 ## Setting up a built-in connector

@@ -92,11 +92,9 @@ describe("confirmations that are declined", () => {
 
 // --- Finding 1: consent that never arrives ---------------------------------
 describe("waiting for consent", () => {
-  test("cancelling stops the wait and says the request may still be open", async () => {
+  test("cancelling stops the wait and says the request is not cancelled", async () => {
     const h = harness({
-      // A consent call that never settles: exactly what Gateway 7.1.0 does when
-      // the request is raised as `consent.request` and nothing in the editor is
-      // listening for it.
+      // A consent call that does not settle while the editor waits.
       ops: { remove: vi.fn(() => new Promise<never>(() => {})) },
       window: {
         showWarningMessage: vi.fn(async (..._args: unknown[]) => "Remove"),
@@ -118,7 +116,7 @@ describe("waiting for consent", () => {
     await h.commands["nimbus.removeConnector"]!(node());
     const text = String(h.window.showInformationMessage.mock.calls[0]?.[0] ?? "");
     expect(text).toContain("stopped waiting");
-    expect(text).toContain("still be open");
+    expect(text).toContain("not cancelled");
     // Never claims the removal was called off — the Gateway's request survives.
     expect(text).not.toContain("failed");
   });
@@ -130,7 +128,7 @@ describe("waiting for consent", () => {
     });
     await h.commands["nimbus.addMcpConnector"]!();
     const text = String(h.window.showWarningMessage.mock.calls[0]?.[0] ?? "");
-    expect(text).toContain("Nimbus CLI");
+    expect(text).toContain("Check the Connectors view");
     expect(h.window.showErrorMessage).not.toHaveBeenCalled();
   });
 
@@ -178,7 +176,7 @@ describe("waiting for consent", () => {
       },
     });
     await h.commands["nimbus.removeConnector"]!(node());
-    // The owner approves elsewhere, after this editor gave up waiting.
+    // The owner approves at the prompt, after this command gave up waiting.
     answer({ kind: "applied" });
     await new Promise((r) => setTimeout(r, 0));
     expect(h.window.showInformationMessage).toHaveBeenCalledTimes(1);

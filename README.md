@@ -157,7 +157,7 @@ Desktop VS Code, or an editor built on it. VS Code in a browser (`code serve-web
 | `nimbus.briefs.showHoverBlame` | `true` | Blame + PR/ticket on hover, with a link to the full Why brief. |
 | `nimbus.flags.showHover` | `true` | Feature-flag state on hover for a flag key the local index knows. |
 | `nimbus.briefs.defaultNamespace` | `""` | Prefills the namespace prompt for the Safe to deploy? brief. |
-| `nimbus.connectors.showUnconfigured` | `false` | Show services in the Connectors view you have never configured. The Gateway reports every service it knows, not just yours — on a typical install ~74 extra rows. On, they sit below every configured connector, labelled `not configured`. |
+| `nimbus.connectors.showUnconfigured` | `false` | Show services in the Connectors view you have never configured. The Gateway reports every service it knows, not just yours. On, they sit below every configured connector, labelled `not configured`. |
 | `nimbus.branch.showStatusBarItem` | `true` | Show the branch's latest CI run in the status bar; click to open Your Branch. |
 | `nimbus.branch.notifyBuildFinished` | `true` | Notify when a CI run for the branch you are on finishes (never for one already finished when first seen). |
 | `nimbus.branch.forgeHosts` | `{}` | Map extra git hosts (GitHub Enterprise, self-hosted GitLab) to `github` / `gitlab` / `bitbucket`. Ignored at workspace level in Restricted Mode. |

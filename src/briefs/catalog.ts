@@ -90,7 +90,7 @@ export interface BriefSpec {
 }
 
 // Builds one catalog row. The two fields every row shares are derived rather
-// than spelled out six times, where one row could drift from the rest: the
+// than spelled out in each row, where one row could drift from the rest: the
 // command is always `nimbus.brief.<id>` (the form briefs/commands.ts already
 // uses in its log lines), and every catalog brief is gated (see `gated`).
 function gatedBrief(id: BriefId, label: string, iconId: string, context: BriefContext): BriefSpec {

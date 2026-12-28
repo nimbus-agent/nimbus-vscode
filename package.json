@@ -1878,7 +1878,7 @@
         "nimbus.connectors.showUnconfigured": {
           "type": "boolean",
           "default": false,
-          "description": "Show services in the Connectors view that have never been configured. The Gateway reports every service it knows about, not just yours — on a typical install that is around 74 extra rows you cannot act on from here, since registering a built-in connector is a CLI job. When on, they are listed below every configured connector and labelled 'not configured'."
+          "description": "Show services in the Connectors view that have never been configured. The Gateway reports every service it knows about, not just yours. When on, they are listed below every configured connector and labelled 'not configured'. Authenticate sets one up, for the services that 'nimbus connector auth' supports."
         },
         "nimbus.branch.showStatusBarItem": {
           "type": "boolean",

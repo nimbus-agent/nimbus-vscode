@@ -21,8 +21,8 @@ describe("openEditorClient", () => {
     expect(client).toEqual({ declaredKind: "editor" });
   });
 
-  test("waits two minutes for a request, so a slow model reply is not cut off at 30 s", async () => {
+  test("waits longer than the Gateway's 120 s approval prompt, so its refusal arrives", async () => {
     await openEditorClient("/tmp/nimbus.sock");
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ requestTimeoutMs: 120_000 }));
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ requestTimeoutMs: 135_000 }));
   });
 });

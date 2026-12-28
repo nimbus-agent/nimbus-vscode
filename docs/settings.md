@@ -151,7 +151,7 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
   picker either way, so they are hidden by default.
 - Turn it on and they are listed **below** every configured connector, labelled
   `not configured` with a hollow icon, so a connector that needs attention is
-  never pushed under rows that cannot be acted on. Nothing is reclassified: a
+  never pushed under rows nobody has set up. Nothing is reclassified: a
   connector that has genuinely synced keeps its real status either way, and one
   that is merely empty (`obsidian` with zero items, say) is configured and stays
   visible regardless of this setting.

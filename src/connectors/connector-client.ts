@@ -17,6 +17,7 @@ import {
   fromOk,
   fromThrown,
   fromThrownGated,
+  fromThrownSignIn,
 } from "./outcome.js";
 
 /**
@@ -105,13 +106,22 @@ export function createConnectorOps(getClient: () => ConnectorClientLike | undefi
     }
   };
 
-  // Identical, but for the three HITL-gated calls, where an unanswered request
-  // times out and must not be reported as a Gateway fault. See fromThrownGated.
+  // Identical, but for the three HITL-gated calls, where a transport timeout
+  // may mean an approved change is still running. See fromThrownGated.
   const mutateGated = async (run: (c: ConnectorClientLike) => Promise<ConnectorOutcome>) => {
     try {
       return await run(need());
     } catch (e) {
       return fromThrownGated(e);
+    }
+  };
+
+  // And for a sign-in in the browser, which may outlast the request.
+  const mutateSignIn = async (run: (c: ConnectorClientLike) => Promise<ConnectorOutcome>) => {
+    try {
+      return await run(need());
+    } catch (e) {
+      return fromThrownSignIn(e);
     }
   };
 
@@ -156,8 +166,8 @@ export function createConnectorOps(getClient: () => ConnectorClientLike | undefi
         return { kind: "applied", detail: configDetail(params) };
       }),
     // Only a FULL reindex is HITL-gated, so only a full one may read a timeout
-    // as consent that never arrived; at the two shallower depths nothing asks
-    // for approval and a timeout is exactly what it says.
+    // as an approved change still running; at the two shallower depths nothing
+    // asks for approval and a timeout is a failure.
     reindex: (serviceId, depth) =>
       (depth === "full" ? mutateGated : mutate)(async (c) => {
         const r = await c.connectorReindex({ service: serviceId, depth });
@@ -166,8 +176,9 @@ export function createConnectorOps(getClient: () => ConnectorClientLike | undefi
           detail: `${r.itemsAffected} items · ${REINDEX_MODE_WORDING[r.mode]}`,
         };
       }),
+    // No fields to send is the catalog's shape for a sign-in in the browser.
     auth: (serviceId, fields) =>
-      mutate(async (c) => {
+      (Object.keys(fields).length === 0 ? mutateSignIn : mutate)(async (c) => {
         const r = await c.connectorAuth({ serviceId, ...fields });
         return {
           kind: "applied",
