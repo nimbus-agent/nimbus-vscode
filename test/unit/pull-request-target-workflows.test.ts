@@ -68,6 +68,24 @@ describe("pull_request_target workflows", () => {
   test("cla.yml never checks out the repository", () => {
     expect(checksOutCode(read("cla.yml"))).toBe(false);
   });
+
+  // The app's token goes to a third-party action, which needs it for the signatures file only.
+  test("cla.yml mints a token for the signatures and nothing else", () => {
+    const cla = stripComments(read("cla.yml")).replaceAll("\r", "");
+    expect(cla.match(/^ +repositories: .*$/gm)?.map((l) => l.trim())).toEqual([
+      "repositories: .github",
+    ]);
+    expect(cla.match(/^ +permission-.*$/gm)?.map((l) => l.trim())).toEqual([
+      "permission-contents: write",
+    ]);
+  });
+
+  // The action matches an entry with a star anywhere in a login, so `bot*` also exempts "talbot".
+  test("cla.yml exempts bots by their suffix, which no person's login can hold", () => {
+    const exempt = /^ +allowlist: '([^']*)'\r?$/m.exec(read("cla.yml"))?.[1]?.split(",") ?? [];
+    expect(exempt).toContain("*[bot]");
+    expect(exempt.filter((entry) => entry.includes("*"))).toEqual(["*[bot]"]);
+  });
 });
 
 // What this file can catch is decided by the two detectors above, so their
