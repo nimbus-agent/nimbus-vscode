@@ -5,6 +5,8 @@
  */
 import { spawn as nodeSpawn } from "node:child_process";
 
+import type { NimbusClient } from "@nimbus-dev/client";
+
 import type { createAgentKit } from "../agent-kit-commands.js";
 import { type AutoStarter, createAutoStarter } from "../connection/auto-start.js";
 import { pingSocket } from "../connection/ping-socket.js";
@@ -23,8 +25,7 @@ import type { StatusPolling } from "./status-polling.js";
 // client it came from may be gone, so `dispose()` throwing is expected rather
 // than exceptional — and must not stop the caller from installing the
 // replacement, which is the whole point of disposing the old one.
-function disposeQuietly(d: DisposableLike | undefined): void {
-  if (d === undefined) return;
+function disposeQuietly(d: DisposableLike): void {
   try {
     d.dispose();
   } catch {
@@ -71,37 +72,31 @@ export function watchConnection(deps: {
 
   let autoStartInFlight = false;
 
-  let hitlSubscription: DisposableLike | undefined;
-  let connectorConfigSubscription: DisposableLike | undefined;
-  let egressSubscription: DisposableLike | undefined;
-  let approvalsSubscription: DisposableLike | undefined;
-  let incidentsSubscription: DisposableLike | undefined;
-  let briefingSubscription: DisposableLike | undefined;
+  /** The Gateway's push notifications the extension follows, on the client of the current connection. */
+  const pushes: ReadonlyArray<(client: NimbusClient) => DisposableLike> = [
+    (client) => client.subscribeHitl((req) => void hitlRouter.handle(req)),
+    (client) =>
+      client.subscribeConnectorConfigChanged(() => {
+        connectorRefresh.trigger();
+        oncallChip.connectorConfigChanged();
+      }),
+    (client) => client.subscribeEgressAppended((ev) => feeds.egressAppended(ev.headId)),
+    (client) => client.subscribeApprovalsChanged((ev) => approvals.changed(ev)),
+    (client) => client.subscribeIncidentAssembled(() => deps.incidentsChanged()),
+    (client) => client.subscribeBriefingReady(() => deps.briefingReady()),
+  ];
+  const subscriptions: DisposableLike[] = [];
+  const unsubscribe = (): void => {
+    for (const old of subscriptions.splice(0)) disposeQuietly(old);
+  };
   // Re-point the push subscriptions at the client this connection produced.
-  // Each is torn down first: the old ones belong to a client that is gone, and
+  // The old ones are torn down first: they belong to a client that is gone, and
   // leaving them attached would double-deliver every request after a reconnect.
   const resubscribe = (): void => {
-    const c = nimbus();
-    if (c === undefined) return;
-    disposeQuietly(hitlSubscription);
-    hitlSubscription = c.subscribeHitl((req) => {
-      void hitlRouter.handle(req);
-    });
-    disposeQuietly(connectorConfigSubscription);
-    connectorConfigSubscription = c.subscribeConnectorConfigChanged(() => {
-      connectorRefresh.trigger();
-      oncallChip.connectorConfigChanged();
-    });
-    disposeQuietly(egressSubscription);
-    egressSubscription = c.subscribeEgressAppended((ev) => {
-      feeds.egressAppended(ev.headId);
-    });
-    disposeQuietly(approvalsSubscription);
-    approvalsSubscription = c.subscribeApprovalsChanged((ev) => approvals.changed(ev));
-    disposeQuietly(incidentsSubscription);
-    incidentsSubscription = c.subscribeIncidentAssembled(() => deps.incidentsChanged());
-    disposeQuietly(briefingSubscription);
-    briefingSubscription = c.subscribeBriefingReady(() => deps.briefingReady());
+    const client = nimbus();
+    if (client === undefined) return;
+    unsubscribe();
+    for (const subscribe of pushes) subscriptions.push(subscribe(client));
   };
 
   // Fire-and-forget: the caller is a state listener and must not be held open
@@ -149,23 +144,7 @@ export function watchConnection(deps: {
       beginAutoStart(s.socketPath);
     }
   });
-  ctx.subscriptions.push(
-    { dispose: () => stateSub.dispose() },
-    {
-      dispose: () => {
-        if (hitlSubscription !== undefined) hitlSubscription.dispose();
-      },
-    },
-    {
-      dispose: () => {
-        if (connectorConfigSubscription !== undefined) connectorConfigSubscription.dispose();
-      },
-    },
-    { dispose: () => disposeQuietly(egressSubscription) },
-    { dispose: () => disposeQuietly(approvalsSubscription) },
-    { dispose: () => disposeQuietly(incidentsSubscription) },
-    { dispose: () => disposeQuietly(briefingSubscription) },
-  );
+  ctx.subscriptions.push({ dispose: () => stateSub.dispose() }, { dispose: unsubscribe });
 
   const cfgSub = workspace.onDidChangeConfiguration((e) => {
     if (e.affectsConfiguration("nimbus")) {
