@@ -11,6 +11,7 @@ import {
   type OncallRead,
 } from "../../src/oncall/now-cache.js";
 import type { StatusBarItemHandle } from "../../src/vscode-shim.js";
+import { nextTurn } from "./helpers/next-turn.js";
 
 const T0 = 1_800_000_000_000;
 
@@ -96,8 +97,7 @@ function setup(opts: { enabled?: boolean; connected?: boolean } = {}) {
     },
   });
   const live = () => s.timers.filter((t) => !t.disposed);
-  const flush = () => new Promise((r) => setTimeout(r, 0));
-  return { s, c, item, live, flush };
+  return { s, c, item, live, flush: nextTurn };
 }
 
 describe("oncall chip controller", () => {
@@ -345,8 +345,6 @@ describe("oncall chip controller", () => {
       });
       return { st, releases, c };
     }
-    const tick = () => new Promise((r) => setTimeout(r, 0));
-
     it("a read from before a disconnect returns disconnected, not the stale result", async () => {
       const { st, releases, c } = held();
       const p = c.readNow();
@@ -363,7 +361,7 @@ describe("oncall chip controller", () => {
       c.disconnected();
       c.connected();
       releases[0]?.(ok({ youAreOnCall: true }));
-      await tick();
+      await nextTurn();
       expect(st.gets).toBe(2);
       const fresh = ok({ youAreOnCall: false });
       releases[1]?.(fresh);

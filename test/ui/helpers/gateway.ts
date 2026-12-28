@@ -30,6 +30,15 @@ export function modelBoundMethods(): string[] {
     .filter(reachesAModel);
 }
 
+/** Every method the fake has seen, for a failure message that says what happened. */
+export function methodsSeen(): string {
+  return JSON.stringify(
+    fake()
+      .requests()
+      .map((r) => r.method),
+  );
+}
+
 /**
  * Wait until the fake has recorded a call to `method`, and return the first.
  * A click resolves when it was dispatched; the request it causes still has to
@@ -37,12 +46,6 @@ export function modelBoundMethods(): string[] {
  */
 export async function waitForRequest(method: string): Promise<RecordedRequest> {
   let found: RecordedRequest | undefined;
-  const seen = (): string =>
-    JSON.stringify(
-      fake()
-        .requests()
-        .map((r) => r.method),
-    );
   try {
     await VSBrowser.instance.driver.wait(() => {
       found = fake()
@@ -53,6 +56,7 @@ export async function waitForRequest(method: string): Promise<RecordedRequest> {
   } catch {
     // Timed out: the throw below says what did arrive.
   }
-  if (found === undefined) throw new Error(`the fake never recorded ${method}; it saw ${seen()}`);
+  if (found === undefined)
+    throw new Error(`the fake never recorded ${method}; it saw ${methodsSeen()}`);
   return found;
 }

@@ -11,6 +11,7 @@ import {
 import { createApprovalsQueueCache } from "../../src/approvals/queue-cache.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { spyLogger } from "./helpers/fake-loggers.js";
+import { methodNotFound } from "./helpers/rpc-error.js";
 
 const proposal = (id: string, extra: Partial<ApprovalProposal> = {}): ApprovalProposal => ({
   id,
@@ -53,8 +54,6 @@ function setup(impl: () => Promise<{ proposals: ApprovalProposal[] }>) {
 }
 const capture = (token: string, message: string) =>
   new JsonRpcError(message, -32001, { code: token });
-const notFound = () => Object.assign(new Error("Method not found"), { code: -32601 });
-
 describe("approvals error classifier", () => {
   it("reads the token from the error's data, as the Gateway sends it", () => {
     const e = capture("ERR_CAPTURE_FORBIDDEN_CLIENT", "the approvals queue needs a connection");
@@ -63,7 +62,7 @@ describe("approvals error classifier", () => {
   });
 
   it("a missing method is unsupported, anything else failed", () => {
-    expect(classifyApprovalsError(notFound())).toBe("unsupported");
+    expect(classifyApprovalsError(methodNotFound())).toBe("unsupported");
     expect(classifyApprovalsError(new Error("socket closed"))).toBe("failed");
     expect(classifyApprovalsError(capture("ERR_CAPTURE_NOT_FOUND", "no capture"))).toBe("failed");
   });
@@ -139,7 +138,7 @@ describe("approvals queue cache", () => {
 
   it("-32601 latches unsupported; clear deletes only its own latch", async () => {
     const s = setup(async () => {
-      throw notFound();
+      throw methodNotFound();
     });
     s.latch.set("oncall.now", "other");
     const r = await s.cache.get({ maxAgeMs: 0 });

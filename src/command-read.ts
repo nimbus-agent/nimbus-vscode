@@ -66,6 +66,17 @@ export function readyClient<C>(
   return clientUnlessRefused(deps, deps.latch.get(method), quiet);
 }
 
+/** True, after warning with `changed`, when `used` is no longer the connection, gone or replaced. */
+export function warnIfReplaced<C>(
+  deps: Pick<CommandUi, "warn"> & { client(): C | undefined },
+  used: C,
+  changed: string,
+): boolean {
+  if (deps.client() === used) return false;
+  void deps.warn(changed);
+  return true;
+}
+
 /**
  * True, after saying so, when `used` is no longer the connection: what was
  * picked from it, or what it answered, says nothing about another Gateway.

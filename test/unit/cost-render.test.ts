@@ -1,24 +1,13 @@
 import type {
   CostChangeContext,
   CostChangeDeploy,
-  CostWhyCurrency,
   CostWhyEmpty,
   CostWhyReport,
 } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { safeExternalUrl } from "../../src/branch/safety.js";
 import { costTitle, emptyCostMessage, renderCost } from "../../src/cost/render.js";
-
-const cur = (o: Partial<CostWhyCurrency>): CostWhyCurrency => ({
-  current: 0,
-  previous: 0,
-  change: 0,
-  changePct: null,
-  spikeDay: null,
-  movers: [],
-  moversTruncated: 0,
-  ...o,
-});
+import { cur } from "./helpers/cost-currency.js";
 
 const ctx = (o: Partial<CostChangeContext> = {}): CostChangeContext => ({
   serviceId: "payment-service",

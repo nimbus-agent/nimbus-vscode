@@ -10,6 +10,7 @@ import {
   type IndexPageQuery,
 } from "../../src/sidebar/index-view.js";
 import type { SidebarConnection } from "../../src/sidebar/tree-view.js";
+import { deferred } from "./helpers/deferred.js";
 import { makeConnection } from "./helpers/sidebar-connection-fakes.js";
 
 describe("createIndexView", () => {
@@ -32,19 +33,6 @@ describe("createIndexView", () => {
       hasMore: more.hasMore,
       nextCursor: more.nextCursor,
     };
-  }
-  function deferred<T>(): {
-    promise: Promise<T>;
-    resolve: (v: T) => void;
-    reject: (e: unknown) => void;
-  } {
-    let resolve: (v: T) => void = () => {};
-    let reject: (e: unknown) => void = () => {};
-    const promise = new Promise<T>((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    return { promise, resolve, reject };
   }
   const flush = async (): Promise<void> => {
     for (let i = 0; i < 10; i += 1) await Promise.resolve();

@@ -4,14 +4,14 @@ import { describe, expect, test, vi } from "vitest";
 import { standupWindowItems } from "../../../src/briefs/self-window.js";
 import { activateWithDeps } from "../../../src/extension.js";
 import {
-  type Captured,
   cmd,
   flush,
   makeFixture,
+  pickLabels,
   teardown,
   waitForConnect,
 } from "./activation-fixture.js";
-import { type ActivateDeps, type ClientLike, makeFakeClient } from "./fake-gateway-client.js";
+import { type ClientLike, makeFakeClient } from "./fake-gateway-client.js";
 import { BRIEF_BASE } from "./wiring-probes.js";
 
 describe("the morning briefing, the tour and Show Person", () => {
@@ -23,10 +23,6 @@ describe("the morning briefing, the tour and Show Person", () => {
   });
   type Answers = NonNullable<Parameters<typeof makeFixture>[0]["quickPickAnswers"]>;
   const answers = (...items: unknown[]): Answers => items as Answers;
-  const pickLabels = (f: Captured & { deps: ActivateDeps }, call: number): string[] => {
-    const qp = f.deps.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
-    return ((qp.mock.calls[call]?.[0] ?? []) as Array<{ label: string }>).map((i) => i.label);
-  };
 
   test("the four commands are registered", async () => {
     const f = makeFixture({});

@@ -10,11 +10,9 @@ import {
 } from "../../src/cost/client.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { spyLogger } from "./helpers/fake-loggers.js";
+import { rpcError as rpc } from "./helpers/rpc-error.js";
 
 const report = { empty: false, target: { kind: "service", name: "pay" } } as CostWhyResult;
-
-const rpc = (code: number, message: string, data?: unknown) =>
-  Object.assign(new Error(message), { code, ...(data === undefined ? {} : { data }) });
 
 function setup(impl: (p: CostWhyParams) => Promise<CostWhyResult>) {
   let t = 0;

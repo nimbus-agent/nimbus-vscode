@@ -9,11 +9,9 @@ import {
   type StepPresenter,
   type WalkControllerDeps,
 } from "../../../src/branch/walk-controller.js";
+import { ROOT } from "./repo-paths.js";
 
-export const WIN = process.platform === "win32";
-const ROOT = WIN ? "C:\\repo" : "/repo";
-export const abs = (p: string): string =>
-  WIN ? `${ROOT}\\${p.replaceAll("/", "\\")}` : `${ROOT}/${p}`;
+export { abs, WIN } from "./repo-paths.js";
 export const NOW = 1_700_000_000_000;
 
 export function thread(key: string, path: string | null, line: number | null): ReviewThread {

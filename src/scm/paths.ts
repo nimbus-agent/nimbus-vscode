@@ -3,6 +3,11 @@
 // in code, so it is unit-tested directly rather than only through real-git.ts
 // (which is vscode glue, tested separately through the vscode stub).
 
+/** True for a POSIX root, a UNC path or a drive-letter path, whichever platform this runs on. */
+export function looksAbsolute(name: string): boolean {
+  return name.startsWith("/") || name.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(name);
+}
+
 function basename(path: string): string {
   const segments = path.split(/[\\/]+/).filter((s) => s.length > 0);
   return segments.at(-1) ?? path;

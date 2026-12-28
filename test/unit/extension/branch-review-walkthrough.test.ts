@@ -5,13 +5,12 @@ import { describe, expect, test, vi } from "vitest";
 import { env } from "vscode";
 import { activateWithDeps } from "../../../src/extension.js";
 import { Hover, languages as stubLanguages } from "../vscode-stub.js";
-import { cmd, makeFixture, teardown } from "./activation-fixture.js";
+import { cmd, contextFlags, makeFixture, teardown } from "./activation-fixture.js";
 import { ROOT, settle, watchBranch } from "./branch-wiring-fixture.js";
 import type { ClientLike } from "./fake-gateway-client.js";
 import {
   comment,
   commentsLabel,
-  contextFlags,
   PR_URL,
   REVIEWED_FILE,
   reviewClient,

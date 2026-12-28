@@ -1,5 +1,6 @@
 import type { BriefingRunSummary } from "@nimbus-dev/client";
 import { noCodicons, plainLine } from "../markdown-text.js";
+import { isRec } from "../record.js";
 import { formatLocalDateTime } from "../sidebar/relative-time.js";
 import type { QuickPickItemLike } from "../vscode-shim.js";
 
@@ -9,8 +10,6 @@ import type { QuickPickItemLike } from "../vscode-shim.js";
 
 const LINE_MAX = 80;
 
-const isRec = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const shown = (s: string): string => noCodicons(plainLine(s, LINE_MAX));
 

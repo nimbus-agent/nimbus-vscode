@@ -9,14 +9,13 @@ import {
 import { createOncallServiceCache } from "../../src/oncall/service-cache.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { spyLogger } from "./helpers/fake-loggers.js";
+import { rpcError as rpc } from "./helpers/rpc-error.js";
 
 const SENTINEL = "SENTINEL-USER-NAME";
 const result = {
   status: "ok",
   shifts: [{ userName: SENTINEL }],
 } as unknown as OncallNowResult;
-
-const rpc = (code: number, message: string) => Object.assign(new Error(message), { code });
 
 function setup(impl: (p?: OncallNowParams) => Promise<OncallNowResult>) {
   let t = 0;

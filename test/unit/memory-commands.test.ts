@@ -11,6 +11,7 @@ import {
 import { createMemoryCommands } from "../../src/memory/commands.js";
 import { renderMemory } from "../../src/memory/render.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { methodNotFound } from "./helpers/rpc-error.js";
 import { fakeUi } from "./memory-tribal-fake-ui.js";
 
 const NOW = Date.parse("2026-12-20T12:00:00Z");
@@ -38,8 +39,6 @@ const tokenError = (token: string) =>
     code: -32000,
     data: { code: token },
   });
-const methodNotFound = () => Object.assign(new Error("Method not found"), { code: -32601 });
-
 function setup(
   answers: Array<MemoryListResult | Error | ((p: unknown) => Promise<MemoryListResult>)> = [RESULT],
   buttons: string[] = [],

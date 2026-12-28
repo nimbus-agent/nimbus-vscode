@@ -17,6 +17,7 @@ import {
 import { renderStandingRule, standingTitle } from "../../src/standing/render.js";
 import { ruleLabel } from "../../src/standing/rows.js";
 import { recordDialogs } from "./helpers/fake-dialogs.js";
+import { methodNotFound } from "./helpers/rpc-error.js";
 import { fire, ID, NOW, rule } from "./standing-fixtures.js";
 
 const notFound = () =>
@@ -26,8 +27,6 @@ const notFound = () =>
   });
 const badId = () =>
   Object.assign(new Error("bad"), { code: -32602, data: { code: "ERR_STANDING_BAD_ID" } });
-const methodNotFound = () => Object.assign(new Error("Method not found"), { code: -32601 });
-
 type Answer<T> = T | Error | (() => Promise<T>);
 
 function fakeClient(o: {

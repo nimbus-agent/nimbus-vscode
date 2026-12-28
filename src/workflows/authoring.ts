@@ -1,4 +1,6 @@
 import { noCodicons, plainLine } from "../markdown-text.js";
+import { isRec } from "../record.js";
+import { byCodeUnit } from "../text-order.js";
 
 // Pure: the workflow document the editor opens and saves, what a save would
 // change, and the modal text that says so. The Gateway validates the steps at
@@ -43,11 +45,8 @@ type StepSummary = { text: string; tools: string[] };
 
 const shown = (s: string): string => noCodicons(plainLine(s, SHOWN_MAX));
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
 function stepProblem(step: unknown, n: number): string | undefined {
-  if (!isRecord(step)) return `Step ${n} is not an object.`;
+  if (!isRec(step)) return `Step ${n} is not an object.`;
   const kind = step["kind"];
   if (kind !== undefined && typeof kind !== "string")
     return `Step ${n} has a kind that is not text.`;
@@ -74,12 +73,6 @@ function isBasedOn(v: unknown): v is number | undefined {
   return v === undefined || (typeof v === "number" && Number.isFinite(v));
 }
 
-/** Code-point order, the same on every machine: canonical JSON must not depend on a locale. */
-function byCodePoint(a: string, b: string): number {
-  if (a === b) return 0;
-  return a < b ? -1 : 1;
-}
-
 export function parseWorkflowDoc(
   text: string,
 ): { ok: true; doc: WorkflowDoc } | { ok: false; message: string } {
@@ -89,7 +82,7 @@ export function parseWorkflowDoc(
   } catch {
     return { ok: false, message: notJsonMessage(text) };
   }
-  if (!isRecord(value))
+  if (!isRec(value))
     return { ok: false, message: "A workflow is a JSON object with a name and steps." };
   if (tooDeep(value)) {
     return { ok: false, message: `This document is nested more than ${MAX_DEPTH} levels deep.` };
@@ -128,10 +121,11 @@ export function parseWorkflowDoc(
   return { ok: true, doc };
 }
 
+/** Keys in one order on every machine: canonical JSON must not depend on a locale. */
 export function canonicalJson(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
-  if (isRecord(v)) {
-    const keys = Object.keys(v).sort(byCodePoint);
+  if (isRec(v)) {
+    const keys = Object.keys(v).sort(byCodeUnit);
     const pairs = keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`);
     return `{${pairs.join(",")}}`;
   }
@@ -141,7 +135,7 @@ export function canonicalJson(v: unknown): string {
 const KINDS = ["model", "query", "write", "report", "other"] as const;
 
 function kindOf(step: unknown): (typeof KINDS)[number] {
-  const kind = isRecord(step) ? step["kind"] : undefined;
+  const kind = isRec(step) ? step["kind"] : undefined;
   if (kind === undefined || kind === "run") return "model";
   if (kind === "query" || kind === "write" || kind === "report") return kind;
   return "other";
@@ -153,7 +147,7 @@ export function stepSummary(steps: readonly unknown[]): StepSummary {
   for (const step of steps) {
     const kind = kindOf(step);
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
-    const tool = isRecord(step) ? step["tool"] : undefined;
+    const tool = isRec(step) ? step["tool"] : undefined;
     if (kind === "write" && typeof tool === "string" && !tools.includes(tool)) tools.push(tool);
   }
   const parts = KINDS.filter((k) => counts.has(k)).map((k) => `${counts.get(k)} ${k}`);

@@ -6,10 +6,11 @@
 // `context_snippet` is dropped the moment the outcome arrives (dropSnippets),
 // and the log gets counts only — never a title, a match or a snippet.
 
+import { errMsg } from "../logging.js";
 import { oneLine } from "../markdown-text.js";
 import type { PickItem, SecretScanClientLike, SecretScanDeps } from "./commands/deps.js";
 import { goToFinding, QUICK_PICK_SEPARATOR, type ScanRecord } from "./commands/go-to.js";
-import { errText, type Ran, reportScanFailure, run, SCAN_LATCH_METHOD } from "./commands/run.js";
+import { type Ran, reportScanFailure, run, SCAN_LATCH_METHOD } from "./commands/run.js";
 import { renderScan, scanTitle } from "./findings.js";
 import {
   folderScope,
@@ -84,7 +85,7 @@ async function chooseScope(
   try {
     sources = sourceScopes(await client.connectorListStatus());
   } catch (e) {
-    deps.log(`secret scan: connectorListStatus failed: ${oneLine(errText(e))}`);
+    deps.log(`secret scan: connectorListStatus failed: ${oneLine(errMsg(e))}`);
   }
   const everything: PickItem<ScanScope> = { label: "Everything", value: { kind: "all" } };
   const items: PickItem<ScanScope>[] =
@@ -145,7 +146,7 @@ async function openReport(deps: SecretScanDeps, scope: ScanScope, ran: Ran): Pro
       }),
     );
   } catch (e) {
-    deps.log(`secret scan: opening the tab failed: ${oneLine(errText(e))}`);
+    deps.log(`secret scan: opening the tab failed: ${oneLine(errMsg(e))}`);
   }
 }
 

@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isFileDirty } from "../../src/branch/dirty.js";
 import type { TextDocumentLike } from "../../src/vscode-shim.js";
-
-const WIN = process.platform === "win32";
-const ROOT = WIN ? "C:\\repo" : "/repo";
-const abs = (p: string): string => (WIN ? `${ROOT}\\${p.replaceAll("/", "\\")}` : `${ROOT}/${p}`);
+import { abs, ROOT, WIN } from "./helpers/repo-paths.js";
 
 const doc = (fsPath: string, isDirty: boolean, scheme = "file"): TextDocumentLike => ({
   getText: () => "",

@@ -4,7 +4,7 @@ import type {
   RegistrySearchHit,
   RegistrySearchResult,
 } from "@nimbus-dev/client";
-import { RETRY, readWithRetry, readyClient, tellRefusal } from "../command-read.js";
+import { RETRY, readWithRetry, readyClient, tellRefusal, warnIfReplaced } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
 import { isEmailShaped } from "../email-shaped.js";
 import { clampText, noCodicons, plainLine } from "../markdown-text.js";
@@ -139,13 +139,6 @@ function runSearch(
   );
 }
 
-/** True, after saying so, when `origin` is no longer the connection. */
-function replaced(deps: ExtensionsCommandDeps, origin: ExtensionsClientLike): boolean {
-  if (deps.client() === origin) return false;
-  void deps.warn(CONNECTION_CHANGED);
-  return true;
-}
-
 /** Says why the entry could not be read; true when the user asked to retry. */
 async function entryUnread(
   deps: ExtensionsCommandDeps,
@@ -181,7 +174,7 @@ async function openEntry(
 ): Promise<void> {
   const name = shownName(hit);
   for (;;) {
-    if (replaced(deps, origin)) return;
+    if (warnIfReplaced(deps, origin, CONNECTION_CHANGED)) return;
     const [read, list] = await deps.withProgress(`Reading ${noCodicons(name)}…`, () =>
       Promise.allSettled([
         origin.registryInfo(
@@ -191,7 +184,7 @@ async function openEntry(
         origin.registryList(),
       ]),
     );
-    if (replaced(deps, origin)) return;
+    if (warnIfReplaced(deps, origin, CONNECTION_CHANGED)) return;
     if (read.status === "fulfilled" && "versions" in read.value) {
       await showEntry(deps, hit, read.value, list);
       return;

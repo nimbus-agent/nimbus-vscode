@@ -4,6 +4,7 @@ import { EditorView, InputBox, VSBrowser, WebView, Workbench } from "vscode-exte
 import { fake } from "../helpers/gateway.js";
 import { clearNotifications } from "../helpers/notifications.js";
 import { openFixtureFile } from "../helpers/open-file.js";
+import { webviewText } from "../helpers/webview-text.js";
 
 const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 // The attach picker's file items are repo-relative to the opened workspace
@@ -20,24 +21,6 @@ const QUESTION = "What does this file do?";
 // not). Content assertions have to be made from inside its frame; nothing
 // here is workbench chrome, so unlike context-panel.test.ts / briefs specs
 // there is no ModalDialog to defend against in afterEach.
-
-// Used inside driver.wait() predicates below, so it must never let an
-// exception escape — the same discipline as context-panel.test.ts's
-// textInPanel, and for the same reason: the outer iframe's #root does not
-// exist until the webview has loaded its script and posted "ready", and
-// until then switchToFrame() (or the findWebElement after it) throws. A poll
-// has to read that as "not yet", not as a hard failure.
-async function textInWebview(view: WebView): Promise<string> {
-  try {
-    await view.switchToFrame();
-    const root = await view.findWebElement({ css: "#root" });
-    return await root.getText();
-  } catch {
-    return "";
-  } finally {
-    await view.switchBack();
-  }
-}
 
 // Runs the Attach Context command, which itself opens (or reveals) the Ask
 // panel via ensureChatController() before the file picker even renders — see
@@ -72,7 +55,7 @@ describe("Ask panel attachments", function () {
 
     // 1. A chip appears bearing the attached file's name.
     await VSBrowser.instance.driver.wait(
-      async () => (await textInWebview(view)).includes(ATTACH_LABEL),
+      async () => (await webviewText(view)).includes(ATTACH_LABEL),
       20_000,
       "no chip for the attached file ever rendered in the composer",
     );
@@ -94,7 +77,7 @@ describe("Ask panel attachments", function () {
     // attach, send, stream — actually completed rather than the turn having
     // stalled on an error.
     await VSBrowser.instance.driver.wait(
-      async () => (await textInWebview(view)).includes(fake().askReply()),
+      async () => (await webviewText(view)).includes(fake().askReply()),
       20_000,
       "the assistant's reply never rendered",
     );
@@ -154,7 +137,7 @@ describe("Ask panel attachments", function () {
       20_000,
       "the composer chip never disappeared after detaching",
     );
-    const textAfterDetach = await textInWebview(view);
+    const textAfterDetach = await webviewText(view);
     expect(textAfterDetach).to.include(ATTACH_LABEL); // the sent turn's record survives
   });
 });

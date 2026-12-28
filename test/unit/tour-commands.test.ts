@@ -10,9 +10,10 @@ import {
   WHOLE_INDEX,
 } from "../../src/tour/commands.js";
 import { renderTour, TOUR_TITLE } from "../../src/tour/render.js";
+import { recordDialogEntries } from "./helpers/fake-dialogs.js";
+import { rpcError as rpc } from "./helpers/rpc-error.js";
 
 const NOW = new Date(2026, 11, 15, 10, 0, 0).getTime();
-const rpc = (code: number, message: string): Error => Object.assign(new Error(message), { code });
 const PLAN = { t0: NOW, steps: [], more: [], skipped: [] } as unknown as TourPlanResult;
 
 function setup(
@@ -53,12 +54,7 @@ function setup(
     },
   };
   current = o.connected === false ? undefined : client;
-  const msg =
-    (level: string) =>
-    (text: string, ...items: string[]) => {
-      msgs.push({ level, text, items });
-      return Promise.resolve(items.length > 0 ? buttons.shift() : undefined);
-    };
+  const msg = recordDialogEntries(msgs, buttons);
   const ui: CommandUi = {
     pick: () => Promise.resolve(undefined),
     input: () => Promise.resolve(undefined),

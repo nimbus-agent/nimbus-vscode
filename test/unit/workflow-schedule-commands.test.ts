@@ -9,6 +9,7 @@ import {
   SCHEDULES_UNSUPPORTED,
   type SchedulesClientLike,
 } from "../../src/workflows/schedules.js";
+import { methodNotFound } from "./helpers/rpc-error.js";
 import { fakeUi } from "./memory-tribal-fake-ui.js";
 
 const entry: WorkflowScheduleEntry = {
@@ -45,8 +46,6 @@ function setup(answers: Array<WorkflowScheduleEntry[] | Error>, buttons: string[
     },
   };
 }
-
-const methodNotFound = () => Object.assign(new Error("Method not found"), { code: -32601 });
 
 describe("Show Workflow Schedules", () => {
   it("opens the schedules tab", async () => {

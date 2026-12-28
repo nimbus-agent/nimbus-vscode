@@ -7,9 +7,8 @@ import { InputBox, ModalDialog, VSBrowser } from "vscode-extension-tester";
 // so this cannot pass on a dialog that never appears — it only absorbs the
 // render delay of one that does.
 //
-// Shared by every spec that drives the pre-flight gate — briefs-gated,
-// briefs-no-send and context-panel — so the polling behaviour cannot drift
-// between copies.
+// Shared by every spec that drives the pre-flight gate, so the polling
+// behaviour cannot drift between copies.
 export async function waitForModal(): Promise<ModalDialog> {
   let dialog: ModalDialog | undefined;
   await VSBrowser.instance.driver.wait(

@@ -8,8 +8,7 @@ import {
 import { FROM_PROMPT, SERVICE_PROMPT, UNTIL_PROMPT } from "../../src/oncall/handoff-window.js";
 import { ONCALL_NOW_UNSUPPORTED } from "../../src/oncall/now-cache.js";
 import { HANDOFF_OK, setup } from "./helpers/oncall-commands-harness.js";
-
-const rpcError = (code: number, message: string) => Object.assign(new Error(message), { code });
+import { rpcError } from "./helpers/rpc-error.js";
 
 describe("showNow", () => {
   it("opens the rendered read", async () => {

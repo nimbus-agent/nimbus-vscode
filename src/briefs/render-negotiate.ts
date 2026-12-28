@@ -1,7 +1,9 @@
 import type { GapNote, NegotiateBrief } from "@nimbus-dev/client";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
+import { isRec, type Rec } from "../record.js";
+import { looksAbsolute } from "../scm/paths.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
-import { count, isRec, num, type Rec, strings } from "./render/fields.js";
+import { count, num, strings } from "./render/fields.js";
 import { gapNotes, type RenderedBrief, renderedTab } from "./render.js";
 import { whoLines } from "./render-self.js";
 
@@ -20,10 +22,6 @@ export const UNRESOLVED_SELF =
 
 const NOT_MEASURED = "Could not be measured — the data gaps below say why.";
 const DAY_MS = 86_400_000;
-
-function isAbsoluteLabel(s: string): boolean {
-  return s.startsWith("/") || s.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(s);
-}
 
 /** "(merge state known for C of T)" only when the aggregate covered less than it should. */
 function coverage(v: unknown, what: string): string {
@@ -120,7 +118,7 @@ const codeOf = (s: string): string => inlineCode(plainLine(s, 200));
 
 /** The absolute-path test runs on the whole normalised text, before the clamp. */
 function directoryLabel(d: string): string {
-  return isAbsoluteLabel(oneLine(d)) ? "(a repository root)" : codeOf(d);
+  return looksAbsolute(oneLine(d)) ? "(a repository root)" : codeOf(d);
 }
 
 function ownership(r: Rec, now: number): string[] {

@@ -78,8 +78,3 @@ export async function commentsLabel(
 ): Promise<string | undefined> {
   return (await rootRows(f)).find((r) => r.label.startsWith("Comments"))?.label;
 }
-
-export const contextFlags = (f: ReturnType<typeof watchBranch>["f"], key: string): unknown[] =>
-  (f.deps.commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mock.calls
-    .filter((c) => c[0] === "setContext" && c[1] === key)
-    .map((c) => c[2]);

@@ -1,11 +1,11 @@
 import { AgentBriefError, AgentTimeoutError, jsonRpcErrorCode } from "@nimbus-dev/client";
-
 import {
   type GatedPremortem,
   GatewayNotConnected,
   isEgressCancelled,
 } from "../egress/gated-client.js";
 import type { EgressMeta } from "../egress/preflight.js";
+import { errMsg } from "../logging.js";
 import { oneLine } from "../markdown-text.js";
 import { isMethodNotFound, type UnsupportedLatch } from "../rpc-errors.js";
 import { validateEpicRef } from "./params.js";
@@ -112,10 +112,10 @@ export async function runPremortem(deps: PremortemDeps): Promise<void> {
       return { kind: "stop" };
     }
     if (jsonRpcErrorCode(e) === -32602 || e instanceof AgentBriefError) {
-      await deps.error(oneLine(errText(e)));
+      await deps.error(oneLine(errMsg(e)));
       return { kind: "stop" };
     }
-    const message = e instanceof AgentTimeoutError ? TIMEOUT_MESSAGE : oneLine(errText(e));
+    const message = e instanceof AgentTimeoutError ? TIMEOUT_MESSAGE : oneLine(errMsg(e));
     const answer = await deps.error(message, RETRY);
     return answer === RETRY ? { kind: "retry" } : { kind: "stop" };
   };
@@ -128,7 +128,7 @@ export async function runPremortem(deps: PremortemDeps): Promise<void> {
   try {
     await deps.memento.update(PREMORTEM_MEMENTO_KEY, epicRef);
   } catch (e) {
-    deps.log?.(`pre-mortem succeeded but remembering the epic failed: ${errText(e)}`);
+    deps.log?.(`pre-mortem succeeded but remembering the epic failed: ${errMsg(e)}`);
   }
   try {
     await deps.open(
@@ -136,13 +136,9 @@ export async function runPremortem(deps: PremortemDeps): Promise<void> {
       renderPremortem(outcome.brief, deps.now()),
     );
   } catch (e) {
-    deps.log?.(`pre-mortem succeeded but opening the tab failed: ${errText(e)}`);
+    deps.log?.(`pre-mortem succeeded but opening the tab failed: ${errMsg(e)}`);
     await deps.error(
-      `The pre-mortem ran and may have written watchers, but its report could not be shown: ${oneLine(errText(e))}`,
+      `The pre-mortem ran and may have written watchers, but its report could not be shown: ${oneLine(errMsg(e))}`,
     );
   }
-}
-
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }

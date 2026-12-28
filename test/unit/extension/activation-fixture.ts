@@ -226,6 +226,18 @@ export function cmd(f: Captured, id: string): (...args: unknown[]) => unknown {
   return h;
 }
 
+/** Every value activation gave the context key `key`, oldest first. */
+export const contextFlags = (f: { deps: ActivateDeps }, key: string): unknown[] =>
+  (f.deps.commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mock.calls
+    .filter((c) => c[0] === "setContext" && c[1] === key)
+    .map((c) => c[2]);
+
+/** The labels offered by the Quick Pick shown on call number `call`. */
+export const pickLabels = (f: { deps: ActivateDeps }, call = 0): string[] => {
+  const qp = f.deps.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
+  return ((qp.mock.calls[call]?.[0] ?? []) as Array<{ label: string }>).map((i) => i.label);
+};
+
 // Disposes everything activation registered. Among other things this stops the
 // connection manager, whose reconnect backoff would otherwise keep a 3s timer
 // alive past the test that made the connection fail.

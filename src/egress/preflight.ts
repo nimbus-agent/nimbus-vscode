@@ -1,3 +1,4 @@
+import { looksAbsolute } from "../scm/paths.js";
 import { findLeakedRoots } from "./leak-check.js";
 
 // Which surface a payload came from. Fixed per surface at wiring time so a
@@ -106,14 +107,12 @@ function footerLines(p: EgressPayload): string[] {
     // just not a loud one. No surface is supposed to produce an absolute name
     // here (see the redaction split above), which is exactly why the fallback
     // must not quietly assert something nice about it.
-    const absolute = (name: string): boolean =>
-      name.startsWith("/") || name.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(name);
     // An input naming a directory (a template path) rules out the bare-name
     // claim just as a file path would.
     const names = [...p.files.map((f) => f.name), ...(p.inputs ?? [])];
     const bare = names.every((n) => !n.includes("/") && !n.includes("\\"));
     if (bare) lines.push(`  ${REDACTION_NOTE}`);
-    else if (!names.some(absolute)) lines.push(`  ${RELATIVE_PATH_NOTE}`);
+    else if (!names.some(looksAbsolute)) lines.push(`  ${RELATIVE_PATH_NOTE}`);
   }
   if (leaked(p)) lines.push(`  ${LEAK_WARNING}`);
   for (const omission of p.omissions) lines.push(`  ${omission}`);

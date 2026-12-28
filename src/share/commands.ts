@@ -1,5 +1,5 @@
 import type { ShareInboxRow, ShareRecord } from "@nimbus-dev/client";
-import { RETRY, readWithRetry, readyClient, tellRefusal } from "../command-read.js";
+import { RETRY, readWithRetry, readyClient, tellRefusal, warnIfReplaced } from "../command-read.js";
 import type { CommandUi } from "../command-ui.js";
 import type { UnsupportedLatch } from "../rpc-errors.js";
 import {
@@ -67,13 +67,6 @@ async function failed(
   return (await deps.error(FAILED, RETRY)) === RETRY;
 }
 
-/** True, after saying so, when `origin` is no longer the connection. */
-function replaced(deps: ShareCommandDeps, origin: ShareClientLike): boolean {
-  if (deps.client() === origin) return false;
-  void deps.warn(CONNECTION_CHANGED);
-  return true;
-}
-
 /** One read through `origin`, never re-sent to a connection that replaced it. */
 async function read<T>(
   deps: ShareCommandDeps,
@@ -81,12 +74,13 @@ async function read<T>(
   title: string,
   call: () => Promise<T>,
 ): Promise<T | undefined> {
-  if (replaced(deps, origin)) return undefined;
+  if (warnIfReplaced(deps, origin, CONNECTION_CHANGED)) return undefined;
   return readWithRetry(
     deps,
     title,
     call,
-    async (e) => (await failed(deps, e, origin)) && !replaced(deps, origin),
+    async (e) =>
+      (await failed(deps, e, origin)) && !warnIfReplaced(deps, origin, CONNECTION_CHANGED),
   );
 }
 

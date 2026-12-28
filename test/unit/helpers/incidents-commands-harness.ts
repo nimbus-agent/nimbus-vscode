@@ -22,7 +22,7 @@ import { recordDialogs } from "./fake-dialogs.js";
 import { NOW, sum } from "./incident-summary.js";
 
 export const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
-export const rpc = (code: number, message: string) => Object.assign(new Error(message), { code });
+export { rpcError as rpc } from "./rpc-error.js";
 
 export const ID = "inc_0123456789abcdef";
 export const OPEN = sum({ id: ID, title: "Payments down" });

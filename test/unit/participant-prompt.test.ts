@@ -1,13 +1,9 @@
 import { describe, expect, test } from "vitest";
-import type { ParticipantRequest } from "../../src/chat-participant/participant-types.js";
 import {
   buildParticipantPrompt,
   PARTICIPANT_MAX_TOTAL_CONTEXT_CHARS,
 } from "../../src/chat-participant/prompt.js";
-
-function req(over: Partial<ParticipantRequest>): ParticipantRequest {
-  return { prompt: "", attachments: [], ...over };
-}
+import { bareRequest as req } from "./helpers/participant-turn-fakes.js";
 
 describe("buildParticipantPrompt", () => {
   test("free-form with no attachments is just the trimmed prompt", () => {

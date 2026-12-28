@@ -17,6 +17,7 @@ import {
   type ShareCreateDeps,
 } from "../../../src/share/create-commands.js";
 import type { SessionSummary } from "../../../src/sidebar/sessions.js";
+import { deferred } from "./deferred.js";
 import { loggerInto } from "./fake-loggers.js";
 
 const SESSION: SessionSummary = {
@@ -31,18 +32,8 @@ export const PATH = "C:\\out.share.json";
 export const SENTINEL = "GATEWAY-SECRET-TEXT";
 export const HASH = "0123456789abcdef0123";
 
-export function deferred<T>() {
-  let resolve: (v: T) => void = () => {};
-  let reject: (e: unknown) => void = () => {};
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-export const rpc = (code: number, message: string, data?: unknown) =>
-  Object.assign(new Error(message), { code, ...(data === undefined ? {} : { data }) });
+export { rpcError as rpc } from "./rpc-error.js";
+export { deferred };
 
 export function request(over: Partial<ShareApprovalRequest> = {}): ShareApprovalRequest {
   return {

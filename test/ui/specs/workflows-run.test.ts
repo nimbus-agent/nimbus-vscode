@@ -13,7 +13,8 @@ import {
 import type { RecordedRequest } from "../fake-gateway.js";
 import { NIGHTLY_STEP_LABELS, NIGHTLY_TRIAGE } from "../fixtures/workflows.js";
 import { waitForPreviewText } from "../helpers/editor-text.js";
-import { fake } from "../helpers/gateway.js";
+import { fake, methodsSeen } from "../helpers/gateway.js";
+import { waitForModal } from "../helpers/modal.js";
 
 // Checks 2 and 3 of the workflow surface, driven in a real VS Code.
 //
@@ -32,26 +33,6 @@ import { fake } from "../helpers/gateway.js";
 // is not, and this spec must fail.
 const OMISSION =
   "The Gateway expands each step into its own model prompt from the saved workflow; the extension sends only the workflow name and the options above, and never sees the expanded text.";
-
-async function waitForModal(): Promise<ModalDialog> {
-  let dialog: ModalDialog | undefined;
-  await VSBrowser.instance.driver.wait(
-    async () => {
-      const candidate = new ModalDialog();
-      try {
-        await candidate.getMessage();
-      } catch {
-        return false;
-      }
-      dialog = candidate;
-      return true;
-    },
-    10000,
-    "no pre-flight modal appeared",
-  );
-  if (dialog === undefined) throw new Error("no pre-flight modal appeared");
-  return dialog;
-}
 
 // Same polling rationale as briefs-gated.test.ts: a freshly-rendered
 // notification's buttons are not reliably readable the instant
@@ -123,15 +104,6 @@ async function waitForEditorText(contains: string): Promise<string> {
     `no editor containing "${contains}" appeared`,
   );
   return text;
-}
-
-/** Every method the fake has seen, for a failure message that says what happened. */
-function methodsSeen(): string {
-  return JSON.stringify(
-    fake()
-      .requests()
-      .map((r) => r.method),
-  );
 }
 
 async function notificationMessages(): Promise<string[]> {

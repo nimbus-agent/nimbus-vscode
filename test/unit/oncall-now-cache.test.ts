@@ -8,6 +8,7 @@ import {
 } from "../../src/oncall/now-cache.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { spyLogger } from "./helpers/fake-loggers.js";
+import { rpcError as rpc } from "./helpers/rpc-error.js";
 
 const SENTINEL = "SENTINEL-USER-NAME";
 const result = { status: "ok", userName: SENTINEL } as unknown as OncallNowResult;
@@ -34,8 +35,6 @@ function setup(impl: () => Promise<OncallNowResult>) {
     },
   };
 }
-const rpc = (code: number, message: string) => Object.assign(new Error(message), { code });
-
 describe("oncall now cache", () => {
   it("calls the client with no arguments", async () => {
     const s = setup(async () => result);
