@@ -8,9 +8,9 @@ import type { SignalDeps, SignalId, SignalSection } from "./signals/shapes.js";
 import type { ContextSnapshot } from "./snapshot.js";
 
 // The signals the panel reads, as DATA — the same shape BRIEF_CATALOG uses, so
-// adding a fifth signal is one entry rather than an edit in four files. Five
-// signals here: three local reads (problems, git, connectors) and two
-// Gateway-backed (blame, related).
+// adding a signal is one entry here rather than an edit in four files. Seven
+// signals: three local reads (problems, git, connectors) and four
+// Gateway-backed (service, iac, blame, related).
 
 export { blameSection } from "./signals/blame.js";
 export { branchRowLabel, connectorsSection, gitSection, problemsSection } from "./signals/local.js";

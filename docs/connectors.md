@@ -4,7 +4,7 @@ The **Connectors** view (`nimbus.connectorsView`, `src/connectors/`) is the
 in-editor counterpart to `nimbus connector status` on the CLI: one row per
 connector the Gateway already knows about, with the health detail the
 status-bar badge only summarizes, and the day-to-day mutations (sync, pause,
-re-index, remove) that today mean leaving the editor. It reaches no model —
+re-index, remove) that otherwise mean leaving the editor. It reaches no model —
 every RPC it calls is one of the twelve `connector*` methods, none of which
 takes a prompt or returns a completion — so it sits outside the "Preview what
 leaves" pre-flight gate exactly as `searchRanked` and the blame hover do.
@@ -13,8 +13,8 @@ leaves" pre-flight gate exactly as `searchRanked` and the blame hover do.
 
 `nimbus.connectorsView` was the eighth of the Nimbus activity-bar container's
 views. In the manifest it sits sixth, directly after Index: "what is indexed"
-then "where it comes from" — the nine views are Context, Audit, Egress, Agents,
-Index, Connectors, Your Branch, Sessions, Workflows, in that order.
+then "where it comes from" — the views are Context, Audit, Egress, Agents,
+Index, Connectors, Your Branch, Incidents, Sessions, Workflows, in that order.
 Rows come from `connectorListStatus()` and sort **unhealthy first** — `error`,
 then `backoff`, `paused`, `syncing`, `ok`, then everything unconfigured, ties
 broken by `serviceId` — so a health surface puts the connector that needs
@@ -44,9 +44,9 @@ before that pass. `nimbus doctor` has always shown the same split
 view were disagreeing about the same field.
 
 Today `isUnconfigured()` in `rows.ts` keys on it. Such rows are **hidden by
-default** (`nimbus.connectors.showUnconfigured`, default `false`), because none
-of them can be acted on from the editor anyway — registering a built-in
-connector is a CLI job, see *Built-in connector onboarding is absent* below.
+default** (`nimbus.connectors.showUnconfigured`, default `false`): there are
+many of them, and *Authenticate* offers them from its own picker, see
+*Setting up a built-in connector* below.
 Turned on, they sort below every configured row and are labelled
 `not configured` with a hollow icon, and their sync date is dropped rather than
 dating a sync that never happened. `healthState` is typed `?: string` in the
@@ -102,7 +102,7 @@ it and showing the rejection: an `mcp_*` row's expansion renders the telemetry
 group and simply omits the health-history group.
 
 An empty result renders a single `No connectors registered` row plus an *Add
-MCP connector* row — see *Built-in onboarding is absent*, below.
+MCP connector* row — see *Setting up a built-in connector*, below.
 
 ### Liveness
 
@@ -194,6 +194,7 @@ mean *denied* rather than *broken* — the entire reason
 | **rejects** on denial | reindex at `depth: "full"` | `denied`, distinguished from a genuine error by inspecting the rejection message |
 | rejects | any of them, on a real fault | `failed` |
 | rejects with an IPC timeout | the three gated calls **only** | `unreachable` — see *Consent that never arrives* |
+| rejects with an IPC timeout | a browser sign-in (`auth` with no fields) | `signing-in` — the Gateway allows 5 minutes, longer than the request |
 | the user cancels the wait | the three gated calls **only** | `abandoned` |
 
 `denied` is worded as a decision, never as a breakage — *"Removing github was
@@ -221,50 +222,24 @@ it hadn't.
 
 The progress notification **is** cancellable, which is a different thing from a
 timeout. Cancelling abandons the *wait*, not the request: there is no cancel
-RPC, so the Gateway's consent request stays open and the change still applies
-if it is answered elsewhere. The `abandoned` wording says exactly that instead
-of implying the action was called off.
+RPC, so the approval prompt in this window stays open and an approved change
+still applies. The Gateway takes the answer from this connection only, and
+refuses an unanswered prompt after 2 minutes. The `abandoned` wording says the
+request is not cancelled instead of implying the action was called off.
 
 ### Consent that never arrives
 
-Against **Gateway 7.1.0 with `@nimbus-dev/client` 0.17.0, the consent request
-never reaches the editor at all**, so none of the three gated calls can be
-approved or denied from VS Code. Client 0.18.0, the pin when this was written, did not
-change this: its `subscribeHitl` still registered on `agent.hitlBatch`. Client
-0.19.0 and later also listen to `consent.request`, and the extension now pins
-0.24.1.
-Established on the wire during the F5 pass of 2026-09-01:
+The request timeout (135 s) is longer than the Gateway's approval prompt
+(120 s), so an unanswered prompt comes back as the Gateway's own refusal. A
+timeout on a gated call therefore means that the Gateway did not answer at all,
+or that an approved change is still running. `fromThrownGated` maps it to
+`unreachable`, says so, and asks the user to look at the Connectors view before
+trying again. This is deliberately kept **out of `fromThrown`**: the other calls
+ask for no approval. A genuine denial is still checked first, because an expired
+consent request arrives with "timed out" in its text and that *is* an answer.
 
-- The Gateway emits the consent request as a `consent.request` notification.
-- The client's `subscribeHitl` registers its handler on `agent.hitlBatch`.
-- `agent.hitlBatch` does not appear **anywhere** in the Gateway 7.1.0 binary;
-  `consent.request` appears four times.
-
-The payload shape is otherwise exactly what `subscribeHitl` validates
-(`{requestId, prompt, details}`) — it is purely the method name. The respond
-side is fine: the client sends `consent.respond`, which is what the Gateway
-expects. `src/activation/connection-lifecycle.ts` has exactly one HITL wiring point
-(`c.subscribeHitl(...)` → `hitlRouter.handle`), so this silences the modal, the
-toast and the details webview for **every** gated action, not only connectors.
-
-What the user saw before this was handled: the progress notification sat there
-until the client's `requestTimeoutMs` elapsed, then reported
-`failed: IPC request timed out after 30000ms` — which reads as a broken
-Gateway. The Gateway meanwhile logged the request as
-`rejected — client disconnected`.
-
-`fromThrownGated` now maps that timeout to `unreachable` and says what is true:
-the approval request never reached the editor, and it can be answered with the
-Nimbus CLI. This is deliberately kept **out of `fromThrown`** — on the nine
-ungated calls a timeout means exactly what it says, and reading consent into it
-there would be an invention. A genuine denial is still checked first, because
-an expired consent request arrives with "timed out" in its text and that *is*
-an answer.
-
-**This is an upstream client bug, not something this repo can fix** — the
-non-negotiable is that the extension never reaches past the typed client, and
-`subscribeHitl` is the client's. It resolves when a published
-`@nimbus-dev/client` listens on the notification the Gateway actually sends.
+Clients before 0.19.0 did not listen to `consent.request`, so the prompt never
+reached the editor. The pinned client does.
 
 ## Credentials
 
@@ -279,17 +254,25 @@ artifact and this call is not gated. `test/unit/connectors-commands-configure.te
 asserts this with a sentinel value: a fake logger must see nothing derived
 from it, so a redacted preview would fail the assertion too, not just a raw
 value. Values are trimmed; a blank `required` field is rejected in the input
-box before any call is made. The Gateway's own Vault owns the secret — that is
+box before any call is made, and an optional field left empty is not sent. The Gateway's own Vault owns the secret — that is
 the point of writing it through `connectorAuth` rather than into a VS Code
 setting.
 
 `src/connectors/catalog.ts` maps a known `serviceId` to its ordered field
-list — `github`, `gitlab`, `bitbucket` (a PAT-style token), `jira` /
-`confluence` (Atlassian email, site URL, API token), `azure` (tenant id plus
-access token), `gcp` (a credentials JSON path), `slack` (a token), and
-`google_drive` (an empty field list — an OAuth provider, where
-`connectorAuth({serviceId})` alone is enough and the Gateway opens a browser
-and listens on a local port). An unrecognised `serviceId` falls back to the
+list — `github` and `gitlab` (a personal access token, then the address of an
+own server, which may stay empty), `bitbucket` (Atlassian account email and API
+token), `jira` / `confluence` (Atlassian email, site URL, API token), `azure`
+(tenant id, client id, client secret), `gcp` (a credentials JSON path), and the
+browser sign-ins (`google_drive`, `gmail`, `google_meet`, `google_calendar`,
+`onedrive`, `outlook`, `teams`, `slack`, `notion`, `mendeley`, `zoom`, `hubspot`,
+`miro`, `canva`, `figma`, `salesforce`, `workday`), which have an empty field
+list: `connectorAuth({serviceId})` alone is enough, the Gateway opens a browser
+and listens on a local port, and it ignores any token sent.
+
+The address has to be asked for: without it the Gateway checks the token against
+github.com or gitlab.com, and forgets the address it had stored.
+
+An unrecognised `serviceId` falls back to the
 **generic flow**: one masked credential prompt named simply "Credential" (wire
 name `token`), followed by an **add-another-field loop** — after that prompt,
 Authenticate keeps asking "Add another field to send?" for a field name, then
@@ -302,56 +285,48 @@ follows. This loop is offered only when the catalog has no entry for the
 it.
 
 **This catalog will drift, and that is expected, not a bug to eliminate.**
-Its field names come from exactly one source: the pinned `@nimbus-dev/client`
-package's JSDoc for `ConnectorAuthParams`. This extension may not read the
-Gateway's own `auth.ts` handler — the IPC-only non-negotiable forbids reaching
-past the typed client — so the catalog is seeded from what the client's
-comments say and nothing else. When the Gateway adds a provider, renames a
-field, or changes what it requires, this catalog goes stale until someone
-updates it by hand. The generic fallback above is the deliberate escape
-hatch: between the initial "Credential" prompt and the add-another-field
+It is a copy of what the Gateway's `connector.auth` accepts; no RPC reports the
+fields. (`catalog.list` reports only the kind of sign-in, and the client has no
+method for it yet:
+[nimbus-client#165](https://github.com/nimbus-agent/nimbus-client/issues/165).)
+When the Gateway adds a provider, renames a field, or changes what it
+requires, this catalog goes stale until someone updates it by hand. The generic
+fallback above is the deliberate escape hatch: between the initial "Credential" prompt and the add-another-field
 loop, it can send any field the Gateway wants, under any name, even for a
 `serviceId` the catalog has never heard of.
 
-**AWS is deliberately absent from the catalog for exactly this reason.** The
-client's JSDoc names `awsAccessKeyId` but never documents its secret
-counterpart. Rather than invent a field name for the secret half of a
-credential pair, AWS uses the generic flow: the "Credential" prompt fills
-`token`, and the add-another-field loop is where a user supplies
-`awsAccessKeyId`, its secret counterpart, or anything else the Gateway asks
-for by name — a prompt this extension is allowed to build, versus a field
-name this extension is not allowed to guess.
+**AWS is deliberately absent from the catalog.** The Gateway takes a key pair
+with a region or profile, or a profile alone, which a list of required fields
+cannot say. AWS uses the generic flow: the "Credential" prompt fills `token`,
+which AWS ignores, and the add-another-field loop is where a user supplies
+`awsAccessKeyId`, `awsSecretAccessKey`, `awsDefaultRegion` or `awsProfile`.
 
 Format validation is deliberately absent too: nothing here checks that
 `apiBaseUrl` parses as a URL, or that `gcpCredentialsJsonPath` exists on disk
 (disk existence would also be checked against the *wrong* filesystem in any
 remote or containerized setup — the path is resolved by the Gateway's
-process, not this one). The catalog's field *names* are sourced; their
-*formats* are not documented anywhere this extension may read, so a format
-rule would be an invention that could reject a credential the Gateway would
-have accepted. The Gateway's own rejection message, shown verbatim, is the
+process, not this one). The Gateway has its own rule for each format, so a
+second one here could reject a credential the Gateway would have accepted. The Gateway's own rejection message, shown verbatim, is the
 feedback loop instead.
 
-## Built-in connector onboarding is absent
+## Setting up a built-in connector
 
-There is no command to stand up a new Jira, GitHub, or Slack connector from
-inside the editor, and that is not an oversight — **no RPC in the pinned
-client registers one.** `connectorAddMcp` is the only registration path the
-client exposes, and `connectorListStatus` returns only connectors the Gateway
-already knows about. What this view can do is authenticate and configure a
-connector the Gateway has already registered, and register a new **MCP**
-source through *Add MCP connector*. Standing up a built-in connector for the
-first time stays a CLI job (`nimbus connector add …`) until a Gateway RPC for
-it ships in a future client release.
+There is no separate command for adding a built-in connector: *Authenticate*
+can set one up. Its picker offers a connector that was never set up, and
+`connectorAuth` stores the credential and registers the sync, as
+`nimbus connector auth <service>` does. It covers the same services as that
+command: for any other one the Gateway refuses and names the
+`nimbus vault set` commands to run. `connectorAddMcp` registers a new
+**MCP** source, through *Add MCP connector*.
 
 ## Sources row in the context panel
 
-The ambient context panel (`src/context/`) gains a fifth signal, **Sources**,
+The ambient context panel (`src/context/`) has a signal called **Sources**,
 shown only when at least one connector is in `error` or `backoff` **and was
 working before** — a connector the user deliberately paused raises
 no row here, since that is a state the user chose, and it is already visible in
-the Connectors view. The row names the failing connector and when it last
-synced successfully.
+the Connectors view. Each row names a failing connector and reads
+*sync failing*.
 
 The "was working before" half was added after the F5 pass of 2026-09-01 found
 this row permanently on and mostly noise. On a real install it named **12**
@@ -369,11 +344,7 @@ never set me up", while `gmail`'s means "your 299 indexed emails are going
 stale", and only the second is worth interrupting someone about. Item count
 alone is sufficient evidence — items are proof it once worked, whatever the
 sync cursor currently says. On that same install the row went from 12 names to
-two: `gmail` and `google_drive`. It is informational only: `SignalRow` has no `command` field and
-no row in the context panel is clickable yet, so — unlike what an earlier
-draft of the design spec claimed — this row does not open the Connectors view
-by itself; opening it still means using the Connectors view directly until the
-panel gains clickable rows.
+two: `gmail` and `google_drive`. Clicking a row reveals its connector in the Connectors view.
 
 This signal makes **no Gateway call of its own**: it reads the
 `ConnectorHealthSummary` the existing status-bar poll already computed,
@@ -386,13 +357,11 @@ context panel's git row on a clean working tree.
 
 ## What is not here yet
 
-- **Onboarding a built-in connector** — see above; blocked on a Gateway RPC,
-  not deferred by choice.
 - **Editing a registered MCP connector's command line.** Add and remove are
   the only two MCP operations this view offers.
 - **Showing an MCP connector's command line at all.** `commandLine` is an
   input to `connectorAddMcp` and appears in no status, result, or
   notification type the pinned client returns — there is nothing to render
-  until a client release sends it back. See `docs/ROADMAP.md`, *Later (Part 2)*.
+  until the Gateway returns it. See `docs/ROADMAP.md`, *An ask of the gateway*.
 - Health sparklines or charts, and any automatic mutation. Nothing in this
   surface syncs, re-indexes, or pauses without the user asking.

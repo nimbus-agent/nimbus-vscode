@@ -13,6 +13,6 @@
 - [ ] New/changed runtime or UI surface was driven in an Extension Development Host (F5), not just unit-tested
 - [ ] Docs synced for anything user-visible:
   - [ ] New/changed **setting** → `docs/settings.md` **and** the README settings table (CI enforces via `check-settings-docs`)
-  - [ ] New **command / surface** → `CLAUDE.md` "Surface today" + the README features list
+  - [ ] New **command / surface** → `docs/surfaces.md`, the "Surfaces" list in `CLAUDE.md` + the README features list
   - [ ] **Reworded user-facing copy** → grep for the old wording; the same claim is often repeated across the README, `docs/`, and `resources/walkthrough/` (which renders in the Get Started walkthrough)
 - [ ] No direct cloud/network calls or imports from the Nimbus gateway (IPC-only via `@nimbus-dev/client`)

@@ -136,7 +136,7 @@ otherwise switch to.
 | Author a workflow | `nimbus workflow save` | ✅ *Open Workflow as JSON…*, *Save Workflow from This Editor*, *Delete Workflow…*; setting a schedule stays at the terminal |
 | Workflow schedules, and a scheduled run waiting for you | `nimbus workflow list` | ✅ the Workflows view's *Schedules* group, *Show Workflow Schedules* |
 | Index health | `nimbus status`, `nimbus diag` | ✅ the troubleshooter |
-| Set up a built-in connector the first time | `nimbus connector auth` | Not for the editor — one-time setup |
+| Set up a built-in connector the first time | `nimbus connector auth` | Not for the editor — one-time setup (though *Authenticate* in the Connectors view does reach it) |
 
 ### Your team and your day
 

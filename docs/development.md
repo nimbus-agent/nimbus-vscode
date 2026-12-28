@@ -5,7 +5,7 @@ these commands see [architecture.md](./architecture.md).
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) v1.2+ (package manager + test runner)
+- [Bun](https://bun.sh) 1.4 (package manager and script runner; CI pins 1.4.5)
 - [Node.js](https://nodejs.org) 22.12+ — the scripts run on it, Vitest included (`bunx` honours
   its `node` shebang): Vitest 5 requires 22.12+, and on Bun's own runtime its jsdom
   environment fails to start
@@ -75,7 +75,7 @@ the command palette, or right-click a selection → *Ask About Selection* /
 
 `bun run test:ui` drives a real VS Code (via [ExTester](https://github.com/redhat-developer/vscode-extension-tester)/Selenium) against a fake Gateway
 (`test/ui/fake-gateway.ts`) that records every request, to prove flows against
-actual UI rather than a `vscode` stub. Its eight specs (`test/ui/specs/`) cover
+actual UI rather than a `vscode` stub. Its specs (`test/ui/specs/`) cover
 a harness smoke test, the built-in briefs' modal gate and their no-send paths,
 the context panel (sections, blame, an offer routed through the gate), Ask
 attachments (attach, send, detach), *Show Last Outbound Payload* after a real
@@ -112,7 +112,7 @@ for new specs:
 `UI_SPECS=<name> bun run test:ui` runs one spec (`workflows-view`, say).
 
 **What it does not cover:** the `@nimbus` chat participant — including
-`/blast`'s basename redaction — because ExTester 8.28.0 ships no Chat-view
+`/blast`'s basename redaction — because ExTester ships no Chat-view
 page object; VS Code's built-in Chat view is reachable only by typing into
 it, which the harness's page-objects-only rules can't drive. That surface
 stays manual-only (see the `verify-extension` skill) and is proven at the
@@ -125,7 +125,7 @@ aliased to a stub (`test/unit/vscode-stub.ts`) in
 [`vitest.config.ts`](../vitest.config.ts), so tests exercise the real `src/`
 logic without a running editor — this is the payoff of keeping the logic behind
 the narrow `*Like` interfaces in [`src/vscode-shim.ts`](../src/vscode-shim.ts)
-and confining the real `vscode` import to `src/extension.ts` and the eleven
+and confining the real `vscode` import to `src/extension.ts` and the
 `real-*.ts` adapters. Because the alias applies to every test, an adapter *can*
 be unit-tested too where that is worth it
 (`test/unit/diagnostics-provider.test.ts`, `briefs-real-hover.test.ts`,
@@ -370,11 +370,11 @@ incidents. It found and fixed seven defects:
   the approved workdir and no heading on a TypeScript file; *Show IaC Drift*,
   its command quoting the path. Every drift check failed with *prepare: the
   prepare tool is unavailable*: the Gateway loads the `iac` tools only at
-  start, and `nimbus connector auth iac --enable` ran after it started (a
-  Gateway ask in `docs/ROADMAP.md`). After a restart that evening the check
+  start, and `nimbus connector auth iac --enable` ran after it started (fixed
+  in Gateway 12.12.0). After a restart that evening the check
   got past that and failed instead with *prepare: the prepare reply cannot be
   shown* (Terraform 1.17, a hand-edited `local_file`, which Terraform reports
-  as deleted outside Terraform; another Gateway ask). The row read *Last check
+  as deleted outside Terraform; also fixed in 12.12.0). The row read *Last check
   failed:* with that reason, and the tab said *unknown*, never zero, for both
   counts. Not yet checked:
   - a drift check that runs, and a `.tf` file in a module below the workdir;
@@ -395,9 +395,9 @@ incidents. It found and fixed seven defects:
   continuing as a *Send* / *Cancel* notification beside it, *Cancel* sending
   nothing, and a second run asking again rather than sending. Not yet checked:
   - a pre-mortem that writes paused watchers: no Jira epic can be indexed
-    while the Gateway's Jira sync calls Atlassian's removed search endpoint,
+    while the Gateway's Jira sync calls Atlassian's removed search endpoint (fixed in Gateway 12.12.0),
     and an epic yields services only through its child issues' linked pull
-    requests (both Gateway asks in `docs/ROADMAP.md`);
+    requests (the second is a Gateway ask in `docs/ROADMAP.md`);
   - a scan with findings, and every *Go to Secret Finding…* case: a code
     finding at *line N* (Gateway 12.14.0) and at *near line N*, a link, a moved file, a symlink swapped after
     the scan, a secret-named file, nothing in the Problems panel;
@@ -496,8 +496,7 @@ incidents. It found and fixed seven defects:
   My Shares* naming *Include expired* with no way to reach it when nothing
   was current — the entry lived only in a pick that never opened; the
   message now carries it as a button. Not yet checked, since it needs a share
-  on record and no share can be created on 12.7.4 (see the *Gateway asks*
-  row): a share opening in its tab; *Verify a Share File* on a real share
+  on record and no share can be created on 12.7.4: a share opening in its tab; *Verify a Share File* on a real share
   (valid) and on a copy with one character changed (not valid); a received
   share, which needs a paired peer. The owner's real Gateway had none on
   record either (2026-12-21).
