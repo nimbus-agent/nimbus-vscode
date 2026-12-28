@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.10](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.9...v0.39.10) (2026-12-28)
+
+
+### Bug Fixes
+
+* **chat:** correct shortcut hint in empty Ask panel ([#312](https://github.com/nimbus-agent/nimbus-vscode/issues/312)) ([f718ff8](https://github.com/nimbus-agent/nimbus-vscode/commit/f718ff88019f8ea7475924e725a5b6cf89a70e39))
+
 ## [0.39.9](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.8...v0.39.9) (2026-12-28)
 
 
