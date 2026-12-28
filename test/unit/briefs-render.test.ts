@@ -144,7 +144,7 @@ describe("renderGhost", () => {
 
   test("says so plainly when nothing was found", () => {
     expect(renderGhost(ghost([]))).toContain(
-      "No knowledge-holder signals found for `src/auth/session.ts`",
+      "No teammate context found for `src/auth/session.ts`.",
     );
   });
 
@@ -212,9 +212,9 @@ describe("renderConflicts", () => {
       collisions,
     }) as ConflictBrief;
 
-  test("says so plainly when nobody else is touching it", () => {
+  test("an empty answer claims only what was asked: no teammate's work mentions the file", () => {
     expect(renderConflicts(conflicts([]), NOW)).toContain(
-      "Nobody else is touching `src/auth/session.ts`",
+      "No teammate shared a pull request, ticket or commit that mentions `src/auth/session.ts`.",
     );
   });
 
@@ -233,7 +233,8 @@ describe("renderConflicts", () => {
       ]),
       NOW,
     );
-    expect(out).toContain("**Sam Okafor** — open pr in auth, 3h ago: Rework session refresh");
+    expect(out).toContain("Teammates' work that mentions `src/auth/session.ts`:\n");
+    expect(out).toContain("**Sam Okafor** — pull request in auth, 3h ago: Rework session refresh");
   });
 
   test("a collision with no known author reads as unattributed, not blank", () => {
@@ -251,7 +252,7 @@ describe("renderConflicts", () => {
       ]),
       NOW,
     );
-    expect(out).toContain("- **unattributed** — assigned ticket in jira, 3h ago: Session drops");
+    expect(out).toContain("- **unattributed** — ticket in jira, 3h ago: Session drops");
   });
 });
 

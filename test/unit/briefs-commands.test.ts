@@ -95,7 +95,9 @@ describe("brief commands", () => {
     const h = harness();
     await createBriefCommands(h.deps).conflicts();
     expect(h.opened[0]?.title).toBe("Nimbus — Who else is touching this?.md");
-    expect(h.opened[0]?.content).toContain("Nobody else is touching `src/a.ts`");
+    expect(h.opened[0]?.content).toContain(
+      "No teammate shared a pull request, ticket or commit that mentions `src/a.ts`.",
+    );
   });
 
   test("cancelling at the gate is silent", async () => {
@@ -202,7 +204,7 @@ describe("a brief whose send yields nothing opens no tab", () => {
     expect(h.opened).toEqual([
       {
         title: "Nimbus — Who knew this code?.md",
-        content: "No knowledge-holder signals found for `src/a.ts` in the local index.",
+        content: "No teammate context found for `src/a.ts`.",
       },
     ]);
   });

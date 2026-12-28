@@ -74,7 +74,7 @@ export function renderWhy(brief: WhyBrief): string {
 export function renderGhost(brief: GhostBrief): string {
   const target = codeSpan(brief.query.file);
   if (brief.findings.length === 0) {
-    return `No knowledge-holder signals found for ${target} in the local index.${gapsFooter(brief)}`;
+    return `No teammate context found for ${target}.${gapsFooter(brief)}`;
   }
   const lines = brief.findings.map((f) => {
     const who = escapeInline(f.expert ?? "unattributed");
@@ -84,18 +84,35 @@ export function renderGhost(brief: GhostBrief): string {
   return `Who knew ${target}:\n${lines.join("\n")}${gapsFooter(brief)}`;
 }
 
+type CollisionType = ConflictBrief["collisions"][number]["collisionType"];
+
+/**
+ * What a collision is called. A teammate's answer says neither whether a pull request is still open
+ * nor whose ticket it is, so these words claim less than the type's own names.
+ */
+const COLLISION_WORDS: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    open_pr: "pull request",
+    assigned_ticket: "ticket",
+    recent_commit: "commit",
+    open_branch: "branch",
+  } satisfies Record<CollisionType, string>),
+);
+
 export function renderConflicts(brief: ConflictBrief, now: number): string {
   const target = codeSpan(brief.query.file);
   if (brief.collisions.length === 0) {
-    return `Nobody else is touching ${target} right now.${gapsFooter(brief)}`;
+    return `No teammate shared a pull request, ticket or commit that mentions ${target}.${gapsFooter(brief)}`;
   }
   const lines = brief.collisions.map((c) => {
     const who = escapeInline(c.who ?? "unattributed");
-    const kind = escapeInline(c.collisionType.replaceAll("_", " "));
+    const kind = escapeInline(
+      COLLISION_WORDS.get(c.collisionType) ?? c.collisionType.replaceAll("_", " "),
+    );
     const when = formatRelativeTime(now, c.modifiedAt);
     return `- **${who}** — ${kind} in ${escapeInline(c.service)}, ${when}: ${escapeInline(c.title)}`;
   });
-  return `Also touching ${target}:\n${lines.join("\n")}${gapsFooter(brief)}`;
+  return `Teammates' work that mentions ${target}:\n${lines.join("\n")}${gapsFooter(brief)}`;
 }
 
 export function renderHuddle(brief: HuddleBrief, now: number): string {
