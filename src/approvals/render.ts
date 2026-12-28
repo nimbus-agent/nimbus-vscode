@@ -1,7 +1,7 @@
 import type { ApprovalProposal, ApprovalsGetResult } from "@nimbus-dev/client";
 import {
   escapeInline,
-  fenceFor,
+  fenced,
   inlineCode,
   noCodicons,
   oneLine,
@@ -57,11 +57,6 @@ export function pickItems(proposals: readonly ApprovalProposal[], now: number): 
 export function detailTitle(d: ApprovalsGetResult): string {
   const part = safeTitlePart(rawProposalName(d));
   return `Approval — ${part === "" ? "proposal" : part}.md`;
-}
-
-function fenced(text: string): string {
-  const fence = fenceFor(text);
-  return `${fence}\n${text}\n${fence}`;
 }
 
 function detailLabelSource(d: ApprovalsGetResult): string {

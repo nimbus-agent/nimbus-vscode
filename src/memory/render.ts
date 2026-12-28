@@ -1,6 +1,6 @@
 import type { MemoryListResult, StoredMemory } from "@nimbus-dev/client";
 import { redactAddresses } from "../email-shaped.js";
-import { fenceFor, inlineCode, plainLine, stripLineControls } from "../markdown-text.js";
+import { fenced, inlineCode, plainLine, stripLineControls } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 
 // Pure: what Nimbus remembers, as a read-only tab. A summary is model-written
@@ -33,7 +33,6 @@ function status(r: MemoryListResult): string[] {
 function memoryBlock(m: StoredMemory, now: number): string[] {
   const id = MEMORY_ID.test(m.id) ? inlineCode(m.id) : "id not shown";
   const summary = stripLineControls(redactAddresses(m.summary), SUMMARY_MAX);
-  const fence = fenceFor(summary);
   const started = formatTabTime(now, m.startedAt);
   const ended = formatTabTime(now, m.endedAt);
   const span = started === ended ? ended : `${started} to ${ended}`;
@@ -43,9 +42,7 @@ function memoryBlock(m: StoredMemory, now: number): string[] {
     `- ${span} · ${plural(m.turnCount, "turn", "turns")} · ${m.embedded ? "can be recalled" : "cannot be recalled (no embedding)"}`,
     `- Session ${inlineCode(plainLine(redactAddresses(m.sessionId), 200))} · ${id}`,
     "",
-    fence,
-    summary,
-    fence,
+    fenced(summary),
   ];
 }
 

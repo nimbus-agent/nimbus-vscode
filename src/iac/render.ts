@@ -1,5 +1,5 @@
 import type { IacDriftFinding } from "@nimbus-dev/client";
-import { clampText, escapeInline, fenceFor, inlineCode, oneLine } from "../markdown-text.js";
+import { clampText, escapeInline, fenced, inlineCode, oneLine } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { IacDriftRead } from "./drift-cache.js";
 
@@ -92,11 +92,7 @@ function section(f: IacDriftFinding, now: number): string {
   out.push(`- Checked: ${formatRelativeTime(now, f.checkedAt)} (${iso})`);
   if (f.reason !== undefined && f.reason !== "") out.push(`- Reason: ${escapeInline(f.reason)}`);
   out.push("");
-  if (f.lines.length > 0) {
-    const body = f.lines.join("\n");
-    const fence = fenceFor(body);
-    out.push(fence, body, fence, "");
-  }
+  if (f.lines.length > 0) out.push(fenced(f.lines.join("\n")), "");
   if (isCopyableWorkdir(f.workdir)) {
     const workdirArg = `--workdir "${f.workdir}"`;
     const check = inlineCode(oneLine(`nimbus iac drift ${workdirArg}`));

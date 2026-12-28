@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 
 import { escapeHtml } from "../../html-escape.js";
+import { jsonText, showControls } from "../../markdown-text.js";
 import type { IndexState, MentionItem } from "../chat-protocol.js";
 
 // Still part of this renderer's surface: the escaping every function below
@@ -49,11 +50,11 @@ export function renderHitlCard(req: HitlCardInput): string {
   const detailsJson =
     req.details === undefined || req.details === null
       ? ""
-      : `<pre class="hitl-details">${escapeHtml(JSON.stringify(req.details, null, 2))}</pre>`;
+      : `<pre class="hitl-details">${escapeHtml(jsonText(req.details))}</pre>`;
   const id = escapeHtml(req.requestId);
   return `<section class="hitl-card" data-request-id="${id}" role="alert" aria-live="polite">
 <header class="hitl-header">Consent required</header>
-<p class="hitl-prompt">${escapeHtml(req.prompt)}</p>
+<p class="hitl-prompt">${escapeHtml(showControls(req.prompt))}</p>
 ${detailsJson}
 <div class="hitl-actions">
 <button class="hitl-btn hitl-approve" data-request-id="${id}" data-decision="approve">Approve</button>

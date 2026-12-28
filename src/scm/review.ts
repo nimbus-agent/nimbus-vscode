@@ -1,3 +1,5 @@
+import { stripControls } from "../markdown-text.js";
+
 export interface ReviewCoverage {
   // Basename only — the absolute repo root is never displayed or sent.
   repoLabel: string;
@@ -45,7 +47,7 @@ export function buildReviewDocument(coverage: ReviewCoverage, findings: string):
     "",
     "---",
     "",
-    findings,
+    stripControls(findings),
     "",
   ].join("\n");
 }

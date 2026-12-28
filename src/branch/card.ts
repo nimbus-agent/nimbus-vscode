@@ -1,3 +1,4 @@
+import { stripControls } from "../markdown-text.js";
 import { reviewerLabel } from "../people/known-people.js";
 import { isSecretPath } from "../scm/diff.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
@@ -108,7 +109,7 @@ export function renderCard(c: CardInput): { text: string[]; actions: string } {
     link("Next →", "nimbus.branch.nextComment", false),
   ].join(" · ");
 
-  return { text, actions };
+  return { text: text.map(stripControls), actions };
 }
 
 /** Plain-text document for the full conversation; opened as source, never rendered. */

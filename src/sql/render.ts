@@ -1,7 +1,7 @@
 import { isJsonRpcError } from "@nimbus-dev/client";
 import { redactAddresses } from "../email-shaped.js";
 import {
-  fenceFor,
+  fenced,
   noCodicons,
   plainLine,
   proseLine,
@@ -43,8 +43,7 @@ function rowCount(total: number, shown: number): string {
 
 export function renderRows(sql: string, rows: readonly Record<string, unknown>[]): string {
   const echo = stripLineControls(sql.slice(0, SQL_MAX), SQL_MAX);
-  const fence = fenceFor(echo);
-  const out = ["# Index SQL", "", NOTE, "", `${fence}\n${echo}\n${fence}`, ""];
+  const out = ["# Index SQL", "", NOTE, "", fenced(echo), ""];
   const shown = rows.slice(0, ROW_LIMIT);
   if (shown.length === 0) {
     out.push("No rows.");

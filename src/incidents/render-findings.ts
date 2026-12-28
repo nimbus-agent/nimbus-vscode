@@ -3,8 +3,9 @@
 
 import type { IncidentFindingsResult, IncidentRadarFinding } from "@nimbus-dev/client";
 import {
-  fenceFor,
+  fenced,
   inlineCode,
+  jsonText,
   oneLine,
   plainLine,
   proseLine,
@@ -52,13 +53,12 @@ function stamp(v: unknown): number {
 }
 
 function detailJson(detail: unknown): string {
-  let json: string | undefined;
+  if (detail === undefined) return "(no detail)";
   try {
-    json = JSON.stringify(detail, null, 2);
+    return stripLineControls(jsonText(detail), DETAIL_MAX);
   } catch {
-    json = undefined;
+    return "(no detail)";
   }
-  return stripLineControls(json ?? "(no detail)", DETAIL_MAX);
 }
 
 function isCleared(f: IncidentRadarFinding): boolean {
@@ -72,9 +72,7 @@ function findingBlock(f: IncidentRadarFinding, now: number, showCleared: boolean
   const serviceText = service === "" ? "no service" : inlineCode(service);
   const cleared = showCleared && isCleared(f) ? ` · cleared ${time(now, f.clearedAtMs)}` : "";
   const head = `${keyText} · ${serviceText} · opened ${time(now, f.openedAtMs)} · last seen ${time(now, f.lastSeenAtMs)}${cleared}`;
-  const body = detailJson(f.detail);
-  const fence = fenceFor(body);
-  return `${head}\n\n${fence}json\n${body}\n${fence}`;
+  return `${head}\n\n${fenced(detailJson(f.detail), "json")}`;
 }
 
 function kindHeading(kind: string): string {

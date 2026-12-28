@@ -3,8 +3,9 @@ import { isEmailShaped, redactAddresses } from "../email-shaped.js";
 import { redactJson } from "../extensions/render.js";
 import {
   escapeInline,
-  fenceFor,
+  fenced,
   inlineCode,
+  jsonText,
   plainLine,
   safeTitlePart,
   stripLineControls,
@@ -36,14 +37,12 @@ function code(s: string): string {
     : inlineCode(plainLine(s, TEXT_MAX));
 }
 
-function fenced(body: string, lang = ""): string[] {
-  const cut = stripLineControls(body, BLOCK_MAX);
-  const fence = fenceFor(cut);
-  return [`${fence}${lang}`, cut, fence];
+function cutBlock(body: string, lang = ""): string[] {
+  return [fenced(stripLineControls(body, BLOCK_MAX), lang)];
 }
 
 function jsonFenced(v: unknown): string[] {
-  return fenced(JSON.stringify(redactJson(v), null, 2) ?? "null", "json");
+  return cutBlock(jsonText(redactJson(v)), "json");
 }
 
 function titled(prefix: string, part: string, fallback: string): string {
@@ -82,7 +81,7 @@ function turnBlocks(t: unknown, now: number): Block[] {
   if (!isRecord(t) || typeof t.text !== "string") return [];
   const role = typeof t.role === "string" ? text(t.role) : "turn";
   const when = typeof t.timestamp === "number" ? ` · ${formatTabTime(now, t.timestamp)}` : "";
-  return [[`**${role}**${when}`, "", ...fenced(redactAddresses(t.text)), ""]];
+  return [[`**${role}**${when}`, "", ...cutBlock(redactAddresses(t.text)), ""]];
 }
 
 /** One tool call's block; none for a malformed entry. */

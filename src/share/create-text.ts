@@ -3,7 +3,8 @@ import { isEmailShaped, redactAddresses } from "../email-shaped.js";
 import { redactJson } from "../extensions/render.js";
 import {
   clampText,
-  fenceFor,
+  fenced,
+  jsonText,
   plainLine,
   safeTitlePart,
   splitStrippedLines,
@@ -147,11 +148,9 @@ export function modalDetail(req: ShareApprovalRequest, expiryLabel: string): str
 
 /** The whole preview as fenced JSON, e-mail-shaped leaves replaced, cut at 200,000 characters. */
 export function fullPreviewMarkdown(preview: unknown): string {
-  const json = JSON.stringify(redactJson(preview), null, 2) ?? "null";
-  const { text, clamped } = clampText(json, FULL_MAX);
+  const { text, clamped } = clampText(jsonText(redactJson(preview)), FULL_MAX);
   const body = clamped ? `${text}\n… (cut)` : text;
-  const fence = fenceFor(body);
-  return `${fence}json\n${body}\n${fence}\n`;
+  return `${fenced(body, "json")}\n`;
 }
 
 export function previewTitle(title: string): string {
