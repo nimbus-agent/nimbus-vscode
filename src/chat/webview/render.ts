@@ -89,7 +89,7 @@ export function renderEmptyState(inp: EmptyStateInput): string {
   if (inp.sub === "no-transcript") {
     return `<div class="empty-state empty-no-transcript">
 <h3>Nothing yet.</h3>
-<p>Type a question below and press <kbd>Enter</kbd> to ask Nimbus.</p>
+<p>Type a question below and press <kbd>Cmd/Ctrl+Enter</kbd> to ask Nimbus.</p>
 </div>`;
   }
   if (inp.sub === "empty-session") {
