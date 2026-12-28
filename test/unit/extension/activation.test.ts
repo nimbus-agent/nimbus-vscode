@@ -8,6 +8,7 @@ import { commands, ThemeIcon } from "vscode";
 import { activate, activateWithDeps } from "../../../src/extension.js";
 import type { ExtensionContextLike } from "../../../src/vscode-shim.js";
 import { FakeMemento } from "../helpers/fake-memento.js";
+import { commands as contributed } from "../helpers/manifest.js";
 import { cmd, flush, makeFixture, teardown, waitForConnect } from "./activation-fixture.js";
 import { type ClientLike, makeFakeClient } from "./fake-gateway-client.js";
 
@@ -207,7 +208,7 @@ describe("activateWithDeps", () => {
 });
 
 describe("activate", () => {
-  test("hands activateWithDeps the real window, workspace and commands, so the extension's commands register", () => {
+  test("hands activateWithDeps the real window, workspace and commands, so every command the manifest offers registers", () => {
     const registered: string[] = [];
     const register = vi.spyOn(commands, "registerCommand").mockImplementation(((id: string) => {
       registered.push(id);
@@ -234,8 +235,11 @@ describe("activate", () => {
     };
     try {
       activate(ctx as never);
-      expect(registered).toContain("nimbus.refreshBranch");
-      expect(registered).toContain("nimbus.draftPrDescription");
+      expect(contributed.length).toBeGreaterThan(100);
+      const offeredOnly = contributed
+        .map((c) => c.command)
+        .filter((id) => !registered.includes(id));
+      expect(offeredOnly, "in package.json, but nothing runs them").toEqual([]);
       expect(ctx.subscriptions.length).toBeGreaterThan(0);
     } finally {
       for (const s of ctx.subscriptions) s.dispose();
