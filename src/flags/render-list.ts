@@ -1,10 +1,8 @@
 import type { FlagsListResult, FlagView } from "@nimbus-dev/client";
-import { escapeInline } from "../markdown-text.js";
+import { escapeInline, mdLink } from "../markdown-text.js";
 
 function row(f: FlagView, safeUrl: (u: string) => string | undefined): string {
-  const key = escapeInline(f.key);
-  const safe = f.url === null ? undefined : safeUrl(f.url);
-  const head = safe === undefined ? key : `[${key}](${safe.replaceAll(")", "%29")})`;
+  const head = mdLink(escapeInline(f.key), f.url, safeUrl);
   const bits = [escapeInline(f.service)];
   if (f.title !== "" && f.title !== f.key) bits.push(escapeInline(f.title));
   if (f.environments.length > 0) bits.push(f.environments.map(escapeInline).join(", "));

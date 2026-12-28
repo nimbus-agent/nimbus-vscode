@@ -86,3 +86,29 @@ describe("showFlags", () => {
     expect(s.labels).toHaveLength(0);
   });
 });
+describe("showFlags: what goes wrong", () => {
+  it("says not connected when the connection went away behind the picker", async () => {
+    const s = setup({});
+    s.deps.window.showQuickPick = async (items) => {
+      s.deps.client = () => undefined;
+      return items[0];
+    };
+    await showFlags(s.deps);
+    expect(s.flagsList).not.toHaveBeenCalled();
+    expect(s.shown).toEqual(["Nimbus: not connected to the Gateway."]);
+  });
+
+  it.each([
+    [-32602, "Nimbus: the Gateway has no feature flags for that service."],
+    [-32000, "Nimbus: couldn't list feature flags: raw"],
+  ])("All flags failing with %d says so and opens no tab", async (code, message) => {
+    const s = setup({
+      list: async () => {
+        throw Object.assign(new Error("raw"), { code });
+      },
+    });
+    await showFlags(s.deps);
+    expect(s.shown).toEqual([message]);
+    expect(s.opened).toEqual([]);
+  });
+});

@@ -137,6 +137,22 @@ describe("goTo", () => {
     expect(t.openExternal).toHaveBeenCalledWith("https://x/1");
   });
 
+  test("a code finding whose place is not known says why and opens nothing", async () => {
+    const { t, s } = await scanned([finding({ external_id: "e9", url: "https://x/9" })]);
+    await s.goTo();
+    const why = "location unknown — the item has changed since it was scanned";
+    expect(t.pick.mock.calls[0]?.[0][0]?.detail).toBe(why);
+    expect(t.info).toHaveBeenCalledWith(why);
+    expect(t.openFileAt).not.toHaveBeenCalled();
+    expect(t.openExternal).not.toHaveBeenCalled();
+  });
+
+  test("a finding with an empty title still has a name in the pick", async () => {
+    const { t, s } = await scanned([finding({ title: "\n" })]);
+    await s.goTo();
+    expect(t.pick.mock.calls[0]?.[0][0]?.label).toBe("(untitled)");
+  });
+
   test("labels are one line", async () => {
     const { t, s } = await scanned([finding({ title: "a\nb" })]);
     t.pick.mockResolvedValueOnce(undefined);

@@ -204,3 +204,30 @@ describe("scanTitle", () => {
     expect(scanTitle(scope)).toBe("Secret scan — code (filesystem).md");
   });
 });
+describe("renderScan: how long ago, and how many", () => {
+  const MIN = 60_000;
+  it.each([
+    [0, "just now"],
+    [29 * MIN, "29 min ago"],
+    [3 * 60 * MIN, "3 h ago"],
+    [47 * 60 * MIN, "47 h ago"],
+    [49 * 60 * MIN, "2 days ago"],
+  ])("a scan %d ms old was %s", (age, words) => {
+    expect(render([], { ...outcome, scanned_at_ms: now - age })).toContain(
+      `- Scanned at: ${words} (`,
+    );
+  });
+
+  it("counts one and several in words that fit", () => {
+    expect(render([], { ...outcome, muted_count: 1, items_skipped_depth: 2 })).toContain(
+      "- 1 finding allowlisted in nimbus.toml\n- 2 items skipped (metadata-only depth)",
+    );
+    expect(render([], { ...outcome, muted_count: 2, items_skipped_depth: 1 })).toContain(
+      "- 2 findings allowlisted in nimbus.toml\n- 1 item skipped (metadata-only depth)",
+    );
+  });
+
+  it("names a finding whose title is empty", () => {
+    expect(render([lf({ title: " \n " })])).toContain("### (untitled) · filesystem · code");
+  });
+});

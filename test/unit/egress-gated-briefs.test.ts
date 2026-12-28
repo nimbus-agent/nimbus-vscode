@@ -11,6 +11,7 @@ import { describe, expect, test } from "vitest";
 import type { EgressGate } from "../../src/egress/gate.js";
 import {
   EgressCancelled,
+  type GatedBriefs,
   gateRawBriefs,
   gateRawParticipantBriefs,
   PARTICIPANT_DAY_TIMEOUT_MS,
@@ -114,16 +115,37 @@ describe("gateRawBriefs", () => {
     expect(calls).toEqual([]);
   });
 
-  test("forwards each brief to its own client method", async () => {
-    const calls: unknown[] = [];
-    const briefs = gateRawBriefs(fakeClient(calls), fakeGate("send"));
-    await briefs.conflicts({ file: "src/a.ts" }, META, "…");
-    await briefs.huddle({}, META, "…");
-    expect(calls).toEqual([
-      ["conflicts", { file: "src/a.ts" }],
-      ["huddle", {}],
-    ]);
-  });
+  // Typed over both interfaces, so a brief added to one of them has to be added here.
+  const METHOD: Record<keyof GatedBriefs, keyof RawBriefClient> = {
+    why: "agentsWhy",
+    ghost: "agentsGhost",
+    conflicts: "agentsConflicts",
+    huddle: "agentsHuddle",
+    janitor: "agentsJanitor",
+    preflight: "agentsPreflight",
+    ownership: "agentsOwnership",
+    decisions: "agentsDecisions",
+    glossary: "agentsGlossary",
+    changelog: "agentsChangelog",
+  };
+
+  test.each(Object.entries(METHOD))(
+    "%s previews its params and sends exactly them to %s, and to no other",
+    async (name, method) => {
+      const calls: unknown[] = [];
+      const client = Object.fromEntries(
+        Object.values(METHOD).map((m) => [m, async (p: unknown) => calls.push([m, p])]),
+      ) as unknown as RawBriefClient;
+      const gate = fakeGate("send");
+      const briefs = gateRawBriefs(client, gate) as unknown as Record<
+        string,
+        (p: unknown, meta: EgressMeta, title: string) => Promise<unknown>
+      >;
+      await briefs[name]?.({ only: name }, META, "…");
+      expect(gate.recorded.map((r) => r.prompt)).toEqual([`{\n  "only": "${name}"\n}`]);
+      expect(calls).toEqual([[method, { only: name }]]);
+    },
+  );
 
   test("shows progress only after the gate clears", async () => {
     const order: string[] = [];

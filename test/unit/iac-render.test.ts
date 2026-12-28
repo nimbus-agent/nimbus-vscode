@@ -149,3 +149,15 @@ describe("renderIacDrift", () => {
     ).not.toThrow();
   });
 });
+describe("renderIacDrift without an answer", () => {
+  it("says the Gateway is not connected", () => {
+    expect(renderIacDrift({ kind: "disconnected" }, NOW)).toBe(
+      "# IaC drift\n\nNot connected to the Nimbus Gateway.\n",
+    );
+  });
+  it("says why the read failed, with the Gateway's text escaped", () => {
+    expect(renderIacDrift({ kind: "failed", message: "a *b*" }, NOW)).toBe(
+      "# IaC drift\n\nCould not read IaC drift: a \\*b\\*\n",
+    );
+  });
+});

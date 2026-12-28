@@ -16,19 +16,14 @@ interface Token {
 
 const CLOSERS: Readonly<Record<string, string>> = { "'": "'", '"': '"', "`": "`", "[": "]" };
 
-/** The end of a quoted run starting at `i` (exclusive), and whether it closed. */
+/**
+ * The end of a quoted run starting at `i` (exclusive), and whether it closed. A doubled
+ * quote (`'it''s'`) needs no rule: it reads as two runs side by side, and they end, or
+ * stay open, at the same place as the one.
+ */
 function quotedEnd(sql: string, i: number, closer: string): { end: number; closed: boolean } {
-  let j = i + 1;
-  for (;;) {
-    const at = sql.indexOf(closer, j);
-    if (at === -1) return { end: sql.length, closed: false };
-    // '' "" `` escape themselves; ] does not.
-    if (closer !== "]" && sql[at + 1] === closer) {
-      j = at + 2;
-      continue;
-    }
-    return { end: at + 1, closed: true };
-  }
+  const at = sql.indexOf(closer, i + 1);
+  return at === -1 ? { end: sql.length, closed: false } : { end: at + 1, closed: true };
 }
 
 function commentToken(sql: string, i: number): Token | undefined {

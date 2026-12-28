@@ -37,6 +37,19 @@ describe("scan: before the modal", () => {
     expect(t.modal).not.toHaveBeenCalled();
   });
 
+  test("a connection that went away behind the modal says so, and scans nothing", async () => {
+    const t = make();
+    let gone = false;
+    const deps = { ...t.deps, client: () => (gone ? undefined : t.client) };
+    t.modal.mockImplementationOnce(async () => {
+      gone = true;
+      return "Scan Code Only";
+    });
+    await createSecretScan(deps).scan();
+    expect(t.error).toHaveBeenCalledWith("Nimbus: not connected to the Gateway.");
+    expect(t.securityScan).not.toHaveBeenCalled();
+  });
+
   test("a second scan while one runs is refused", async () => {
     const t = make();
     let release: () => void = () => {};

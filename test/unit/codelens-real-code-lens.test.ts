@@ -182,6 +182,26 @@ describe("toSymbolNodes", () => {
     expect(nodes.map((n) => n.children[0]?.children[0]?.container)).toEqual(["One.A", "Two.A"]);
   });
 
+  test("a constructor keeps its own kind", () => {
+    const range = { start: { line: 1 }, end: { line: 2 } };
+    expect(toSymbolNodes([{ name: "constructor", kind: 8, range, children: [] }])[0]?.kind).toBe(
+      "constructor",
+    );
+  });
+
+  test("an entry with no usable range is skipped, in a tree and in a flat list", () => {
+    const at = { line: 1 };
+    expect(
+      toSymbolNodes([
+        { name: "none", kind: 11, children: [] },
+        { name: "no end", kind: 11, range: { start: at }, children: [] },
+        { name: "no line", kind: 11, range: { start: {}, end: at }, children: [] },
+        { name: "flat, none", kind: 11, location: null },
+        { name: "flat, no start", kind: 11, location: { range: { end: at } } },
+      ]),
+    ).toEqual([]);
+  });
+
   test("undefined and junk give nothing", () => {
     expect(toSymbolNodes(undefined)).toEqual([]);
     expect(toSymbolNodes([{ name: 3 }, null])).toEqual([]);

@@ -97,9 +97,12 @@ describe("the team-day briefs", () => {
     }
   });
 
-  test("a Gateway with no service catalog says so, with only All declared services after", async () => {
+  test.each([
+    ["with no service catalog", methodNotFound(), "this Gateway has no service catalog"],
+    ["whose catalog cannot be read", new Error("disk full"), "disk full"],
+  ])("a Gateway %s says so, with only All declared services after", async (_name, e, why) => {
     const servicesList = vi.fn(async () => {
-      throw methodNotFound();
+      throw e;
     });
     const f = makeFixture({
       openClient: teamDayClient({ servicesList }),
@@ -109,10 +112,7 @@ describe("the team-day briefs", () => {
       activateWithDeps(f.ctx, f.deps);
       await waitForConnect();
       await cmd(f, "nimbus.brief.excellence")();
-      expect(pickLabels(f)).toEqual([
-        "Services could not be listed — this Gateway has no service catalog",
-        ALL_SERVICES_LABEL,
-      ]);
+      expect(pickLabels(f)).toEqual([`Services could not be listed — ${why}`, ALL_SERVICES_LABEL]);
     } finally {
       teardown(f);
     }

@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   createFunctionAttachCommands,
   type FunctionAttachDeps,
+  MESSAGES,
 } from "../../src/codelens/commands.js";
 import type { FunctionCandidate } from "../../src/codelens/symbols.js";
 
@@ -26,6 +27,8 @@ function make(opts: {
   candidates?: readonly FunctionCandidate[];
   text?: string;
   readRejects?: boolean;
+  /** From this read on (1 is the first) the file cannot be read. */
+  readRejectsFrom?: number;
   editor?: Editor;
   /** Text returned by every read AFTER the first — an edit during the symbol lookup. */
   textAfter?: string;
@@ -41,7 +44,11 @@ function make(opts: {
     },
     readText: async () => {
       readCalls++;
-      if (opts.readRejects === true) throw new Error("ENOENT");
+      if (
+        opts.readRejects === true ||
+        readCalls >= (opts.readRejectsFrom ?? Number.POSITIVE_INFINITY)
+      )
+        throw new Error("ENOENT");
       // Unless a test says otherwise, the buffer read by path is what the editor shows.
       return readCalls > 1 && opts.textAfter !== undefined
         ? opts.textAfter
@@ -169,5 +176,24 @@ describe("attachEnclosing", () => {
     await m.cmds.attachEnclosing();
     expect(m.errors).toEqual(["Nimbus: that function is empty."]);
     expect(m.attached).toEqual([]);
+  });
+});
+describe("a file that goes away during the symbol lookup", () => {
+  test("a lens click says the file can no longer be read, and attaches nothing", async () => {
+    const t = make({ candidates: [F_NOW], text: TEXT, readRejectsFrom: 2 });
+    await t.cmds.attachFromLens(ARG);
+    expect(t.errors).toEqual([MESSAGES.unreadable]);
+    expect(t.attached).toEqual([]);
+  });
+
+  test("so does attaching the enclosing function", async () => {
+    const t = make({
+      candidates: [F_NOW],
+      editor: { path: "/p/a.ts", scheme: "file", line: 4, text: TEXT },
+      readRejectsFrom: 1,
+    });
+    await t.cmds.attachEnclosing();
+    expect(t.errors).toEqual([MESSAGES.unreadable]);
+    expect(t.attached).toEqual([]);
   });
 });

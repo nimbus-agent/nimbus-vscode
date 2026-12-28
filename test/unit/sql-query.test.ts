@@ -77,3 +77,21 @@ describe("flattenSql", () => {
     expect(wrapWithLimit(flattenSql("-- c\nSELECT 1\n-- d")).ok).toBe(true);
   });
 });
+
+describe("a doubled quote is part of the text, not its end", () => {
+  it.each(["SELECT 'it''s; one'", 'SELECT 1 AS "a"";b"', "SELECT 1 AS `a``;b`"])(
+    "%s is one statement",
+    (sql) => {
+      expect(wrapped(sql)).toBe(`SELECT * FROM (\n${sql}\n) LIMIT 501`);
+      expect(flattenSql(sql)).toBe(sql);
+    },
+  );
+
+  it("so a text that ends in one is still open", () => {
+    expect(refused("SELECT 'it''")).toContain("not closed");
+  });
+
+  it("but a bracketed name ends at the first ]", () => {
+    expect(refused("SELECT 1 AS [a]]; SELECT 2")).toContain("one statement");
+  });
+});

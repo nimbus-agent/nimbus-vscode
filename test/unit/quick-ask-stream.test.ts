@@ -195,3 +195,33 @@ describe("consumeQuickAskStream", () => {
     expect(writer.text).toBe("ab");
   });
 });
+describe("a stream that ends without its reply", () => {
+  const ended = {
+    outcome: "error",
+    code: "stream_ended",
+    message: "the answer ended before it was complete",
+  };
+
+  test("says so under the text that did arrive", async () => {
+    const writer = fakeWriter();
+    const out = await consumeQuickAskStream(stream([tok("half")]), {
+      writer,
+      cancelled: () => false,
+      onHitl: () => undefined,
+    });
+    expect(out).toEqual(ended);
+    expect(writer.text.startsWith("half")).toBe(true);
+    expect(writer.text).toContain(ended.message);
+  });
+
+  test("opens no tab when nothing arrived", async () => {
+    const writer = fakeWriter();
+    const out = await consumeQuickAskStream(stream([]), {
+      writer,
+      cancelled: () => false,
+      onHitl: () => undefined,
+    });
+    expect(out).toEqual(ended);
+    expect(writer.opens).toBe(0);
+  });
+});

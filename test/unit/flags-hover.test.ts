@@ -158,3 +158,14 @@ describe("flag hover", () => {
     expect(await s.ask("k", 0)).toBeUndefined();
   });
 });
+describe("the flag's link", () => {
+  it("holds together when the address has a parenthesis", () => {
+    const v = flag("k", "launchdarkly", { url: "https://ld.example/f(a" });
+    expect(renderFlag(v, undefined, NOW, safeUrl)).toContain(
+      "[Open in launchdarkly](https://ld.example/f%28a)",
+    );
+  });
+  it("is left out when there is no address", () => {
+    expect(renderFlag(flag("k"), undefined, NOW, safeUrl)).not.toContain("Open in");
+  });
+});

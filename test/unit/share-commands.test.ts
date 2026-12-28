@@ -285,3 +285,28 @@ describe("verify a share file", () => {
     expect(d.reads).toEqual([]);
   });
 });
+describe("nothing to show, or nothing picked", () => {
+  it("no shares even with the expired ones says so, and offers nothing more", async () => {
+    const t = setup({ list: [{ shares: [] }, { shares: [] }], buttons: ["Include expired…"] });
+    await t.cmds.showShares();
+    expect(t.calls).toHaveLength(2);
+    expect(t.messages.at(-1)).toEqual(["info", "You have not shared anything.", []]);
+    expect(t.opened).toEqual([]);
+  });
+
+  it("several received shares that cannot be read are counted", async () => {
+    const bad = { id: null, error: "x", raw: {} };
+    const t = setup({ inbox: [{ inbox: [], invalid: [bad, bad] }] });
+    await t.cmds.showInbox();
+    expect(t.messages).toEqual([["info", "2 received shares could not be read.", []]]);
+  });
+
+  it("leaving either pick opens nothing", async () => {
+    const t = setup({ picks: [] });
+    await t.cmds.showShares();
+    await t.cmds.showInbox();
+    expect(t.pickCalls).toHaveLength(2);
+    expect(t.opened).toEqual([]);
+    expect(t.messages).toEqual([]);
+  });
+});

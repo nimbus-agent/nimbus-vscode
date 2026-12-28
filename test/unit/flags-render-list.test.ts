@@ -62,3 +62,9 @@ describe("renderFlagList", () => {
     expect(md).toContain("no");
   });
 });
+describe("a flag's link in the list", () => {
+  it("holds together when the address has a parenthesis", () => {
+    const md = renderFlagList(undefined, result([flag({ url: "https://e.test/f(a" })]), safe);
+    expect(md).toContain("- [k](https://e.test/f%28a) — launchdarkly");
+  });
+});

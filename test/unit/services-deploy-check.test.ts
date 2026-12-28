@@ -274,3 +274,89 @@ describe("deployRiskMarkdown", () => {
     );
   });
 });
+describe("createDeployCheckCache: a check that runs while the cache is emptied", () => {
+  /** A cache whose gateway answers only when told to. */
+  function gated(answer: () => Promise<DeployPreflightResult> = () => Promise.resolve(result())) {
+    const waiting: (() => void)[] = [];
+    const s = setup(async () => {
+      await new Promise<void>((r) => waiting.push(r));
+      return await answer();
+    });
+    const answerAll = () => {
+      for (const go of waiting.splice(0)) go();
+    };
+    return { ...s, answerAll };
+  }
+
+  it.each([
+    ["clear()", "an answer", () => Promise.resolve(result())],
+    ["clear()", "not configured", () => Promise.reject(new JsonRpcError("unknown", -32602, {}))],
+    ["invalidate()", "an answer", () => Promise.resolve(result())],
+    ["invalidate(branch)", "an answer", () => Promise.resolve(result())],
+  ])("%s: %s that arrives after it is not kept", async (how, _name, answer) => {
+    const s = gated(answer);
+    const first = s.cache.get(svc("pay"), "main");
+    if (how === "clear()") s.cache.clear();
+    else s.cache.invalidate(how === "invalidate()" ? undefined : "main");
+    s.answerAll();
+    await first;
+    const second = s.cache.get(svc("pay"), "main");
+    s.answerAll();
+    await second;
+    expect(s.deployPreflight).toHaveBeenCalledTimes(2);
+  });
+
+  it("a question asked after it does not get the older check's answer", async () => {
+    const s = gated();
+    const before = s.cache.get(svc("pay"), "main");
+    s.cache.invalidate("main");
+    const after = s.cache.get(svc("pay"), "main");
+    expect(s.deployPreflight).toHaveBeenCalledTimes(2);
+    s.answerAll();
+    await Promise.all([before, after]);
+    // The older check ended too, and did not throw away what the newer one stored.
+    await s.cache.get(svc("pay"), "main");
+    expect(s.deployPreflight).toHaveBeenCalledTimes(2);
+  });
+
+  it("another branch's running check goes on and is kept", async () => {
+    const s = gated();
+    const dev = s.cache.get(svc("pay"), "dev");
+    s.cache.invalidate("main");
+    s.answerAll();
+    await dev;
+    await s.cache.get(svc("pay"), "dev");
+    expect(s.deployPreflight).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("deployVerdictLine: checks that could not run", () => {
+  it("names each one", () => {
+    const x = result();
+    x.checks.active_p1_incidents.gap = "x" as never;
+    x.checks.merge_conflicts.gap = "x" as never;
+    expect(deployVerdictLine(r(x))).toBe(
+      "Deploy check: ok — could not check incidents · could not check merge conflicts",
+    );
+  });
+});
+
+describe("deployCheckMarkdown: the lists", () => {
+  it("puts each finding under its own check, as plain text when it has no link", () => {
+    const x = result({ ci: 1, pr: 1 });
+    x.checks.failing_ci_runs.findings = [{ id: "1", title: "build", url: null }] as never;
+    x.checks.merge_conflicts.findings = [
+      { id: "2", title: "conflict", url: "https://x.test/7_(a)" },
+    ] as never;
+    const md = deployCheckMarkdown("pay", "main", r(x), (u) => u);
+    expect(md).toContain("## Failing CI runs\n\n- build\n");
+    expect(md).toContain("## Merge conflicts\n\n- [conflict](https://x.test/7_%28a%29)\n");
+    expect(md).not.toContain("## Open P1 incidents");
+  });
+
+  it("says a service the check does not cover is not applicable", () => {
+    expect(deployCheckMarkdown("pay", "main", { kind: "not-declared" }, (u) => u)).toBe(
+      "# Deploy check: pay → main\n\nNot applicable.\n",
+    );
+  });
+});

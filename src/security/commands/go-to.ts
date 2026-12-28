@@ -26,6 +26,15 @@ export type ScanRecord = {
 };
 
 const NOT_IN_WINDOW = "not in this window";
+const NO_LINK = "no link";
+
+/** The address of a finding that is not in a file, when it is one that may be opened. */
+function linkOf(
+  row: LocatedFinding,
+  safeUrl: (u: string) => string | undefined,
+): string | undefined {
+  return row.finding.url === null ? undefined : safeUrl(row.finding.url);
+}
 
 /**
  * Why a row cannot be opened here; `undefined` when it can. For a code finding
@@ -43,9 +52,7 @@ function reasonFor(
     case "unknown":
       return unknownLocationText(loc.reason);
     case "none":
-      return row.finding.url !== null && safeUrl(row.finding.url) !== undefined
-        ? undefined
-        : "no link";
+      return linkOf(row, safeUrl) === undefined ? NO_LINK : undefined;
   }
 }
 
@@ -88,14 +95,13 @@ async function openFindingRow(deps: SecretScanDeps, row: LocatedFinding): Promis
     await deps.openFileAt(resolved.target, resolved.line);
     return;
   }
-  const reason = reasonFor(row, deps.safeUrl);
-  if (reason !== undefined) {
-    await deps.info(reason);
+  if (row.location.kind === "unknown") {
+    await deps.info(unknownLocationText(row.location.reason));
     return;
   }
-  const url = row.finding.url === null ? undefined : deps.safeUrl(row.finding.url);
+  const url = linkOf(row, deps.safeUrl);
   if (url === undefined) {
-    await deps.info("no link");
+    await deps.info(NO_LINK);
     return;
   }
   await deps.openExternal(url);

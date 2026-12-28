@@ -123,6 +123,30 @@ describe("search mode filters", () => {
     expect(f.infoMessages).toEqual([]);
   });
 
+  test("a lone token that cannot be read says why and searches nothing", async () => {
+    const { qp, calls } = await open();
+    await type(qp, "since:7x");
+    expect(calls).toEqual([]);
+    expect(qp.items.map((i) => (i as { label: string }).label)).toEqual([
+      '$(warning) since: "7x" is not a duration or date',
+    ]);
+    expect(qp.busy).toBe(false);
+  });
+
+  test("a Filter pick that fails re-opens the search with the same text", async () => {
+    const { f, qp } = await open();
+    await type(qp, "auth service:github");
+    f.deps.window.showQuickPick = vi.fn(async () => {
+      throw new Error("no picker");
+    });
+    qp.triggerTitleButton(buttonOf(qp, "filter"));
+    await flush();
+    expect(f.quickPicks[1]?.value).toBe("auth service:github");
+    expect(f.outputAppendLines.some((l) => l.includes("search filter failed: no picker"))).toBe(
+      true,
+    );
+  });
+
   test("empty results under filters name the filters", async () => {
     const { qp } = await open({ rows: () => [] });
     await type(qp, "auth service:github");
