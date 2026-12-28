@@ -137,6 +137,56 @@ describe("renderStandup", () => {
     expect(out).toContain("Showing 1 of 4, across 2 threads.");
   });
 
+  test("groups reviewed pull requests and counts pull requests with a newer gateway", () => {
+    const out = md({
+      ...brief({ reviews: [r("Obsolete duplicate"), r("Obsolete duplicate")] }),
+      reviewedPrs: [
+        { title: "Add a retry", url: "https://example.com/pr/12", atMs: NOW, reviews: 4 },
+        { title: "Update docs", url: null, atMs: NOW, reviews: 1 },
+      ],
+      counts: { ...brief().counts, reviews: 9, reviewedPrs: 3 },
+    } as StandupBrief);
+    expect(out.match(/Add a retry/g)).toHaveLength(1);
+    expect(out).toContain("[Add a retry](https://example.com/pr/12) · 4 reviews");
+    expect(out).toContain("Update docs · 1 review");
+    expect(out).toContain("Showing 2 of 3.");
+    expect(out).not.toContain("Obsolete duplicate");
+  });
+
+  test("keeps individual reviews for an older gateway", () => {
+    const out = md(
+      brief({
+        reviews: [r("First review"), r("Second review")],
+        counts: { ...brief().counts, reviews: 4 },
+      }),
+    );
+    expect(out).toContain("First review");
+    expect(out).toContain("Second review");
+    expect(out).toContain("Showing 2 of 4.");
+  });
+
+  test("describes github identity and names a counted second account only when safe", () => {
+    const forAccount = (displayName: unknown) =>
+      md({
+        ...brief(),
+        identity: {
+          ...brief().identity,
+          source: "github",
+          githubAccount: { counted: true, displayName, personId: "p_OTHER_SECRET" },
+        },
+      } as unknown as StandupBrief);
+    expect(forAccount("Dana")).toContain(
+      "Matched from the account signed in to the GitHub connector.",
+    );
+    expect(forAccount("Dana")).toContain("Also counted: Dana, your GitHub account.");
+    for (const name of ["test@example.com", null, 42]) {
+      const out = forAccount(name);
+      expect(out).toContain("Also counted: your GitHub account.");
+      expect(out).not.toContain("test@example.com");
+      expect(out).not.toContain("p_OTHER_SECRET");
+    }
+  });
+
   test("notes only when non-zero", () => {
     const quiet = md(brief());
     expect(quiet).not.toContain("last touched them");
