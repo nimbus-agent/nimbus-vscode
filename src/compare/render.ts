@@ -2,7 +2,7 @@ import { IpcResponseError, isJsonRpcError } from "@nimbus-dev/client";
 import type { FanOutResult } from "../egress/gated-client.js";
 import {
   escapeInline,
-  fenceFor,
+  fenced,
   inlineCode,
   safeTitlePart,
   stripLineControls,
@@ -91,11 +91,7 @@ function failure(error: unknown): string {
   return "Failed: the request did not reach the Gateway.";
 }
 
-function fenced(text: string): string {
-  const body = stripLineControls(text, REPLY_MAX);
-  const fence = fenceFor(body);
-  return `${fence}\n${body}\n${fence}`;
-}
+const replyBlock = (text: string): string => fenced(stripLineControls(text, REPLY_MAX));
 
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
@@ -110,7 +106,7 @@ export function renderCompare(
     "",
     "The question:",
     "",
-    fenced(question.slice(0, QUESTION_MAX)),
+    replyBlock(question.slice(0, QUESTION_MAX)),
     "",
     ...sameAgentNotes(answers.flatMap((a) => a ?? [])),
   ];
@@ -124,7 +120,7 @@ export function renderCompare(
       out.push(failure(r.error));
     } else {
       const reply = replyText(r);
-      out.push(reply === undefined ? "No reply." : fenced(reply));
+      out.push(reply === undefined ? "No reply." : replyBlock(reply));
     }
     out.push("", `*${seconds(r.ms)}*`, "");
   });

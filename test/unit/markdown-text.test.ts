@@ -8,9 +8,11 @@ import {
   mdLink,
   oneLine,
   plainLine,
+  previewSafe,
   proseLine,
   safeTitlePart,
   splitStrippedLines,
+  stripControls,
   stripLineControls,
 } from "../../src/markdown-text.js";
 
@@ -56,6 +58,15 @@ describe("escapeInline", () => {
   });
   it("escapes image syntax", () => {
     expect(escapeInline("![x](y)")).toBe("\\!\\[x\\](y)");
+  });
+});
+
+describe("stripControls", () => {
+  it("keeps the joiner this module puts after < and !, and no other", () => {
+    const escaped = escapeInline("fix <T> and ![x]");
+    expect(stripControls(escaped)).toBe(escaped);
+    expect(previewSafe(previewSafe(escaped))).toBe(previewSafe(escaped));
+    expect(stripControls("a\u2060b <\u2060\u2060c")).toBe("a b <\u2060 c");
   });
 });
 
@@ -109,8 +120,7 @@ describe("oneLine", () => {
 });
 
 describe("proseLine", () => {
-  it("strips a bidi override that escapeInline alone keeps", () => {
-    expect(escapeInline("a\u202eb")).toContain("\u202e");
+  it("strips a bidi override", () => {
     expect(proseLine("a\u202eb", 200)).not.toContain("\u202e");
   });
   it("does not let stripped characters use up the cap", () => {
@@ -184,5 +194,6 @@ describe("safeTitlePart", () => {
   });
   it("is empty when nothing is left", () => {
     expect(safeTitlePart("#?")).toBe("");
+    expect(safeTitlePart("\u200D")).toBe("");
   });
 });

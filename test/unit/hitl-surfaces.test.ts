@@ -127,6 +127,19 @@ describe("ModalSurface", () => {
     expect(calls[0]?.args[1]).toEqual({ modal: true, detail: "ok?\nBefore: empty" });
   });
 
+  test("shows a character that hides or reorders text as an escape", async () => {
+    let detail: unknown;
+    const surf = createModalSurface({
+      ...fakeWindow("Approve"),
+      showInformationMessage: async (...args: unknown[]) => {
+        detail = (args[1] as { detail: string }).detail;
+        return "Approve";
+      },
+    });
+    await surf({ requestId: "r1", prompt: "Send to\u202E moc.live?\nNow" });
+    expect(detail).toBe(String.raw`Send to\u202e moc.live?${"\n"}Now`);
+  });
+
   test("returns approve when user clicks Approve", async () => {
     const surf = createModalSurface(fakeWindow("Approve"));
     expect(await surf({ requestId: "r1", prompt: "ok?" })).toBe("approve");

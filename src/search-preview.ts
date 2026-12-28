@@ -1,17 +1,10 @@
 import { safeExternalUrl } from "./branch/safety.js";
+import { stripControls } from "./markdown-text.js";
 import type { RankedResult } from "./search.js";
 import { formatAge } from "./sidebar/relative-time.js";
 
-// Everything below U+0020 except \n and \t, plus DEL and the C1 range.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
-const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
-
-function stripControl(s: string): string {
-  return s.replace(CONTROL, "");
-}
-
 function oneLine(s: string): string {
-  return stripControl(s).replace(/\s+/g, " ").trim();
+  return stripControls(s).replace(/\s+/g, " ").trim();
 }
 
 /** Plain-text preview of one search result; never HTML, never a command. */
@@ -28,7 +21,7 @@ export function renderSearchPreview(r: RankedResult, now: number): string {
   }
   const metaLine = meta.filter((m) => m.length > 0).join(" · ");
   if (metaLine.length > 0) lines.push(metaLine);
-  const snippet = r.rawSnippet === undefined ? "" : stripControl(r.rawSnippet).trim();
+  const snippet = r.rawSnippet === undefined ? "" : stripControls(r.rawSnippet).trim();
   if (snippet.length > 0) lines.push("", snippet);
   const source = safeExternalUrl(r.url);
   const extras: string[] = [];

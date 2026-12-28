@@ -1,6 +1,7 @@
 import type { CatchupBrief, DoraMetricsResult, ExpertBrief, ImpactBrief } from "@nimbus-dev/client";
 import { gapsFooter } from "../briefs/render.js";
 import { errMsg } from "../logging.js";
+import { stripControls } from "../markdown-text.js";
 import { redactPath } from "../quick-ask.js";
 import type {
   ChatResponseSink,
@@ -158,21 +159,23 @@ export async function runOpsCommand(
   log: { warn(m: string): void },
 ): Promise<void> {
   const arg = req.prompt.trim();
+  // Every reply below quotes titles and names from other services.
+  const stripped: ChatResponseSink = { ...sink, markdown: (t) => sink.markdown(stripControls(t)) };
   try {
     switch (req.command) {
       case "blast":
-        return await handleBlast(client, arg, req, sink);
+        return await handleBlast(client, arg, req, stripped);
       case "owns":
-        return await handleOwns(client, arg, req, sink);
+        return await handleOwns(client, arg, req, stripped);
       case "incident":
-        return await handleIncident(client, arg, sink);
+        return await handleIncident(client, arg, stripped);
       case "deploys":
-        return await handleDeploys(client, arg, sink);
+        return await handleDeploys(client, arg, stripped);
       default:
         return;
     }
   } catch (e) {
     log.warn(`ops-command /${req.command} failed: ${errMsg(e)}`);
-    sink.markdown(`Nimbus could not build that brief: ${errMsg(e)}`);
+    stripped.markdown(`Nimbus could not build that brief: ${errMsg(e)}`);
   }
 }

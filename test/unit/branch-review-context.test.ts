@@ -6,7 +6,6 @@ import {
   buildReplyPrompt,
   type CodeExcerpt,
   fencedBlock,
-  fenceFor,
   formatThread,
   headerSafe,
   REVIEW_THREAD_MAX_CHARS,
@@ -14,6 +13,7 @@ import {
   reviewMeta,
 } from "../../src/branch/review-context.js";
 import type { ReviewThread } from "../../src/branch/threads.js";
+import { fenceFor } from "../../src/markdown-text.js";
 
 function entry(over: Partial<ReviewEntry>): ReviewEntry {
   return {

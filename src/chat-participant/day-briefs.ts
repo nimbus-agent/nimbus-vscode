@@ -41,7 +41,7 @@ import {
 import type { EgressMeta } from "../egress/preflight.js";
 import { isEmailShaped } from "../email-shaped.js";
 import { errMsg, type Logger } from "../logging.js";
-import { oneLine, proseLine } from "../markdown-text.js";
+import { oneLine, proseLine, stripControls } from "../markdown-text.js";
 import { isMethodNotFound, rpcErrorToken, type UnsupportedLatch } from "../rpc-errors.js";
 import type {
   CancellationLike,
@@ -384,7 +384,7 @@ export async function runDayBrief(
   sink.progress(DAY[id].progress);
   const result = await untilCancelled(prepared.send(), cancel);
   if (!result.done || cancel.isCancelled) return false;
-  if ("value" in result) sink.markdown(result.value);
+  if ("value" in result) sink.markdown(stripControls(result.value));
   else {
     // The sentence first, then the button it introduces.
     const f = failureText(id, result.error, prepared.params, deps);

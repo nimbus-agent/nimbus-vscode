@@ -5,7 +5,7 @@ import type {
 } from "@nimbus-dev/client";
 import { redactAddresses } from "../email-shaped.js";
 import { redactJson } from "../extensions/render.js";
-import { fenceFor, proseLine, stripLineControls } from "../markdown-text.js";
+import { fenced, jsonText, proseLine, stripLineControls } from "../markdown-text.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 import { isRecordId } from "./remediate.js";
 
@@ -35,14 +35,8 @@ function text(s: string): string {
   return proseLine(redactAddresses(s), TEXT_MAX);
 }
 
-function fence(body: string, lang: string): string {
-  const f = fenceFor(body);
-  return `${f}${lang}\n${body}\n${f}`;
-}
-
 function inputBlock(input: unknown): string {
-  const json = JSON.stringify(redactJson(input), null, 2) ?? "null";
-  return fence(stripLineControls(json, INPUT_MAX), "json");
+  return fenced(stripLineControls(jsonText(redactJson(input)), INPUT_MAX), "json");
 }
 
 function headline(p: IncidentProposal | IncidentDerivedProposal): string {
@@ -66,7 +60,7 @@ function storedRow(recordId: string, p: IncidentProposal, now: number): string {
   ];
   const blocks = [lines.join("  \n")];
   if (isRecordId(recordId) && PROPOSAL_ID.test(p.id)) {
-    blocks.push(fence(`nimbus incident remediate ${recordId} --pick ${p.id} --dry-run`, "sh"));
+    blocks.push(fenced(`nimbus incident remediate ${recordId} --pick ${p.id} --dry-run`, "sh"));
   }
   blocks.push(inputBlock(p.input));
   return blocks.join("\n\n");

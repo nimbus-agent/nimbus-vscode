@@ -185,6 +185,21 @@ describe("runDayBrief", () => {
     expect(h.md).toEqual([renderOncall(oncallBrief(), NOW, safeUrl)]);
   });
 
+  it("chat shows no bidi override and no control character, whatever the renderer left in", async () => {
+    const brief = oncallBrief();
+    const incident = {
+      ...brief.incident,
+      title: "API 500s\u202E\u0085",
+      url: "https://pd.example/i/1\u202E\u0085",
+    } as typeof brief.incident;
+    // The fake `safeUrl` lets the address through as it is; the real one encodes it.
+    expect(renderOncall({ ...brief, incident }, NOW, safeUrl)).toMatch(/[\u202E\u0085]/);
+    const h = harness({ oncall: async () => ({ ...brief, incident }) });
+    expect(await h.run("oncall", "pay")).toBe(true);
+    expect(h.md.join("")).toContain("API 500s");
+    expect(h.md.join("")).not.toMatch(/[\u202E\u0085]/);
+  });
+
   it("/standup and /excellence render, and their withheld notes are logged", async () => {
     const h = harness();
     expect(await h.run("standup", "3d")).toBe(true);

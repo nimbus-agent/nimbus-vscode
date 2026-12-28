@@ -1,5 +1,5 @@
 import type { BriefingRun, BriefingStatusResult } from "@nimbus-dev/client";
-import { fenceFor, plainLine, proseLine, stripLineControls } from "../markdown-text.js";
+import { fenced, plainLine, proseLine, stripLineControls } from "../markdown-text.js";
 import {
   formatLocalDateTime,
   formatRelativeTime,
@@ -125,8 +125,7 @@ function bodySection(markdown: unknown): string[] {
   const raw = typeof markdown === "string" ? markdown : "";
   if (raw.trim() === "") return ["This run stored no text."];
   const text = stripLineControls(raw, BODY_MAX);
-  const fence = fenceFor(text);
-  return ["As the Gateway composed it:", "", `${fence}markdown`, text, fence];
+  return ["As the Gateway composed it:", "", fenced(text, "markdown")];
 }
 
 export function renderBriefing(

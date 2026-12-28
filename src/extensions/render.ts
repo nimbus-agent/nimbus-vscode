@@ -7,8 +7,9 @@ import type {
 import { ADDRESS_PLACEHOLDER, isEmailShaped } from "../email-shaped.js";
 import {
   escapeInline,
-  fenceFor,
+  fenced,
   inlineCode,
+  jsonText,
   mdLink,
   plainLine,
   proseLine,
@@ -64,9 +65,8 @@ export function redactJson(v: unknown, depth = 0): unknown {
 function jsonBlock(v: Record<string, unknown> | undefined, absent: string): string[] {
   if (v === undefined) return [absent];
   if (Object.keys(v).length === 0) return ["(empty)"];
-  const body = stripLineControls(JSON.stringify(redactJson(v), null, 2), JSON_MAX);
-  const fence = fenceFor(body);
-  return [`${fence}json`, body, fence];
+  const body = stripLineControls(jsonText(redactJson(v)), JSON_MAX);
+  return [fenced(body, "json")];
 }
 
 function isBlocked(blocked: boolean, versions: readonly RegistryInfoVersion[]): boolean {
