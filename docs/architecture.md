@@ -1382,7 +1382,9 @@ The decisions:
   its own, so a slow model reply failed even though the Gateway was fine: a cold
   local model sits near that line, and the Gateway's cloud fallback took 94 s.
   The one knob is `requestTimeoutMs` for the whole connection, so
-  `openEditorClient` sets 120 s (#153). The cost is that a Gateway that hangs,
+  `openEditorClient` sets it (#153): 120 s at first, now 135 s, so that the
+  Gateway's refusal of an unanswered 120 s approval prompt arrives before the
+  client gives up. The cost is that a Gateway that hangs,
   rather than closes, makes any request take that long to fail. A second
   connection only for model calls was rejected as more lifecycle code to work
   around a missing option; the clean fix is a per-call timeout in the client
@@ -1745,7 +1747,7 @@ and reaches a model; the second reaches no model and writes nothing.
 - **One scan per index.** 12.14.0 refuses a second scan while one runs, from any
   client; that is said as information, not as a failed scan.
 - **The 10-minute timeout, and why not the default or none.** On 12.7.4 the
-  reply cannot arrive before the scan ends, so the connection's 120 s default
+  reply cannot arrive before the scan ends, so the connection's 135 s default
   would give up on a large index and lose a result the Gateway still computes
   and audits. `0` would wait forever behind a notification the user cannot
   dismiss. Ten minutes is far beyond a regex pass over short excerpts, so
@@ -2041,7 +2043,7 @@ The connection troubleshooter's modal carries the index's health as its
   and `diagGetVersion` run, in parallel, each against 3 s, with `indexMetrics`
   (3 s) as the fallback for a failed snapshot. Each read is optional — a
   missing method, a rejection or a timeout drops its lines and logs at debug —
-  so the modal opens in about 9 s at worst, never the client's 120 s.
+  so the modal opens in about 9 s at worst, never the client's 135 s.
 - **What it says.** One line always (items, sources with at least one item,
   embedding coverage, size), then a warning each for an empty index, coverage
   under 50 % (the percentage rounded down, so 49.6 never reads as 50), no sync
@@ -2189,7 +2191,8 @@ registered connector sorted unhealthy-first, sync telemetry and health-state
 history loaded on expand, and nine commands (sync, full re-sync, pause,
 resume, configure, re-index, authenticate, add MCP connector, remove)
 normalised through one adapter into `applied` / `denied` / `failed` (plus
-`unreachable` / `abandoned` for the three consent-gated calls), so a consent
+`unreachable` / `abandoned` for the three consent-gated calls, and `signing-in`
+for a browser sign-in that outlasts the request), so a consent
 denial is never reported as a failure; the **ambient context panel**
 (`nimbus.contextView`, see *The `src/context/` cadence* above); an **Incidents** view
 (`nimbus.incidentsView`, the tenth, after *Your branch*) with record, timeline
