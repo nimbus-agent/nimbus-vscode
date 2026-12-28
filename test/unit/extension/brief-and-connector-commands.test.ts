@@ -87,7 +87,7 @@ describe("brief command wiring", () => {
     activateWithDeps(f.ctx, f.deps);
     await waitForConnect();
     await cmd(f, "nimbus.brief.conflicts")();
-    expect(f.openedDocs[0]?.content).toContain("**Sam** — open pr in github, 2h ago");
+    expect(f.openedDocs[0]?.content).toContain("**Sam** — pull request in github, 2h ago");
   });
 
   test("pre-flight prefills the namespace from nimbus.briefs.defaultNamespace", async () => {

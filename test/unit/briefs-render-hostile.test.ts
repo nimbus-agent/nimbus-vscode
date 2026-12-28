@@ -64,9 +64,7 @@ describe("hostile values in the older brief tabs", () => {
         startEntityId: null,
         findings,
       } as unknown as GhostBrief);
-    expect(brief([])).toBe(
-      `No knowledge-holder signals found for ${code("file")} in the local index.`,
-    );
+    expect(brief([])).toBe(`No teammate context found for ${code("file")}.`);
     const finding = {
       peerId: "p",
       expert: h("expert"),
@@ -101,7 +99,7 @@ describe("hostile values in the older brief tabs", () => {
       } as unknown as ConflictBrief,
       0,
     );
-    expect(out).toContain(`Also touching ${code("file")}:\n`);
+    expect(out).toContain(`Teammates' work that mentions ${code("file")}:\n`);
     expect(out).toContain(`- **${esc("who")}** — ${esc("open pr ")} in ${esc("service")}, `);
     expect(out.endsWith(`: ${esc("title")}`)).toBe(true);
   });
