@@ -160,6 +160,9 @@ describe("activateWithDeps", () => {
   });
 
   test.each([
+    "subscribeHitl",
+    "subscribeConnectorConfigChanged",
+    "subscribeEgressAppended",
     "subscribeApprovalsChanged",
     "subscribeIncidentAssembled",
     "subscribeBriefingReady",
@@ -189,6 +192,31 @@ describe("activateWithDeps", () => {
     ]);
     for (const s of f.ctx.subscriptions) s.dispose();
     expect(pushes.slice(3)).toEqual(["client 2 dropped"]);
+  });
+
+  test("an old push that cannot be dropped does not keep the others off the new client", async () => {
+    const attached: string[] = [];
+    let opened = 0;
+    const openClient = async () => {
+      const name = `client ${++opened}`;
+      return await makeFakeClient({
+        subscribeHitl: () => ({
+          dispose: () => {
+            throw new Error("the connection is gone");
+          },
+        }),
+        subscribeBriefingReady: () => {
+          attached.push(name);
+          return { dispose: () => undefined };
+        },
+      })();
+    };
+    const f = makeFixture({ openClient });
+    activateWithDeps(f.ctx, f.deps);
+    await waitForConnect();
+    await cmd(f, "nimbus.reconnect")();
+    expect(attached).toEqual(["client 1", "client 2"]);
+    for (const s of f.ctx.subscriptions) s.dispose();
   });
 
   test("nimbus.startGateway surfaces a spawn error", async () => {
