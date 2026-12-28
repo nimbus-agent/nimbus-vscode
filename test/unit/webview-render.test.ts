@@ -220,6 +220,7 @@ describe("renderEmptyState", () => {
     const html = renderEmptyState({ sub: "no-transcript" });
     expect(html).toContain("empty-no-transcript");
     expect(html).toContain("Nothing yet");
+    expect(html).toContain("Cmd/Ctrl+Enter");
   });
   test("disconnected variant includes startGateway action and socketPath", () => {
     const html = renderEmptyState({
