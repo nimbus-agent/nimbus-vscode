@@ -304,10 +304,11 @@ worktrees.
   Part 2. It keeps its place in priority order.
 - When an item ships, it leaves this file: record it in the
   [changelog](../CHANGELOG.md) and, where it changes how the extension is built,
-  in [`architecture.md`](./architecture.md).
+  in [`architecture.md`](./architecture.md) or its page in
+  [`architecture/`](./architecture/).
 - What a shipped surface was designed to do and did not, and what its
   real-editor pass never checked, goes in
-  [`development.md`](./development.md#real-editor-checks-still-open) — not here.
+  [the real-editor checks](./development.md#real-editor-checks-still-open) — not here.
 
 ## Non-goals
 

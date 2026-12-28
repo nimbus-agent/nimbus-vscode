@@ -31,7 +31,7 @@ bun run clean         # remove build output, compiled UI specs and ExTester's do
 
 ## Surfaces
 
-One line each. What each one does, its limits and its rules are in [docs/surfaces.md](docs/surfaces.md); the design decisions are in [docs/architecture.md](docs/architecture.md). Read the surface's section before you change it.
+One line each. What each one does, its limits and its rules are in [docs/surfaces.md](docs/surfaces.md); the design decisions are in [docs/architecture.md](docs/architecture.md) and its pages in `docs/architecture/`. Read the surface's section before you change it.
 
 - **Ask** (chat panel, attachments, the Ask Nimbus CodeLens) and the **`@nimbus`** Chat participant
 - **Search**, Ask/Search Selection, Find related, Open Referenced Item
@@ -70,7 +70,7 @@ One line each. What each one does, its limits and its rules are in [docs/surface
 - **No raw SQL — except the user's own.** Every extension feature reaches the index through the client's typed methods, never its schema, which the Gateway may change at any release. The one exception is the *Raw SQL panel*, where the user writes the SQL: `querySql(` appears only in `src/sql/client.ts`, and only `src/sql/commands.ts` imports that file — `test/unit/no-raw-sql-guard.test.ts` checks both. Do not build a feature on it.
 - Keep `src/` and `test/` self-contained. Logic modules program against the narrow `*Like` interfaces declared in `vscode-shim.ts` — which itself imports **nothing** from `vscode` — and the real `vscode` module is imported by exactly **twelve** files: `src/extension.ts` plus the eleven `real-*.ts` adapters (`src/flags/real-flags-hover.ts` the newest). New `vscode` surface goes in an adapter, never into a logic module. (This is convention, not a gate; nothing fails if you break it.)
 - **Command Palette visibility.** Hide a command (`"when": "false"` under `menus.commandPalette`) only when it cannot work without the tree row or diagnostic it was invoked on — `openIndexItem`, `attachIndexItemToAsk`, the diagnostic actions. A command that can prompt for its target stays visible (`runWorkflow`, the connector commands): invoked from the palette or a keybinding it falls back to a Quick Pick rather than silently doing nothing. Never gate a palette entry on keyboard focus — a `*Focus` clause evaluates false while the palette itself has focus; use `editorIsOpen` (`test/unit/manifest-command-palette.test.ts` enforces that half).
-- **Design specs and implementation plans are working documents.** Once the work ships they are deleted (git history keeps them), after their durable content moves to its real home: design decisions and rejected alternatives to `docs/architecture.md` (or `docs/connectors.md`), what did not ship to `docs/ROADMAP.md`, contributor rules here or in `CONTRIBUTING.md`. A source comment that needs one cites it as `git show <sha>:<path>`, never as a live path.
+- **Design specs and implementation plans are working documents.** Once the work ships they are deleted (git history keeps them), after their durable content moves to its real home: design decisions and rejected alternatives to `docs/architecture.md` or its page in `docs/architecture/` (or `docs/connectors.md`), what did not ship to `docs/ROADMAP.md`, contributor rules here or in `CONTRIBUTING.md`. A source comment that needs one cites it as `git show <sha>:<path>`, never as a live path.
 
 ## Releasing
 

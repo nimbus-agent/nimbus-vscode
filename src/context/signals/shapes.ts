@@ -35,7 +35,7 @@ export const NEEDS_GATEWAY = "Needs the Nimbus Gateway.";
  * seam rather than the whole client: these modules stay pure and unit-testable,
  * and the surface a collector can reach is visible in one place. Both calls
  * reach no model, which is why the panel sits outside the egress gate — see
- * docs/architecture.md (the src/context/ row and "The src/context/ cadence").
+ * docs/architecture.md (the src/context/ row) and docs/architecture/context-panel.md.
  */
 export interface ContextClientLike {
   agentsWhyPeek(p: { ref: string; line?: number }): Promise<WhyPeek>;
