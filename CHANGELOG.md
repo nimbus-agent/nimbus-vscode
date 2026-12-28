@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.39.7](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.6...v0.39.7) (2026-12-28)
+
+
+### Bug Fixes
+
+* ask for the fields the gateway needs when a connector is set up ([#290](https://github.com/nimbus-agent/nimbus-vscode/issues/290)) ([d624590](https://github.com/nimbus-agent/nimbus-vscode/commit/d6245901f529a2590cf1e7ec9cd3d73de99b82b9))
+* hidden characters in third-party text no longer change how a report or an approval reads ([#285](https://github.com/nimbus-agent/nimbus-vscode/issues/285)) ([c2228a6](https://github.com/nimbus-agent/nimbus-vscode/commit/c2228a6e380d012f01188374f4cd29fd8b982a39))
+* the service-health tab says when the security part was withheld ([#281](https://github.com/nimbus-agent/nimbus-vscode/issues/281)) ([a03529c](https://github.com/nimbus-agent/nimbus-vscode/commit/a03529c473a2909489674122a3cc0e1b34d81265))
+
 ## [0.39.6](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.5...v0.39.6) (2026-12-27)
 
 
