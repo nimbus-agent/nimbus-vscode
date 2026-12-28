@@ -1,6 +1,6 @@
 // Trailing-edge debounce, one per event source.
 //
-// The tiers, recorded in docs/architecture.md ("The src/context/ cadence"): a
+// The tiers, recorded in docs/architecture/context-panel.md: a
 // cursor moves constantly, an editor switch is rapid only while cycling tabs,
 // and a language server re-lints in bursts that fire several events for one
 // file.

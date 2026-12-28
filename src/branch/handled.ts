@@ -7,7 +7,7 @@ import type { ReviewThread } from "./threads.js";
 // the thread had as the clicked surface showed it, so any entry not in that set
 // re-opens it — however late it is indexed and whatever its timestamp says.
 // Marks stored before the id set existed hold only the thread's lastActivityAt
-// and keep the timestamp rule; see docs/architecture.md, "Handled is local".
+// and keep the timestamp rule; see docs/architecture/your-branch.md, "Handled is local".
 
 const PREFIX = "nimbus.branch.handled:";
 
