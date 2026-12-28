@@ -50,10 +50,10 @@ function withoutFences(markdown: string): string {
 }
 
 /** The anchors GitHub gives the headings of a page, a repeated one numbered `-1`, `-2`. */
-function anchors(path: string): Set<string> {
+function anchorsIn(markdown: string): Set<string> {
   const found = new Set<string>();
   const seen = new Map<string, number>();
-  for (const match of withoutFences(read(path)).matchAll(/^#{1,6} +(.+?) *$/gm)) {
+  for (const match of withoutFences(markdown).matchAll(/^#{1,6} +(.+?)(?: +#+)? *$/gm)) {
     const slug = (match[1] ?? "")
       .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
       .toLowerCase()
@@ -103,7 +103,7 @@ function problem(from: string, target: string): string | undefined {
   const to = file === "" ? from : posix.join(posix.dirname(from), decodeURIComponent(file));
   if (to.startsWith("../")) return undefined; // GitHub's own pages, like ../../issues
   if (!exists(to)) return `${from}: ${target} names a file that is not there`;
-  if (anchor !== undefined && to.endsWith(".md") && !anchors(to).has(anchor)) {
+  if (anchor !== undefined && to.endsWith(".md") && !anchorsIn(read(to)).has(anchor)) {
     return `${from}: ${target} names no heading of ${to}`;
   }
   return undefined;
@@ -128,6 +128,11 @@ describe("links between the Markdown documents", () => {
       "[label]: <./c.md>",
     ];
     expect(linksIn(sample.join("\n"))).toEqual(["./b.md", "./c.md"]);
+  });
+
+  test("a heading's anchor leaves out the marks that close it, and a repeated one is numbered", () => {
+    const sample = ["## Setup", "## Setup ##", "### In C# #", "```", "# In a block", "```"];
+    expect([...anchorsIn(sample.join("\n"))]).toEqual(["setup", "setup-1", "in-c"]);
   });
 
   test("every relative link names a file, and every anchor a heading", () => {
