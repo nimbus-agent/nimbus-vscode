@@ -8,15 +8,15 @@ import type { ConnectorOutcome } from "../outcome.js";
 
 /**
  * The HITL-gated calls block until the owner answers. We add no timer of our
- * own — the Gateway bounds the wait — but the notification IS cancellable,
- * because the wait can outlive any prospect of an answer: against Gateway
- * 7.1.0 the consent request never reaches the editor at all (see
- * `fromThrownGated`), and a user with no Cancel is simply stuck.
+ * own: the Gateway refuses an unanswered prompt after 2 minutes, and the
+ * transport's request timeout is a little longer. The notification IS
+ * cancellable, so the user is never stuck behind it.
  *
- * Cancelling abandons the WAIT, not the request. The RPC has no cancel — none
- * of the connector methods takes one — so the Gateway's request stays open
- * and the change still applies if it is answered elsewhere. The `abandoned`
- * wording says exactly that rather than implying the action was called off.
+ * Cancelling abandons the WAIT, not the request. The RPC has no cancel (none
+ * of the connector methods takes one), so the approval prompt in this window
+ * stays open and an approved change still applies. The Gateway takes the answer
+ * from this connection only. The `abandoned` wording says the request is not
+ * cancelled rather than implying the action was called off.
  */
 export async function awaitingConsent(
   deps: ConnectorCommandDeps,

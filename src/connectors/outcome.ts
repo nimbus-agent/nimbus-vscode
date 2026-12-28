@@ -12,9 +12,11 @@ export type ConnectorOutcome =
   | { kind: "applied"; detail?: string }
   | { kind: "denied"; reason: string }
   | { kind: "failed"; message: string }
-  // Nobody was ever asked. See `fromThrownGated`.
+  // The Gateway did not answer a gated call in time. See `fromThrownGated`.
   | { kind: "unreachable" }
-  // The user stopped waiting. The Gateway's request is still open.
+  // A browser sign-in outlasted the request. See `fromThrownSignIn`.
+  | { kind: "signing-in" }
+  // The user stopped waiting. The request is not cancelled.
   | { kind: "abandoned" };
 
 // Whether a REJECTED promise is a consent denial rather than a fault. Only the
@@ -22,10 +24,11 @@ export type ConnectorOutcome =
 // key on, so this is a heuristic over the message — deliberately conservative,
 // biased to "failed": mislabelling a genuine error as a denial would invent a
 // user decision; a real denial misread as a failure still carries the Gateway's
-// reason verbatim. Bare "denied" or "rejected" match only with consent-domain
-// context (consent/HITL/approval/owner), or accept standalone "not approved".
-// Not yet calibrated against a real Gateway's denial messages — that is
-// pending, in the F5 pass this surface has not had yet.
+// reason verbatim. Bare "denied", "rejected" or "declined" match only with
+// consent-domain context (consent/HITL/approval/owner), or accept standalone
+// "not approved". A rejected re-index reads "User declined consent gate.".
+// Not yet calibrated against a running Gateway — that is pending, in the F5
+// pass this surface has not had yet.
 //
 // Three independent literal alternations, never one regex with lookaheads. The
 // pattern this replaced paired two `(?=.*\b…\b)` lookaheads, and `test` retries
@@ -35,7 +38,7 @@ export type ConnectorOutcome =
 // the extension host for all of it. Each pattern below is a bounded literal
 // alternation: linear, with no ambiguity to backtrack over.
 const NOT_APPROVED = /\bnot approved\b/i;
-const DENIAL_WORD = /\b(?:denied|rejected|expired|timed out)\b/i;
+const DENIAL_WORD = /\b(?:denied|rejected|declined|expired|timed out)\b/i;
 const CONSENT_WORD = /\b(?:consent|HITL|approval|owner)\b/i;
 
 // The two halves must meet on the SAME line, which is exactly what the
@@ -77,31 +80,35 @@ export function fromThrown(e: unknown): ConnectorOutcome {
 // literal — no alternation, nothing to backtrack over.
 const IPC_TIMEOUT = "ipc request timed out";
 
+const isIpcTimeout = (message: string): boolean => message.toLowerCase().includes(IPC_TIMEOUT);
+
 /**
- * `fromThrown` for the THREE HITL-gated calls only — addMcp, remove, and a
+ * `fromThrown` for the THREE HITL-gated calls only: addMcp, remove, and a
  * full-depth reindex.
  *
- * On those, a timeout is not a slow Gateway: it is the consent request going
- * unanswered because it never reached anyone. Gateway 7.1.0 raises connector
- * consent as a `consent.request` notification, while `@nimbus-dev/client`'s
- * `subscribeHitl` (0.17.0 and 0.18.0; 0.19.0 also listens to `consent.request`) listens on `agent.hitlBatch` — a method absent from
- * that Gateway's binary entirely — so the extension's HITL surface never fires
- * and the call blocks until the client's request timeout. The Gateway then
- * records the request as `rejected — client disconnected`.
+ * The Gateway refuses a prompt nobody answers after 120 s, and the request
+ * timeout is longer (`REQUEST_TIMEOUT_MS`), so that refusal arrives as an answer
+ * and reads as a decision. A transport timeout on one of these calls therefore
+ * means either that the Gateway did not answer at all, or that an approved
+ * change is still running. The wording must be true in both cases. This is kept
+ * OUT of `fromThrown` deliberately: the other calls ask for no approval.
  *
- * Reporting that as a plain failure blames the Gateway for a mismatch between
- * two versions, and tells the user nothing they can act on. This is kept OUT of
- * `fromThrown` deliberately: on the nine ungated calls a timeout means exactly
- * what it says, and reading consent into it there would be an invention.
- *
- * A genuine denial is still checked first — an expired consent request arrives
- * with "timed out" in it, and that IS an answer, unlike this.
+ * A genuine denial is still checked first: an expired prompt arrives with
+ * "timed out" in it, and that IS an answer, unlike this.
  */
 export function fromThrownGated(e: unknown): ConnectorOutcome {
   const message = errMsg(e);
   if (isDenial(message)) return { kind: "denied", reason: message };
-  if (message.toLowerCase().includes(IPC_TIMEOUT)) return { kind: "unreachable" };
+  if (isIpcTimeout(message)) return { kind: "unreachable" };
   return { kind: "failed", message };
+}
+
+/**
+ * `fromThrown` for a sign-in in the browser only. The Gateway gives it five
+ * minutes, longer than the request timeout, so a timeout here is no failure.
+ */
+export function fromThrownSignIn(e: unknown): ConnectorOutcome {
+  return isIpcTimeout(errMsg(e)) ? { kind: "signing-in" } : fromThrown(e);
 }
 
 /** `verb` is the gerund of the action: "Removing", "Pausing", "Syncing". */
@@ -116,17 +123,23 @@ export function describeOutcome(verb: string, serviceId: string, o: ConnectorOut
     case "failed":
       return `${verb} ${serviceId} failed: ${o.message}`;
     case "unreachable":
-      // Never "not approved": nobody was asked. Names the surface that can
-      // still answer, because the Gateway's request is genuinely pending there.
+      // Claims no decision, and not that nothing happened: it may still be running.
       return (
-        `${verb} ${serviceId} needs your approval, but the Gateway's request never reached ` +
-        `the editor. Answer it with the Nimbus CLI, or check that your Gateway and Nimbus ` +
-        `client versions match.`
+        `${verb} ${serviceId}: no answer from the Gateway yet. If you approved it, it may ` +
+        `still be running. Check the Connectors view before you try again.`
+      );
+    case "signing-in":
+      return (
+        `${verb} ${serviceId}: not finished yet. The sign-in may still be open in your browser. ` +
+        `The Gateway gives it 5 minutes in all, so finish it soon. Then check the Connectors ` +
+        `view; if ${serviceId} is not set up, try again.`
       );
     case "abandoned":
+      // Only the wait ends. The prompt is this connection's, so only this window can answer it.
       return (
-        `${verb} ${serviceId}: stopped waiting for your approval. The Gateway's request may ` +
-        `still be open — if it is answered elsewhere, the change will still be applied.`
+        `${verb} ${serviceId}: stopped waiting. The request is not cancelled: if you approve ` +
+        `it, or already did, the change is still applied. Unanswered, the Gateway refuses it ` +
+        `after 2 minutes.`
       );
   }
 }

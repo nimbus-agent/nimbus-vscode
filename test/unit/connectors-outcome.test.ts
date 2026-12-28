@@ -7,6 +7,7 @@ import {
   fromOk,
   fromThrown,
   fromThrownGated,
+  fromThrownSignIn,
 } from "../../src/connectors/outcome.js";
 
 describe("the four wire shapes", () => {
@@ -53,6 +54,17 @@ describe("the four wire shapes", () => {
       kind: "denied",
       reason: "HITL denied: owner rejected the request",
     });
+  });
+
+  test("the Gateway's own wording for a rejected re-index is a denial", () => {
+    expect(fromThrownGated(new Error("User declined consent gate."))).toEqual({
+      kind: "denied",
+      reason: "User declined consent gate.",
+    });
+  });
+
+  test("'declined' with no consent word is still a failure", () => {
+    expect(fromThrown(new Error("connection declined by host")).kind).toBe("failed");
   });
 
   test("a thrown transport error is a failure", () => {
@@ -161,26 +173,26 @@ describe("denial detection stays linear in the message length", () => {
   });
 });
 
-// --- Finding 1: consent that never arrives ---------------------------------
-// Gateway 7.1.0 raises connector consent as a `consent.request` notification,
-// but @nimbus-dev/client 0.17.0's subscribeHitl listens on `agent.hitlBatch`,
-// which that Gateway never emits (the string is absent from its binary). So a
-// HITL-gated call is never answerable from the editor: it blocks until the
-// client's request timeout and surfaces as a bare IPC timeout, which reads as
-// a Gateway fault rather than what it is.
+// --- A gated call the Gateway did not answer -------------------------------
+// The Gateway refuses an unanswered prompt before the request times out, so a
+// timeout means it did not answer at all, or an approved change is still running.
 describe("fromThrownGated", () => {
-  test("an IPC timeout on a gated call reports consent as unreachable", () => {
-    const o = fromThrownGated(new Error("IPC request timed out after 30000ms: connector.addMcp"));
+  test("an IPC timeout on a gated call is not reported as a failure", () => {
+    const o = fromThrownGated(new Error("IPC request timed out after 135000ms: connector.addMcp"));
     expect(o.kind).toBe("unreachable");
   });
 
-  test("it explains where the request can still be answered", () => {
-    const o = fromThrownGated(new Error("IPC request timed out after 30000ms: connector.remove"));
-    const text = describeOutcome("Removing", "gmail", o);
-    expect(text).toContain("approval");
-    expect(text).toContain("Nimbus CLI");
-    // Never claims the user decided anything: nobody was ever asked.
-    expect(text).not.toContain("not approved");
+  test("it says the change may be running, and sends the user to look first", () => {
+    const o = fromThrownGated(new Error("IPC request timed out after 135000ms: connector.remove"));
+    expect(describeOutcome("Removing", "gmail", o)).toBe(
+      "Removing gmail: no answer from the Gateway yet. If you approved it, it may still be " +
+        "running. Check the Connectors view before you try again.",
+    );
+  });
+
+  test("the Gateway's refusal of an unanswered prompt is a decision", () => {
+    const o = fromThrownGated(new Error("the approval prompt timed out"));
+    expect(o.kind).toBe("denied");
   });
 
   test("a genuine fault on a gated call is still a failure", () => {
@@ -194,11 +206,36 @@ describe("fromThrownGated", () => {
   });
 
   test("the ungated classifier is unchanged — a timeout there is a plain failure", () => {
-    // Only the three gated calls may read a timeout as unreachable consent;
-    // for everything else it is what it says it is.
     expect(fromThrown(new Error("IPC request timed out after 30000ms: connector.sync")).kind).toBe(
       "failed",
     );
+  });
+});
+
+describe("fromThrownSignIn", () => {
+  test("a timeout says the sign-in may still be open, not that it failed", () => {
+    const o = fromThrownSignIn(new Error("IPC request timed out after 135000ms: connector.auth"));
+    expect(describeOutcome("Authenticating", "gmail", o)).toBe(
+      "Authenticating gmail: not finished yet. The sign-in may still be open in your browser. " +
+        "The Gateway gives it 5 minutes in all, so finish it soon. Then check the Connectors " +
+        "view; if gmail is not set up, try again.",
+    );
+  });
+
+  test("any other rejection is still a failure", () => {
+    expect(fromThrownSignIn(new Error("socket hang up"))).toEqual({
+      kind: "failed",
+      message: "socket hang up",
+    });
+  });
+});
+
+describe("an abandoned wait", () => {
+  test("never says the request can be answered somewhere else", () => {
+    const text = describeOutcome("Removing", "gmail", { kind: "abandoned" });
+    expect(text).toContain("stopped waiting");
+    expect(text).toContain("not cancelled");
+    expect(text).not.toContain("elsewhere");
   });
 });
 

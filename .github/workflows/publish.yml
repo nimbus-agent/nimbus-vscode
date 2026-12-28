@@ -126,19 +126,20 @@ jobs:
             exit 1
           fi
 
+      # --skip-duplicate on both: a re-run after one store failed reaches the other.
       - name: Publish to VS Code Marketplace
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         # No --pat flag: vsce reads VSCE_PAT from the environment. Process argv
         # is world-readable via /proc/<pid>/cmdline, so passing it on the
         # command line exposes the token to anything co-resident on the runner.
-        run: bunx vsce publish --no-dependencies --packagePath dist-vsix/nimbus-${{ steps.version.outputs.version }}.vsix
+        run: bunx vsce publish --no-dependencies --skip-duplicate --packagePath dist-vsix/nimbus-${{ steps.version.outputs.version }}.vsix
 
       - name: Publish to Open VSX
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         # No -p flag: ovsx reads OVSX_PAT from the environment, same reason.
-        run: bunx ovsx publish dist-vsix/nimbus-${{ steps.version.outputs.version }}.vsix
+        run: bunx ovsx publish --skip-duplicate dist-vsix/nimbus-${{ steps.version.outputs.version }}.vsix
 
       - name: Upload .vsix artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

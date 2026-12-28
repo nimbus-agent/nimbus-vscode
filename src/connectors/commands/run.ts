@@ -83,8 +83,8 @@ function report(
 ): void {
   const text = describeOutcome(verb, serviceId, outcome);
   // A denial is a decision, so it is information, not an error dialog.
-  // `unreachable` is neither: nothing broke and nobody decided, but the action
-  // did not happen and only the user can carry it forward — a warning.
+  // `unreachable` is neither: nobody knows whether the action happened, and the
+  // user has to look before trying again, so it is a warning.
   if (outcome.kind === "failed") void deps.window.showErrorMessage(text);
   else if (outcome.kind === "unreachable") void deps.window.showWarningMessage(text);
   else void deps.window.showInformationMessage(text, {});
