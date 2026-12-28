@@ -4,7 +4,7 @@ The **Connectors** view (`nimbus.connectorsView`, `src/connectors/`) is the
 in-editor counterpart to `nimbus connector status` on the CLI: one row per
 connector the Gateway already knows about, with the health detail the
 status-bar badge only summarizes, and the day-to-day mutations (sync, pause,
-re-index, remove) that today mean leaving the editor. It reaches no model —
+re-index, remove) that otherwise mean leaving the editor. It reaches no model —
 every RPC it calls is one of the twelve `connector*` methods, none of which
 takes a prompt or returns a completion — so it sits outside the "Preview what
 leaves" pre-flight gate exactly as `searchRanked` and the blame hover do.
@@ -13,8 +13,8 @@ leaves" pre-flight gate exactly as `searchRanked` and the blame hover do.
 
 `nimbus.connectorsView` was the eighth of the Nimbus activity-bar container's
 views. In the manifest it sits sixth, directly after Index: "what is indexed"
-then "where it comes from" — the nine views are Context, Audit, Egress, Agents,
-Index, Connectors, Your Branch, Sessions, Workflows, in that order.
+then "where it comes from" — the views are Context, Audit, Egress, Agents,
+Index, Connectors, Your Branch, Incidents, Sessions, Workflows, in that order.
 Rows come from `connectorListStatus()` and sort **unhealthy first** — `error`,
 then `backoff`, `paused`, `syncing`, `ok`, then everything unconfigured, ties
 broken by `serviceId` — so a health surface puts the connector that needs
@@ -44,9 +44,9 @@ before that pass. `nimbus doctor` has always shown the same split
 view were disagreeing about the same field.
 
 Today `isUnconfigured()` in `rows.ts` keys on it. Such rows are **hidden by
-default** (`nimbus.connectors.showUnconfigured`, default `false`), because none
-of them can be acted on from the editor anyway — registering a built-in
-connector is a CLI job, see *Built-in connector onboarding is absent* below.
+default** (`nimbus.connectors.showUnconfigured`, default `false`): there are
+many of them, and *Authenticate* offers them from its own picker, see
+*Setting up a built-in connector* below.
 Turned on, they sort below every configured row and are labelled
 `not configured` with a hollow icon, and their sync date is dropped rather than
 dating a sync that never happened. `healthState` is typed `?: string` in the
@@ -102,7 +102,7 @@ it and showing the rejection: an `mcp_*` row's expansion renders the telemetry
 group and simply omits the health-history group.
 
 An empty result renders a single `No connectors registered` row plus an *Add
-MCP connector* row — see *Built-in onboarding is absent*, below.
+MCP connector* row — see *Setting up a built-in connector*, below.
 
 ### Liveness
 
@@ -232,7 +232,7 @@ never reaches the editor at all**, so none of the three gated calls can be
 approved or denied from VS Code. Client 0.18.0, the pin when this was written, did not
 change this: its `subscribeHitl` still registered on `agent.hitlBatch`. Client
 0.19.0 and later also listen to `consent.request`, and the extension now pins
-0.24.1.
+a later one, so the request does reach the editor.
 Established on the wire during the F5 pass of 2026-09-01:
 
 - The Gateway emits the consent request as a `consent.request` notification.
@@ -253,18 +253,18 @@ until the client's `requestTimeoutMs` elapsed, then reported
 Gateway. The Gateway meanwhile logged the request as
 `rejected — client disconnected`.
 
-`fromThrownGated` now maps that timeout to `unreachable` and says what is true:
-the approval request never reached the editor, and it can be answered with the
-Nimbus CLI. This is deliberately kept **out of `fromThrown`** — on the nine
+`fromThrownGated` still maps that timeout to `unreachable`. Its message, that the
+request never reached the editor and to answer it with the Nimbus CLI, dates from
+that client: only the connection that raised a request can answer it. This is deliberately kept **out of `fromThrown`** — on the nine
 ungated calls a timeout means exactly what it says, and reading consent into it
 there would be an invention. A genuine denial is still checked first, because
 an expired consent request arrives with "timed out" in its text and that *is*
 an answer.
 
-**This is an upstream client bug, not something this repo can fix** — the
+**This was an upstream client bug, not something this repo could fix** — the
 non-negotiable is that the extension never reaches past the typed client, and
-`subscribeHitl` is the client's. It resolves when a published
-`@nimbus-dev/client` listens on the notification the Gateway actually sends.
+`subscribeHitl` is the client's. It was resolved by client 0.19.0, which also
+listens on the notification the Gateway actually sends.
 
 ## Credentials
 
@@ -332,26 +332,24 @@ rule would be an invention that could reject a credential the Gateway would
 have accepted. The Gateway's own rejection message, shown verbatim, is the
 feedback loop instead.
 
-## Built-in connector onboarding is absent
+## Setting up a built-in connector
 
-There is no command to stand up a new Jira, GitHub, or Slack connector from
-inside the editor, and that is not an oversight — **no RPC in the pinned
-client registers one.** `connectorAddMcp` is the only registration path the
-client exposes, and `connectorListStatus` returns only connectors the Gateway
-already knows about. What this view can do is authenticate and configure a
-connector the Gateway has already registered, and register a new **MCP**
-source through *Add MCP connector*. Standing up a built-in connector for the
-first time stays a CLI job (`nimbus connector add …`) until a Gateway RPC for
-it ships in a future client release.
+There is no separate command for adding a built-in connector: *Authenticate*
+can set one up. Its picker offers a connector that was never set up, and
+`connectorAuth` stores the credential and registers the sync, as
+`nimbus connector auth <service>` does. It covers the same services as that
+command: for any other one the Gateway refuses and names the
+`nimbus vault set` commands to run. `connectorAddMcp` registers a new
+**MCP** source, through *Add MCP connector*.
 
 ## Sources row in the context panel
 
-The ambient context panel (`src/context/`) gains a fifth signal, **Sources**,
+The ambient context panel (`src/context/`) has a signal called **Sources**,
 shown only when at least one connector is in `error` or `backoff` **and was
 working before** — a connector the user deliberately paused raises
 no row here, since that is a state the user chose, and it is already visible in
-the Connectors view. The row names the failing connector and when it last
-synced successfully.
+the Connectors view. Each row names a failing connector and reads
+*sync failing*.
 
 The "was working before" half was added after the F5 pass of 2026-09-01 found
 this row permanently on and mostly noise. On a real install it named **12**
@@ -369,11 +367,7 @@ never set me up", while `gmail`'s means "your 299 indexed emails are going
 stale", and only the second is worth interrupting someone about. Item count
 alone is sufficient evidence — items are proof it once worked, whatever the
 sync cursor currently says. On that same install the row went from 12 names to
-two: `gmail` and `google_drive`. It is informational only: `SignalRow` has no `command` field and
-no row in the context panel is clickable yet, so — unlike what an earlier
-draft of the design spec claimed — this row does not open the Connectors view
-by itself; opening it still means using the Connectors view directly until the
-panel gains clickable rows.
+two: `gmail` and `google_drive`. Clicking a row reveals its connector in the Connectors view.
 
 This signal makes **no Gateway call of its own**: it reads the
 `ConnectorHealthSummary` the existing status-bar poll already computed,
@@ -386,13 +380,11 @@ context panel's git row on a clean working tree.
 
 ## What is not here yet
 
-- **Onboarding a built-in connector** — see above; blocked on a Gateway RPC,
-  not deferred by choice.
 - **Editing a registered MCP connector's command line.** Add and remove are
   the only two MCP operations this view offers.
 - **Showing an MCP connector's command line at all.** `commandLine` is an
   input to `connectorAddMcp` and appears in no status, result, or
   notification type the pinned client returns — there is nothing to render
-  until a client release sends it back. See `docs/ROADMAP.md`, *Later (Part 2)*.
+  until the Gateway returns it. See `docs/ROADMAP.md`, *An ask of the gateway*.
 - Health sparklines or charts, and any automatic mutation. Nothing in this
   surface syncs, re-indexes, or pauses without the user asking.

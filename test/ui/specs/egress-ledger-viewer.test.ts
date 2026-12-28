@@ -37,7 +37,7 @@ import { openFixtureFile } from "../helpers/open-file.js";
 // the Chat view honestly is not available here. That rules out Outcome 1.
 //
 // This file instead takes Outcome 2: it proves the OTHER half of the ledger
-// surface CLAUDE.md describes — the "before-the-fact" gate and its
+// surface docs/surfaces.md describes — the "before-the-fact" gate and its
 // `Nimbus: Show Last Outbound Payload` window really do show what a gated
 // send just recorded, using an editor brief (as briefs-gated.test.ts already
 // drives) as the send. That is a genuine UI-level proof of the ledger-viewer
