@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.39.9](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.8...v0.39.9) (2026-12-28)
+
+
+### Bug Fixes
+
+* **briefs:** reports about teammates claim no more than the gateway found ([#309](https://github.com/nimbus-agent/nimbus-vscode/issues/309)) ([bb3e064](https://github.com/nimbus-agent/nimbus-vscode/commit/bb3e064590dd2ff8557e06657ed950e7df0a04c2))
+* **deps:** an error in one message handler no longer cuts the connection ([#311](https://github.com/nimbus-agent/nimbus-vscode/issues/311)) ([971db98](https://github.com/nimbus-agent/nimbus-vscode/commit/971db986aca6cb377f90de2ba429755962f15b41))
+
 ## [0.39.8](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.7...v0.39.8) (2026-12-28)
 
 
