@@ -13,3 +13,15 @@ export function recordDialogs<T extends string | undefined>(
       return items.length > 0 ? buttons.shift() : undefined;
     };
 }
+
+/** The same, recording each dialog as an object, for a test that reads its parts by name. */
+export function recordDialogEntries<T extends string | undefined>(
+  msgs: Array<{ level: string; text: string; items: string[] }>,
+  buttons: T[],
+) {
+  return (level: string) =>
+    (text: string, ...items: string[]) => {
+      msgs.push({ level, text, items });
+      return Promise.resolve(items.length > 0 ? buttons.shift() : undefined);
+    };
+}

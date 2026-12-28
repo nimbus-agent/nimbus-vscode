@@ -1,5 +1,6 @@
 import type { BriefingRun, BriefingStatusResult } from "@nimbus-dev/client";
 import { fenced, plainLine, proseLine, stripLineControls } from "../markdown-text.js";
+import { isRec } from "../record.js";
 import {
   formatLocalDateTime,
   formatRelativeTime,
@@ -37,8 +38,6 @@ const COUNT_LABELS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const isRec = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** The tab's name: the run's local date, else the bare title. */

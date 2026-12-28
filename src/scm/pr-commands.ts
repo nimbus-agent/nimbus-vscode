@@ -2,6 +2,7 @@ import { forgeLabel } from "../branch/card.js";
 import { safeExternalUrl } from "../branch/safety.js";
 import type { BranchState } from "../branch/state.js";
 import { sameFile } from "../briefs/params.js";
+import { plural } from "../briefs/render/common.js";
 import { reportCommandFailure } from "../command-failure.js";
 import type { GatedAgentInvoke } from "../egress/gated-client.js";
 import type { Logger } from "../logging.js";
@@ -106,10 +107,6 @@ interface Gathered {
   readonly commits: CommitWindow;
   readonly template: Template | undefined;
   readonly uncommitted: boolean;
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
 function egressMeta(g: Gathered, branch: string, base: string) {

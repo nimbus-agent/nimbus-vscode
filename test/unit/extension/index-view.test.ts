@@ -3,7 +3,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { activateWithDeps, createIndexPageLoader } from "../../../src/extension.js";
 import type { Logger } from "../../../src/logging.js";
-import { cmd, makeFixture, teardown, waitForConnect } from "./activation-fixture.js";
+import { cmd, contextFlags, makeFixture, teardown, waitForConnect } from "./activation-fixture.js";
 import { doneAskStream } from "./fake-ask-stream.js";
 import { type ClientLike, disconnectedClient, makeFakeClient } from "./fake-gateway-client.js";
 
@@ -88,11 +88,6 @@ describe("activateWithDeps", () => {
       if (provider === undefined) throw new Error("index provider not registered");
       return (await provider.getChildren(undefined)) as Array<{ label: string }>;
     }
-
-    const contextFlags = (f: ReturnType<typeof makeFixture>, key: string): unknown[] =>
-      (f.deps.commands.executeCommand as unknown as ReturnType<typeof vi.fn>).mock.calls
-        .filter((c) => c[0] === "setContext" && c[1] === key)
-        .map((c) => c[2]);
 
     test("Filter Index while disconnected says so and opens no picker", async () => {
       const f = makeFixture({ openClient: disconnectedClient() });

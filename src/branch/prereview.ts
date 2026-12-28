@@ -3,6 +3,7 @@
 // untrusted text, and a link appears only if `safeUrl` accepts it.
 
 import type { PrereviewBrief, PrereviewPrRef, RefCandidate } from "@nimbus-dev/client";
+import { plural } from "../briefs/render/common.js";
 import { gapsFooter } from "../briefs/render.js";
 import {
   escapeInline,
@@ -66,10 +67,6 @@ export function reviewBodyLines(body: string, max: number = BODY_CAP): string[] 
 
 /** Gateway prose on one line, with control, format and separator characters stripped, then escaped. */
 const prose = (s: string): string => proseLine(s, Number.POSITIVE_INFINITY);
-
-function plural(n: number, one: string): string {
-  return `${n} ${one}${n === 1 ? "" : "s"}`;
-}
 
 function prRef(
   ref: PrereviewPrRef,

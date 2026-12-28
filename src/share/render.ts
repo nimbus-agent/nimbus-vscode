@@ -10,6 +10,7 @@ import {
   safeTitlePart,
   stripLineControls,
 } from "../markdown-text.js";
+import { isRec } from "../record.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 
 // Pure: a share this Gateway made, a share a peer sent, and a verification, as
@@ -72,13 +73,9 @@ function redactionCount(set: unknown): string {
 
 type Block = string[];
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
 /** One turn's block; none for a malformed entry. */
 function turnBlocks(t: unknown, now: number): Block[] {
-  if (!isRecord(t) || typeof t.text !== "string") return [];
+  if (!isRec(t) || typeof t.text !== "string") return [];
   const role = typeof t.role === "string" ? text(t.role) : "turn";
   const when = typeof t.timestamp === "number" ? ` · ${formatTabTime(now, t.timestamp)}` : "";
   return [[`**${role}**${when}`, "", ...cutBlock(redactAddresses(t.text)), ""]];
@@ -86,7 +83,7 @@ function turnBlocks(t: unknown, now: number): Block[] {
 
 /** One tool call's block; none for a malformed entry. */
 function toolCallBlocks(c: unknown): Block[] {
-  if (!isRecord(c) || typeof c.toolId !== "string") return [];
+  if (!isRec(c) || typeof c.toolId !== "string") return [];
   const service = typeof c.service === "string" ? text(c.service) : "unknown service";
   const status = typeof c.status === "string" ? text(c.status) : "unknown";
   return [
@@ -101,7 +98,7 @@ function toolCallBlocks(c: unknown): Block[] {
 
 /** The body's blocks: each turn, each tool call, the recipe. Malformed entries are skipped. */
 function bodyBlocks(body: unknown, now: number): Block[] {
-  if (!isRecord(body)) return [];
+  if (!isRec(body)) return [];
   const turns = Array.isArray(body.turns) ? body.turns.flatMap((t) => turnBlocks(t, now)) : [];
   const toolCalls = Array.isArray(body.toolCalls) ? body.toolCalls.flatMap(toolCallBlocks) : [];
   const recipe =
@@ -145,7 +142,7 @@ export function renderShare(r: ShareRecord, now: number): string {
     "",
   ];
   const body = parseBody(r.bodyJson);
-  if (!isRecord(body)) {
+  if (!isRec(body)) {
     out.push("The signed body could not be read.");
     return `${out.join("\n")}\n`;
   }
@@ -155,7 +152,7 @@ export function renderShare(r: ShareRecord, now: number): string {
 
 export function renderReceived(row: ShareInboxRow, now: number): string {
   const body: unknown = row.share.body;
-  const origin = isRecord(body) && isRecord(body.origin) ? body.origin : undefined;
+  const origin = isRec(body) && isRec(body.origin) ? body.origin : undefined;
   const claimedKey = typeof origin?.pubkey === "string" ? origin.pubkey : "";
   const out = [
     "> **Received from a peer and not verified:** its origin is what the share claims.",
@@ -170,7 +167,7 @@ export function renderReceived(row: ShareInboxRow, now: number): string {
     `- **Hops:** ${row.hops}`,
     `- **Received:** ${formatTabTime(now, row.receivedAt)}`,
     `- **Content hash:** ${code(row.contentHash)}`,
-    `- **Redaction:** ${redactionCount(isRecord(body) ? body.redactionSet : undefined)}`,
+    `- **Redaction:** ${redactionCount(isRec(body) ? body.redactionSet : undefined)}`,
   );
   const chain = row.share.forwarding.chain;
   if (chain.length > 0) {

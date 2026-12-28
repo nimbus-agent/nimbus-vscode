@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STANDUP_USAGE } from "../../src/chat-participant/day-briefs.js";
+import { rpcError } from "./helpers/rpc-error.js";
 
 // ---------------------------------------------------------------------------
 // The runner.
@@ -33,10 +34,6 @@ import { spyLogger } from "./helpers/fake-loggers.js";
 
 const NOW = Date.parse("2026-12-20T12:00:00Z");
 const safeUrl = (u: string): string | undefined => (u.startsWith("https://") ? u : undefined);
-
-function rpcError(code: number, message: string, data?: unknown): Error {
-  return Object.assign(new Error(message), { code, ...(data === undefined ? {} : { data }) });
-}
 
 function oncallBrief(): OncallBrief {
   return {

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type PreReviewDeps, runPreReview } from "../../src/branch/prereview-commands.js";
 import type { BranchState } from "../../src/branch/state.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { rpcError } from "./helpers/rpc-error.js";
 
 function pr(n: number, o: Partial<RefCandidate> = {}): RefCandidate {
   return {
@@ -67,10 +68,6 @@ const BRIEF: PrereviewBrief = {
     reviewsMatched: 5,
   },
 };
-
-function rpcError(code: number, message: string): Error {
-  return Object.assign(new Error(message), { code });
-}
 
 function setup(
   state: BranchState | (() => BranchState | undefined),

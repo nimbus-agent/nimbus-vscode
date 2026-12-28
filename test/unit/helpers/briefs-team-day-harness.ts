@@ -16,7 +16,7 @@ export const NOW = Date.parse("2026-12-15T12:00:00Z");
 export const RETRY = "Retry";
 const FLAG_GAP = { category: "x", detail: "Pass --person to choose", remediation: "or --team" };
 
-export const rpc = (code: number, message: string) => Object.assign(new Error(message), { code });
+export { rpcError as rpc } from "./rpc-error.js";
 
 export const STANDUP = {
   kind: "standup",

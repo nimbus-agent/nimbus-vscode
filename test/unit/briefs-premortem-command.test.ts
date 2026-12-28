@@ -1,6 +1,5 @@
 import { AgentBriefError, AgentTimeoutError, type PremortemBrief } from "@nimbus-dev/client";
 import { describe, expect, test, vi } from "vitest";
-
 import {
   PREMORTEM_MEMENTO_KEY,
   type PremortemDeps,
@@ -8,6 +7,7 @@ import {
 } from "../../src/briefs/premortem-command.js";
 import { EgressCancelled, GatewayNotConnected } from "../../src/egress/gated-client.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { rpcError } from "./helpers/rpc-error.js";
 
 const BRIEF = {
   epic: null,
@@ -20,7 +20,7 @@ const BRIEF = {
 } as unknown as PremortemBrief;
 
 function rpc(code: number, message = "boom"): Error {
-  return Object.assign(new Error(message), { code });
+  return rpcError(code, message);
 }
 
 function make(over: Partial<PremortemDeps> = {}) {

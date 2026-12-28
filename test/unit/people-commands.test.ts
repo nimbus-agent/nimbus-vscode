@@ -14,9 +14,10 @@ import type { KnownPerson } from "../../src/people/known-people.js";
 import { PeopleNotConnected, type PersonRead } from "../../src/people/person-cache.js";
 import { personTitle, renderPerson } from "../../src/people/render.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { recordDialogEntries } from "./helpers/fake-dialogs.js";
+import { rpcError as rpc } from "./helpers/rpc-error.js";
 
 const SECRET = "SENTINEL_canon@example.com";
-const rpc = (code: number, message: string): Error => Object.assign(new Error(message), { code });
 const PERSON = {
   id: "p1",
   displayName: "Dana Lee",
@@ -70,12 +71,7 @@ function setup(
     },
   });
   let identity: PeopleClientLike | undefined = newClient();
-  const msg =
-    (level: string) =>
-    (text: string, ...items: string[]) => {
-      msgs.push({ level, text, items });
-      return Promise.resolve(items.length > 0 ? buttons.shift() : undefined);
-    };
+  const msg = recordDialogEntries(msgs, buttons);
   const ui: CommandUi = {
     pick: ((items: readonly { label: string; kind?: number; description?: string }[]) => {
       picks.push({ items });

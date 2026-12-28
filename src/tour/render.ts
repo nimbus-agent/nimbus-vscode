@@ -1,5 +1,6 @@
 import type { TourPlanResult, TourSkip, TourStep } from "@nimbus-dev/client";
 import { inlineCode, oneLine, proseLine, stripLineControls } from "../markdown-text.js";
+import { isRec } from "../record.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
 
 // The tour's tab. Pure: no `vscode`. Every step's command is text to copy; the
@@ -33,8 +34,6 @@ const KIND_LABELS = new Map<string, string>([
   ["glossary", "Glossary"],
 ]);
 
-const isRec = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 

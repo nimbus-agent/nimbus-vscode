@@ -1,9 +1,5 @@
 import { join } from "node:path";
-import type {
-  IncidentDebtParams,
-  IncidentDebtResult,
-  IncidentDebtSymbol,
-} from "@nimbus-dev/client";
+import type { IncidentDebtParams, IncidentDebtResult } from "@nimbus-dev/client";
 import { describe, expect, it } from "vitest";
 import { DEBT_TITLE, renderDebt } from "../../src/incidents/debt.js";
 import {
@@ -20,6 +16,8 @@ import {
   GO_TO_SYMBOL,
 } from "../../src/incidents/debt-commands.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
+import { DEBT_REPO, debtSymbol } from "./helpers/debt-symbol.js";
+import { nextTurn } from "./helpers/next-turn.js";
 import { fakeUi } from "./memory-tribal-fake-ui.js";
 
 const RESULT: IncidentDebtResult = {
@@ -33,26 +31,17 @@ const RESULT: IncidentDebtResult = {
   counts: { incidentsScanned: 3, rootsScanned: 1, filesJudged: 9 },
 };
 
-const HERE = process.platform === "win32" ? "C:\\work\\pay" : "/work/pay";
-const sym = (name: string, file: string, root = HERE): IncidentDebtSymbol => ({
-  name,
-  file,
-  root,
-  incidentCount: 2,
-  lastTouchMs: null,
-  incidents: [],
-});
 const WITH_CODE: IncidentDebtResult = {
   ...RESULT,
   status: "ok",
   symbols: [
-    sym("refund", "src/refunds.ts"),
-    sym("elsewhere", "src/x.ts", `${HERE}-other`),
-    sym("settle", "src/settle.ts"),
+    debtSymbol("refund", "src/refunds.ts"),
+    debtSymbol("elsewhere", "src/x.ts", `${DEBT_REPO}-other`),
+    debtSymbol("settle", "src/settle.ts"),
   ],
 };
 /** Lets the offer, which nothing awaits, run to its end. */
-const settled = () => new Promise((r) => setTimeout(r, 0));
+const settled = nextTurn;
 
 const refusal = (token: string) =>
   Object.assign(new Error(`${token}: at C:/secret`), { code: -32000, data: { code: token } });
@@ -87,7 +76,7 @@ function setup(
     },
     client: () => (connected ? client : undefined),
     latch,
-    folders: () => [HERE],
+    folders: () => [DEBT_REPO],
     realpath: async (p) => p,
     isFile: async (p) => {
       if (diskError !== undefined) throw diskError;
@@ -192,11 +181,13 @@ describe("Go to Incident Debt Symbol…", () => {
     expect(t.opened).toHaveLength(1);
     expect(t.messages).toEqual([["info", OFFER, [GO_TO_SYMBOL]]]);
     expect(t.pickItems[1]).toEqual(["refund", "settle"]);
-    expect(t.jumped).toEqual([[join(HERE, "src", "settle.ts"), "settle"]]);
+    expect(t.jumped).toEqual([[join(DEBT_REPO, "src", "settle.ts"), "settle"]]);
   });
 
   it("is not offered when no listed file is here", async () => {
-    const t = setup({ answers: [{ ...WITH_CODE, symbols: [sym("a", "a.ts", `${HERE}-other`)] }] });
+    const t = setup({
+      answers: [{ ...WITH_CODE, symbols: [debtSymbol("a", "a.ts", `${DEBT_REPO}-other`)] }],
+    });
     await t.cmd.show();
     await settled();
     expect(t.messages).toEqual([]);
@@ -230,7 +221,7 @@ describe("Go to Incident Debt Symbol…", () => {
     const t = setup({ answers: [WITH_CODE], picks: ["Last 90 days", "refund"] });
     await t.cmd.show();
     await settled();
-    t.goneOncePicked(join(HERE, "src", "refunds.ts"));
+    t.goneOncePicked(join(DEBT_REPO, "src", "refunds.ts"));
     await t.cmd.goTo();
     expect(t.messages.at(-1)).toEqual(["info", DEBT_MOVED, []]);
     expect(t.jumped).toEqual([]);
@@ -238,7 +229,7 @@ describe("Go to Incident Debt Symbol…", () => {
 
   it("an offer that fails is logged without the error, never an unhandled rejection", async () => {
     const t = setup({ answers: [WITH_CODE], picks: ["Last 90 days"] });
-    t.failDisk(new Error(`EIO ${HERE}`));
+    t.failDisk(new Error(`EIO ${DEBT_REPO}`));
     await t.cmd.show();
     await settled();
     expect(t.logs.some((l) => l.includes("offer to open a file failed"))).toBe(true);
@@ -247,7 +238,7 @@ describe("Go to Incident Debt Symbol…", () => {
 
   it("a file that fails to open is told without its path, in the message or the log", async () => {
     const t = setup({ answers: [WITH_CODE], picks: ["Last 90 days", "refund"] });
-    t.failOpen(new Error(`cannot open ${HERE}`));
+    t.failOpen(new Error(`cannot open ${DEBT_REPO}`));
     await t.cmd.show();
     await settled();
     await t.cmd.goTo();

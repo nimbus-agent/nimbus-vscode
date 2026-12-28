@@ -1,7 +1,8 @@
 import type { StandupBrief } from "@nimbus-dev/client";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
+import { isRec, type Rec } from "../record.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
-import { isRec, list, num, type Rec } from "./render/fields.js";
+import { list, num } from "./render/fields.js";
 import { gapNotes, type RenderedBrief, renderedTab } from "./render.js";
 import { whoLines } from "./render-self.js";
 

@@ -1,6 +1,5 @@
 import type { WhyPeek } from "@nimbus-dev/client";
 import { beforeEach, describe, expect, test } from "vitest";
-
 import {
   createPeekHover,
   type PeekHover,
@@ -8,6 +7,7 @@ import {
 } from "../../src/briefs/peek-hover.js";
 import { registerWhyPeekHover } from "../../src/briefs/real-hover.js";
 import { silentLog } from "./helpers/fake-loggers.js";
+import { hoverDocument } from "./helpers/hover-document.js";
 import { Hover, languages, MarkdownString } from "./vscode-stub.js";
 
 // real-hover.ts is thin vscode glue, but two things in it are load-bearing and
@@ -20,10 +20,6 @@ import { Hover, languages, MarkdownString } from "./vscode-stub.js";
 //     would paint an empty tooltip over every line of every file.
 
 const log = silentLog;
-
-function document(fsPath: string) {
-  return { uri: { fsPath, toString: () => `file://${fsPath}` } };
-}
 
 function drive(provide: PeekHover["provide"]) {
   registerWhyPeekHover({ hover: { provide }, log });
@@ -52,7 +48,7 @@ describe("registerWhyPeekHover", () => {
   test("only the link part is trusted, and only for the Why command", async () => {
     const provider = drive(async () => ({ facts: "**why**", link: WHY_LINK }));
     const hover = (await provider.provideHover(
-      document("/repo/src/a.ts"),
+      hoverDocument("/repo/src/a.ts"),
       { line: 41 },
       undefined,
     )) as Hover;
@@ -71,7 +67,7 @@ describe("registerWhyPeekHover", () => {
       service: "Service: pay",
     }));
     const hover = (await provider.provideHover(
-      document("/repo/src/a.ts"),
+      hoverDocument("/repo/src/a.ts"),
       { line: 1 },
       undefined,
     )) as Hover;
@@ -86,7 +82,7 @@ describe("registerWhyPeekHover", () => {
   test("no peek means no hover at all, not an empty one", async () => {
     const provider = drive(async () => undefined);
     expect(
-      await provider.provideHover(document("/repo/src/a.ts"), { line: 0 }, undefined),
+      await provider.provideHover(hoverDocument("/repo/src/a.ts"), { line: 0 }, undefined),
     ).toBeUndefined();
   });
 
@@ -100,7 +96,7 @@ describe("registerWhyPeekHover", () => {
       seen.push(req);
       return { facts: "x", link: "y" };
     });
-    await provider.provideHover(document("/repo/src/a.ts"), { line: 41 }, token);
+    await provider.provideHover(hoverDocument("/repo/src/a.ts"), { line: 41 }, token);
     expect(seen[0]).toEqual({
       target: { ref: "/repo/src/a.ts", line: 41 },
       docKey: "file:///repo/src/a.ts",
@@ -132,7 +128,7 @@ describe("registerWhyPeekHover", () => {
     } satisfies PeekHoverDeps);
     const provider = drive(hover.provide);
     const out = (await provider.provideHover(
-      document("src/a.ts"),
+      hoverDocument("src/a.ts"),
       { line: 1 },
       { isCancellationRequested: false },
     )) as Hover;

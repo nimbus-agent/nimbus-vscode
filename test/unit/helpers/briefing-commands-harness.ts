@@ -12,8 +12,7 @@ import { createUnsupportedLatch } from "../../../src/rpc-errors.js";
 export const NOW = new Date(2026, 11, 15, 10, 0, 0).getTime();
 export const AT = new Date(2026, 11, 15, 7, 30, 0).getTime();
 
-export const rpc = (code: number, message: string): Error =>
-  Object.assign(new Error(message), { code });
+export { rpcError as rpc } from "./rpc-error.js";
 
 export function summary(over: Record<string, unknown> = {}): BriefingRunSummary {
   return {

@@ -108,3 +108,8 @@ export function deps(over: Partial<ParticipantDeps> = {}): ParticipantDeps {
 export function req(over: Partial<ParticipantRequest> = {}): ParticipantRequest {
   return { prompt: "why", attachments: [], ...over };
 }
+
+/** A request with nothing typed and nothing attached. */
+export function bareRequest(over: Partial<ParticipantRequest>): ParticipantRequest {
+  return { prompt: "", attachments: [], ...over };
+}

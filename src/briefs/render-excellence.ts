@@ -1,7 +1,8 @@
 import type { ExcellenceBrief } from "@nimbus-dev/client";
 import { isEmailShaped } from "../email-shaped.js";
 import { inlineCode, oneLine, plainLine, proseLine } from "../markdown-text.js";
-import { count, isRec, list, num, type Rec, strings } from "./render/fields.js";
+import { isRec, type Rec } from "../record.js";
+import { count, list, num, prose, strings } from "./render/fields.js";
 import { gapNotes, type RenderedBrief, renderedTab } from "./render.js";
 
 // `Nimbus — How are our services doing?.md`, from the structured `ExcellenceBrief`. Pure. Every
@@ -20,7 +21,6 @@ const kindText = (v: unknown): string => {
   return k === "" ? "unknown" : k;
 };
 const inParens = (s: string): string => (s === "" ? "" : ` (${s})`);
-const prose = (v: unknown, max = 500): string => (typeof v === "string" ? proseLine(v, max) : "");
 
 const NOT_MEASURED = "Could not be measured — the Gateway sent no result for this part.";
 const NO_DORA = "No service in scope was active in this window, so DORA was not measured for any.";

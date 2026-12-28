@@ -7,6 +7,7 @@ import {
   type SecurityScanHandle,
   type SecurityScanOutcome,
 } from "@nimbus-dev/client";
+import { errMsg } from "../../logging.js";
 import { oneLine } from "../../markdown-text.js";
 import { isMethodNotFound } from "../../rpc-errors.js";
 import type { FindingLocation, LocatedFinding } from "../findings.js";
@@ -69,10 +70,6 @@ type Progress = { report: (msg: string) => void };
 
 /** What a cancel request came to: stopped, too late, or the cancel RPC itself failed. */
 type CancelAnswer = "stopped" | "finished" | "failed";
-
-export function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 /** The match's own line, when the Gateway sent one, in place of where its excerpt begins. */
 function withExactLine(location: FindingLocation, finding: ScanFinding): FindingLocation {
@@ -189,7 +186,7 @@ export async function reportScanFailure(deps: SecretScanDeps, e: unknown): Promi
     await deps.error(NO_SCAN);
     return;
   }
-  if (errText(e).startsWith(SECURITY_SCAN_RUNNING)) {
+  if (errMsg(e).startsWith(SECURITY_SCAN_RUNNING)) {
     deps.log("secret scan: refused, another scan is running");
     await deps.info(OTHER_SCAN);
     return;
@@ -204,7 +201,7 @@ export async function reportScanFailure(deps: SecretScanDeps, e: unknown): Promi
     await deps.error(TIMEOUT);
     return;
   }
-  const message = errText(e);
+  const message = errMsg(e);
   // These prefixes are the messages @nimbus-dev/client's ipc-transport.js
   // throws; the client exports no error classes for them.
   if (message.startsWith("IPC request timed out after")) {

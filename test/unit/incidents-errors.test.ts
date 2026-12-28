@@ -9,8 +9,8 @@ import {
 } from "../../src/incidents/errors.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { spyLogger } from "./helpers/fake-loggers.js";
+import { rpcError as rpc } from "./helpers/rpc-error.js";
 
-const rpc = (code: number, message: string) => Object.assign(new Error(message), { code });
 describe("classifyIncidentError", () => {
   test("-32601 is unsupported and latched under that method only", () => {
     const latch = createUnsupportedLatch();

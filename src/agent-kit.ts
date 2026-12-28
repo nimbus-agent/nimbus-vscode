@@ -4,6 +4,8 @@
  * Pure: the file's text goes in, a state comes out. Nothing here reads a file.
  */
 
+import { isRec } from "./record.js";
+
 export const AGENT_KIT_COMMAND = "nimbus agent install vscode --scope project";
 
 export type AgentKitState = "absent" | "drifted" | "ok" | "unreadable";
@@ -59,10 +61,6 @@ export function stripJsonc(text: string): string {
   return out;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
 function isNimbusCommand(command: unknown): boolean {
   if (typeof command !== "string") return false;
   const base = command.split(/[\\/]/).pop()?.toLowerCase();
@@ -78,13 +76,13 @@ export function agentKitState(text: string | undefined): AgentKitState {
   } catch {
     return "unreadable";
   }
-  if (!isRecord(root)) return "unreadable";
+  if (!isRec(root)) return "unreadable";
   const servers = root.servers;
   if (servers === undefined) return "absent";
-  if (!isRecord(servers)) return "unreadable";
+  if (!isRec(servers)) return "unreadable";
   if (!("nimbus" in servers)) return "absent";
   const nimbus = servers.nimbus;
-  if (!isRecord(nimbus)) return "drifted";
+  if (!isRec(nimbus)) return "drifted";
   const args = nimbus.args;
   const argsOk =
     Array.isArray(args) &&

@@ -18,10 +18,9 @@ import {
   SERVICE_LABEL,
   setup,
 } from "./helpers/briefs-oncall-harness.js";
+import { rpcError as rpc } from "./helpers/rpc-error.js";
 
 const CLI_FLAG = "--incident";
-
-const rpc = (code: number, message: string) => Object.assign(new Error(message), { code });
 
 const shown = (t: ReturnType<typeof setup>): string =>
   t.messages.map(([, m, items]) => [m, ...items].join(" ")).join("\n");

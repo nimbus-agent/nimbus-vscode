@@ -1,5 +1,6 @@
 import type { EgressMeta } from "../egress/preflight.js";
 import { noCodicons, plainLine } from "../markdown-text.js";
+import { isRec } from "../record.js";
 
 // Pure: the question's check, the agents offered for a comparison, and the
 // preview's description of the fan-out. No `vscode`.
@@ -35,9 +36,6 @@ export function validateCompareQuestion(s: string): string | undefined {
   return undefined;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
 export function agentChoices(raw: unknown): { items: AgentChoice[]; skipped: number } {
   const items: AgentChoice[] = [
     {
@@ -51,13 +49,13 @@ export function agentChoices(raw: unknown): { items: AgentChoice[]; skipped: num
   let skipped = 0;
   const seen = new Set<string>();
   for (const entry of Array.isArray(raw) ? raw : []) {
-    const id = isRecord(entry) ? entry["id"] : undefined;
+    const id = isRec(entry) ? entry["id"] : undefined;
     if (typeof id !== "string" || !AGENT_ID.test(id) || seen.has(id)) {
       skipped++;
       continue;
     }
     seen.add(id);
-    const rawLabel = isRecord(entry) ? entry["label"] : undefined;
+    const rawLabel = isRec(entry) ? entry["label"] : undefined;
     const name = plainLine(
       typeof rawLabel === "string" && rawLabel.trim() !== "" ? rawLabel : id,
       LABEL_MAX,

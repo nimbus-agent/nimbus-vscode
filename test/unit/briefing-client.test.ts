@@ -7,8 +7,7 @@ import {
 } from "../../src/briefing/client.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { spyLogger } from "./helpers/fake-loggers.js";
-
-const rpc = (code: number, message: string): Error => Object.assign(new Error(message), { code });
+import { rpcError as rpc } from "./helpers/rpc-error.js";
 
 describe("classifyBriefingError", () => {
   it("latches all four methods on a single -32601", () => {

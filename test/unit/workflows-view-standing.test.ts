@@ -10,10 +10,9 @@ import {
   STANDING_UNSUPPORTED,
   type StandingClientLike,
 } from "../../src/standing/client.js";
+import { methodNotFound } from "./helpers/rpc-error.js";
 import { liveConnection, NOW, standingClient, workflow } from "./helpers/workflows-view-fakes.js";
 import { rule as standingRule, suggestion as standingSuggestion } from "./standing-fixtures.js";
-
-const methodNotFound = () => Object.assign(new Error("Method not found"), { code: -32601 });
 
 describe("createWorkflowsView: standing approvals", () => {
   function setup(

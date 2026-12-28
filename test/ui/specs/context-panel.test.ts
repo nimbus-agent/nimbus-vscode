@@ -10,6 +10,7 @@ import {
 import { fake } from "../helpers/gateway.js";
 import { waitForModal } from "../helpers/modal.js";
 import { openFixtureFile } from "../helpers/open-file.js";
+import { webviewText } from "../helpers/webview-text.js";
 
 const FIXTURE_FILE = "test/ui/fixture-workspace/src/session.ts";
 
@@ -24,34 +25,6 @@ async function openContextView(): Promise<WebviewView> {
   if (control === undefined) throw new Error("no Nimbus control in the activity bar");
   await control.openView();
   return new WebviewView();
-}
-
-// Used inside driver.wait() predicates (see the three call sites below), so
-// this must never let an exception escape: the outer iframe.webview.ready
-// element does not exist until the webview signals ready, and until then
-// WebviewMixin's switchToFrame() sees getViewToSwitchTo() return undefined
-// and silently no-ops rather than throwing (`if (!view) { return; }`) —
-// leaving the driver in the main document, where findWebElement's #root
-// lookup then throws NoSuchElementError. driver.wait() does not swallow a
-// thrown error from its predicate; it rejects the whole wait immediately
-// instead of retrying. Catching here, and returning "" rather than
-// propagating, is what lets the poll actually absorb the load latency it
-// exists to absorb. switchToFrame() itself is inside the try (not just
-// findWebElement) for the same reason on the other failure mode: if the outer
-// iframe DOES exist but the inner active-frame never renders within
-// switchToFrame()'s own 5s wait, it throws from partway through having
-// already switched into the outer frame — that has to reach the same finally
-// too, or a later poll attempt is left searching the wrong document.
-async function textInPanel(view: WebviewView): Promise<string> {
-  try {
-    await view.switchToFrame();
-    const root = await view.findWebElement({ css: "#root" });
-    return await root.getText();
-  } catch {
-    return "";
-  } finally {
-    await view.switchBack();
-  }
 }
 
 describe("ambient context panel", function () {
@@ -89,11 +62,11 @@ describe("ambient context panel", function () {
     // round-trip a "ready" message to the extension host, and receive the
     // collected snapshot back before any section renders at all.
     await VSBrowser.instance.driver.wait(
-      async () => (await textInPanel(view)).includes("HISTORY"),
+      async () => (await webviewText(view)).includes("HISTORY"),
       20_000,
       "the context panel never rendered its History section",
     );
-    const text = await textInPanel(view);
+    const text = await webviewText(view);
     expect(text).to.include("PROBLEMS");
     expect(text).to.include("HISTORY");
     expect(text).to.include("RELATED");
@@ -112,7 +85,7 @@ describe("ambient context panel", function () {
     let text = "";
     await VSBrowser.instance.driver.wait(
       async () => {
-        text = await textInPanel(view);
+        text = await webviewText(view);
         return text.includes(author);
       },
       20_000,
@@ -128,7 +101,7 @@ describe("ambient context panel", function () {
   it("routes an offer through the pre-flight gate", async () => {
     const view = await openContextView();
     await VSBrowser.instance.driver.wait(
-      async () => (await textInPanel(view)).includes("ASK ABOUT THIS"),
+      async () => (await webviewText(view)).includes("ASK ABOUT THIS"),
       20_000,
       "the panel never rendered its offers",
     );

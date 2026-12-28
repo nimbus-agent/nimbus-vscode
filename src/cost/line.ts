@@ -1,5 +1,6 @@
 import type { CostChangeDeploy, CostWhyCurrency, CostWhyReport } from "@nimbus-dev/client";
 import { clampText, oneLine, plainLine } from "../markdown-text.js";
+import { byCodeUnit } from "../text-order.js";
 import type { CostRead } from "./cache.js";
 
 // The context panel's cost line under a service: the last 14 days against the
@@ -83,16 +84,11 @@ const DAY_RANK = new Map([
   [1, 2],
 ]);
 
-const compareText = (a: string, b: string): number => {
-  if (a === b) return 0;
-  return a < b ? -1 : 1;
-};
-
 function byCloseness(a: Near, b: Near): number {
   if (a.rank !== b.rank) return a.rank - b.rank;
   // Up to the spike day the latest is closest to the rise; after it, the earliest.
   const later = a.rank === 2 ? a.ms - b.ms : b.ms - a.ms;
-  return later || compareText(a.sha, b.sha) || compareText(a.environment, b.environment);
+  return later || byCodeUnit(a.sha, b.sha) || byCodeUnit(a.environment, b.environment);
 }
 
 /**

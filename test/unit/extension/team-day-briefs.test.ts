@@ -5,20 +5,16 @@ import { ALL_SERVICES_LABEL } from "../../../src/briefs/excellence-input.js";
 import { negotiateWindowItems, standupWindowItems } from "../../../src/briefs/self-window.js";
 import { STANDUP_UNSUPPORTED } from "../../../src/briefs/team-day-commands.js";
 import { activateWithDeps } from "../../../src/extension.js";
+import { methodNotFound } from "../helpers/rpc-error.js";
 import {
-  type Captured,
   cmd,
   flush,
   makeFixture,
+  pickLabels,
   teardown,
   waitForConnect,
 } from "./activation-fixture.js";
-import {
-  type ActivateDeps,
-  type ClientLike,
-  connectsOnce,
-  makeFakeClient,
-} from "./fake-gateway-client.js";
+import { type ClientLike, connectsOnce, makeFakeClient } from "./fake-gateway-client.js";
 
 describe("the team-day briefs", () => {
   const SERVICE = {
@@ -29,13 +25,8 @@ describe("the team-day briefs", () => {
     owners: [],
     notes: [],
   };
-  const methodNotFound = () => Object.assign(new Error("Method not found"), { code: -32601 });
   const teamDayClient = (extra: Record<string, unknown>) =>
     makeFakeClient(extra as unknown as Partial<ClientLike>);
-  const pickLabels = (f: Captured & { deps: ActivateDeps }, call = 0): string[] => {
-    const qp = f.deps.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
-    return ((qp.mock.calls[call]?.[0] ?? []) as Array<{ label: string }>).map((i) => i.label);
-  };
   // The fixture's answer list is typed for other pickers; a window item is
   // what the team-day pick resolves to.
   type Answers = NonNullable<Parameters<typeof makeFixture>[0]["quickPickAnswers"]>;

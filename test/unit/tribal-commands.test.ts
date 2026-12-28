@@ -4,6 +4,7 @@ import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { TRIBAL_METHOD, TRIBAL_OFF, type TribalClientLike } from "../../src/tribal/client.js";
 import { createTribalCommands } from "../../src/tribal/commands.js";
 import { renderTribal, tribalTitle } from "../../src/tribal/render.js";
+import { methodNotFound } from "./helpers/rpc-error.js";
 import { fakeUi } from "./memory-tribal-fake-ui.js";
 
 const NOW = Date.parse("2026-12-20T12:00:00Z");
@@ -23,8 +24,6 @@ const LIST: TribalCluster[] = [
     capturedPageRef: null,
   },
 ];
-const methodNotFound = () => Object.assign(new Error("Method not found"), { code: -32601 });
-
 function setup(
   o: {
     picks?: string[];

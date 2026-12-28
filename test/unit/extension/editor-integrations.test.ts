@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { window as vscodeWindow } from "vscode";
 import { DIAGNOSTIC_COMMANDS } from "../../../src/diagnostics/actions.js";
 import { activateWithDeps } from "../../../src/extension.js";
+import { hoverDocument } from "../helpers/hover-document.js";
 import {
   Hover,
   MarkdownString,
@@ -22,7 +23,6 @@ import {
 import { disconnectedClient, makeFakeClient } from "./fake-gateway-client.js";
 
 describe("editor integrations reach the Gateway through extension.ts", () => {
-  const hoverDoc = (fsPath: string) => ({ uri: { fsPath, toString: () => `file://${fsPath}` } });
   const NOT_YET_SETTLED = { isCancellationRequested: false };
 
   test("the blame hover asks the raw client about the hovered line, repo-relative and one-based", async () => {
@@ -48,7 +48,7 @@ describe("editor integrations reach the Gateway through extension.ts", () => {
     vi.useFakeTimers();
     try {
       const pending = provider.provideHover(
-        hoverDoc("/home/dev/proj/src/a.ts"),
+        hoverDocument("/home/dev/proj/src/a.ts"),
         { line: 41 },
         NOT_YET_SETTLED,
       );
@@ -76,7 +76,7 @@ describe("editor integrations reach the Gateway through extension.ts", () => {
     if (provider === undefined) throw new Error("no hover provider registered");
     vi.useFakeTimers();
     try {
-      const pending = provider.provideHover(hoverDoc("/r/a.ts"), { line: 0 }, NOT_YET_SETTLED);
+      const pending = provider.provideHover(hoverDocument("/r/a.ts"), { line: 0 }, NOT_YET_SETTLED);
       await vi.advanceTimersByTimeAsync(150);
       expect(await pending).toBeUndefined();
     } finally {
@@ -98,7 +98,7 @@ describe("editor integrations reach the Gateway through extension.ts", () => {
     await waitForConnect();
     const offProvider = stubLanguages.lastHoverProvider;
     expect(
-      await offProvider?.provideHover(hoverDoc("/r/a.ts"), { line: 0 }, NOT_YET_SETTLED),
+      await offProvider?.provideHover(hoverDocument("/r/a.ts"), { line: 0 }, NOT_YET_SETTLED),
     ).toBeUndefined();
     expect(agentsWhyPeek).not.toHaveBeenCalled();
   });

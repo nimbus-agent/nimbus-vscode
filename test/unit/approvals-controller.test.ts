@@ -11,6 +11,7 @@ import {
 import { type ApprovalsNotice, createNotifyTracker } from "../../src/approvals/notify.js";
 import type { ApprovalsQueueCache, ApprovalsRead } from "../../src/approvals/queue-cache.js";
 import type { StatusBarItemHandle } from "../../src/vscode-shim.js";
+import { nextTurn } from "./helpers/next-turn.js";
 
 const T0 = 1_800_000_000_000;
 const p = (id: string): ApprovalProposal => ({
@@ -114,8 +115,7 @@ function setup(opts: { showItem?: boolean; notify?: boolean; connected?: boolean
   });
   const live = () => s.timers.filter((t) => !t.disposed);
   const pending = () => s.afters.filter((t) => !t.disposed);
-  const flush = () => new Promise((r) => setTimeout(r, 0));
-  return { s, c, live, pending, flush, item };
+  return { s, c, live, pending, flush: nextTurn, item };
 }
 
 describe("approvals controller", () => {

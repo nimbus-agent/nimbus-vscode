@@ -1,4 +1,5 @@
 import type { IacDriftFinding } from "@nimbus-dev/client";
+import { plural } from "../briefs/render/common.js";
 import { clampText, escapeInline, fenced, inlineCode, oneLine } from "../markdown-text.js";
 import { formatRelativeTime } from "../sidebar/relative-time.js";
 import type { IacDriftRead } from "./drift-cache.js";
@@ -10,8 +11,6 @@ function lastSeen(f: IacDriftFinding): string {
 }
 
 const ROW_LABEL_MAX = 200;
-
-const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** One plain-text row for the matched finding (the webview escapes it), at most 200 characters. */
 export function iacRowLabel(f: IacDriftFinding, exact: boolean, now: number): string {

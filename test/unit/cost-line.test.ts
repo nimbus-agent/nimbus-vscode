@@ -8,17 +8,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import type { CostRead } from "../../src/cost/cache.js";
 import { COST_FAILED, costLine, formatAmount } from "../../src/cost/line.js";
-
-const cur = (o: Partial<CostWhyCurrency>): CostWhyCurrency => ({
-  current: 0,
-  previous: 0,
-  change: 0,
-  changePct: null,
-  spikeDay: null,
-  movers: [],
-  moversTruncated: 0,
-  ...o,
-});
+import { cur } from "./helpers/cost-currency.js";
 
 function report(o: Partial<CostWhyReport> = {}): CostWhyReport {
   return {

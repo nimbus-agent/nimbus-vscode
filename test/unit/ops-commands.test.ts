@@ -1,13 +1,12 @@
 import type { DoraMetricsResult, ExpertBrief, ImpactBrief } from "@nimbus-dev/client";
 import { describe, expect, test, vi } from "vitest";
-
 import { runOpsCommand } from "../../src/chat-participant/ops-commands.js";
 import type {
   ChatResponseSink,
   ParticipantClientLike,
-  ParticipantRequest,
 } from "../../src/chat-participant/participant-types.js";
 import type { ParticipantBriefs } from "../../src/egress/gated-client.js";
+import { bareRequest as req } from "./helpers/participant-turn-fakes.js";
 
 function sinkCapture(): { sink: ChatResponseSink; md: string[]; all: () => string } {
   const md: string[] = [];
@@ -68,10 +67,6 @@ function client(
     },
     ...rest,
   };
-}
-
-function req(over: Partial<ParticipantRequest>): ParticipantRequest {
-  return { prompt: "", attachments: [], ...over };
 }
 
 const noWarn = { warn: () => undefined };

@@ -10,6 +10,7 @@ import {
 import { createDepsCommands, type DepsCommandDeps } from "../../src/deps/commands.js";
 import { createUnsupportedLatch } from "../../src/rpc-errors.js";
 import { recordDialogs } from "./helpers/fake-dialogs.js";
+import { rpcError } from "./helpers/rpc-error.js";
 
 const EMPTY: DepsAuditHistoryResult = {
   kind: "deps_audit_history",
@@ -24,9 +25,6 @@ const EMPTY: DepsAuditHistoryResult = {
   markdown: "",
 };
 const FOUND: DepsAuditHistoryResult = { ...EMPTY, localTruncated: true };
-
-const rpcError = (code: number, message: string): Error =>
-  Object.assign(new Error(message), { code });
 
 function setup(
   o: {

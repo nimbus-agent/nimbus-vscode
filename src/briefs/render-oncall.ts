@@ -2,8 +2,9 @@ import type { OncallBrief } from "@nimbus-dev/client";
 import { nameOr } from "../email-shaped.js";
 import { inlineCode, mdLink, oneLine, plainLine, proseLine } from "../markdown-text.js";
 import { shiftParts, sourceAgeLine } from "../oncall/text.js";
+import { isRec, type Rec } from "../record.js";
 import { formatTabTime } from "../sidebar/relative-time.js";
-import { isRec, list, num, type Rec } from "./render/fields.js";
+import { list, num, prose } from "./render/fields.js";
 import { gapsFooter } from "./render.js";
 
 export const ONCALL_BRIEF_TITLE = "On-call brief.md";
@@ -24,7 +25,6 @@ const SELECTION_LABELS = new Map<string, string>([
 
 type Safe = (u: string) => string | undefined;
 
-const prose = (v: unknown, max: number): string => (typeof v === "string" ? proseLine(v, max) : "");
 /** A Gateway id as inline code, or "" when blank. */
 const code = (v: unknown): string => {
   const s = typeof v === "string" ? oneLine(v) : "";
