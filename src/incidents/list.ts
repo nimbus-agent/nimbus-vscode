@@ -10,8 +10,7 @@ import type { IncidentFailure } from "./errors.js";
 // load's status is decided once, here, after the merge. No `vscode`.
 
 export type ReadOutcome =
-  | { ok: true; result: IncidentListResult }
-  | { ok: false; failure: IncidentFailure };
+  { ok: true; result: IncidentListResult } | { ok: false; failure: IncidentFailure };
 
 export type IncidentLoad =
   | { kind: "rows"; open: IncidentSummary[]; recent: IncidentSummary[]; openCapped: boolean }

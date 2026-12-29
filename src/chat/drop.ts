@@ -5,13 +5,7 @@ export const DROP_MAX = 20;
 export const DROP_URI_MAX = 2048;
 
 export type DropSkip =
-  | "not-file"
-  | "remote"
-  | "outside"
-  | "folder"
-  | "unreadable"
-  | "secret"
-  | "no-folder";
+  "not-file" | "remote" | "outside" | "folder" | "unreadable" | "secret" | "no-folder";
 
 export function parseDroppedUris(uriList: string): string[] {
   const out: string[] = [];

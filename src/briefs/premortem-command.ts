@@ -58,9 +58,7 @@ export function premortemMeta(epicRef: string): EgressMeta {
 }
 
 type Outcome =
-  | { kind: "ok"; brief: Awaited<ReturnType<GatedPremortem>> }
-  | { kind: "retry" }
-  | { kind: "stop" };
+  { kind: "ok"; brief: Awaited<ReturnType<GatedPremortem>> } | { kind: "retry" } | { kind: "stop" };
 
 export async function runPremortem(deps: PremortemDeps): Promise<void> {
   const latched = deps.latch.get(PREMORTEM_LATCH_METHOD);

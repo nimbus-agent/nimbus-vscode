@@ -1972,25 +1972,25 @@
     "clean": "node scripts/clean.mjs"
   },
   "dependencies": {
-    "dompurify": "^3.5.0",
-    "marked": "^18.3.0"
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.4"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.12",
     "@nimbus-dev/client": "^0.35.0",
     "@types/chai": "5",
     "@types/mocha": "10",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@types/vscode": "~1.95.0",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "@vscode/vsce": "^4.1.1",
     "chai": "6",
     "esbuild": "^0.28.2",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "mocha": "12",
-    "ovsx": "^1.4.0",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.1",
-    "vscode-extension-tester": "8.29.0"
+    "ovsx": "^1.5.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "vscode-extension-tester": "8.33.0"
   }
 }

@@ -26,13 +26,7 @@ export interface AttachedFile {
 // retired to quick-ask presets — a local-first client does not compete on
 // model quality; it competes on private cross-service context.
 export type ParticipantCommand =
-  | "incident"
-  | "deploys"
-  | "owns"
-  | "blast"
-  | "oncall"
-  | "standup"
-  | "excellence";
+  "incident" | "deploys" | "owns" | "blast" | "oncall" | "standup" | "excellence";
 
 export interface ParticipantRequest {
   prompt: string; // user free text (may be empty for a bare slash command)

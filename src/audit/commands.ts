@@ -58,9 +58,7 @@ export interface AuditCommandDeps {
 }
 
 export type AuditCommandId =
-  | "nimbus.showApprovalHistory"
-  | "nimbus.showToolCalls"
-  | "nimbus.verifyAuditChain";
+  "nimbus.showApprovalHistory" | "nimbus.showToolCalls" | "nimbus.verifyAuditChain";
 
 const NOT_CONNECTED = "Nimbus: not connected to the Gateway.";
 const DAY_MS = 86_400_000;

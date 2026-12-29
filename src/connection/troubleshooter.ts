@@ -36,8 +36,7 @@ const EDIT_SETTING: TroubleshootAction = {
 // connected. Distinguishes "socket up, gateway responsive" from "socket up,
 // gateway wedged" — a state the ConnectionState alone cannot see.
 export type PingOutcome =
-  | { ok: true; version: string; uptime: number }
-  | { ok: false; error: string };
+  { ok: true; version: string; uptime: number } | { ok: false; error: string };
 
 function buildConnectedReport(
   socketPath: string,
