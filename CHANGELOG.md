@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.39.11](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.10...v0.39.11) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** find a gateway whose socket was moved with NIMBUS_GATEWAY_SOCKET ([#319](https://github.com/nimbus-agent/nimbus-vscode/issues/319)) ([f71fbe7](https://github.com/nimbus-agent/nimbus-vscode/commit/f71fbe7d528da5bcf3acb240010021353cfb2b7b))
+* **deps:** update the packages of the extension ([#316](https://github.com/nimbus-agent/nimbus-vscode/issues/316)) ([b48e9b5](https://github.com/nimbus-agent/nimbus-vscode/commit/b48e9b51febcfbbe5bfd61e387568910e6b3bfae))
+
 ## [0.39.10](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.9...v0.39.10) (2026-12-28)
 
 
