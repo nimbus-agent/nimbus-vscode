@@ -234,8 +234,7 @@ export function liveTextOf(docs: readonly TextDocumentLike[], path: string): str
 }
 
 export type EditPlan =
-  | { kind: "text"; note: string }
-  | { kind: "diff"; left: string; right: string; prose: string };
+  { kind: "text"; note: string } | { kind: "diff"; left: string; right: string; prose: string };
 
 /**
  * What to do with a reply that may become a diff. Refuses — text, with a note

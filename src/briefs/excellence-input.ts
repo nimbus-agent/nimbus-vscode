@@ -10,9 +10,7 @@ import type { QuickPickItemLike } from "../vscode-shim.js";
 // params they build and the preview's meta. No `vscode`.
 
 export type ExcellenceScope =
-  | { kind: "all" }
-  | { kind: "service"; service: string }
-  | { kind: "team"; team: string };
+  { kind: "all" } | { kind: "service"; service: string } | { kind: "team"; team: string };
 
 export type ScopeList =
   | { ok: true; repo: readonly ServiceView[]; all: readonly ServiceView[] }

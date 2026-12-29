@@ -222,8 +222,7 @@ export function isDayBrief(command: string | undefined): command is DayId {
 
 /** A rendered answer, or a function that sends the call and renders it. */
 type Prepared =
-  | { ok: false; usage: string }
-  | { ok: true; params: unknown; send: () => Promise<string> };
+  { ok: false; usage: string } | { ok: true; params: unknown; send: () => Promise<string> };
 
 function prepare(
   id: DayId,

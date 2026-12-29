@@ -10,13 +10,7 @@ import type { MementoLike } from "../vscode-shim.js";
 // (the thread itself is third-party text). The other three never prompt, so
 // they have nothing to suppress.
 export type SkippableKind =
-  | "quickAsk"
-  | "scm"
-  | "brief"
-  | "workflow"
-  | "diagnostic"
-  | "review"
-  | "prDescription";
+  "quickAsk" | "scm" | "brief" | "workflow" | "diagnostic" | "review" | "prDescription";
 
 // Workspace-scoped by construction (the caller passes ctx.workspaceState), so
 // trusting your own repo does not carry into a client repo opened next week.

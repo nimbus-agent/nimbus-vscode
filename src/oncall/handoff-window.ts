@@ -2,9 +2,7 @@ import type { OncallHandoffParams } from "@nimbus-dev/client";
 import type { QuickPickItemLike } from "../vscode-shim.js";
 
 export type HandoffChoice =
-  | { kind: "params"; params: OncallHandoffParams }
-  | { kind: "custom" }
-  | { kind: "service" };
+  { kind: "params"; params: OncallHandoffParams } | { kind: "custom" } | { kind: "service" };
 
 export const FROM_PROMPT =
   "From — e.g. -36h, yesterday-09:00, 2026-12-14T08:00 (Gateway time zone)";

@@ -61,8 +61,7 @@ export interface CostCacheDeps {
 }
 
 type Answer =
-  | { kind: "ok"; result: CostWhyResult; at: number }
-  | { kind: "unknown-target"; at: number };
+  { kind: "ok"; result: CostWhyResult; at: number } | { kind: "unknown-target"; at: number };
 
 const keyOf = (target: string, period: CostPeriod): string => `${period}\u0000${target}`;
 

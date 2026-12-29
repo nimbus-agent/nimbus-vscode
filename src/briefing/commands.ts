@@ -35,9 +35,7 @@ export interface BriefingCommandDeps extends CommandUi {
 }
 
 type Read<T> =
-  | { kind: "ok"; value: T; client: BriefingClientLike }
-  | { kind: "notFound" }
-  | { kind: "stop" };
+  { kind: "ok"; value: T; client: BriefingClientLike } | { kind: "notFound" } | { kind: "stop" };
 
 function noLongerStored(status: BriefingStatusResult | undefined): string {
   const days: unknown = status?.retentionDays;

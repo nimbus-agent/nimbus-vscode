@@ -17,9 +17,7 @@ export const HINT_DISMISSED_KEY = "nimbus.agentKit.hintDismissed";
 
 /** `.vscode/mcp.json` as read from folder 0. */
 export type McpJsonRead =
-  | { kind: "missing" }
-  | { kind: "text"; text: string }
-  | { kind: "unreadable" };
+  { kind: "missing" } | { kind: "text"; text: string } | { kind: "unreadable" };
 
 const OPEN_IN_TERMINAL = "Open in Terminal";
 const NOT_FOR_WORKSPACE = "Not for This Workspace";

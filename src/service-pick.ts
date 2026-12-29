@@ -10,8 +10,7 @@ import { noCodicons, plainLine } from "./markdown-text.js";
 const TYPE_A_NAME = "Type a name…";
 
 export type CatalogServices =
-  | { repo: readonly ServiceView[]; all: readonly ServiceView[] }
-  | undefined;
+  { repo: readonly ServiceView[]; all: readonly ServiceView[] } | undefined;
 
 export interface ServicePickOptions {
   placeHolder: string;

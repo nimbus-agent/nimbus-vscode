@@ -16,9 +16,7 @@ import { isRecordId } from "./remediate.js";
 // No `vscode`.
 
 export type ProposalsSection =
-  | { kind: "read"; result: IncidentProposalsResult }
-  | { kind: "failed" }
-  | { kind: "stored" };
+  { kind: "read"; result: IncidentProposalsResult } | { kind: "failed" } | { kind: "stored" };
 
 export const PROPOSALS_FAILED = "The proposals could not be read.";
 export const PROPOSALS_STORED =

@@ -26,9 +26,7 @@ const KIND_RANK = new Map([
 ]);
 
 export type FindingsScope =
-  | { kind: "all" }
-  | { kind: "service"; service: string }
-  | { kind: "unmapped" };
+  { kind: "all" } | { kind: "service"; service: string } | { kind: "unmapped" };
 
 /** `Incident findings — <service>.md` for a service scope, else `Incident findings.md`. */
 export function findingsTitle(scope: FindingsScope, includeCleared = false): string {

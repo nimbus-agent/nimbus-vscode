@@ -9,9 +9,7 @@ import { SELF_LOOKUP_OMISSION } from "./self-window.js";
 // gate's preview lists. No `vscode`.
 
 export type OncallChoice =
-  | { kind: "me" }
-  | { kind: "incident"; incidentId: string; title: string }
-  | { kind: "service" };
+  { kind: "me" } | { kind: "incident"; incidentId: string; title: string } | { kind: "service" };
 
 export type OncallTarget =
   | { kind: "me" }
@@ -19,8 +17,7 @@ export type OncallTarget =
   | { kind: "service"; service: string };
 
 type IncidentList =
-  | { ok: true; records: readonly IncidentSummary[] }
-  | { ok: false; reason: string };
+  { ok: true; records: readonly IncidentSummary[] } | { ok: false; reason: string };
 
 const SEPARATOR = -1;
 const SERVICE_MAX = 64;
