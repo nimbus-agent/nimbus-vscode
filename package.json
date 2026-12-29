@@ -1764,7 +1764,7 @@
         "nimbus.socketPath": {
           "type": "string",
           "default": "",
-          "description": "Override Gateway socket path. Leave empty to auto-detect via gateway.json or platform default."
+          "description": "Override Gateway socket path. Leave empty to auto-detect via gateway.json, the NIMBUS_GATEWAY_SOCKET environment variable or platform default."
         },
         "nimbus.autoStartGateway": {
           "type": "boolean",
@@ -1977,7 +1977,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
-    "@nimbus-dev/client": "^0.35.0",
+    "@nimbus-dev/client": "^0.35.1",
     "@types/chai": "5",
     "@types/mocha": "10",
     "@types/node": "^26.6.12",
