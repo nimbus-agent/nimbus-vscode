@@ -80,6 +80,15 @@ describe("pull_request_target workflows", () => {
     ]);
   });
 
+  // The CLA action believes the free-text name in a commit and never looks at who opened the pull request.
+  test("cla.yml checks the authors and the opener as its last step", () => {
+    const steps = stripComments(read("cla.yml")).replaceAll("\r", "").split("\n      - name: ");
+    const authors = steps.at(-1);
+    expect(authors).toMatch(/ uses: nimbus-agent\/\.github\/actions\/cla-authors@[0-9a-f]{40}$/m);
+    expect(authors).toContain("if: github.event_name == 'pull_request_target'");
+    expect(steps.join("\n").match(/signatures\/version1\/cla\.json/g)).toHaveLength(2);
+  });
+
   // The action matches an entry with a star anywhere in a login, so `bot*` also exempts "talbot".
   test("cla.yml exempts bots by their suffix, which no person's login can hold", () => {
     const exempt = /^ +allowlist: '([^']*)'\r?$/m.exec(read("cla.yml"))?.[1]?.split(",") ?? [];
