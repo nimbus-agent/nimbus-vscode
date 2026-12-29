@@ -10,9 +10,11 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
 ### `nimbus.socketPath`
 
 - **Type:** string · **Default:** `""` (auto-detect)
-- Override the Gateway IPC socket path. Leave empty to auto-detect via
-  `gateway.json` or the platform default. Set this only if you run the Gateway
-  with a non-standard socket location.
+- Override the Gateway IPC socket path. Leave empty to auto-detect: the running
+  Gateway's `gateway.json` first, then the environment variable
+  `NIMBUS_GATEWAY_SOCKET` as VS Code was started with it, then the platform
+  default. Set this only if you run the Gateway with a non-standard socket
+  location.
 - **Restricted Mode:** ignored at the workspace level in an untrusted workspace
   (`capabilities.untrustedWorkspaces.restrictedConfigurations` in
   `package.json`), so a workspace cannot redirect the IPC socket. Your user-level
