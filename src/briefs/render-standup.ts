@@ -21,12 +21,16 @@ const SECTIONS: readonly { key: string; heading: string }[] = [
   { key: "messages", heading: "Messages" },
 ];
 
-function row(r: Rec, now: number, safe: Safe): string {
+function row(r: Rec, now: number, safe: Safe, groupedReviews: boolean): string {
   const parts = [formatTabTime(now, num(r.atMs))];
   const svc = typeof r.service === "string" ? oneLine(r.service) : "";
   if (svc !== "") parts.push(inlineCode(plainLine(svc, 200)));
   const title = typeof r.title === "string" ? proseLine(r.title, 200) : "";
   parts.push(mdLink(title || "(untitled)", typeof r.url === "string" ? r.url : null, safe));
+  const reviews = groupedReviews ? num(r.reviews) : null;
+  if (reviews !== null && Number.isInteger(reviews) && reviews > 0) {
+    parts.push(`${reviews} ${reviews === 1 ? "review" : "reviews"}`);
+  }
   const touch = r.timeBasis === "last_touch" ? " (when the index last touched it)" : "";
   return `- ${parts.join(" · ")}${touch}`;
 }
@@ -47,11 +51,12 @@ function sectionLines(brief: Rec, now: number, safeUrl: Safe): string[] {
   const counts = isRec(brief.counts) ? brief.counts : {};
   const out: string[] = [];
   for (const { key, heading } of SECTIONS) {
-    const rows = list(brief[key]);
+    const groupedReviews = key === "reviews" && Array.isArray(brief.reviewedPrs);
+    const rows = list(groupedReviews ? brief.reviewedPrs : brief[key]);
     out.push(`## ${heading}`, "");
     const threads = key === "messages" ? num(brief.threadCount) : null;
-    const line = status(rows.length, num(counts[key]), threads);
-    if (rows.length > 0) out.push(...rows.map((r) => row(r, now, safeUrl)), "");
+    const line = status(rows.length, num(counts[groupedReviews ? "reviewedPrs" : key]), threads);
+    if (rows.length > 0) out.push(...rows.map((r) => row(r, now, safeUrl, groupedReviews)), "");
     if (line !== "") out.push(line, "");
   }
   return out;
@@ -87,9 +92,12 @@ export function renderStandup(b: StandupBrief, now: number, safeUrl: Safe): Rend
     ...whoLines(
       typeof identity.displayName === "string" ? identity.displayName : null,
       typeof identity.source === "string" ? identity.source : "",
-      typeof identity.personRowExists === "boolean"
-        ? { personRowExists: identity.personRowExists }
-        : {},
+      {
+        ...(typeof identity.personRowExists === "boolean"
+          ? { personRowExists: identity.personRowExists }
+          : {}),
+        githubAccount: identity.githubAccount,
+      },
     ),
   ];
   out.push(...sectionLines(brief, now, safeUrl), ...noteLines(brief));
