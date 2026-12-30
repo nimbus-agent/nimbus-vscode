@@ -14,7 +14,8 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
   Gateway's `gateway.json` first, then the environment variable
   `NIMBUS_GATEWAY_SOCKET` as VS Code was started with it, then the platform
   default. Set this only if you run the Gateway with a non-standard socket
-  location.
+  location. A change takes effect at once: the window leaves the Gateway it is
+  connected to and connects at the new path.
 - **Restricted Mode:** ignored at the workspace level in an untrusted workspace
   (`capabilities.untrustedWorkspaces.restrictedConfigurations` in
   `package.json`), so a workspace cannot redirect the IPC socket. Your user-level
@@ -26,6 +27,9 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
 - When `true`, the extension spawns `nimbus start` if the Gateway socket is
   unreachable. Leave `false` if you manage the Gateway lifecycle yourself (e.g. a
   service or a separate terminal); enable it for a one-step "just works" setup.
+  A start that fails is said once, and the status bar shows *Gateway did not
+  start* (click to try again) until a connection succeeds. It is tried again
+  after 30 seconds.
 - **Restricted Mode:** ignored at the workspace level in an untrusted workspace,
   so opening an untrusted folder cannot spawn a process. Your user-level value
   still applies.

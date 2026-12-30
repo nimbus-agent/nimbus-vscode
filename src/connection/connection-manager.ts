@@ -61,6 +61,16 @@ export function createConnectionManager(deps: ConnectionDeps): ConnectionManager
   let client: NimbusClientLike | undefined;
   let stopped = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  // Only the newest attempt may set the client and the state. Two at once would each keep a
+  // client, and the first of them would never be closed.
+  let attempt = 0;
+  let newest: Promise<void> = Promise.resolve();
+
+  const beginAttempt = (run: (mine: number) => Promise<void>): Promise<void> => {
+    attempt += 1;
+    newest = run(attempt);
+    return newest;
+  };
 
   const setState = (s: ConnectionState): void => {
     state = s;
@@ -77,16 +87,27 @@ export function createConnectionManager(deps: ConnectionDeps): ConnectionManager
     if (stale !== undefined) await stale.close().catch(() => undefined);
   };
 
-  const tryConnect = async (): Promise<void> => {
-    if (stopped) return;
+  /** An attempt a newer one has overtaken ends with that one, so its caller sees the outcome. */
+  const connect = async (mine: number): Promise<void> => {
+    const overtaken = (): boolean => stopped || mine !== attempt;
+    const yieldToNewest = async (): Promise<void> => {
+      if (!stopped) await newest;
+    };
+    if (overtaken()) return yieldToNewest();
     const disc = await deps.discoverSocket(deps.socketPathOverride);
+    if (overtaken()) return yieldToNewest();
     setState({ kind: "connecting", socketPath: disc.socketPath });
     try {
       const c = await deps.open(disc.socketPath);
+      if (overtaken()) {
+        await c.close().catch(() => undefined);
+        return yieldToNewest();
+      }
       client = c;
       setState({ kind: "connected", socketPath: disc.socketPath });
       deps.log.info(`Connected to Gateway at ${disc.socketPath} (source=${disc.source})`);
     } catch (e) {
+      if (overtaken()) return yieldToNewest();
       const errno = (e as NodeJS.ErrnoException).code;
       if (errno === "EACCES") {
         deps.log.error(`Permission denied accessing socket: ${disc.socketPath}`);
@@ -106,14 +127,14 @@ export function createConnectionManager(deps: ConnectionDeps): ConnectionManager
     if (reconnectTimer !== undefined) return;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = undefined;
-      void tryConnect();
+      void beginAttempt(connect);
     }, deps.reconnectDelayMs ?? DEFAULT_RECONNECT_MS);
   };
 
   return {
     async start(): Promise<void> {
       stopped = false;
-      await tryConnect();
+      await beginAttempt(connect);
     },
     async dispose(): Promise<void> {
       stopped = true;
@@ -134,8 +155,10 @@ export function createConnectionManager(deps: ConnectionDeps): ConnectionManager
         clearTimeout(reconnectTimer);
         reconnectTimer = undefined;
       }
-      await closeClient();
-      await tryConnect();
+      await beginAttempt(async (mine) => {
+        await closeClient();
+        await connect(mine);
+      });
     },
 
     noteTransportFailure(e: unknown): void {

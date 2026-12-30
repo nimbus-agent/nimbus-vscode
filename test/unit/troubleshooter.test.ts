@@ -169,3 +169,19 @@ describe("buildTroubleshooter", () => {
     });
   });
 });
+
+describe("buildTroubleshooter after an automatic start failed", () => {
+  test.each([
+    { kind: "disconnected", socketPath: "/x", reason: "no socket" },
+    { kind: "connecting", socketPath: "/x" },
+  ] as const)("$kind says the start failed and why, and offers to start", (state) => {
+    const r = buildTroubleshooter(state, {
+      autoStartGateway: true,
+      platform: "linux",
+      startFailure: "no nimbus here",
+    });
+    expect(r.level).toBe("error");
+    expect(r.message).toBe("Nimbus could not start the Gateway: no nimbus here.");
+    expect(r.actions.map((a) => a.command)).toEqual(["nimbus.startGateway", "nimbus.openLogs"]);
+  });
+});

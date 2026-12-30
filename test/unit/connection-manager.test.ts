@@ -386,3 +386,109 @@ describe("dispose while a connect is still in flight", () => {
     expect(opens).toBe(1);
   });
 });
+
+describe("reconnects that overlap", () => {
+  /** Every open waits for the test, so the order the attempts finish in is the test's choice. */
+  function gated() {
+    const opens: Array<{ path: string; client: FakeClient; finish: (err?: Error) => void }> = [];
+    let path = "/a";
+    const deps: ConnectionDeps = {
+      open: (socketPath) =>
+        new Promise((resolve, reject) => {
+          const client = new FakeClient();
+          opens.push({
+            path: socketPath,
+            client,
+            finish: (err) => (err === undefined ? resolve(client) : reject(err)),
+          });
+        }),
+      discoverSocket: async () => ({ socketPath: path, source: "settings" }),
+      log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      reconnectDelayMs: 60_000,
+    };
+    const mgr = createConnectionManager(deps);
+    const states: string[] = [];
+    mgr.onState((s) => states.push(s.kind === "idle" ? "idle" : `${s.kind} ${s.socketPath}`));
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    };
+    return {
+      mgr,
+      opens,
+      states,
+      settle,
+      use: (p: string) => {
+        path = p;
+      },
+    };
+  }
+
+  test("two reconnects at once keep one client, the newer one, whichever opens first", async () => {
+    for (const order of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      const g = gated();
+      const first = g.mgr.reconnectNow();
+      await g.settle();
+      g.use("/b");
+      const second = g.mgr.reconnectNow();
+      await g.settle();
+      expect(g.opens.map((o) => o.path)).toEqual(["/a", "/b"]);
+      for (const i of order) {
+        g.opens[i]?.finish();
+        await g.settle();
+      }
+      await Promise.all([first, second]);
+      expect(g.opens.map((o) => o.client.closed)).toEqual([true, false]);
+      expect(g.mgr.client()).toBe(g.opens[1]?.client);
+      expect(g.mgr.current()).toEqual({ kind: "connected", socketPath: "/b" });
+      expect(g.states).not.toContain("connected /a");
+      await g.mgr.dispose();
+    }
+  });
+
+  test("an overtaken reconnect ends when the newer one has, so its caller sees the outcome", async () => {
+    const g = gated();
+    let ended = false;
+    const first = g.mgr.reconnectNow().then(() => {
+      ended = true;
+    });
+    await g.settle();
+    const second = g.mgr.reconnectNow();
+    await g.settle();
+    g.opens[0]?.finish();
+    await g.settle();
+    expect(ended).toBe(false);
+    g.opens[1]?.finish();
+    await Promise.all([first, second]);
+    expect(g.mgr.current().kind).toBe("connected");
+    await g.mgr.dispose();
+  });
+
+  test("an overtaken attempt that fails says nothing and schedules nothing", async () => {
+    const g = gated();
+    const first = g.mgr.reconnectNow();
+    await g.settle();
+    const second = g.mgr.reconnectNow();
+    await g.settle();
+    g.opens[1]?.finish();
+    await g.settle();
+    g.opens[0]?.finish(new Error("late"));
+    await Promise.all([first, second]);
+    expect(g.mgr.current().kind).toBe("connected");
+    expect(g.states.some((s) => s.startsWith("disconnected"))).toBe(false);
+    await g.mgr.dispose();
+  });
+
+  test("a client that opens after dispose is closed, not kept", async () => {
+    const g = gated();
+    const started = g.mgr.start();
+    await g.settle();
+    await g.mgr.dispose();
+    g.opens[0]?.finish();
+    await started;
+    expect(g.opens[0]?.client.closed).toBe(true);
+    expect(g.mgr.client()).toBeUndefined();
+  });
+});

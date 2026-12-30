@@ -26,6 +26,7 @@ import type {
 import { PROGRESS_LOCATION_NOTIFICATION } from "../vscode-shim.js";
 import type { ActivateDeps } from "./deps.js";
 import type { EditorHost } from "./editor-host.js";
+import { createStartFailure, type StartFailure } from "./start-failure.js";
 
 export interface Core {
   readonly ctx: ExtensionContextLike;
@@ -35,6 +36,8 @@ export interface Core {
   readonly settings: Settings;
   readonly log: Logger;
   readonly connection: ConnectionManager;
+  /** Why the last automatic start of the Gateway failed, until a connection succeeds. */
+  readonly startFailure: StartFailure;
   /** The connection's client, whatever the connection's state. */
   readonly nimbus: () => NimbusClient | undefined;
   /** The live client, or undefined unless connected; read per call, never captured. */
@@ -156,6 +159,7 @@ export function createCore(ctx: ExtensionContextLike, deps: ActivateDeps, editor
     settings,
     log,
     connection,
+    startFailure: createStartFailure(),
     nimbus,
     connectedClient,
     register,

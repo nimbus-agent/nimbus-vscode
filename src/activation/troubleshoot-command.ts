@@ -14,7 +14,7 @@ import type { Core } from "./core.js";
 const TROUBLESHOOT_READ_MS = 3_000;
 
 export function registerTroubleshooter(core: Core): void {
-  const { window, commands, settings, log, connection, nimbus, register } = core;
+  const { window, commands, settings, log, connection, startFailure, nimbus, register } = core;
 
   // Races one optional troubleshooter read against TROUBLESHOOT_READ_MS. A
   // synchronous throw (the method is missing), a rejection or the timeout all
@@ -121,6 +121,7 @@ export function registerTroubleshooter(core: Core): void {
     const report = buildTroubleshooter(state, {
       autoStartGateway: settings.autoStartGateway(),
       platform: process.platform,
+      startFailure: startFailure.current(),
       ...probe,
     });
     const choice = await showTroubleshootModal(report);

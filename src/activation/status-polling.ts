@@ -17,7 +17,7 @@ import type { ContextSlot } from "./context-slot.js";
 import type { Core } from "./core.js";
 
 export function createStatusPolling(core: Core, contextPanel: ContextSlot) {
-  const { ctx, window, settings, log, connection, nimbus } = core;
+  const { ctx, window, settings, log, connection, startFailure, nimbus } = core;
 
   // Constructed here, well before pollConnectorHealth is DEFINED below, so
   // its closure over connectorsView never risks a temporal-dead-zone
@@ -97,6 +97,7 @@ export function createStatusPolling(core: Core, contextPanel: ContextSlot) {
     degradedConnectorNames: connectorHealth.names,
     pendingHitlCount,
     autoStartGateway: settings.autoStartGateway(),
+    startFailure: startFailure.current(),
   });
   // The status bar can be rendered from an externally supplied state (see
   // fireConnectionState), so the async poll re-renders from the last state the

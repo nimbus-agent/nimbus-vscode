@@ -12,14 +12,7 @@ import type { ChatAttachments } from "./chat-attachments.js";
 import type { ChatSession } from "./chat-session.js";
 import type { Core } from "./core.js";
 import type { Openers } from "./openers.js";
-
-const INSTALL_GUIDE = "Install Guide";
-const INSTALL_GUIDE_URL = "https://nimbus-agent.dev/user-guide/install/";
-
-/** Node's wording for a command that is not on the PATH: `spawn nimbus ENOENT`. */
-function isCommandNotFound(message: string): boolean {
-  return message.includes("ENOENT");
-}
+import { showStartFailure } from "./start-failure.js";
 
 export function registerConnectionCommands(deps: {
   core: Core;
@@ -117,19 +110,8 @@ export function registerConnectionCommands(deps: {
     if (r.kind === "ok") {
       await connection.reconnectNow();
       reportConnection("Nimbus: the Gateway is started and connected.");
-    } else if (r.kind === "spawn-error" && isCommandNotFound(r.message)) {
-      const choice = await window.showErrorMessage(
-        "Nimbus is not installed, or the nimbus command is not on your PATH.",
-        {},
-        INSTALL_GUIDE,
-      );
-      if (choice === INSTALL_GUIDE) await openExternalUrl(INSTALL_GUIDE_URL);
-    } else if (r.kind === "spawn-error") {
-      void window.showErrorMessage(`Could not start Nimbus Gateway: ${r.message}`);
     } else {
-      void window.showErrorMessage(
-        `Timed out waiting for Nimbus Gateway socket at ${r.socketPath}.`,
-      );
+      await showStartFailure(window, openExternalUrl, r);
     }
   });
 

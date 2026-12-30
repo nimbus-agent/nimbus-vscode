@@ -97,3 +97,30 @@ describe("formatStatusBar", () => {
     expect(r).toEqual(formatStatusBar(inputs()));
   });
 });
+
+describe("formatStatusBar after an automatic start failed", () => {
+  const failed = { autoStartGateway: true, startFailure: "no nimbus here" };
+
+  test.each([
+    { kind: "disconnected", socketPath: "/x", reason: "no socket" },
+    { kind: "connecting", socketPath: "/x" },
+  ] as const)("$kind says so, does not spin, and a click tries again", (connection) => {
+    const r = formatStatusBar(inputs({ connection, ...failed }));
+    expect(r.text).toMatch(/Gateway did not start/);
+    expect(r.text).not.toContain("spin");
+    expect(r.tooltip).toContain("no nimbus here");
+    expect(r.command).toBe("nimbus.startGateway");
+    expect(r.backgroundColor?.id).toMatch(/errorBackground/);
+  });
+
+  test("turning auto-start off goes back to the plain message", () => {
+    const r = formatStatusBar(
+      inputs({
+        connection: { kind: "disconnected", socketPath: "/x", reason: "no socket" },
+        ...failed,
+        autoStartGateway: false,
+      }),
+    );
+    expect(r.text).toMatch(/Gateway not running/);
+  });
+});

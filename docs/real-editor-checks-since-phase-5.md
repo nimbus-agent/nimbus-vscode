@@ -134,9 +134,8 @@ incidents. It found and fixed seven defects:
   - a failed and a pruned run, briefing disabled, and never run;
   - a second click inside 10 minutes making no call;
   - a reviewer row clicked after a reconnect, and a direct connected →
-    connected swap: `nimbus.socketPath` is read only on connect, so changing
-    it does nothing until *Reconnect to Gateway*, which passes through
-    *disconnected*.
+    connected swap: changing `nimbus.socketPath` reconnects by itself, through
+    *connecting*.
 - **The approvals queue (read-only).** Driven against a real Gateway 12.7.4 on
   2026-12-20. A proposal needs three things: `[mcp_sink]` with `enabled = true`
   and `"action"` in its `kinds` in `nimbus.toml`; a connector whose writes are

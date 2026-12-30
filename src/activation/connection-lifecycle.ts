@@ -11,7 +11,7 @@ import type { createAgentKit } from "../agent-kit-commands.js";
 import { type AutoStarter, createAutoStarter } from "../connection/auto-start.js";
 import { pingSocket } from "../connection/ping-socket.js";
 import type { createHitlRouter } from "../hitl/hitl-router.js";
-import type { Logger } from "../logging.js";
+import { errMsg, type Logger } from "../logging.js";
 import type { createOncallChipController } from "../oncall/chip.js";
 import type { DisposableLike } from "../vscode-shim.js";
 import type { Approvals } from "./approvals.js";
@@ -19,7 +19,11 @@ import type { Core } from "./core.js";
 import type { ActivateDeps } from "./deps.js";
 import type { LiveFeeds } from "./live-feeds.js";
 import type { ServiceCaches } from "./service-caches.js";
+import { showStartFailure } from "./start-failure.js";
 import type { StatusPolling } from "./status-polling.js";
+
+/** After a failed start, how long until the next automatic one. Connecting is still tried meanwhile. */
+const START_RETRY_MS = 30_000;
 
 // Drop a subscription that belongs to a connection we have already lost. The
 // client it came from may be gone, so `dispose()` throwing is expected rather
@@ -66,11 +70,13 @@ export function watchConnection(deps: {
   briefingReady: () => void;
 }): void {
   const { core, autoStart, status, feeds, caches, oncallChip, hitlRouter, agentKit } = deps;
-  const { ctx, workspace, commands, settings, log, connection, nimbus } = core;
+  const { ctx, window, workspace, commands, settings, log, connection, startFailure, nimbus } =
+    core;
   const { connectorRefresh, egressFeed } = feeds;
   const approvals = deps.approvals.controller;
 
   let autoStartInFlight = false;
+  let nextAutoStartAt = 0;
 
   /** The Gateway's push notifications the extension follows, on the client of the current connection. */
   const pushes: ReadonlyArray<(client: NimbusClient) => DisposableLike> = [
@@ -109,11 +115,16 @@ export function watchConnection(deps: {
         const r = await autoStart.spawn(socketPath);
         if (r.kind === "ok") {
           await connection.reconnectNow();
-        } else if (r.kind === "spawn-error") {
-          log.error(`Auto-start failed: ${r.message}`);
-        } else {
-          log.warn(`Auto-start timeout waiting for ${r.socketPath}`);
+          return;
         }
+        if (r.kind === "spawn-error") log.error(`Auto-start failed: ${r.message}`);
+        else log.warn(`Auto-start timeout waiting for ${r.socketPath}`);
+        // A Gateway that came up on its own while this start was waiting is no failure.
+        if (connection.current().kind === "connected") return;
+        nextAutoStartAt = Date.now() + START_RETRY_MS;
+        // Not awaited: the notification may stay open for as long as the user likes.
+        if (startFailure.record(r)) void showStartFailure(window, core.openExternalUrl, r);
+        status.render(connection.current());
       } finally {
         autoStartInFlight = false;
       }
@@ -121,6 +132,10 @@ export function watchConnection(deps: {
   };
 
   const stateSub = connection.onState((s) => {
+    if (s.kind === "connected") {
+      startFailure.clear();
+      nextAutoStartAt = 0;
+    }
     status.render(s);
     if (s.kind !== "connected") egressFeed.dispose();
     void commands.executeCommand("setContext", "nimbus.connected", s.kind === "connected");
@@ -140,7 +155,8 @@ export function watchConnection(deps: {
     caches.oncallService.clear();
     caches.cost.clear();
     approvals.disconnected();
-    if (s.kind === "disconnected" && settings.autoStartGateway() && !autoStartInFlight) {
+    const mayStart = !autoStartInFlight && Date.now() >= nextAutoStartAt;
+    if (s.kind === "disconnected" && settings.autoStartGateway() && mayStart) {
       beginAutoStart(s.socketPath);
     }
   });
@@ -149,6 +165,13 @@ export function watchConnection(deps: {
   const cfgSub = workspace.onDidChangeConfiguration((e) => {
     if (e.affectsConfiguration("nimbus")) {
       status.render(connection.current());
+    }
+    // The path is read when a connection is made, so a new one needs a new connection.
+    if (e.affectsConfiguration("nimbus.socketPath")) {
+      nextAutoStartAt = 0;
+      connection.reconnectNow().catch((err: unknown) => {
+        log.warn(`Reconnect after a socketPath change failed: ${errMsg(err)}`);
+      });
     }
     if (e.affectsConfiguration("nimbus.agents")) deps.refreshAgentsView();
     if (e.affectsConfiguration("nimbus.oncall")) oncallChip.settingChanged();
