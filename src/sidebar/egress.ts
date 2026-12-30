@@ -1,3 +1,4 @@
+import { EGRESS_COVERAGE_CLASSES, EGRESS_GRANULARITIES } from "@nimbus-dev/client";
 import { jsonText } from "../markdown-text.js";
 import { asRecord } from "./parse-helpers.js";
 import { formatRelativeTime } from "./relative-time.js";
@@ -133,25 +134,11 @@ function proofRowsTable(rows: EgressRow[]): string {
   return `<table><thead><tr><th>Time (UTC)</th><th>Action</th><th>Result</th><th>Consent</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
-/**
- * The egress-bearing source classes, in the gateway's own key-sorted order
- * (`egress/egress-coverage.ts`). Listed in full, including classes at `none`,
- * because a reader has to be able to see what was NOT observed.
- */
-const EGRESS_COVERAGE_CLASSES = [
-  "http",
-  "mcp",
-  "model",
-  "peer",
-  "session",
-  "sync",
-  "task",
-] as const;
-
-const EGRESS_GRANULARITIES = new Set(["none", "per-run", "per-call"]);
+const GRANULARITIES: ReadonlySet<string> = new Set(EGRESS_GRANULARITIES);
 
 /**
- * The completeness section of the proof artifact.
+ * The completeness section of the proof artifact. It lists every class the client
+ * library knows, those at `none` too: a reader has to see what was NOT observed.
  *
  * Replaces a single line that read "Completeness tier: authorized-actions —
  * every gateway-authorized outbound action in the window, recorded before
@@ -162,7 +149,7 @@ const EGRESS_GRANULARITIES = new Set(["none", "per-run", "per-call"]);
  *    while the gateway only ever observed the classes marked non-`none`. A
  *    class at `none` was never watched, and this document must not imply
  *    otherwise — this is a report someone hands to an auditor.
- *  - `tier` was a single scalar. The gateway now observes four classes at two
+ *  - `tier` was a single scalar. The gateway now observes several classes at two
  *    different granularities, which no one string can describe; it was removed
  *    from the wire in @nimbus-dev/client 0.16.0.
  *
@@ -185,7 +172,7 @@ function renderCompleteness(completeness: Record<string, unknown>): string {
   const granularityOf = (cls: string): string => {
     const g = coverage[cls];
     // An unrecognised granularity understates rather than overstates.
-    return typeof g === "string" && EGRESS_GRANULARITIES.has(g) ? g : "none";
+    return typeof g === "string" && GRANULARITIES.has(g) ? g : "none";
   };
 
   const tableRows = EGRESS_COVERAGE_CLASSES.map((cls) => {
