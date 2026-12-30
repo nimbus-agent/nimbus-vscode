@@ -1,3 +1,4 @@
+import { EGRESS_COVERAGE_CLASSES } from "@nimbus-dev/client";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -163,6 +164,25 @@ describe("buildProofDocument", () => {
     verify: { ok: true, verifiedRows: 42 },
     receipt: { sigB64: "c2ln", pubkeyB64: "cGti", digest: "abc123" },
   };
+
+  test("has a line for every class the client library knows, watched or not", () => {
+    const { content } = buildProofDocument(
+      {
+        rows: [],
+        completeness: {
+          coverage: { chatops: "per-call", tool: "per-call" },
+          outboundEgressEvents: 0,
+          indeterminate: false,
+        },
+      },
+      1_700_000_001_000,
+    );
+    const lines = [...content.matchAll(/<tr><td><code>(\w+)<\/code><\/td><td>(.*?)<\/td>/g)];
+    expect(lines.map((l) => l[1])).toEqual([...EGRESS_COVERAGE_CLASSES]);
+    const watched = lines.filter((l) => l[2] === "per-call").map((l) => l[1]);
+    expect(watched).toEqual(["chatops", "tool"]);
+    expect(content).toContain("observed classes: <code>chatops</code>, <code>tool</code>");
+  });
 
   test("emits a self-contained .html artifact with coverage, receipt, and verify guidance", () => {
     const doc = buildProofDocument(result, 1_700_000_000_000);

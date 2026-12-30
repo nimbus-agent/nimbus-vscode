@@ -1977,7 +1977,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
-    "@nimbus-dev/client": "^0.35.1",
+    "@nimbus-dev/client": "^0.36.0",
     "@types/chai": "5",
     "@types/mocha": "10",
     "@types/node": "^26.6.12",
