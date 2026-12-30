@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.39.12](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.11...v0.39.12) (2026-12-30)
+
+
+### Bug Fixes
+
+* **egress:** the proof document names every class the gateway can watch ([#321](https://github.com/nimbus-agent/nimbus-vscode/issues/321)) ([4a9f685](https://github.com/nimbus-agent/nimbus-vscode/commit/4a9f6852fd5ccc8a0f308d3d305a2de7f98c44b3))
+* reconnect when socketPath changes, and say when the Gateway did not start ([#323](https://github.com/nimbus-agent/nimbus-vscode/issues/323)) ([099331c](https://github.com/nimbus-agent/nimbus-vscode/commit/099331c4b977b82ea367af2705d2a9ae82d430c7))
+
 ## [0.39.11](https://github.com/nimbus-agent/nimbus-vscode/compare/v0.39.10...v0.39.11) (2026-12-29)
 
 
