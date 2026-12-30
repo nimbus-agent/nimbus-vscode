@@ -8,6 +8,8 @@ export type StatusBarInputs = {
   degradedConnectorNames: string[];
   pendingHitlCount: number;
   autoStartGateway: boolean;
+  /** Why the last automatic start failed, until a connection succeeds. */
+  startFailure?: string | undefined;
 };
 
 export type StatusBarRender = {
@@ -23,7 +25,21 @@ const COLOR_ERR = { id: "statusBarItem.errorBackground" };
 function formatNonConnected(
   connection: Exclude<ConnectionState, { kind: "connected" }>,
   autoStartGateway: boolean,
+  startFailure: string | undefined,
 ): StatusBarRender | undefined {
+  // Ahead of "connecting" too: a retry every few seconds would bring the spinner back.
+  if (
+    autoStartGateway &&
+    startFailure !== undefined &&
+    (connection.kind === "connecting" || connection.kind === "disconnected")
+  ) {
+    return {
+      text: "Nimbus: $(error) Gateway did not start",
+      tooltip: `Could not start the Gateway: ${startFailure}. Click to try again.`,
+      command: "nimbus.startGateway",
+      backgroundColor: COLOR_ERR,
+    };
+  }
   if (connection.kind === "connecting" || connection.kind === "idle") {
     const tooltip =
       connection.kind === "connecting"
@@ -117,7 +133,7 @@ function formatConnected(inp: StatusBarInputs): StatusBarRender {
 
 export function formatStatusBar(inp: StatusBarInputs): StatusBarRender {
   if (inp.connection.kind !== "connected") {
-    const r = formatNonConnected(inp.connection, inp.autoStartGateway);
+    const r = formatNonConnected(inp.connection, inp.autoStartGateway, inp.startFailure);
     if (r !== undefined) return r;
   }
   return formatConnected(inp);

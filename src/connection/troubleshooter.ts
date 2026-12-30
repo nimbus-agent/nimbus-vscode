@@ -87,8 +87,21 @@ export function buildTroubleshooter(
     ping?: PingOutcome;
     health?: IndexHealth;
     commit?: string;
+    /** Why the last automatic start failed, until a connection succeeds. */
+    startFailure?: string | undefined;
   },
 ): TroubleshootReport {
+  if (
+    opts.autoStartGateway &&
+    opts.startFailure !== undefined &&
+    (state.kind === "connecting" || state.kind === "disconnected")
+  ) {
+    return {
+      level: "error",
+      message: `Nimbus could not start the Gateway: ${opts.startFailure}.`,
+      actions: [START_GATEWAY, OPEN_LOGS],
+    };
+  }
   switch (state.kind) {
     case "connected":
       return buildConnectedReport(state.socketPath, opts);
