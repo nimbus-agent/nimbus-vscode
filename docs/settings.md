@@ -161,6 +161,8 @@ Typed accessors are in [`src/settings.ts`](../src/settings.ts). Edit them via
   connector that has genuinely synced keeps its real status either way, and one
   that is merely empty (`obsidian` with zero items, say) is configured and stays
   visible regardless of this setting.
+- The **Connectors** view updates as soon as you change this setting. Select the
+  row showing how many connectors are available to open the setting directly.
 
 ### `nimbus.branch.showStatusBarItem`
 

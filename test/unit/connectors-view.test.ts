@@ -187,9 +187,14 @@ describe("unconfigured services", () => {
       status({ serviceId: "apple", healthState: "not_configured" }),
     ]);
     const view = createConnectorsView({ connection, ops: ops({ list }), now: () => NOW });
-    const labels = (await view.getChildren()).map((i: SidebarItem) => i.label);
+    const rows = await view.getChildren();
+    const labels = rows.map((i: SidebarItem) => i.label);
     expect(labels[0]).toBe("No connectors configured");
     expect(labels[1]).toContain("2 available");
+    expect(rows[1]?.command).toMatchObject({
+      command: "workbench.action.openSettings",
+      arguments: ["nimbus.connectors.showUnconfigured"],
+    });
     expect(labels).toContain("Add an MCP connector…");
   });
 });

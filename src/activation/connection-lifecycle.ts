@@ -174,6 +174,7 @@ export function watchConnection(deps: {
       });
     }
     if (e.affectsConfiguration("nimbus.agents")) deps.refreshAgentsView();
+    if (e.affectsConfiguration("nimbus.connectors")) status.connectorsView.refresh();
     if (e.affectsConfiguration("nimbus.oncall")) oncallChip.settingChanged();
     if (e.affectsConfiguration("nimbus.approvals")) approvals.settingChanged();
     if (e.affectsConfiguration("nimbus.statusBarPollMs")) {
