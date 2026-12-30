@@ -347,6 +347,31 @@ describe("gateway lifecycle and settings wiring", () => {
     }
   });
 
+  test("changing nimbus.connectors.showUnconfigured repaints the Connectors view", async () => {
+    const f = makeFixture({});
+    try {
+      activateWithDeps(f.ctx, f.deps);
+      await waitForConnect();
+      await flush();
+      const connectorsChanged = onViewChange(f, "nimbus.connectorsView");
+
+      for (const h of f.configChangeHandlers) {
+        h({ affectsConfiguration: (s) => s === "nimbus" || s === "nimbus.agents" });
+      }
+      expect(connectorsChanged).not.toHaveBeenCalled();
+
+      for (const h of f.configChangeHandlers) {
+        h({
+          affectsConfiguration: (s) =>
+            ["nimbus", "nimbus.connectors", "nimbus.connectors.showUnconfigured"].includes(s),
+        });
+      }
+      expect(connectorsChanged).toHaveBeenCalledTimes(1);
+    } finally {
+      teardown(f);
+    }
+  });
+
   test("a broken egress chain with no row or reason still says it broke, without inventing either", async () => {
     const f = makeFixture({
       openClient: makeFakeClient({ egressVerify: async () => ({ ok: false }) } as never),

@@ -40,7 +40,7 @@ export function createConnectorsView(deps: {
   connection: SidebarConnection;
   ops: ConnectorOps;
   now?: () => number;
-  /** `nimbus.connectors.showUnconfigured`; read per load, so a toggle takes on refresh. */
+  /** `nimbus.connectors.showUnconfigured`, read each time the view loads its rows. */
   showUnconfigured?: () => boolean;
 }): ConnectorsView {
   const now = (): number => (deps.now ?? Date.now)();
@@ -68,6 +68,11 @@ export function createConnectorsView(deps: {
             {
               label: `${statuses.length} available — set nimbus.connectors.showUnconfigured to see them`,
               iconId: "circle-outline",
+              command: {
+                command: "workbench.action.openSettings",
+                title: "Open Settings",
+                arguments: ["nimbus.connectors.showUnconfigured"],
+              },
             },
             ADD_MCP_ROW,
           ];
